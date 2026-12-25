@@ -31,6 +31,7 @@ public final class TrackerTest {
     batteryWhitelist();
     v007Audit();
     v008Audit();
+    v009Audit();
     jumpPlans();
     jumpComponents();
     sourceContracts();
@@ -959,6 +960,15 @@ public final class TrackerTest {
         "an invalid-only paste merges as a no-op");
   }
 
+  private static int count(String haystack, String needle) {
+    int n = 0, i = 0;
+    while ((i = haystack.indexOf(needle, i)) >= 0) {
+      n++;
+      i += needle.length();
+    }
+    return n;
+  }
+
   private static String methodBody(String src, String signature) {
     int i = src.indexOf(signature);
     check(i >= 0, "method found: " + signature);
@@ -1239,8 +1249,10 @@ public final class TrackerTest {
     deep.append("]}");
     try {
       TrackerBackup.Result deepRes = TrackerBackup.parse(deep.toString());
-      check(!deepRes.valid && TrackerBackup.REASON_NO_VALID_PACKAGES.equals(deepRes.reason) && deepRes.ignored == 1,
-          "100k-deep nested array inside packages is rejected as no_valid_packages (no recursion, no StackOverflowError)");
+      // v0.0.9: a nested element deeper than TrackerBackup.MAX_JSON_DEPTH (64) is refused right
+      // away with too_deep (v0.0.8 reported no_valid_packages after scanning all 100k levels).
+      check(!deepRes.valid && TrackerBackup.REASON_TOO_DEEP.equals(deepRes.reason) && deepRes.ignored == 0,
+          "100k-deep nested array inside packages is rejected as too_deep (no recursion, no StackOverflowError)");
     } catch (StackOverflowError e) {
       check(false, "deep nested JSON must not overflow the stack");
     }
@@ -1379,6 +1391,345 @@ public final class TrackerTest {
               && Lang.raw(code, "notify_sort_name").length() <= 22,
           code + " sort button labels stay compact in a 360 dp pair row");
     }
+  }
+
+  /**
+   * v0.0.9 audit: JSON backups read top-level fields only (nested keys ignored) with a 64-level
+   * nesting limit (too_deep), the SAF backup file helpers (BackupFile), the fresh-check clock stamp
+   * (CheckStamp), 1000-package bulk work, and the MainActivity source contracts for the SAF
+   * export/import buttons and the "방금 점검 · HH:mm" caption.
+   */
+  private static void v009Audit() {
+    // --- 1. top-level field lookup: nested keys never shadow the real fields (v0.0.9) ---
+    TrackerBackup.Result nestedApp = TrackerBackup.parse(
+        "{\"meta\":{\"app\":\"OtherApp\",\"type\":\"other\",\"schema\":99},"
+            + "\"app\":\"PadGuard\",\"type\":\"tracked_apps\",\"schema\":2,"
+            + "\"packages\":[\"com.a.b\"]}");
+    check(nestedApp.valid && nestedApp.packages.equals(Collections.singletonList("com.a.b")),
+        "a nested {\"app\":...}/{\"type\":...} inside meta does not reject a real PadGuard backup (v0.0.9)");
+    TrackerBackup.Result nestedPackages = TrackerBackup.parse(
+        "{\"app\":\"PadGuard\",\"type\":\"tracked_apps\",\"schema\":2,"
+            + "\"meta\":{\"packages\":[\"com.fake.one\"]},\"packages\":[\"com.real.two\"]}");
+    check(nestedPackages.valid && nestedPackages.packages.equals(Collections.singletonList("com.real.two")),
+        "a nested meta.packages list is ignored; the top-level packages array is restored (v0.0.9)");
+    TrackerBackup.Result nestedAfter = TrackerBackup.parse(
+        "{\"schema\":2,\"packages\":[\"com.a.b\"],\"meta\":{\"packages\":[\"com.fake.one\"]}}");
+    check(nestedAfter.valid && nestedAfter.packages.equals(Collections.singletonList("com.a.b")),
+        "a nested packages key after the top-level one changes nothing");
+    TrackerBackup.Result escapedKey = TrackerBackup.parse(
+        "{\"\\u0061pp\":\"PadGuard\",\"schema\":2,\"packages\":[\"com.a.b\"]}");
+    check(escapedKey.valid, "an escaped top-level key (\\u0061pp) still reads as app");
+    TrackerBackup.Result colonInString = TrackerBackup.parse(
+        "{\"note\":\"a:b,}]\\\"x\",\"schema\":2,\"packages\":[\"com.a.b\"]}");
+    check(colonInString.valid && colonInString.packages.equals(Collections.singletonList("com.a.b")),
+        "colons/commas/braces inside an earlier string value do not confuse the field scan");
+    TrackerBackup.Result missingColon = TrackerBackup.parse("{\"app\" \"PadGuard\",\"packages\":[\"com.a.b\"]}");
+    check(!missingColon.valid && TrackerBackup.REASON_BAD_JSON.equals(missingColon.reason),
+        "a member without ':' is bad_json (v0.0.9: was quietly skipped and misread)");
+    TrackerBackup.Result nestedThenForeign = TrackerBackup.parse(
+        "{\"packages\":[\"com.a.b\"],\"app\":\"OtherApp\"}");
+    check(TrackerBackup.REASON_UNSUPPORTED_SCHEMA.equals(nestedThenForeign.reason),
+        "a real top-level foreign app is still rejected even when packages comes first");
+    check(TrackerBackup.parse("{\"apps\":\"x\",\"packages\":[\"com.a.b\"]}").valid,
+        "a different top-level key (apps) is not mistaken for app");
+
+    // --- 2. JSON nesting limit 64 -> too_deep (v0.0.9) ---
+    eq(64, TrackerBackup.MAX_JSON_DEPTH, "TrackerBackup.MAX_JSON_DEPTH is 64");
+    eq("too_deep", TrackerBackup.REASON_TOO_DEEP, "REASON_TOO_DEEP code");
+    eq("backup_invalid_too_deep", TrackerBackup.reasonKey(TrackerBackup.REASON_TOO_DEEP),
+        "too_deep reason lang key");
+    for (int depth : new int[] {1, 32, 63, 64}) {
+      StringBuilder ok = new StringBuilder("{\"meta\":");
+      for (int i = 0; i < depth; i++) ok.append('[');
+      for (int i = 0; i < depth; i++) ok.append(']');
+      ok.append(",\"packages\":[\"com.a.b\"]}");
+      TrackerBackup.Result r = TrackerBackup.parse(ok.toString());
+      check(r.valid && r.packages.equals(Collections.singletonList("com.a.b")),
+          "a " + depth + "-level nested value in another field is accepted (<= 64)");
+    }
+    StringBuilder deep65 = new StringBuilder("{\"meta\":");
+    for (int i = 0; i < 65; i++) deep65.append('[');
+    for (int i = 0; i < 65; i++) deep65.append(']');
+    deep65.append(",\"packages\":[\"com.a.b\"]}");
+    TrackerBackup.Result r65 = TrackerBackup.parse(deep65.toString());
+    check(!r65.valid && TrackerBackup.REASON_TOO_DEEP.equals(r65.reason),
+        "a 65-level nested value is rejected with too_deep before the packages array is even read");
+    // The packages array itself is nesting level 1 of that value, so an element nested 63 levels
+    // deep is 64 levels in total (skipped as one ignored item) and 64 levels is 65 -> too_deep.
+    StringBuilder inPackagesOk = new StringBuilder("{\"packages\":[");
+    for (int i = 0; i < 63; i++) inPackagesOk.append('[');
+    for (int i = 0; i < 63; i++) inPackagesOk.append(']');
+    inPackagesOk.append(",\"com.a.b\"]}");
+    TrackerBackup.Result pk63 = TrackerBackup.parse(inPackagesOk.toString());
+    check(pk63.valid && pk63.ignored == 1 && pk63.packages.equals(Collections.singletonList("com.a.b")),
+        "a 63-level nested array element inside packages (64 levels with the array) is skipped as one ignored item");
+    StringBuilder inPackages64 = new StringBuilder("{\"packages\":[");
+    for (int i = 0; i < 64; i++) inPackages64.append('[');
+    for (int i = 0; i < 64; i++) inPackages64.append(']');
+    inPackages64.append(",\"com.a.b\"]}");
+    TrackerBackup.Result pk64 = TrackerBackup.parse(inPackages64.toString());
+    check(!pk64.valid && TrackerBackup.REASON_TOO_DEEP.equals(pk64.reason) && pk64.ignored == 0,
+        "a 64-level nested array element inside packages (65 levels with the array) is too_deep");
+    // 100k nesting outside packages is refused fast as well.
+    StringBuilder deepMeta = new StringBuilder("{\"meta\":");
+    for (int i = 0; i < 100000; i++) deepMeta.append('{');
+    for (int i = 0; i < 100000; i++) deepMeta.append('}');
+    deepMeta.append(",\"packages\":[\"com.a.b\"]}");
+    long tDeep = System.nanoTime();
+    TrackerBackup.Result deepMetaRes = TrackerBackup.parse(deepMeta.toString());
+    long deepMs = (System.nanoTime() - tDeep) / 1_000_000L;
+    check(!deepMetaRes.valid && TrackerBackup.REASON_TOO_DEEP.equals(deepMetaRes.reason),
+        "100k-deep nested objects in another field are too_deep");
+    check(deepMs < 2000L, "too_deep is detected early, not after scanning the whole document (" + deepMs + " ms)");
+
+    // --- 3. BackupFile helpers (SAF file export/import, no storage permission) ---
+    java.util.TimeZone kst = java.util.TimeZone.getTimeZone("GMT+09:00");
+    eq("PadGuard-backup-20261226-0630.json",
+        BackupFile.suggestedName(1798234200000L, kst), "suggested file name in KST");
+    eq("PadGuard-backup-20261225-2130.json",
+        BackupFile.suggestedName(1798234200000L, java.util.TimeZone.getTimeZone("UTC")),
+        "suggested file name in UTC");
+    eq("PadGuard-backup-19700101-0000.json",
+        BackupFile.suggestedName(0L, java.util.TimeZone.getTimeZone("UTC")),
+        "epoch 0 still gives a valid file name");
+    String nameNow = BackupFile.suggestedName(System.currentTimeMillis());
+    check(nameNow.startsWith(BackupFile.PREFIX) && nameNow.endsWith(BackupFile.SUFFIX)
+            && nameNow.matches("PadGuard-backup-\\d{8}-\\d{4}\\.json"),
+        "default suggestion has the PadGuard-backup-YYYYMMDD-HHmm.json shape: " + nameNow);
+    check(!nameNow.contains("/") && !nameNow.contains("\\\\") && !nameNow.contains(":"),
+        "suggested name has no path separators or ':' (safe for every DocumentsProvider)");
+    eq(BackupFile.MIME_JSON, BackupFile.MIME_TYPES[0], "first offered MIME type is application/json");
+    check(BackupFile.MIME_TYPES.length == 2 && "text/plain".equals(BackupFile.MIME_TYPES[1]),
+        "plain text files are offered as the second MIME type");
+    check(BackupFile.MAX_BYTES == 4 * 1024 * 1024, "picked backup file cap is 4 MB");
+    check(BackupFile.MAX_BYTES > TrackerBackup.MAX_INPUT_CHARS * 3,
+        "4 MB covers the 1,000,000-char paste limit even at 3 bytes per character");
+    byte[] enc = BackupFile.encodeUtf8("{\"packages\":[\"com.a.b\"]}");
+    eq("{\"packages\":[\"com.a.b\"]}", BackupFile.decodeUtf8(enc), "UTF-8 encode/decode round trip");
+    check(enc.length == 24 && enc[0] == '{', "encodeUtf8 writes plain UTF-8 with no BOM");
+    eq("", BackupFile.decodeUtf8(null), "decodeUtf8(null) -> empty");
+    eq(new String(new byte[0], StandardCharsets.UTF_8), BackupFile.decodeUtf8(new byte[0]),
+        "decodeUtf8(empty) -> empty");
+    String decodedBad = BackupFile.decodeUtf8(new byte[] {(byte) 0xED, (byte) 0xA0, (byte) 0x80, 'a'});
+    check(decodedBad.endsWith("a") && decodedBad.indexOf('\uFFFD') >= 0,
+        "malformed UTF-8 bytes decode to U+FFFD instead of throwing");
+    byte[] bodyBytes = "[\"com.a.b\"]".getBytes(StandardCharsets.UTF_8);
+    byte[] bomFile = new byte[bodyBytes.length + 3];
+    bomFile[0] = (byte) 0xEF;
+    bomFile[1] = (byte) 0xBB;
+    bomFile[2] = (byte) 0xBF;
+    System.arraycopy(bodyBytes, 0, bomFile, 3, bodyBytes.length);
+    String bomText = BackupFile.decodeUtf8(bomFile);
+    check(bomText.charAt(0) == '\uFEFF', "a UTF-8 BOM file decodes to U+FEFF (handled by TrackerBackup.parse)");
+    TrackerBackup.Result fromBom = TrackerBackup.parse(bomText);
+    check(fromBom.valid && fromBom.packages.equals(Collections.singletonList("com.a.b")),
+        "a BOM file body restores through TrackerBackup.parse");
+    final byte[] tenBytes = "0123456789".getBytes(StandardCharsets.UTF_8);
+    try {
+      byte[] exact = BackupFile.readBounded(new java.io.ByteArrayInputStream(tenBytes), 10);
+      eq(10, exact.length, "readBounded accepts a file of exactly maxBytes");
+      check(BackupFile.isTooLarge(new java.io.IOException(BackupFile.TOO_LARGE)),
+          "isTooLarge recognises the TOO_LARGE message");
+      boolean threw = false;
+      try {
+        BackupFile.readBounded(new java.io.ByteArrayInputStream(tenBytes), 9);
+      } catch (IOException e) {
+        threw = BackupFile.isTooLarge(e);
+      }
+      check(threw, "readBounded refuses one byte over the limit with the TOO_LARGE message");
+      boolean threwNull = false;
+      try {
+        BackupFile.readBounded(null, 10);
+      } catch (IOException e) {
+        threwNull = true;
+      }
+      check(threwNull, "readBounded(null stream) throws IOException");
+      final byte[] bigChunk = new byte[200 * 1024];
+      for (int i = 0; i < bigChunk.length; i++) bigChunk[i] = ' ';
+      // 21 chunks * 200 KB > 4 MB: a stream over the cap is refused without being buffered whole.
+      java.io.InputStream endless = new java.io.InputStream() {
+        @Override public int read() { return ' '; }
+        @Override public int read(byte[] b, int off, int len) {
+          int n = Math.min(len, bigChunk.length);
+          System.arraycopy(bigChunk, 0, b, off, n);
+          return n;
+        }
+      };
+      boolean threwBig = false;
+      try {
+        BackupFile.readBounded(endless, BackupFile.MAX_BYTES);
+      } catch (IOException e) {
+        threwBig = BackupFile.isTooLarge(e);
+      }
+      check(threwBig, "a stream larger than 4 MB is refused with TOO_LARGE");
+    } catch (IOException e) {
+      throw new AssertionError(e);
+    }
+    // Full file round trip: export -> UTF-8 bytes -> readText -> parse.
+    List<String> fileList = Arrays.asList("com.kakao.talk", "com.google.android.gm", "dev.warage.padcts");
+    String fileJson = TrackerBackup.exportJson(fileList, "2026-12-26T06:30:00+09:00");
+    try {
+      String readBack = BackupFile.readText(
+          new java.io.ByteArrayInputStream(BackupFile.encodeUtf8(fileJson)), BackupFile.MAX_BYTES);
+      TrackerBackup.Result rt = TrackerBackup.parse(readBack);
+      check(rt.valid && rt.packages.equals(fileList) && rt.exportedAt.equals("2026-12-26T06:30:00+09:00"),
+          "export -> file bytes -> readText -> parse round-trips the tracked list and exportedAt");
+    } catch (IOException e) {
+      throw new AssertionError(e);
+    }
+
+    // --- 4. CheckStamp: "방금 점검 · 06:30" clock label ---
+    eq("06:30", CheckStamp.clock(1798234200000L, kst), "CheckStamp.clock KST 06:30");
+    eq("21:30", CheckStamp.clock(1798234200000L, java.util.TimeZone.getTimeZone("UTC")),
+        "CheckStamp.clock UTC 21:30");
+    eq("06:30", CheckStamp.clock(1798234245000L, kst), "seconds are not printed (HH:mm only)");
+    eq("", CheckStamp.clock(0L, kst), "epoch 0 -> no stamp");
+    eq("", CheckStamp.clock(-5L, kst), "negative epoch -> no stamp");
+    eq("21:30", CheckStamp.clock(1798234200000L, null), "null zone falls back to UTC");
+    String stampKo = Lang.format("ko", "notify_checked_at", CheckStamp.clock(1798234200000L, kst));
+    eq("방금 점검 · 06:30", stampKo, "ko fresh-check caption");
+    for (String code : Lang.CODES) {
+      String v = Lang.format(code, "notify_checked_at", "06:30");
+      check(v.contains("06:30") && !v.contains("%"), code + " fresh-check caption formats the clock");
+    }
+
+    // --- 5. 1000-package bulk work stays fast and exact ---
+    List<String> big = new ArrayList<>();
+    for (int i = 0; i < 1000; i++) big.add("com.example.bulk" + i);
+    List<String> bigDup = new ArrayList<>(big);
+    bigDup.addAll(big.subList(0, 100));
+    bigDup.add("bad pkg");
+    long t0 = System.nanoTime();
+    String bigJson = TrackerBackup.exportJson(bigDup);
+    TrackerBackup.Result bigRt = null;
+    try {
+      bigRt = TrackerBackup.parse(BackupFile.readText(
+          new java.io.ByteArrayInputStream(BackupFile.encodeUtf8(bigJson)), BackupFile.MAX_BYTES));
+    } catch (IOException e) {
+      throw new AssertionError(e);
+    }
+    List<String> need = BatteryWhitelist.needWhitelist(bigDup, big, Collections.<String>emptyList());
+    Map<String, String> labels = new HashMap<>();
+    for (String p : big) labels.put(p, "Bulk " + p.substring(p.lastIndexOf('.') + 1));
+    List<String> sorted = TrackerApps.nameOrder(bigDup.subList(0, 1000), labels);
+    String script = BatteryWhitelist.adbScript(need);
+    long bulkMs = (System.nanoTime() - t0) / 1_000_000L;
+    check(bigRt.valid && bigRt.packages.size() == 1000 && bigRt.packages.equals(big),
+        "1000 packages (+100 duplicates, 1 invalid): export -> file -> parse keeps 1000 in order");
+    eq(0, bigRt.ignored, "exportJson already dropped duplicates and the invalid entry before writing the file");
+    StringBuilder rawDup = new StringBuilder("[");
+    for (int i = 0; i < bigDup.size(); i++) {
+      if (i > 0) rawDup.append(',');
+      rawDup.append('"').append(bigDup.get(i)).append('"');
+    }
+    rawDup.append(']');
+    TrackerBackup.Result rawRes = TrackerBackup.parse(rawDup.toString());
+    check(rawRes.valid && rawRes.packages.size() == 1000 && rawRes.packages.equals(big) && rawRes.ignored == 1,
+        "1100-entry JSON array with 100 duplicates + 1 invalid restores 1000 and counts the one invalid (duplicates are not)");
+    check(rawRes.packages.size() == 1000 && TrackerBackup.merge(new ArrayList<String>(), rawRes.packages).size() == 1000,
+        "merged restore keeps 1000 distinct packages");
+    eq(1000, need.size(), "1000 packages -> 1000 whitelist needs without duplicates");
+    eq(1000, script.split("\n", -1).length, "1000 packages -> 1000 ADB lines");
+    eq(1000, sorted.size(), "nameOrder keeps all 1000");
+    check(bulkMs < 5000L, "1000-package backup/file/whitelist/sort stays fast (" + bulkMs + " ms)");
+
+    // --- 6. Lang keys for v0.0.9 exist in all six languages ---
+    for (String key : new String[] {"backup_file_caption", "backup_export_file_btn", "backup_import_file_btn",
+        "backup_file_exported", "backup_file_export_failed", "backup_file_read_failed",
+        "backup_file_unavailable", "backup_invalid_too_deep", "notify_checked_at"}) {
+      check(Lang.hasKey(key), "v0.0.9 Lang key exists: " + key);
+      for (String code : Lang.CODES) {
+        check(!Lang.raw(code, key).equals(key), code + " translates " + key);
+      }
+    }
+    for (String code : Lang.CODES) {
+      check(Lang.raw(code, "backup_export_file_btn").length() <= 24
+              && Lang.raw(code, "backup_import_file_btn").length() <= 24,
+          code + " backup file buttons stay compact in the full-width 360 dp row");
+    }
+    check(Lang.format("ko", "backup_file_export_failed", "disk full").contains("disk full"),
+        "export failure toast includes the reason");
+    check(Lang.format("ko", "backup_file_read_failed", "EACCES").contains("EACCES"),
+        "read failure toast includes the reason");
+    check(!Lang.raw("ko", "backup_file_unavailable").isEmpty(), "file picker unavailable toast exists");
+
+    // --- 7. MainActivity SAF export/import + check-stamp source contracts ---
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    String manifest = readQuiet("AndroidManifest.xml");
+    check(manifest.contains("android:versionName=\"0.0.9\"") && manifest.contains("android:versionCode=\"9\""),
+        "manifest bumped to versionCode 9 / versionName 0.0.9");
+    check(!manifest.contains("WRITE_EXTERNAL_STORAGE") && !manifest.contains("READ_EXTERNAL_STORAGE")
+            && !manifest.contains("MANAGE_EXTERNAL_STORAGE"),
+        "SAF file backup adds no storage permission to the manifest");
+    check(!main.contains("requestPermissions(") && !main.contains("checkSelfPermission(Manifest.permission"),
+        "MainActivity asks for no runtime permission for the file backup");
+    check(!main.contains("getExternalStorage") && !main.contains("Environment.getExternalStorageDirectory"),
+        "file backup never touches external storage paths directly");
+    check(!main.contains("new FileOutputStream") && !main.contains("new FileInputStream"),
+        "file backup goes through the ContentResolver document Uri, not a file path");
+    check(main.contains("private static final int REQ_BACKUP_EXPORT = 4101;")
+            && main.contains("private static final int REQ_BACKUP_IMPORT = 4102;"),
+        "backup picker request codes are distinct");
+    String export = methodBody(main, "private void exportBackupFile()");
+    check(export.contains("Intent.ACTION_CREATE_DOCUMENT")
+            && export.contains("Intent.CATEGORY_OPENABLE")
+            && export.contains("intent.setType(BackupFile.MIME_JSON)")
+            && export.contains("Intent.EXTRA_TITLE, BackupFile.suggestedName(System.currentTimeMillis())")
+            && export.contains("startActivityForResult(intent, REQ_BACKUP_EXPORT)")
+            && export.contains("backup_file_unavailable"),
+        "export opens ACTION_CREATE_DOCUMENT with a suggested .json name (SAF, no permission)");
+    String imp = methodBody(main, "private void importBackupFile()");
+    check(imp.contains("Intent.ACTION_OPEN_DOCUMENT")
+            && imp.contains("Intent.CATEGORY_OPENABLE")
+            && imp.contains("intent.setType(\"*/*\")")
+            && imp.contains("Intent.EXTRA_MIME_TYPES, BackupFile.MIME_TYPES")
+            && imp.contains("startActivityForResult(intent, REQ_BACKUP_IMPORT)"),
+        "import opens ACTION_OPEN_DOCUMENT filtered to JSON/text MIME types");
+    String result = methodBody(main, "protected void onActivityResult(int requestCode, int resultCode, Intent data)");
+    check(result.contains("if (requestCode != REQ_BACKUP_EXPORT && requestCode != REQ_BACKUP_IMPORT) return;")
+            && result.contains("if (resultCode != RESULT_OK || data == null || data.getData() == null) return;"),
+        "onActivityResult ignores other requests and treats a cancel as a quiet no-op");
+    check(result.contains("getContentResolver().openOutputStream(uri, \"wt\")")
+            && result.contains("out.write(BackupFile.encodeUtf8(json))")
+            && result.contains("Lang.t(\"backup_file_exported\")")
+            && result.contains("Lang.f(\"backup_file_export_failed\", detail)"),
+        "export writes the UTF-8 JSON to the picked Uri on the worker and reports success/failure");
+    check(result.contains("getContentResolver().openInputStream(uri)")
+            && result.contains("BackupFile.readText(in, BackupFile.MAX_BYTES)")
+            && result.contains("BackupFile.isTooLarge(t)")
+            && result.contains("Lang.t(\"backup_invalid_too_large\")")
+            && result.contains("postUi(() -> onRestoreBackupClick(text))"),
+        "import reads the picked file bounded to 4 MB, refuses an oversized one and reuses the confirm flow");
+    check(count(result, "catch (RejectedExecutionException ignored)") == 2,
+        "a picker result arriving after onDestroy is dropped instead of crashing the shut-down worker");
+    check(count(result, "postUi(") >= 3, "every file result is posted through postUi (destroyed-activity guard)");
+    check(result.indexOf("worker.submit(") > 0,
+        "file reads/writes run on the worker thread, never on the main thread");
+    String backupSection = methodBody(main, "private void buildBackupSection(LinearLayout card)");
+    check(backupSection.contains("Views.caption(card, Lang.t(\"backup_file_caption\"))")
+            && backupSection.contains("Views.button(fileRow, Lang.t(\"backup_export_file_btn\"), this::exportBackupFile)")
+            && backupSection.contains("Views.button(fileRow, Lang.t(\"backup_import_file_btn\"), this::importBackupFile)")
+            && backupSection.contains("LinearLayout fileRow = Views.actions(card);"),
+        "backup section shows the SAF file row through Views.actions (stacked full-width on 360 dp)");
+    String trackedCard = methodBody(main, "private void buildTrackedListCard(LinearLayout page)");
+    check(trackedCard.contains("lastNotifyCheckMs = System.currentTimeMillis();")
+            && trackedCard.contains("Lang.f(\"notify_checked_at\", CheckStamp.clock(lastNotifyCheckMs))"),
+        "tracked list card stamps the fresh check time and shows it as 방금 점검 · HH:mm");
+    check(trackedCard.indexOf("lastNotifyCheckMs = System.currentTimeMillis();") < trackedCard.indexOf("Lang.f(\"notify_checked_at\""),
+        "the stamp is taken when the live states are read, before it is displayed");
+    check(trackedCard.indexOf("Lang.f(\"notify_checked_at\", CheckStamp.clock(lastNotifyCheckMs))")
+            < trackedCard.indexOf("LinearLayout filterRow = pairRow(card);"),
+        "the check stamp caption sits under the summary pill, above the filter buttons");
+
+    // --- 8. TrackerBackup / BackupFile stay pure Java (desktop-testable) ---
+    String backupSrc = readQuiet("src/dev/warage/padguard/TrackerBackup.java");
+    String fileSrc = readQuiet("src/dev/warage/padguard/BackupFile.java");
+    String stampSrc = readQuiet("src/dev/warage/padguard/CheckStamp.java");
+    check(!backupSrc.contains("import android.") && !fileSrc.contains("import android.") && !stampSrc.contains("import android."),
+        "TrackerBackup, BackupFile and CheckStamp are pure Java");
+    check(backupSrc.contains("MAX_JSON_DEPTH = 64") && backupSrc.contains("topLevelValueStart(")
+            && backupSrc.contains("skipValue(") && backupSrc.contains("REASON_TOO_DEEP"),
+        "TrackerBackup v0.0.9 source has the top-level scanner and the 64-level limit");
   }
 
   private static void sourceContracts() throws IOException {

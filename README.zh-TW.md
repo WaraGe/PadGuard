@@ -2,15 +2,16 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | 繁體中文 | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [變更記錄](CHANGELOG.md) · [v0.0.8 版本說明](docs/releases/v0.0.8.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [變更記錄](CHANGELOG.md) · [v0.0.9 版本說明](docs/releases/v0.0.9.md)
 
-> **`v0.0.8` 最終穩定化 · 深度稽核** — ① 追蹤 App 列表**排序切換（需要檢查優先 ↔ 按名稱）**（`TrackerApps.nameOrder`/`sortedForDisplay`、`notify_sort_attention`·`notify_sort_name`·`notify_sort_attention_desc`·`notify_sort_name_desc`，僅影響顯示），以及稽核修正：`readHtmlTag` **優先 canonical**（`<link rel="canonical">`/`og:url` 的發行連結優先於前面的其他發行連結）、**拒絕 `prerelease:true`/`draft:true`** 並回退到網頁、嚴格的 **sha256sum** `parseSha256File`、`AppUpdater.pendingState`（`update_pending_apk` 安全名稱驗證與過期待安裝 APK 清理）、`PhantomGuard.setRootState` 雙向 epoch 與 `setProbeStateIfEpoch`（root 旗標+快取原子套用）、面板以新執行個體重新開啟時 `refreshTile(app)`。
+> **`v0.0.9` SAF 備份檔案 · 收尾稽核** — ① **把備份 JSON 匯出為檔案（.json）/ 從檔案載入**（Storage Access Framework — `BackupFile`、`ACTION_CREATE_DOCUMENT` / `ACTION_OPEN_DOCUMENT`，按鈕 `backup_export_file_btn`·`backup_import_file_btn`，上限 4 MB，**不新增權限**），② NOTIFICATION GUARD 卡片上的**剛剛檢查 · 06:30** 時間（`CheckStamp`、`notify_checked_at`），以及稽核修正：`AppUpdater.MAX_JSON_DEPTH` 64 層 JSON 巢狀限制（兩萬層巢狀曾以 `StackOverflowError` 結束 → 現為 `IOException`）、`TrackerBackup` 頂層欄位掃描器（`topLevelValueStart` — 忽略巢狀鍵）與 `TrackerBackup.MAX_JSON_DEPTH` 64 層限制（`too_deep`、`backup_invalid_too_deep`）。
 
-## v0.0.8 變更
+## v0.0.9 變更
 
-- **追蹤 App 列表排序切換（`TrackerApps.nameOrder`/`sortedForDisplay`、`MainActivity`）**：在全部 / 需要檢查篩選下方新增一行排序切換 **[需要檢查優先] / [按名稱]**（`notify_sort_attention`·`notify_sort_name`，說明 `notify_sort_attention_desc`·`notify_sort_name_desc`）。預設仍是需要檢查優先；按名稱按顯示名稱（缺少時用套件名）做不區分大小寫的比較，再以顯示名稱原文、套件名作為次序（確定性排序，保留重複項）。排序只影響顯示，儲存順序不變（已更新 `notify_sort_caption`），並與全部 / 需要檢查篩選、快速搜尋同時（AND）生效，搜尋結果也保持所選順序。`notifySortByName` 在重建、旋轉和日夜切換後都保留。
-- **修正 — 最終深度稽核**：`AppUpdater.readHtmlTag` 會先回傳前面其他發行連結 → 改為優先 canonical（`<link rel="canonical">`、`og:url`、`twitter:url`），沒有時才回退到第一個連結（保持分塊邊界安全）；拒絕 API 的 `prerelease:true`/`draft:true` 回應並回退到網頁 `/releases/latest`；`parseSha256File` 會從內文任意位置抓取 64 位十六進位 → 改為嚴格的 `sha256sum` 格式（只認第一行的第一個 token）；不驗證 `update_pending_apk` 名稱就當作路徑、並讓已安裝或消失的 APK 再次開啟安裝畫面 → `AppUpdater.pendingState`（NONE/USE/CLEAR）搭配 `safeApkName` 驗證並刪除過期快取；`PhantomGuard.setRootState(true)` 不遞增 epoch 導致過期探測可能抹掉剛切換的快取 → 雙向 `CACHE_LOCK`·epoch 遞增，成功的探測透過 `setProbeStateIfEpoch` 原子套用 root 旗標與 DeviceConfig 快取；磚探測結束時面板已在新執行個體中開啟卻未重新整理 → `else PhantomGuard.refreshTile(app)`。
-- **驗證**: `sh tests/run-tests.sh` ALL TESTS PASSED — 15,169 項檢查（363 個鍵）。版本說明: [docs/releases/v0.0.8.md](docs/releases/v0.0.8.md)
+- **備份 JSON 檔案匯出 / 載入（`BackupFile`、`MainActivity`）**：在 NOTIFICATION GUARD 卡片的備份 · 還原區塊下方新增一行 **[匯出到檔案] / [從檔案載入]**（`backup_file_caption`·`backup_export_file_btn`·`backup_import_file_btn`）。匯出以 `ACTION_CREATE_DOCUMENT`（SAF）建議檔名 `PadGuard-backup-YYYYMMDD-HHmm.json`，在工作執行緒把 UTF-8 JSON 寫入所選文件 Uri（`openOutputStream(uri, "wt")`）。載入以 `ACTION_OPEN_DOCUMENT` 選取檔案，最多讀取 4 MB（`BackupFile.MAX_BYTES`；超出 → `backup_invalid_too_large`），接著與貼上還原走同樣的 `TrackerBackup.parse` → 確認對話框（合併 / 覆寫）。系統文件選擇器只授權所選的那一個檔案，因此**不新增任何權限**（清單仍為恰好 3 個），也不使用檔案路徑，只用 ContentResolver 文件 Uri。
+- **剛剛檢查時間（`CheckStamp`、`notify_checked_at`）**：讀取追蹤 App 的電池/通知狀態後，在摘要 pill 下方顯示 **「剛剛檢查 · 06:30」**（`lastNotifyCheckMs`），每次重新渲染或重新檢查都會更新。
+- **修正 — 收尾稽核**：`AppUpdater` JSON 解析器新增 `MAX_JSON_DEPTH`（64）——兩萬層巢狀的回應曾拋出 `StackOverflowError`，現在拋出 `IOException("JSON nesting too deep")` 並回退到網頁 `/releases/latest`；`TrackerBackup` 不再讀取巢狀物件裡的 `"app"`/`"packages"` 鍵（只讀頂層的 `topLevelValueStart` 掃描器，缺 `:` 的成員 → `bad_json`），巢狀超過 64 層（含 100k 層）立即以 `too_deep`（`backup_invalid_too_deep`）拒絕。
+- **驗證**: `sh tests/run-tests.sh` ALL TESTS PASSED — 15,777 項檢查（372 個鍵）。版本說明: [docs/releases/v0.0.9.md](docs/releases/v0.0.9.md)
 
 ## 功能
 
@@ -72,7 +73,7 @@
 
 ## 安裝與使用
 
-1. 從 [最新發行](https://github.com/WaraGe/PadGuard/releases/latest) 下載 `PadGuard-0.0.8.apk` 並安裝（可用 `.sha256` 驗證）。
+1. 從 [最新發行](https://github.com/WaraGe/PadGuard/releases/latest) 下載 `PadGuard-0.0.9.apk` 並安裝（可用 `.sha256` 驗證）。
 2. 開啟 App → **[守護 · 磚]**，選擇一種方式：
    - **ADB 授權（不需 root，一次）**
      ```bash
@@ -115,7 +116,7 @@
 - v0.0.5 同樣尚未在真機驗證：ColorOS 17 在 `adb shell dumpsys deviceidle whitelist +<pkg>` 後重開機或更新是否重置、存在真實 DeviceConfig 覆寫時僅 ADB/su 切換的判定驗證、`CACHE_EPOCH` 的磚探測與點擊競態，以及 360dp 下新白名單區塊與詳細備份原因版面。
 - v0.0.6 同樣尚未在真機驗證：還原 (-) 指令在 ColorOS 17 上是否真的從 Doze 白名單移除項目、大型 200 HTML 回退 / `readHtmlTag` 在真實代理下是否運作、新的 3:1 非文字顏色在真機螢幕上是否清晰可辨、以及 360dp 下還原開關與說明文字的換行。
 - v0.0.7 同樣尚未在真機驗證：韓文/日文輸入法組字時的搜尋篩選與鍵盤維持、200 個 App 的捲動與輸入體驗、360dp 下徽章換行、`presentDialog` 替換與 `onDestroy` 清理、磚解除繫結後延遲的回呼與負向 root 探測的 `setRootStateIfEpoch` 競態、Unicode 分隔符（`U+3000`、`、` 等）的剪貼簿還原。
-- v0.0.8 同樣尚未在真機驗證：360dp 下兩個排序按鈕的換行、韓文/日文名稱的按名稱順序（確定性碼點排序）、canonical 優先的 `readHtmlTag` 在真實重新導向與 200 HTML 環境中的表現、`prerelease`/`draft` 回應、`setProbeStateIfEpoch`/`setRootState` epoch 競態、重新開啟面板後磚的 `refreshTile` 重繪、`pendingState` 對過期待安裝 APK 的清理。
+- v0.0.9 同樣尚未在真機驗證：ColorOS 17 上的 SAF 檔案選擇介面與建議檔名、所選文件 Uri 的寫入/讀取、檔案選擇中旋轉與返回、360dp 下兩個新檔案按鈕和「剛剛檢查」說明的換行、讀取 4 MB 檔案的體感。
 
 ## 建置與測試
 
@@ -128,13 +129,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- 套件 `dev.warage.padguard` · `versionName 0.0.8` · `versionCode 8` · minSdk 28 · targetSdk 35 · 純 Java。
-- 測試：`PhantomProcessTest`（解析、判定、指令產生、逾時/拒絕處理、磚對應、同步模式、開機時間戳/`boot_count`、依 SDK 的檢查指令、`partialLiftOnly`、磚閘門、Athena 唯讀解析、`cacheFresh`、磚重新探測、dumpsys 略過非數字、切換判定、`CACHE_EPOCH`）· `TrackerTest`（追蹤 App CRUD、序列化、ColorOS 意圖候選回退、`attentionFirst` 排序與刪除索引對應、需要檢查規則、`TrackerBackup` JSON 備份/還原（schema/exportedAt、BOM、原因）、`BatteryWhitelist` ADB 批次指令）· `LangTest`（6 種語言 363 鍵完整性、佔位符一致、來源鍵存在）· `UiModelTest`（分頁、分區、`DIALOG_PERCENT=0`、中性背景、明暗對比、`dock_glass_pct 0/35/100` 與 `card_glass_pct 0/20/100` 對比、5 種圖示一致、48dp 觸控區域、5 個不透明對話框、7 個 README 連結一致、360/800dp 版面預算、`DeferredRecreate` 狀態機）· `AppUpdaterTest`（403→302 回退、SHA-256、清單 3 個權限、損壞 APK `InstallCheck.CORRUPT`、`upToDateVersion`、pending 往返順序、HTML 200 回退 `tagFromHtml`、標籤驗證）· `SliderTouchTest`（觸控狀態機、6dp 軌道）· `RootRunnerTest`（真實 `sh` 逾時、孫行程管線、stdin 關閉、20 MB stderr 洪流）— 合計 **15,169 項檢查**。
+- 套件 `dev.warage.padguard` · `versionName 0.0.9` · `versionCode 9` · minSdk 28 · targetSdk 35 · 純 Java。
+- 測試：`PhantomProcessTest`（解析、判定、指令產生、逾時/拒絕處理、磚對應、同步模式、開機時間戳/`boot_count`、依 SDK 的檢查指令、`partialLiftOnly`、磚閘門、Athena 唯讀解析、`cacheFresh`、磚重新探測、dumpsys 略過非數字、切換判定、`CACHE_EPOCH`）· `TrackerTest`（追蹤 App CRUD、序列化、ColorOS 意圖候選回退、`attentionFirst` 排序與刪除索引對應、需要檢查規則、`TrackerBackup` JSON 備份/還原（schema/exportedAt、BOM、原因）、`BatteryWhitelist` ADB 批次指令）· `LangTest`（6 種語言 372 鍵完整性、佔位符一致、來源鍵存在）· `UiModelTest`（分頁、分區、`DIALOG_PERCENT=0`、中性背景、明暗對比、`dock_glass_pct 0/35/100` 與 `card_glass_pct 0/20/100` 對比、5 種圖示一致、48dp 觸控區域、5 個不透明對話框、7 個 README 連結一致、360/800dp 版面預算、`DeferredRecreate` 狀態機）· `AppUpdaterTest`（403→302 回退、SHA-256、清單 3 個權限、損壞 APK `InstallCheck.CORRUPT`、`upToDateVersion`、pending 往返順序、HTML 200 回退 `tagFromHtml`、標籤驗證）· `SliderTouchTest`（觸控狀態機、6dp 軌道）· `RootRunnerTest`（真實 `sh` 逾時、孫行程管線、stdin 關閉、20 MB stderr 洪流）— 合計 **15,777 項檢查**。
 - 簽章：APK Signature Scheme **v3-only** 專用金鑰（`/workspace/padguard-keystore`，非公開）。
 
 ## 檔案
 
-- `docs/releases/v0.0.8.md` — 版本說明（大小、雜湊、憑證指紋、驗證）
+- `docs/releases/v0.0.9.md` — 版本說明（大小、雜湊、憑證指紋、驗證）
 - `CHANGELOG.md` — 版本變更歷史
 - `docs/icon.png` — 預設圖示預覽
 

@@ -33,6 +33,7 @@ public final class PhantomProcessTest {
     v006Audit();
     v007Audit();
     v008Audit();
+    v009Audit();
     diagnosticReport();
     System.out.println("PASS: PhantomProcess JVM tests (" + checks + " checks)");
   }
@@ -1219,6 +1220,282 @@ public final class PhantomProcessTest {
             && dr.contains("r.source = st.source;") && dr.contains("r.athena = athenaStatus;")
             && dr.contains("r.bootCount = PhantomGuard.bootCount(this);"),
         "report fields come from the probed state, the Athena probe and the boot counter");
+  }
+
+  /**
+   * v0.0.9 audit: the Athena write prohibition (read-only probe + manual copy commands only),
+   * Android 12–16 device_config command selection, the verdict/sync-risk table, tile lifecycle
+   * contracts and MainActivity's toggleDirect→su fallback / deferred recreate / onDestroy order.
+   */
+  private static void v009Audit() throws Exception {
+    // --- 1. Athena (com.oplus.athena) is never written by PadGuard (read-only probe only) ---
+    eq("pm list packages -d com.oplus.athena", PhantomProcess.athenaDisabledCommand(),
+        "Athena probe command #1 is a read-only list (disabled packages)");
+    eq("pm list packages -e com.oplus.athena", PhantomProcess.athenaEnabledCommand(),
+        "Athena probe command #2 is a read-only list (enabled packages)");
+    for (String cmd : new String[] {PhantomProcess.athenaDisabledCommand(), PhantomProcess.athenaEnabledCommand()}) {
+      for (String banned : new String[] {"disable-user", "pm disable", "pm enable", "pm uninstall", "pm clear",
+          "pm suspend", "force-stop", "device_config put", "settings put"}) {
+        check(!cmd.contains(banned), "Athena probe command has no write token '" + banned + "': " + cmd);
+      }
+    }
+    String guard = read("src/dev/warage/padguard/PhantomGuard.java");
+    String main = read("src/dev/warage/padguard/MainActivity.java");
+    String tile = read("src/dev/warage/padguard/PhantomTileService.java");
+    String process = read("src/dev/warage/padguard/PhantomProcess.java");
+    String probe = methodBody(guard, "static int probeAthena(Context c)");
+    check(probe.contains("PhantomProcess.athenaDisabledCommand()")
+            && probe.contains("PhantomProcess.athenaEnabledCommand()")
+            && !probe.contains("pm disable") && !probe.contains("pm enable")
+            && !probe.contains("disable-user") && !probe.contains("pm uninstall"),
+        "probeAthena only runs the two read-only list commands");
+    check(!guard.contains("pm disable") && !guard.contains("pm enable") && !guard.contains("disable-user")
+            && !guard.contains("pm uninstall") && !guard.contains("pm clear"),
+        "PhantomGuard contains no Athena write command anywhere");
+    check(!tile.contains("athena") && !tile.contains("ATHENA"),
+        "the Quick Settings tile never touches Athena");
+    check(!process.contains("disable-user") && !process.contains("\"pm disable") && !process.contains("\"pm enable"),
+        "PhantomProcess builds no Athena write command");
+    int athenaDisableUses = count(main, "ATHENA_DISABLE_CMD");
+    check(athenaDisableUses == 3 && main.contains("static final String ATHENA_DISABLE_CMD = \"adb shell pm disable-user --user 0 com.oplus.athena\";")
+            && main.contains("static final String ATHENA_ENABLE_CMD = \"adb shell pm enable com.oplus.athena\";"),
+        "the Athena disable/enable commands exist only as the manual clipboard strings (declaration + 2 copy/output uses)");
+    check(!main.contains("PhantomGuard.toggleAthena") && !main.contains("setAthena") && !main.contains("disableAthena"),
+        "MainActivity has no code path that applies an Athena change");
+    check(!main.contains("Runtime.getRuntime") && !main.contains(".exec(") && main.contains("copyText(") ,
+        "MainActivity never executes a shell command itself (Athena commands are copy-only)");
+    check(main.contains("PhantomGuard.probeAthena(MainActivity.this)")
+            && main.contains("PhantomProcess.athenaLabelKey(athenaStatus)")
+            && main.contains("Lang.f(\"tip_athena_output\", ATHENA_DISABLE_CMD, ATHENA_ENABLE_CMD)"),
+        "MainActivity shows the probed read-only Athena pill and copies the manual commands");
+
+    // --- 2. Android 12/13/14+/16 command selection ---
+    for (int sdk : new int[] {28, 29, 30, 31, 32}) {
+      eq("device_config is_sync_disabled_for_tests", PhantomProcess.syncReadCommandForSdk(sdk),
+          "SDK " + sdk + " uses the Android 12 boolean sync read");
+      eq("adb shell device_config is_sync_disabled_for_tests", PhantomProcess.adbSyncReadCommand(sdk),
+          "SDK " + sdk + " adb sync read");
+    }
+    for (int sdk : new int[] {33, 34, 35, 36, 37}) {
+      eq("device_config get_sync_disabled_for_tests", PhantomProcess.syncReadCommandForSdk(sdk),
+          "SDK " + sdk + " uses the mode sync read");
+    }
+    String verify32 = PhantomProcess.adbVerifyScript(32);
+    String verify33 = PhantomProcess.adbVerifyScript(33);
+    check(verify32.contains("device_config is_sync_disabled_for_tests")
+            && !verify32.contains("get_sync_disabled_for_tests"),
+        "adbVerifyScript on Android 12 asks the boolean sync read only");
+    check(verify33.contains("device_config get_sync_disabled_for_tests")
+            && !verify33.contains("is_sync_disabled_for_tests\n"),
+        "adbVerifyScript on Android 13+ asks the mode sync read");
+    for (String script : new String[] {verify32, verify33}) {
+      check(script.contains("adb shell settings get global " + PhantomProcess.KEY_MONITOR)
+              && script.contains("adb shell device_config get activity_manager max_phantom_processes")
+              && script.contains("dumpsys activity settings | grep max_phantom_processes")
+              && script.split("\n", -1).length == 4,
+          "verify script has the four read-only lines (settings, device_config, sync, dumpsys)");
+    }
+    check(PhantomProcess.adbDeviceConfigCommand(true).equals("adb shell device_config put activity_manager max_phantom_processes 2147483647")
+            && PhantomProcess.adbDeviceConfigCommand(false).equals("adb shell device_config delete activity_manager max_phantom_processes"),
+        "device_config lift = put Integer.MAX_VALUE, restrict = delete");
+    check(PhantomProcess.adbToggleCommand(true).equals("adb shell settings put global settings_enable_monitor_phantom_procs 0")
+            && PhantomProcess.adbToggleCommand(false).equals("adb shell settings put global settings_enable_monitor_phantom_procs 1"),
+        "global setting lift = 0, restrict = 1");
+    check(PhantomProcess.adbGrantCommand().equals("adb shell pm grant dev.warage.padguard android.permission.WRITE_SECURE_SETTINGS"),
+        "ADB grant command stays the one-time WRITE_SECURE_SETTINGS grant");
+    // The sync write is only ever reached from the confirmed sync action, never a toggle.
+    String suCmdsLift = String.join(";", PhantomProcess.suCommands(true));
+    String suCmdsRestrict = String.join(";", PhantomProcess.suCommands(false));
+    check(!suCmdsLift.contains("sync_disabled") && !suCmdsRestrict.contains("sync_disabled"),
+        "suCommands (the toggle) never writes device_config sync_disabled_for_tests");
+    check(PhantomProcess.suCommands(true).length == 2 && PhantomProcess.suCommands(false).length == 2,
+        "toggle su commands are settings put + device_config put/delete only");
+
+    // --- 3. verdict / sync-risk / partial-lift table ---
+    PhantomProcess.State s0 = PhantomProcess.evaluate(0, -1);
+    check(s0.verdict == PhantomProcess.VERDICT_LIFTED && s0.source == PhantomProcess.SOURCE_SETTINGS
+            && !PhantomProcess.partialLiftOnly(s0) && !PhantomProcess.syncAtRisk(s0),
+        "setting 0 + max unset -> lifted by Settings only, no DeviceConfig risk");
+    PhantomProcess.State s1 = PhantomProcess.evaluate(0, PhantomProcess.UNLIMITED_MAX, PhantomProcess.SYNC_NONE);
+    check(s1.verdict == PhantomProcess.VERDICT_LIFTED && s1.source == PhantomProcess.SOURCE_BOTH
+            && !PhantomProcess.partialLiftOnly(s1) && PhantomProcess.syncAtRisk(s1),
+        "setting 0 + unlimited DeviceConfig -> lifted by both, DeviceConfig sync at risk");
+    PhantomProcess.State s2 = PhantomProcess.evaluate(1, PhantomProcess.UNLIMITED_MAX, PhantomProcess.SYNC_PERSISTENT);
+    check(s2.verdict == PhantomProcess.VERDICT_LIFTED && s2.source == PhantomProcess.SOURCE_DEVICE_CONFIG
+            && PhantomProcess.partialLiftOnly(s2) && !PhantomProcess.syncAtRisk(s2)
+            && PhantomProcess.syncBlocksReset(s2.sync),
+        "setting 1 + unlimited DeviceConfig + persistent sync -> partial lift, persistent sync blocks reset");
+    PhantomProcess.State s3 = PhantomProcess.evaluate(1, PhantomProcess.UNLIMITED_MAX, PhantomProcess.SYNC_UNTIL_REBOOT);
+    check(s3.verdict == PhantomProcess.VERDICT_LIFTED && PhantomProcess.partialLiftOnly(s3) && PhantomProcess.syncAtRisk(s3),
+        "until_reboot sync does not block a reset after reboot (at risk)");
+    PhantomProcess.State s4 = PhantomProcess.evaluate(1, PhantomProcess.DEFAULT_MAX);
+    check(s4.verdict == PhantomProcess.VERDICT_RESTRICTED && s4.source == PhantomProcess.SOURCE_SETTINGS,
+        "setting 1 + default 32 -> restricted by Settings");
+    PhantomProcess.State s5 = PhantomProcess.evaluate(PhantomProcess.MONITOR_UNSET, 64, PhantomProcess.SYNC_NONE);
+    check(s5.verdict == PhantomProcess.VERDICT_LIFTED && s5.source == PhantomProcess.SOURCE_DEVICE_CONFIG
+            && !PhantomProcess.partialLiftOnly(s5) && PhantomProcess.syncAtRisk(s5),
+        "setting null + max 64 (China ROM) -> lifted by DeviceConfig, at risk while sync is on");
+    PhantomProcess.State s6 = PhantomProcess.evaluate(PhantomProcess.MONITOR_UNSET, PhantomProcess.DEFAULT_MAX);
+    check(s6.verdict == PhantomProcess.VERDICT_RESTRICTED && s6.source == PhantomProcess.SOURCE_DEVICE_CONFIG,
+        "setting null + max 32 -> restricted by DeviceConfig");
+    PhantomProcess.State s7 = PhantomProcess.evaluate(PhantomProcess.MONITOR_UNSET, -1);
+    check(s7.verdict == PhantomProcess.VERDICT_UNKNOWN && s7.source == PhantomProcess.SOURCE_NONE && !s7.lifted()
+            && !s7.deviceConfigKnown(),
+        "both unreadable -> honest unknown, never a guess");
+    PhantomProcess.State s8 = PhantomProcess.evaluate(0, PhantomProcess.DEFAULT_MAX);
+    check(s8.verdict == PhantomProcess.VERDICT_LIFTED && s8.source == PhantomProcess.SOURCE_SETTINGS,
+        "setting 0 wins even when DeviceConfig still reports 32");
+    check(PhantomProcess.evaluate(1, PhantomProcess.UNLIMITED_THRESHOLD).verdict == PhantomProcess.VERDICT_LIFTED
+            && PhantomProcess.evaluate(1, PhantomProcess.UNLIMITED_THRESHOLD - 1).verdict == PhantomProcess.VERDICT_RESTRICTED,
+        "the unlimited threshold boundary is exact (100000 lifted, 99999 restricted)");
+    check(PhantomProcess.syncActive(PhantomProcess.SYNC_UNTIL_REBOOT) && PhantomProcess.syncActive(PhantomProcess.SYNC_LEGACY_ON)
+            && PhantomProcess.syncActive(PhantomProcess.SYNC_PERSISTENT) && !PhantomProcess.syncActive(PhantomProcess.SYNC_NONE)
+            && !PhantomProcess.syncActive(PhantomProcess.SYNC_UNKNOWN),
+        "syncActive only for the three disabled modes");
+    check(PhantomProcess.syncReached(PhantomProcess.SYNC_PERSISTENT, true)
+            && PhantomProcess.syncReached(PhantomProcess.SYNC_LEGACY_ON, true)
+            && !PhantomProcess.syncReached(PhantomProcess.SYNC_NONE, true)
+            && PhantomProcess.syncReached(PhantomProcess.SYNC_NONE, false)
+            && !PhantomProcess.syncReached(PhantomProcess.SYNC_UNTIL_REBOOT, false),
+        "syncReached verifies the requested direction");
+    check(PhantomProcess.parseSyncDisabled("persistent") == PhantomProcess.SYNC_PERSISTENT
+            && PhantomProcess.parseSyncDisabled("until_reboot") == PhantomProcess.SYNC_UNTIL_REBOOT
+            && PhantomProcess.parseSyncDisabled("none") == PhantomProcess.SYNC_NONE
+            && PhantomProcess.parseSyncDisabled("true") == PhantomProcess.SYNC_LEGACY_ON
+            && PhantomProcess.parseSyncDisabled("false") == PhantomProcess.SYNC_NONE
+            && PhantomProcess.parseSyncDisabled("bogus") == PhantomProcess.SYNC_UNKNOWN
+            && PhantomProcess.parseSyncDisabled(null) == PhantomProcess.SYNC_UNKNOWN,
+        "parseSyncDisabled covers Android 13+ modes and the Android 12 boolean");
+    eq("64", String.valueOf(PhantomProcess.parseDumpsysMax("foo=1\n  max_phantom_processes = 64\nmax_phantom_processes=128")),
+        "dumpsys first numeric max_phantom_processes value wins");
+    eq("64", String.valueOf(PhantomProcess.parseDumpsysMax("\"max_phantom_processes\": 64")),
+        "quoted key with colon");
+    eq("-1", String.valueOf(PhantomProcess.parseDumpsysMax("other_max_phantom_processes=64\nfoo_max_phantom_processes:64")),
+        "a longer identifier ending in the key is never matched");
+    eq("64", String.valueOf(PhantomProcess.parseDumpsysMax("ActivityManagerService.max_phantom_processes: 64")),
+        "a dotted path ending in the key (whole final token) is accepted");
+    eq("32", String.valueOf(PhantomProcess.parseDumpsysMax("max_phantom_processes=null\nmax_phantom_processes=32")),
+        "null value then real value");
+    eq(String.valueOf(PhantomProcess.UNLIMITED_MAX),
+        String.valueOf(PhantomProcess.parseDumpsysMax("max_phantom_processes=9999999999")),
+        "an oversized dumpsys value is clamped to Integer.MAX_VALUE");
+
+    // --- 4. CACHE_LOCK / epoch invariants re-checked (single lock, no su inside) ---
+    String setRoot = methodBody(guard, "static void setRootState(Context c, boolean ok)");
+    String setMax = methodBody(guard, "private static void setCachedMax(Context c, long max)");
+    String casMax = methodBody(guard, "static boolean setProbeStateIfEpoch(Context c, long max, long expectedEpoch)");
+    String casRoot = methodBody(guard, "static boolean setRootStateIfEpoch(Context c, boolean ok, long expectedEpoch)");
+    for (String body : new String[] {setRoot, setMax, casMax, casRoot}) {
+      check(count(body, "synchronized (CACHE_LOCK)") == 1 && count(body, "synchronized (") == 1,
+          "cache helper locks CACHE_LOCK exactly once (no nested second monitor)");
+      check(!body.contains("RootRunner") && !body.contains(".su(") && !body.contains("root.su"),
+          "cache helper runs no su command while holding CACHE_LOCK");
+    }
+    check(casMax.indexOf("if (CACHE_EPOCH.get() != expectedEpoch) return false;") > 0
+            && casMax.indexOf("setRootState(c, true);") > casMax.indexOf("if (CACHE_EPOCH.get() != expectedEpoch) return false;")
+            && casMax.indexOf("setCachedMax(c, max);") > casMax.indexOf("setRootState(c, true);"),
+        "setProbeStateIfEpoch checks the epoch then writes root + cache atomically");
+    check(casRoot.indexOf("if (CACHE_EPOCH.get() != expectedEpoch) return false;") > 0
+            && casRoot.indexOf("setRootState(c, ok);") > casRoot.indexOf("if (CACHE_EPOCH.get() != expectedEpoch) return false;"),
+        "setRootStateIfEpoch checks the epoch then writes the root flag");
+    String rs = methodBody(guard, "static PhantomProcess.State readState(Context c, boolean probeDeviceConfig)");
+    check(rs.indexOf("final long epochAtStart = CACHE_EPOCH.get();") > 0
+            && rs.indexOf("final long epochAtStart = CACHE_EPOCH.get();") < rs.indexOf("root.su(")
+            && rs.indexOf("setProbeStateIfEpoch(c, max, epochAtStart);") > 0
+            && rs.contains("setRootStateIfEpoch(c, false, epochAtStart);"),
+        "readState captures the epoch before su and applies both branches through the epoch guard");
+    String toggle = methodBody(guard, "static ToggleResult toggle(Context c, boolean lift)");
+    check(toggle.indexOf("ToggleResult direct = toggleDirect(c, lift);") < toggle.indexOf("final long prevMax = cachedMax(c);")
+            && toggle.indexOf("if (direct.ok) {") < toggle.indexOf("final long prevMax = cachedMax(c);")
+            && toggle.indexOf("setRootState(c, true);") < toggle.indexOf("setCachedMax(c, deviceConfigOk ? PhantomProcess.deviceConfigMaxFor(lift) : prevMax);"),
+        "toggle falls back from a failed direct write to the su path and writes the fresh cache after the root flag");
+    String direct = methodBody(guard, "static ToggleResult toggleDirect(Context c, boolean lift)");
+    check(direct.contains("Settings.Global.putInt(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want)")
+            && direct.contains("PhantomProcess.evaluate(after, cachedMax(c))")
+            && direct.contains("if (PhantomProcess.reached(quick, lift))")
+            && !direct.contains(".su(") && !direct.contains("RootRunner"),
+        "toggleDirect only does the binder write, verifies the verdict and never blocks on su");
+
+    // --- 5. PhantomTileService lifecycle contracts ---
+    String added = methodBody(tile, "public void onTileAdded()");
+    check(added.contains("updateTile();") && added.contains("PhantomGuard.refreshTile(this);"),
+        "onTileAdded draws the tile immediately and asks for a listening refresh");
+    String start = methodBody(tile, "public void onStartListening()");
+    check(start.indexOf("listening = true;") > 0
+            && start.indexOf("updateTile();") > start.indexOf("listening = true;")
+            && start.indexOf("refreshFromSuIfStale();") > start.indexOf("updateTile();"),
+        "onStartListening marks listening, draws the quick state, then refreshes stale su data");
+    String stop = methodBody(tile, "public void onStopListening()");
+    check(stop.contains("listening = false;"), "onStopListening clears the listening flag");
+    String stale = methodBody(tile, "private void refreshFromSuIfStale()");
+    check(stale.indexOf("if (!PhantomGuard.rootCached(this)) return;") > 0
+            && stale.indexOf("if (PhantomGuard.maxCacheFresh(this, PROBE_MIN_INTERVAL_MS)) return;") > 0
+            && stale.indexOf("if (!PROBE.begin(PROBE_SENTINEL)) return;") > 0
+            && stale.indexOf("PhantomGuard.readState(app, true)") > 0
+            && stale.indexOf("PROBE.take();") > stale.indexOf("PhantomGuard.readState(app, true)")
+            && stale.indexOf("if (listening) updateTile();") > 0
+            && stale.indexOf("else PhantomGuard.refreshTile(app);") > stale.indexOf("if (listening) updateTile();"),
+        "the stale-cache su probe is single-flight, rate-limited, read-only and redraws either instance");
+    String onClick = methodBody(tile, "public void onClick()");
+    check(onClick.indexOf("PhantomGuard.readQuickState(this)") > 0
+            && onClick.indexOf("PhantomProcess.targetLiftedForNextTap(st.verdict)") > 0
+            && onClick.indexOf("PhantomGuard.toggleDirect(this, lift)") > 0
+            && onClick.indexOf("if (!r.ok) openApp();") > onClick.indexOf("PhantomGuard.toggleDirect(this, lift)")
+            && onClick.indexOf("if (!TOGGLE.begin(SENTINEL))") > 0
+            && onClick.contains("PhantomGuard.toggle(app, lift)"),
+        "tile tap: quick verdict -> direct write when permitted -> su worker behind the single-flight gate");
+    String updateTile = methodBody(tile, "private void updateTile()");
+    check(updateTile.indexOf("getQsTile()") > updateTile.indexOf("try {")
+            && updateTile.contains("if (tile == null) return;")
+            && updateTile.contains("if (Build.VERSION.SDK_INT >= 29)")
+            && updateTile.contains("tile.setSubtitle(Lang.t(PhantomProcess.tileSubtitleKey(st.verdict, capable)))")
+            && updateTile.contains("PhantomProcess.tileState(st.verdict, capable)")
+            && updateTile.contains("tile.updateTile();"),
+        "updateTile guards a null/unbound tile, sets the subtitle on API 29+ and maps the verdict");
+    String openApp = methodBody(tile, "private void openApp()");
+    check(openApp.contains("i.putExtra(MainActivity.EXTRA_TAB, Tabs.GUARD)")
+            && openApp.contains("i.putExtra(MainActivity.EXTRA_SHOW_PERMISSION_DIALOG, true)")
+            && openApp.contains("Build.VERSION.SDK_INT >= 34")
+            && openApp.contains("PendingIntent.FLAG_IMMUTABLE"),
+        "tile opens the Guard tab with the permission-dialog extra (immutable PendingIntent on API 34+)");
+
+    // --- 6. MainActivity contracts re-checked ---
+    String finishToggle = methodBody(main, "private void finishToggle(");
+    check(finishToggle.indexOf("PhantomGuard.refreshTile(this);") > 0
+            && finishToggle.indexOf("if (applyDeferredThemeRecreate()) return;") > finishToggle.indexOf("PhantomGuard.refreshTile(this);")
+            && finishToggle.indexOf("render();") > finishToggle.indexOf("if (applyDeferredThemeRecreate()) return;"),
+        "finishToggle refreshes the tile, runs a deferred auto-theme recreate and renders");
+    String finishSync = methodBody(main, "private void finishSyncToggle(");
+    check(finishSync.contains("PhantomGuard.refreshTile(this);") && finishSync.contains("if (applyDeferredThemeRecreate()) return;"),
+        "finishSyncToggle refreshes the tile and honours the deferred recreate too");
+    String runToggle = methodBody(main, "private void runToggle(");
+    check(runToggle.contains("PhantomGuard.toggle(MainActivity.this, lift)")
+            && runToggle.contains("postUi(() -> finishToggle(failed, null, lift));")
+            && runToggle.contains("PhantomGuard.readState(MainActivity.this, true)"),
+        "runToggle runs toggle + re-read on the worker and posts every outcome through postUi");
+    String onDestroy = methodBody(main, "protected void onDestroy()");
+    check(onDestroy.indexOf("main.removeCallbacksAndMessages(null);") > 0
+            && onDestroy.indexOf("main.removeCallbacksAndMessages(null);") < onDestroy.indexOf("activeDialog.dismiss();")
+            && onDestroy.indexOf("activeDialog.dismiss();") < onDestroy.indexOf("worker.shutdown();")
+            && onDestroy.contains("activeDialog = null;"),
+        "onDestroy drops callbacks, dismisses the dialog and shuts the worker down in that order");
+    check(count(main, "if (!presentDialog(dialog)) return;") == 5
+            && count(main, "new AlertDialog.Builder(this).setView(box).create()") == 5,
+        "the five custom dialogs all go through presentDialog (single window, no duplicates)");
+    check(main.contains("out.putString(\"notifyListQuery\", notifyListQuery);")
+            && main.contains("out.putBoolean(\"notifySortByName\", notifySortByName);")
+            && main.contains("out.putString(\"backupInput\", backupInput);")
+            && main.contains("out.putBoolean(\"whitelistRestore\", whitelistRestore);")
+            && main.contains("out.putBoolean(\"notifyOnlyAttention\", notifyOnlyAttention);")
+            && main.contains("out.putString(\"notifyQuery\", notifyQuery);"),
+        "every notify-tab input (search, sort, filter, backup text, whitelist toggle) survives a recreate");
+    check(main.contains("private boolean working() {\n    return guardBusy || syncBusy || updateDownloading;"),
+        "working() still covers toggle, sync change and update download for the deferred recreate");
+    String refreshAthena = methodBody(main, "private void refreshAthena(boolean force)");
+    check(refreshAthena.indexOf("if (!PhantomGuard.rootCached(this)) {") > 0
+            && refreshAthena.indexOf("athenaStatus = PhantomProcess.ATHENA_UNKNOWN;") > 0
+            && refreshAthena.contains("if (athenaLoading) return;"),
+        "refreshAthena only probes with a cached su grant and otherwise shows honest unknown");
   }
 
   /** v0.0.3: Diagnostic report format + the installed-only tracked-app tally. */

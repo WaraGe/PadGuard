@@ -40,6 +40,12 @@ public final class TrackerBackup {
   public static final int VERSION = 2;
   /** Largest pasted text accepted, in chars (about 1 MB); bigger pastes are rejected up front. */
   public static final int MAX_INPUT_CHARS = 1_000_000;
+  /**
+   * v0.0.9 audit: deepest nested JSON object/array accepted inside a backup document. A backup
+   * only needs two levels (the document object and the packages array); anything deeper than
+   * this is rejected up front with {@link #REASON_TOO_DEEP} instead of being scanned to the end.
+   */
+  public static final int MAX_JSON_DEPTH = 64;
   /** Key that starts the package array in {@link #exportJson(List)}. */
   public static final String PACKAGES_KEY = "\"packages\"";
   /** v0.0.5 meta fields of the JSON document. */
@@ -55,6 +61,13 @@ public final class TrackerBackup {
   public static final String REASON_UNSUPPORTED_SCHEMA = "unsupported_schema";
   public static final String REASON_EMPTY_LIST = "empty_list";
   public static final String REASON_NO_VALID_PACKAGES = "no_valid_packages";
+  /** v0.0.9 audit: JSON nested deeper than {@link #MAX_JSON_DEPTH} (an object, array or field value). */
+  public static final String REASON_TOO_DEEP = "too_deep";
+
+  // v0.0.9: internal results of the top-level field scanner (a non-negative value is a start index).
+  private static final int FIELD_ABSENT = -1;
+  private static final int FIELD_MALFORMED = -2;
+  private static final int FIELD_TOO_DEEP = -3;
 
   /** Outcome of {@link #parse(String)}. */
   public static final class Result {
@@ -100,6 +113,7 @@ public final class TrackerBackup {
     if (REASON_UNSUPPORTED_SCHEMA.equals(reason)) return "backup_invalid_schema";
     if (REASON_EMPTY_LIST.equals(reason)) return "backup_invalid_empty_list";
     if (REASON_NO_VALID_PACKAGES.equals(reason)) return "backup_invalid_no_valid";
+    if (REASON_TOO_DEEP.equals(reason)) return "backup_invalid_too_deep";
     return "backup_invalid";
   }
 
@@ -234,30 +248,39 @@ public final class TrackerBackup {
       if (!objectClosed(t)) return Result.invalid(REASON_BAD_JSON, 0);
       // v0.0.5: check the meta fields when present (legacy v0.0.4 backups have none of schema or
       // version, only "version":1; both are accepted when they describe a compatible format).
-      String app = jsonStringField(t, "app");
-      if (app != null && !APP.equals(app)) return Result.invalid(REASON_UNSUPPORTED_SCHEMA, 0);
-      String type = jsonStringField(t, "type");
-      if (type != null && !TYPE.equals(type)) return Result.invalid(REASON_UNSUPPORTED_SCHEMA, 0);
-      String schemaTok = jsonScalarField(t, "schema");
+      // v0.0.9 audit: fields are read from the TOP LEVEL of the document only — a key that merely
+      // appears inside a nested object/string ({"meta":{"app":"X"},"app":"PadGuard"}) is ignored,
+      // and a nested value deeper than MAX_JSON_DEPTH is rejected as too_deep.
+      String[] out = new String[1];
+      String scan = scanStringField(t, "app", out);
+      if (!REASON_OK.equals(scan)) return Result.invalid(scan, 0);
+      if (out[0] != null && !APP.equals(out[0])) return Result.invalid(REASON_UNSUPPORTED_SCHEMA, 0);
+      scan = scanStringField(t, "type", out);
+      if (!REASON_OK.equals(scan)) return Result.invalid(scan, 0);
+      if (out[0] != null && !TYPE.equals(out[0])) return Result.invalid(REASON_UNSUPPORTED_SCHEMA, 0);
+      scan = scanScalarField(t, "schema", out);
+      if (!REASON_OK.equals(scan)) return Result.invalid(scan, 0);
+      String schemaTok = out[0];
       if (schemaTok != null) {
         int ver = parseSchemaVersion(schemaTok);
         if (ver < 1 || ver > VERSION) return Result.invalid(REASON_UNSUPPORTED_SCHEMA, 0);
       } else {
-        String legacyTok = jsonScalarField(t, "version");
+        scan = scanScalarField(t, "version", out);
+        if (!REASON_OK.equals(scan)) return Result.invalid(scan, 0);
+        String legacyTok = out[0];
         if (legacyTok != null) {
           int ver = parseSchemaVersion(legacyTok);
           if (ver != 1) return Result.invalid(REASON_UNSUPPORTED_SCHEMA, 0);
         }
       }
-      String at = jsonStringField(t, "exportedAt");
+      scan = scanStringField(t, "exportedAt", out);
+      if (!REASON_OK.equals(scan)) return Result.invalid(scan, 0);
+      String at = out[0];
       exportedAt = at == null ? "" : sanitizeTimestamp(at);
-      int key = t.indexOf(PACKAGES_KEY);
-      if (key < 0) return Result.invalid(REASON_NO_PACKAGES, 0);
-      int colon = t.indexOf(':', key + PACKAGES_KEY.length());
-      if (colon < 0) return Result.invalid(REASON_BAD_JSON, 0);
-      int i = colon + 1;
-      while (i < t.length() && Character.isWhitespace(t.charAt(i))) i++;
-      if (i >= t.length()) return Result.invalid(REASON_BAD_JSON, 0);
+      int i = topLevelValueStart(t, "packages");
+      if (i == FIELD_TOO_DEEP) return Result.invalid(REASON_TOO_DEEP, 0);
+      if (i == FIELD_MALFORMED) return Result.invalid(REASON_BAD_JSON, 0);
+      if (i == FIELD_ABSENT) return Result.invalid(REASON_NO_PACKAGES, 0);
       if (t.charAt(i) != '[') return Result.invalid(REASON_NO_PACKAGES, 0);
       open = i;
     }
@@ -287,13 +310,15 @@ public final class TrackerBackup {
         continue;
       }
       // A non-string element (number, object, array, true/false/null): skip it to the next
-      // separator at this level and count it as ignored.
+      // separator at this level and count it as ignored. v0.0.9 audit: a nested element deeper
+      // than MAX_JSON_DEPTH (for example 100k nested arrays) is refused as too_deep right away.
       int depth = 0;
       int start = i;
       while (i < t.length()) {
         char ch = t.charAt(i);
         if (ch == '[' || ch == '{') {
           depth++;
+          if (depth > MAX_JSON_DEPTH) return Result.invalid(REASON_TOO_DEEP, ignored);
         } else if (ch == ']' || ch == '}') {
           if (depth == 0) break;
           depth--;
@@ -350,36 +375,122 @@ public final class TrackerBackup {
     }
   }
 
-  /** Index of the first value character of a {@code "name": ...} field, or -1 when absent. */
-  private static int jsonValueStart(String t, String name) {
-    String key = "\"" + name + "\"";
-    int k = t.indexOf(key);
-    if (k < 0) return -1;
-    int colon = t.indexOf(':', k + key.length());
-    if (colon < 0) return -1;
-    int v = colon + 1;
-    while (v < t.length() && Character.isWhitespace(t.charAt(v))) v++;
-    return v >= t.length() ? -1 : v;
+  /**
+   * v0.0.9 audit: index of the value of the FIRST top-level member named {@code name} in the JSON
+   * object {@code t}, skipping nested objects/arrays and strings — a key that merely appears
+   * inside a nested object (for example {@code {"meta":{"app":"X"},"app":"PadGuard"}}) is never
+   * read. Returns a non-negative start index, {@link #FIELD_ABSENT} when the object has no such
+   * top-level member, {@link #FIELD_MALFORMED} when a member is malformed (unterminated string,
+   * missing ':' or missing value) and {@link #FIELD_TOO_DEEP} when a skipped value nests deeper
+   * than {@link #MAX_JSON_DEPTH}. A duplicated key resolves to its first occurrence.
+   */
+  private static int topLevelValueStart(String t, String name) {
+    int n = t.length();
+    if (n == 0 || t.charAt(0) != '{') return FIELD_MALFORMED;
+    int i = 1;
+    while (i < n) {
+      while (i < n && (Character.isWhitespace(t.charAt(i)) || t.charAt(i) == ',')) i++;
+      if (i >= n) return FIELD_MALFORMED; // unterminated object
+      char c = t.charAt(i);
+      if (c == '}') return FIELD_ABSENT;
+      if (c != '"') return FIELD_MALFORMED;
+      int keyEnd = stringEnd(t, i);
+      if (keyEnd < 0) return FIELD_MALFORMED;
+      String key = unescape(t.substring(i + 1, keyEnd));
+      i = keyEnd + 1;
+      while (i < n && Character.isWhitespace(t.charAt(i))) i++;
+      if (i >= n || t.charAt(i) != ':') return FIELD_MALFORMED;
+      i++;
+      while (i < n && Character.isWhitespace(t.charAt(i))) i++;
+      if (i >= n) return FIELD_MALFORMED;
+      if (name.equals(key)) return i;
+      int next = skipValue(t, i, MAX_JSON_DEPTH);
+      if (next == FIELD_TOO_DEEP) return FIELD_TOO_DEEP;
+      if (next < 0) return FIELD_MALFORMED;
+      i = next;
+    }
+    return FIELD_MALFORMED;
   }
 
-  /** String value of a JSON field; null when absent, "" when present but not a closed string. */
-  private static String jsonStringField(String t, String name) {
-    int v = jsonValueStart(t, name);
-    if (v < 0) return null;
+  /**
+   * Index just past the JSON value starting at {@code i}; {@link #FIELD_MALFORMED} when it is not
+   * a closed value, {@link #FIELD_TOO_DEEP} when nested containers exceed {@code maxDepth}.
+   */
+  private static int skipValue(String t, int i, int maxDepth) {
+    int n = t.length();
+    if (i >= n) return FIELD_MALFORMED;
+    char c = t.charAt(i);
+    if (c == '"') {
+      int end = stringEnd(t, i);
+      return end < 0 ? FIELD_MALFORMED : end + 1;
+    }
+    if (c == '{' || c == '[') {
+      int depth = 0;
+      int p = i;
+      while (p < n) {
+        char ch = t.charAt(p);
+        if (ch == '"') {
+          int end = stringEnd(t, p);
+          if (end < 0) return FIELD_MALFORMED;
+          p = end + 1;
+          continue;
+        }
+        if (ch == '{' || ch == '[') {
+          depth++;
+          if (depth > maxDepth) return FIELD_TOO_DEEP;
+        } else if (ch == '}' || ch == ']') {
+          depth--;
+          if (depth == 0) return p + 1;
+          if (depth < 0) return FIELD_MALFORMED;
+        }
+        p++;
+      }
+      return FIELD_MALFORMED;
+    }
+    int p = i;
+    while (p < n) {
+      char ch = t.charAt(p);
+      if (ch == ',' || ch == '}' || ch == ']' || Character.isWhitespace(ch)) break;
+      p++;
+    }
+    return p == i ? FIELD_MALFORMED : p;
+  }
+
+  /** String value at a value start (from {@link #topLevelValueStart}); "" when not a closed string. */
+  private static String stringFieldAt(String t, int v) {
     if (t.charAt(v) != '"') return "";
     int end = stringEnd(t, v);
     if (end < 0) return "";
     return unescape(t.substring(v + 1, end));
   }
 
-  /** Bare or quoted scalar value of a JSON field; null when absent. */
-  private static String jsonScalarField(String t, String name) {
-    int v = jsonValueStart(t, name);
-    if (v < 0) return null;
+  /**
+   * Reads one top-level string field into {@code out[0]} (null when absent). Returns
+   * {@link #REASON_OK}, {@link #REASON_BAD_JSON} or {@link #REASON_TOO_DEEP}.
+   */
+  private static String scanStringField(String t, String name, String[] out) {
+    int v = topLevelValueStart(t, name);
+    if (v == FIELD_MALFORMED) return REASON_BAD_JSON;
+    if (v == FIELD_TOO_DEEP) return REASON_TOO_DEEP;
+    out[0] = v == FIELD_ABSENT ? null : stringFieldAt(t, v);
+    return REASON_OK;
+  }
+
+  /**
+   * Reads one top-level bare-or-quoted scalar field into {@code out[0]} (null when absent).
+   * Returns {@link #REASON_OK}, {@link #REASON_BAD_JSON} or {@link #REASON_TOO_DEEP}.
+   */
+  private static String scanScalarField(String t, String name, String[] out) {
+    int v = topLevelValueStart(t, name);
+    if (v == FIELD_MALFORMED) return REASON_BAD_JSON;
+    if (v == FIELD_TOO_DEEP) return REASON_TOO_DEEP;
+    if (v == FIELD_ABSENT) {
+      out[0] = null;
+      return REASON_OK;
+    }
     if (t.charAt(v) == '"') {
-      int end = stringEnd(t, v);
-      if (end < 0) return "";
-      return unescape(t.substring(v + 1, end));
+      out[0] = stringFieldAt(t, v);
+      return REASON_OK;
     }
     int p = v;
     while (p < t.length()) {
@@ -387,7 +498,8 @@ public final class TrackerBackup {
       if (ch == ',' || ch == '}' || ch == ']' || Character.isWhitespace(ch)) break;
       p++;
     }
-    return t.substring(v, p);
+    out[0] = t.substring(v, p);
+    return REASON_OK;
   }
 
   /**

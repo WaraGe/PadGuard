@@ -55,6 +55,8 @@ import android.widget.Toast;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -67,12 +69,21 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 public final class MainActivity extends Activity {
   /** Tab to open when the activity is started from the Quick Settings tile. */
   public static final String EXTRA_TAB = "padguard_tab";
   /** Show the permission guide dialog once after opening from a tile without permission. */
   public static final String EXTRA_SHOW_PERMISSION_DIALOG = "padguard_show_permission";
+
+  /**
+   * v0.0.9: Storage Access Framework request codes for the backup file export / import. The
+   * system document picker grants access to the one picked file, so no storage permission is
+   * needed (the manifest keeps exactly three permissions).
+   */
+  private static final int REQ_BACKUP_EXPORT = 4101;
+  private static final int REQ_BACKUP_IMPORT = 4102;
 
   // Update SharedPreferences (file "ui", alongside Lang / Theme / Icon / Glass keys).
   private static final String P_UPDATE_AUTO = "update_auto";
@@ -160,6 +171,12 @@ public final class MainActivity extends Activity {
   private String notifyListQuery = "";
   /** v0.0.8: tracked-list sort toggle — false = 점검 필요 우선, true = 이름순. */
   private boolean notifySortByName;
+  /**
+   * v0.0.9: when the tracked apps' live battery/notification states were last read for the card
+   * ("방금 점검 · 06:30"). Every render of the NOTIFY tab re-reads them, so the caption is the
+   * time of the checks on screen, never a stale promise.
+   */
+  private long lastNotifyCheckMs;
   /** v0.0.7: one live snapshot of the tracked apps per render (search/filters reuse it). */
   private Map<String, TrackedRow> trackedRows;
   /** v0.0.7: the one custom dialog on screen — duplicates are replaced, dismissed in onDestroy. */
@@ -1557,6 +1574,7 @@ public final class MainActivity extends Activity {
         if (TrackerApps.needsAttention(exempt, ns)) attention.add(pkg);
       }
       trackedRows = rows;
+      lastNotifyCheckMs = System.currentTimeMillis();
       int needs = attention.size();
       pillRow(
           card,
@@ -1565,6 +1583,8 @@ public final class MainActivity extends Activity {
               ? Lang.f("notify_summary_attention_pill", needs, installedCount)
               : Lang.f("notify_summary_ok_pill", installedCount),
           needs > 0 ? Readiness.Level.WARN : Readiness.Level.OK);
+      // v0.0.9: the live checks above were read just now — say when (HH:mm).
+      Views.caption(card, Lang.f("notify_checked_at", CheckStamp.clock(lastNotifyCheckMs)));
       LinearLayout filterRow = pairRow(card);
       Button allBtn =
           notifyOnlyAttention
@@ -2188,6 +2208,107 @@ public final class MainActivity extends Activity {
     card.addView(input, ilp);
     LinearLayout restoreRow = Views.actions(card);
     Views.button(restoreRow, Lang.t("backup_restore_btn"), () -> onRestoreBackupClick(backupInput));
+    // v0.0.9: save to / load from a .json file through the system document picker (SAF). No
+    // storage permission is added: the picker grants only the one file the user chose.
+    Views.caption(card, Lang.t("backup_file_caption"));
+    LinearLayout fileRow = Views.actions(card);
+    Views.button(fileRow, Lang.t("backup_export_file_btn"), this::exportBackupFile);
+    Views.button(fileRow, Lang.t("backup_import_file_btn"), this::importBackupFile);
+  }
+
+  /**
+   * v0.0.9: SAF export (ACTION_CREATE_DOCUMENT). The picker returns a document Uri for the one
+   * file the user chose; the JSON is written to it on the worker thread in {@link #onActivityResult}.
+   */
+  private void exportBackupFile() {
+    if (isDestroyed() || isFinishing()) return;
+    Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+    intent.addCategory(Intent.CATEGORY_OPENABLE);
+    intent.setType(BackupFile.MIME_JSON);
+    intent.putExtra(Intent.EXTRA_TITLE, BackupFile.suggestedName(System.currentTimeMillis()));
+    try {
+      startActivityForResult(intent, REQ_BACKUP_EXPORT);
+    } catch (RuntimeException e) {
+      Toast.makeText(this, Lang.t("backup_file_unavailable"), Toast.LENGTH_LONG).show();
+    }
+  }
+
+  /**
+   * v0.0.9: SAF import (ACTION_OPEN_DOCUMENT). The picked file is read on the worker thread,
+   * bounded to {@link BackupFile#MAX_BYTES}, and then goes through the same parse + confirm dialog
+   * as a pasted backup ({@link #onRestoreBackupClick(String)}).
+   */
+  private void importBackupFile() {
+    if (isDestroyed() || isFinishing()) return;
+    Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+    intent.addCategory(Intent.CATEGORY_OPENABLE);
+    intent.setType("*/*");
+    intent.putExtra(Intent.EXTRA_MIME_TYPES, BackupFile.MIME_TYPES);
+    try {
+      startActivityForResult(intent, REQ_BACKUP_IMPORT);
+    } catch (RuntimeException e) {
+      Toast.makeText(this, Lang.t("backup_file_unavailable"), Toast.LENGTH_LONG).show();
+    }
+  }
+
+  /** v0.0.9: result of the backup file pickers (a cancel is a quiet no-op). */
+  @Override
+  protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+    super.onActivityResult(requestCode, resultCode, data);
+    if (requestCode != REQ_BACKUP_EXPORT && requestCode != REQ_BACKUP_IMPORT) return;
+    if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+    final Uri uri = data.getData();
+    if (requestCode == REQ_BACKUP_EXPORT) {
+      final String json = TrackerBackup.exportJson(tracked);
+      try {
+        worker.submit(
+            () -> {
+              try {
+                try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                  if (out == null) throw new IOException("no output stream");
+                  out.write(BackupFile.encodeUtf8(json));
+                  out.flush();
+                }
+                postUi(
+                    () ->
+                        Toast.makeText(this, Lang.t("backup_file_exported"), Toast.LENGTH_SHORT)
+                            .show());
+              } catch (Throwable t) {
+                final String detail = message(t);
+                postUi(
+                    () ->
+                        Toast.makeText(
+                                this,
+                                Lang.f("backup_file_export_failed", detail),
+                                Toast.LENGTH_LONG)
+                            .show());
+              }
+            });
+      } catch (RejectedExecutionException ignored) {
+        // The activity is going away; nothing left to write for.
+      }
+      return;
+    }
+    try {
+      worker.submit(
+          () -> {
+            try {
+              final String text;
+              try (InputStream in = getContentResolver().openInputStream(uri)) {
+                if (in == null) throw new IOException("no input stream");
+                text = BackupFile.readText(in, BackupFile.MAX_BYTES);
+              }
+              postUi(() -> onRestoreBackupClick(text));
+            } catch (Throwable t) {
+              final String toastText =
+                  BackupFile.isTooLarge(t)
+                      ? Lang.t("backup_invalid_too_large")
+                      : Lang.f("backup_file_read_failed", message(t));
+              postUi(() -> Toast.makeText(this, toastText, Toast.LENGTH_LONG).show());
+            }
+          });
+    } catch (RejectedExecutionException ignored) {
+    }
   }
 
   private void copyTrackerBackup() {

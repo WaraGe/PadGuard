@@ -41,7 +41,7 @@ public final class AppUpdaterTest {
         "https://api.github.com/repos/WaraGe/PadGuard/releases/latest"
             .equals(AppUpdater.RELEASES_LATEST_API),
         "latest release API URL");
-    check("PadGuard/0.0.8".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.0.8");
+    check("PadGuard/0.0.9".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.0.9");
     // v1.1.9: only a manual check / check-then-install shows the busy state (busy line +
     // disabled update buttons); the silent daily auto check must not touch the UI state.
     check(!AppUpdater.checkShowsBusy(false, false),
@@ -371,9 +371,10 @@ public final class AppUpdaterTest {
     // ---- 6. Static source checks: timeouts, User-Agent, no cleartext ----
     String updaterSrc = read("src/dev/warage/padguard/AppUpdater.java");
     for (String needle : new String[] {
-      "https://api.github.com/repos/", "PadGuard/0.0.8", "setConnectTimeout(connectTimeoutMs)",
+      "https://api.github.com/repos/", "PadGuard/0.0.9", "setConnectTimeout(connectTimeoutMs)",
       "setReadTimeout(readTimeoutMs)", "MessageDigest.getInstance(\"SHA-256\")",
-      "setRequestProperty(\"User-Agent\", USER_AGENT)", "MAX_NOTES_LINES = 6", "TIMEOUT_MS = 8000"
+      "setRequestProperty(\"User-Agent\", USER_AGENT)", "MAX_NOTES_LINES = 6", "TIMEOUT_MS = 8000",
+      "MAX_JSON_DEPTH = 64", "private void enter() throws IOException", "JSON nesting too deep"
     }) {
       check(updaterSrc.contains(needle), "AppUpdater source has: " + needle);
     }
@@ -478,6 +479,16 @@ public final class AppUpdaterTest {
               out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
                   + jb.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
               out.write(jb);
+            } else if (r.startsWith("GET /apideep ")) {
+              // v0.0.9: a hostile/corrupt API body nested 20k deep used to end in StackOverflowError.
+              StringBuilder dj = new StringBuilder("{\"tag_name\":\"v9.2.0\",\"assets\":");
+              for (int k = 0; k < 20000; k++) dj.append('[');
+              for (int k = 0; k < 20000; k++) dj.append(']');
+              dj.append('}');
+              byte[] jb = dj.toString().getBytes(StandardCharsets.UTF_8);
+              out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                  + jb.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
+              out.write(jb);
             } else if (r.startsWith("GET /pagecanon ")) {
               // v0.0.8: an earlier link points at an old release; the canonical link wins.
               String html = "<!doctype html><html><body><nav><a href=\"/WaraGe/PadGuard/releases/tag/v0.0.1\">old</a></nav>"
@@ -546,7 +557,75 @@ public final class AppUpdaterTest {
       AppUpdater.Result canonPage = AppUpdater.checkLatestFromUrls("v1.1.1", base + "/api403", base + "/pagecanon");
       check(canonPage.ok && canonPage.updateAvailable && "v1.5.0".equals(canonPage.release.tagName),
           "200 HTML fallback prefers the canonical release link over earlier release links (v0.0.8)");
+      // v0.0.9 audit: a deeply nested API answer is refused cleanly and the web latest is used.
+      AppUpdater.Result deepApi = AppUpdater.checkLatestFromUrls("v1.1.1", base + "/apideep", base + "/redirect");
+      check(deepApi.ok && deepApi.updateAvailable && "v1.2.0".equals(deepApi.release.tagName),
+          "a 20k-deep API JSON is rejected with IOException and falls back to the web latest release (v0.0.9)");
+      AppUpdater.Result deepApiOnly = AppUpdater.checkLatestFromUrls("v1.1.1", base + "/apideep", base + "/noredirect");
+      check(!deepApiOnly.ok && deepApiOnly.error.contains("nesting too deep") && deepApiOnly.error.contains("500"),
+          "the JSON nesting rejection reason is reported when the fallback also fails (v0.0.9)");
     }
+    // v0.0.9 audit: the release JSON parser has a 64-level nesting limit (was a StackOverflowError
+    // when a corrupt or hostile response nested arrays/objects ~20k deep).
+    check(AppUpdater.MAX_JSON_DEPTH == 64, "AppUpdater.MAX_JSON_DEPTH is 64");
+    StringBuilder okDeep = new StringBuilder("{\"tag_name\":\"v4.0.0\",\"x\":");
+    for (int k = 0; k < 63; k++) okDeep.append('[');
+    okDeep.append('1');
+    for (int k = 0; k < 63; k++) okDeep.append(']');
+    okDeep.append('}');
+    check("4.0.0".equals(AppUpdater.parseLatestRelease(okDeep.toString()).version),
+        "63 nested arrays in a field (64 levels with the root object) still parse");
+    String[] tooDeepDocs = new String[2];
+    StringBuilder tdArr = new StringBuilder("{\"tag_name\":\"v4.0.0\",\"assets\":");
+    for (int k = 0; k < 64; k++) tdArr.append('[');
+    for (int k = 0; k < 64; k++) tdArr.append(']');
+    tdArr.append('}');
+    tooDeepDocs[0] = tdArr.toString();
+    StringBuilder tdObj = new StringBuilder("{\"tag_name\":\"v4.0.0\",\"x\":");
+    for (int k = 0; k < 64; k++) tdObj.append("{\"a\":");
+    tdObj.append("1");
+    for (int k = 0; k < 64; k++) tdObj.append('}');
+    tdObj.append('}');
+    tooDeepDocs[1] = tdObj.toString();
+    for (int iDoc = 0; iDoc < tooDeepDocs.length; iDoc++) {
+      boolean deepThrew = false;
+      try {
+        AppUpdater.parseLatestRelease(tooDeepDocs[iDoc]);
+      } catch (IOException e) {
+        deepThrew = e.getMessage() != null && e.getMessage().contains("nesting too deep");
+      }
+      check(deepThrew, "64 nested containers in a field (65 levels with the root) throws IOException nesting too deep (#" + iDoc + ")");
+    }
+    StringBuilder hugeArr = new StringBuilder("{\"tag_name\":\"v4.0.0\",\"assets\":");
+    for (int k = 0; k < 20000; k++) hugeArr.append('[');
+    for (int k = 0; k < 20000; k++) hugeArr.append(']');
+    hugeArr.append('}');
+    boolean soeFreeArr = false;
+    try {
+      AppUpdater.parseLatestRelease(hugeArr.toString());
+    } catch (IOException e) {
+      soeFreeArr = e.getMessage() != null && e.getMessage().contains("nesting too deep");
+    } catch (Throwable t) {
+      soeFreeArr = false;
+    }
+    check(soeFreeArr, "20000 nested arrays throw IOException, not StackOverflowError (v0.0.9)");
+    StringBuilder hugeObjDoc = new StringBuilder("{\"tag_name\":\"v4.0.0\",\"x\":");
+    for (int k = 0; k < 20000; k++) hugeObjDoc.append("{\"a\":");
+    hugeObjDoc.append("1");
+    for (int k = 0; k < 20000; k++) hugeObjDoc.append('}');
+    hugeObjDoc.append('}');
+    boolean soeFreeObj = false;
+    try {
+      AppUpdater.parseLatestRelease(hugeObjDoc.toString());
+    } catch (IOException e) {
+      soeFreeObj = e.getMessage() != null && e.getMessage().contains("nesting too deep");
+    } catch (Throwable t) {
+      soeFreeObj = false;
+    }
+    check(soeFreeObj, "20000 nested objects throw IOException, not StackOverflowError (v0.0.9)");
+    // A normal real-shaped answer is far below the limit and unaffected (fixture parsed above).
+    check(rel.apkName != null && AppUpdater.MAX_JSON_DEPTH > 16, "the limit leaves normal release JSON untouched");
+
     // v0.0.6: readHtmlTag stops at the first tag; a tagless body over the cap is still bounded.
     {
       StringBuilder htmlBody = new StringBuilder();
@@ -1033,8 +1112,8 @@ public final class AppUpdaterTest {
         "no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission");
     check(!manifest.contains("READ_LOGS") && !manifest.contains("BIND_ACCESSIBILITY_SERVICE"),
         "no log or accessibility permissions");
-    check(manifest.contains("android:versionName=\"0.0.8\""), "manifest versionName 0.0.8");
-    check(manifest.contains("android:versionCode=\"8\""), "manifest versionCode 8");
+    check(manifest.contains("android:versionName=\"0.0.9\""), "manifest versionName 0.0.9");
+    check(manifest.contains("android:versionCode=\"9\""), "manifest versionCode 9");
     check(manifest.contains("android:name=\".UpdateFileProvider\""), "UpdateFileProvider declared");
     check(manifest.contains("android:authorities=\"dev.warage.padguard.updates\""),
         "UpdateFileProvider authority");

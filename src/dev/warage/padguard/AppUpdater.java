@@ -22,7 +22,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.0.8}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.0.9}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -43,7 +43,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.0.8";
+  public static final String USER_AGENT = "PadGuard/0.0.9";
   public static final int TIMEOUT_MS = 8000;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
   public static final long MAX_APK_BYTES = 64L * 1024L * 1024L;
@@ -55,6 +55,13 @@ public final class AppUpdater {
    */
   public static final int MAX_HTML_BYTES = 2 * 1024 * 1024;
   public static final int MAX_NOTES_LINES = 6;
+  /**
+   * v0.0.9 audit: deepest JSON object/array nesting the release parser accepts, the top-level
+   * object included. A real GitHub release answer nests at most 5 levels; without a limit a
+   * corrupt or hostile response of 20k nested arrays ended in a StackOverflowError instead of a
+   * clean IOException. Deeper documents are rejected with {@code "JSON nesting too deep"}.
+   */
+  public static final int MAX_JSON_DEPTH = 64;
 
   /** One release asset from the GitHub API. */
   public static final class Asset {
@@ -1352,9 +1359,16 @@ public final class AppUpdater {
   private static final class Parser {
     private final String s;
     private int pos;
+    private int depth;
 
     Parser(String s) {
       this.s = s;
+    }
+
+    /** Enters one container level; more than {@link #MAX_JSON_DEPTH} levels is an IOException. */
+    private void enter() throws IOException {
+      if (depth >= MAX_JSON_DEPTH) throw new IOException("JSON nesting too deep");
+      depth++;
     }
 
     boolean eof() {
@@ -1396,58 +1410,68 @@ public final class AppUpdater {
     }
 
     private Map<String, Object> object() throws IOException {
-      Map<String, Object> m = new LinkedHashMap<>();
-      pos++; // {
-      ws();
-      if (!eof() && s.charAt(pos) == '}') {
-        pos++;
-        return m;
-      }
-      while (true) {
+      enter();
+      try {
+        Map<String, Object> m = new LinkedHashMap<>();
+        pos++; // {
         ws();
-        if (eof() || s.charAt(pos) != '"') throw new IOException("object key expected at " + pos);
-        String k = string();
-        ws();
-        if (eof() || s.charAt(pos) != ':') throw new IOException("':' expected at " + pos);
-        pos++;
-        m.put(k, value());
-        ws();
-        if (eof()) throw new IOException("unterminated object");
-        char c = s.charAt(pos);
-        if (c == ',') {
-          pos++;
-          continue;
-        }
-        if (c == '}') {
+        if (!eof() && s.charAt(pos) == '}') {
           pos++;
           return m;
         }
-        throw new IOException("',' or '}' expected at " + pos);
+        while (true) {
+          ws();
+          if (eof() || s.charAt(pos) != '"') throw new IOException("object key expected at " + pos);
+          String k = string();
+          ws();
+          if (eof() || s.charAt(pos) != ':') throw new IOException("':' expected at " + pos);
+          pos++;
+          m.put(k, value());
+          ws();
+          if (eof()) throw new IOException("unterminated object");
+          char c = s.charAt(pos);
+          if (c == ',') {
+            pos++;
+            continue;
+          }
+          if (c == '}') {
+            pos++;
+            return m;
+          }
+          throw new IOException("',' or '}' expected at " + pos);
+        }
+      } finally {
+        depth--;
       }
     }
 
     private List<Object> array() throws IOException {
-      List<Object> l = new ArrayList<>();
-      pos++; // [
-      ws();
-      if (!eof() && s.charAt(pos) == ']') {
-        pos++;
-        return l;
-      }
-      while (true) {
-        l.add(value());
+      enter();
+      try {
+        List<Object> l = new ArrayList<>();
+        pos++; // [
         ws();
-        if (eof()) throw new IOException("unterminated array");
-        char c = s.charAt(pos);
-        if (c == ',') {
-          pos++;
-          continue;
-        }
-        if (c == ']') {
+        if (!eof() && s.charAt(pos) == ']') {
           pos++;
           return l;
         }
-        throw new IOException("',' or ']' expected at " + pos);
+        while (true) {
+          l.add(value());
+          ws();
+          if (eof()) throw new IOException("unterminated array");
+          char c = s.charAt(pos);
+          if (c == ',') {
+            pos++;
+            continue;
+          }
+          if (c == ']') {
+            pos++;
+            return l;
+          }
+          throw new IOException("',' or ']' expected at " + pos);
+        }
+      } finally {
+        depth--;
       }
     }
 

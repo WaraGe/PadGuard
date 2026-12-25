@@ -2,15 +2,16 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | ไทย
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[APK ล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) · [ประวัติการเปลี่ยนแปลง](CHANGELOG.md) · [บันทึกรีลีส v0.0.8](docs/releases/v0.0.8.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[APK ล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) · [ประวัติการเปลี่ยนแปลง](CHANGELOG.md) · [บันทึกรีลีส v0.0.9](docs/releases/v0.0.9.md)
 
-> **`v0.0.8` ปรับเสถียรขั้นสุดท้าย · ตรวจสอบเชิงลึก** — ① **สลับการเรียงรายการแอปที่ติดตาม (ต้องตรวจก่อน ↔ ตามชื่อ)** (`TrackerApps.nameOrder`/`sortedForDisplay`, `notify_sort_attention` · `notify_sort_name` · `notify_sort_attention_desc` · `notify_sort_name_desc`, มีผลเฉพาะการแสดงผล) และการแก้ไขจากการตรวจสอบ: `readHtmlTag` **canonical ก่อน** (ลิงก์รีลีสจาก `<link rel="canonical">` / `og:url` มาก่อนลิงก์รีลีสอื่นที่อยู่ก่อนหน้า), **ปฏิเสธ `prerelease:true`/`draft:true`** พร้อมฟอลแบ็กเว็บ, `parseSha256File` รูปแบบ **sha256sum** เข้มงวด, `AppUpdater.pendingState` (ตรวจชื่อปลอดภัยของ `update_pending_apk` และล้าง APK รอติดตั้งที่เก่า), `PhantomGuard.setRootState` เพิ่ม epoch ทั้งสองทางและ `setProbeStateIfEpoch` (ใช้แฟล็ก root + แคชพร้อมกันแบบอะตอมิก), และ `refreshTile(app)` เมื่อโพรบไทล์เสร็จขณะเปิดแผงใหม่เป็นอินสแตนซ์ใหม่
+> **`v0.0.9` ไฟล์สำรองผ่าน SAF · ตรวจสอบปิดงาน** — ① **ส่งออก / โหลดไฟล์สำรอง JSON (.json)** (Storage Access Framework — `BackupFile`, `ACTION_CREATE_DOCUMENT` / `ACTION_OPEN_DOCUMENT`, ปุ่ม `backup_export_file_btn` · `backup_import_file_btn`, สูงสุด 4 MB, **ไม่เพิ่มสิทธิ์**) ② เวลา **ตรวจสอบเมื่อสักครู่ · 06:30** บนการ์ด NOTIFICATION GUARD (`CheckStamp`, `notify_checked_at`) และการแก้ไขจากการตรวจสอบ: จำกัดความซ้อน JSON 64 ระดับใน `AppUpdater.MAX_JSON_DEPTH` (ซ้อน 20,000 ระดับเคยจบด้วย `StackOverflowError` → ตอนนี้เป็น `IOException`), ตัวสแกนฟิลด์ระดับบนสุดใน `TrackerBackup` (`topLevelValueStart` — ข้ามคีย์ที่ซ้อนอยู่) และจำกัด 64 ระดับ `TrackerBackup.MAX_JSON_DEPTH` (`too_deep`, `backup_invalid_too_deep`)
 
-## สิ่งที่เปลี่ยนใน v0.0.8
+## สิ่งที่เปลี่ยนใน v0.0.9
 
-- **สลับการเรียงรายการแอปที่ติดตาม (`TrackerApps.nameOrder`/`sortedForDisplay`, `MainActivity`)**: ใต้ตัวกรอง ทั้งหมด / ต้องตรวจสอบ เพิ่มแถวสลับการเรียง **[ต้องตรวจก่อน] / [ตามชื่อ]** (`notify_sort_attention` · `notify_sort_name`, คำอธิบาย `notify_sort_attention_desc` · `notify_sort_name_desc`) ค่าเริ่มต้นยังเป็นต้องตรวจก่อน ส่วนตามชื่อจะเปรียบเทียบชื่อที่แสดง (ถ้าไม่มีใช้ชื่อแพ็กเกจ) แบบไม่สนตัวพิมพ์ใหญ่เล็ก แล้วจึงใช้ชื่อเดิมและชื่อแพ็กเกจเป็นตัวตัดสิน (เรียงแน่นอน คงรายการซ้ำไว้) การเรียงมีผลเฉพาะการแสดงผล ลำดับที่บันทึกไม่เปลี่ยน (ปรับ `notify_sort_caption` แล้ว) และทำงานร่วม (AND) กับตัวกรองและค้นหาเร็ว โดยผลการค้นหายังคงลำดับที่เลือกไว้ `notifySortByName` คงอยู่เมื่อสร้างใหม่ หมุนจอ และสลับกลางวัน/กลางคืน
-- **การแก้ไข — ตรวจสอบเชิงลึกครั้งสุดท้าย**: `AppUpdater.readHtmlTag` คืนลิงก์รีลีสอื่นที่อยู่ก่อนหน้าแทนลิงก์ canonical ของหน้า → ใช้ canonical (`<link rel="canonical">`, `og:url`, `twitter:url`) ก่อน แล้วจึงฟอลแบ็กไปลิงก์แรก (ยังรองรับขอบคู่ข้อมูล)؛ ปฏิเสธคำตอบ API ที่ `prerelease:true`/`draft:true` แล้วฟอลแบ็กไปเว็บ `/releases/latest`؛ `parseSha256File` ดึงเลข hex 64 ตัวจากตรงไหนของข้อความก็ได้ → รูปแบบ `sha256sum` เข้มงวด (โทเคนแรกของบรรทัดแรกเท่านั้น)؛ ใช้ชื่อใน `update_pending_apk` เป็นพาธโดยไม่ตรวจสอบ และ APK ที่ติดตั้งแล้ว/หายไปยังเปิดหน้าติดตั้งอีก → `AppUpdater.pendingState` (NONE/USE/CLEAR) พร้อมตรวจ `safeApkName` และลบแคชเก่า؛ `PhantomGuard.setRootState(true)` ไม่เพิ่ม epoch ทำให้โพรบเก่าอาจลบแคชที่สลับใหม่ทิ้ง → `CACHE_LOCK` + epoch ทั้งสองทาง และ `setProbeStateIfEpoch` (ใช้แฟล็ก root + แคช DeviceConfig พร้อมกันแบบอะตอมิก)؛ โพรบไทล์เสร็จขณะเปิดแผงเป็นอินสแตนซ์ใหม่แล้วไทล์ไม่อัปเดต → `else PhantomGuard.refreshTile(app)`
-- **ตรวจสอบ**: `sh tests/run-tests.sh` ALL TESTS PASSED — 15,169 การตรวจสอบ (363 คีย์ข้อความ) บันทึกรีลีส: [docs/releases/v0.0.8.md](docs/releases/v0.0.8.md)
+- **ส่งออก / โหลดไฟล์สำรอง JSON (`BackupFile`, `MainActivity`)**: ใต้บล็อกสำรอง · กู้คืนของการ์ด NOTIFICATION GUARD เพิ่มแถว **[ส่งออกเป็นไฟล์] / [โหลดจากไฟล์]** (`backup_file_caption` · `backup_export_file_btn` · `backup_import_file_btn`) การส่งออกเปิด `ACTION_CREATE_DOCUMENT` (SAF) เสนอชื่อ `PadGuard-backup-YYYYMMDD-HHmm.json` แล้วเขียน UTF-8 JSON ลง Uri เอกสารที่เลือกในเธรดเวิร์กเกอร์ (`openOutputStream(uri, "wt")`) การโหลดเปิด `ACTION_OPEN_DOCUMENT` อ่านไฟล์ที่เลือกสูงสุด 4 MB (`BackupFile.MAX_BYTES`; เกิน → `backup_invalid_too_large`) แล้วต่อด้วย `TrackerBackup.parse` → กล่องยืนยัน (รวม / เขียนทับ) แบบเดียวกับการวางสำรอง ตัวเลือกเอกสารของระบบอนุญาตเฉพาะไฟล์เดียวที่เลือก จึง**ไม่เพิ่มสิทธิ์** (manifest ยังมี 3 รายการ) และไม่ใช้พาธไฟล์ ใช้เฉพาะ Uri เอกสารผ่าน ContentResolver
+- **เวลาตรวจสอบล่าสุด (`CheckStamp`, `notify_checked_at`)**: เวลาที่อ่านสถานะแบตเตอรี่/การแจ้งเตือนของแอปที่ติดตามแบบสดจะแสดงใต้ pill สรุปเป็น **"ตรวจสอบเมื่อสักครู่ · 06:30"** (`lastNotifyCheckMs`) และอัปเดตทุกครั้งที่วาดใหม่หรือตรวจใหม่
+- **การแก้ไข — ตรวจสอบปิดงาน**: ตัวแยกวิเคราะห์ JSON ของ `AppUpdater` ใช้ `MAX_JSON_DEPTH` (64) แล้ว — คำตอบที่ซ้อน 20,000 ระดับเคยทำให้เกิด `StackOverflowError` ตอนนี้โยน `IOException("JSON nesting too deep")` แล้วฟอลแบ็กไปเว็บ `/releases/latest`; `TrackerBackup` ไม่อ่านคีย์ `"app"`/`"packages"` ในอ็อบเจกต์ที่ซ้อนอยู่อีก (ตัวสแกน `topLevelValueStart` อ่านเฉพาะระดับบนสุด, สมาชิกที่ไม่มี `:` → `bad_json`) และปฏิเสธความซ้อนเกิน 64 ระดับ (รวม 100k) ทันทีด้วย `too_deep` (`backup_invalid_too_deep`)
+- **ตรวจสอบ**: `sh tests/run-tests.sh` ALL TESTS PASSED — 15,777 การตรวจสอบ (372 คีย์ข้อความ) บันทึกรีลีส: [docs/releases/v0.0.9.md](docs/releases/v0.0.9.md)
 
 ## ทำอะไรได้บ้าง
 
@@ -72,7 +73,7 @@
 
 ## ติดตั้งและใช้งาน
 
-1. ดาวน์โหลด `PadGuard-0.0.8.apk` จาก [รีลีสล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) แล้วติดตั้ง (ตรวจ `.sha256` ได้)
+1. ดาวน์โหลด `PadGuard-0.0.9.apk` จาก [รีลีสล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) แล้วติดตั้ง (ตรวจ `.sha256` ได้)
 2. เปิดแอป → แท็บ **[การ์ด · ไทล์]** แล้วเลือกวิธีใดวิธีหนึ่ง:
    - **สิทธิ์ ADB (ไม่ต้อง root ครั้งเดียว)**
      ```bash
@@ -115,7 +116,7 @@
 - v0.0.5 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: ColorOS 17 จะเก็บรายการ `adb shell dumpsys deviceidle whitelist +<pkg>` หลังรีบูตหรืออัปเดตแอปหรือไม่, การตรวจผลตัดสินของการสลับแบบ ADB/su เมื่อมี DeviceConfig override จริง, การแย่งกันระหว่างตรวจไทล์กับการแตะของ `CACHE_EPOCH`, และเลย์เอาต์บล็อกบัญชีอนุญาต/เหตุผลสำรองโดยละเอียดที่ 360dp
 - v0.0.6 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: คำสั่งย้อนกลับ (-) นำรายการออกจากบัญชีอนุญาต Doze ของ ColorOS 17 จริงหรือไม่, ทางสำรอง HTML 200 ขนาดใหญ่ / `readHtmlTag` ทำงานผ่านพร็อกซีจริงหรือไม่, สี non-text 3:1 ใหม่แยกแยะได้บนจอจริงหรือไม่ และปุ่มสลับ/คำอธิบายย้อนกลับตัดบรรทัดอย่างไรที่ 360dp
 - v0.0.7 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: การกรองระหว่างพิมพ์ด้วย IME เกาหลี/ญี่ปุ่นและการคงแป้นพิมพ์, การเลื่อนและพิมพ์ในรายการ 200 แอป, การตัดบรรทัดของป้ายที่ 360dp, การแทนที่ `presentDialog` และการล้างใน `onDestroy`, คอลแบ็กไทล์ที่มาถึงช้าหลังปลด และการแข่งกันของ `setRootStateIfEpoch` กับโพรบ root เชิงลบ, การกู้คืนรายการที่คั่นด้วย Unicode (`U+3000`, `、` ฯลฯ) จากคลิปบอร์ด
-- v0.0.8 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: การตัดบรรทัดของปุ่มเรียงสองปุ่มที่ 360dp, ลำดับตามชื่อสำหรับชื่อเกาหลี/ญี่ปุ่น (เรียงตามโค้ดพอยต์แน่นอน), `readHtmlTag` แบบ canonical ก่อนในสภาพรีไดเรกต์/200 HTML จริง, คำตอบ `prerelease`/`draft`, การแข่ง epoch ของ `setProbeStateIfEpoch`/`setRootState`, การวาดไทล์ใหม่ผ่าน `refreshTile` หลังเปิดแผงใหม่ และการล้าง APK รอติดตั้งเก่าด้วย `pendingState`
+- v0.0.9 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: หน้าจอเลือกไฟล์ SAF บน ColorOS 17 และชื่อไฟล์ที่เสนอ, การเขียน/อ่าน Uri เอกสารที่เลือก, การหมุน/กลับมาระหว่างเปิดตัวเลือกไฟล์, การตัดบรรทัดของปุ่มไฟล์ใหม่สองปุ่มและคำบรรยาย "ตรวจสอบเมื่อสักครู่" ที่ 360dp, ความรู้สึกของไฟล์ 4 MB
 
 ## สร้างและทดสอบ
 
@@ -128,13 +129,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- แพ็กเกจ `dev.warage.padguard` · `versionName 0.0.8` · `versionCode 8` · minSdk 28 · targetSdk 35 · Java ล้วน
-- ชุดทดสอบ: `PhantomProcessTest` (แกะค่า/ตัดสิน/สร้างคำสั่ง/จัดการหมดเวลาและปฏิเสธ/แมปไทล์/โหมดซิงก์/ตราประทับการบูต `boot_count`/คำสั่งตรวจตาม SDK/`partialLiftOnly`/เกตไทล์/แกะ Athena แบบอ่านอย่างเดียว/`cacheFresh`/ตรวจไทล์ใหม่/ข้ามรายการไม่ใช่ตัวเลขใน dumpsys/ผลตัดสินการสลับ/`CACHE_EPOCH`) · `TrackerTest` (CRUD แอปที่ติดตาม/การ serialize/ทางถอยอินเทนต์ ColorOS/ลำดับ `attentionFirst` และการแมปอินเด็กซ์ลบ/กฎต้องตรวจสอบ/`TrackerBackup` สำรอง-กู้คืน JSON (schema/exportedAt, BOM, เหตุผล), `BatteryWhitelist` คำสั่ง ADB แบบชุด) · `LangTest` (ความครบถ้วน 363 คีย์ × 6 ภาษา/พอยต์เพลซโฮลเดอร์ตรงกัน/คีย์ในซอร์สมีจริง) · `UiModelTest` (แท็บ/แยกส่วน/`DIALOG_PERCENT=0`/พื้นหลังกลาง/คอนทราสต์สว่าง-มืด/คอนทราสต์ `dock_glass_pct 0/35/100` และ `card_glass_pct 0/20/100`/ไอคอน 5 แบบสอดคล้อง/พื้นที่แตะ 48dp/กล่องทึบ 5 กล่อง/ลิงก์ README 7 ไฟล์ตรงกัน/งบเลย์เอาต์ 360/800dp/สถานะ `DeferredRecreate`) · `AppUpdaterTest` (403→302/SHA-256/สิทธิ์ 3 อย่างในแมนิเฟสต์/APK เสีย `InstallCheck.CORRUPT`/`upToDateVersion`/ลำดับ pending/HTML ฟอลแบ็ก 200 `tagFromHtml`/ตรวจสอบแท็ก) · `SliderTouchTest` (สถานะการแตะ/แทร็ก 6dp) · `RootRunnerTest` (หมดเวลา `sh` จริง/ไปป์หลาน/ปิด stdin/stderr 20 MB) — รวม **15,169 การตรวจสอบ**
+- แพ็กเกจ `dev.warage.padguard` · `versionName 0.0.9` · `versionCode 9` · minSdk 28 · targetSdk 35 · Java ล้วน
+- ชุดทดสอบ: `PhantomProcessTest` (แกะค่า/ตัดสิน/สร้างคำสั่ง/จัดการหมดเวลาและปฏิเสธ/แมปไทล์/โหมดซิงก์/ตราประทับการบูต `boot_count`/คำสั่งตรวจตาม SDK/`partialLiftOnly`/เกตไทล์/แกะ Athena แบบอ่านอย่างเดียว/`cacheFresh`/ตรวจไทล์ใหม่/ข้ามรายการไม่ใช่ตัวเลขใน dumpsys/ผลตัดสินการสลับ/`CACHE_EPOCH`) · `TrackerTest` (CRUD แอปที่ติดตาม/การ serialize/ทางถอยอินเทนต์ ColorOS/ลำดับ `attentionFirst` และการแมปอินเด็กซ์ลบ/กฎต้องตรวจสอบ/`TrackerBackup` สำรอง-กู้คืน JSON (schema/exportedAt, BOM, เหตุผล), `BatteryWhitelist` คำสั่ง ADB แบบชุด) · `LangTest` (ความครบถ้วน 372 คีย์ × 6 ภาษา/พอยต์เพลซโฮลเดอร์ตรงกัน/คีย์ในซอร์สมีจริง) · `UiModelTest` (แท็บ/แยกส่วน/`DIALOG_PERCENT=0`/พื้นหลังกลาง/คอนทราสต์สว่าง-มืด/คอนทราสต์ `dock_glass_pct 0/35/100` และ `card_glass_pct 0/20/100`/ไอคอน 5 แบบสอดคล้อง/พื้นที่แตะ 48dp/กล่องทึบ 5 กล่อง/ลิงก์ README 7 ไฟล์ตรงกัน/งบเลย์เอาต์ 360/800dp/สถานะ `DeferredRecreate`) · `AppUpdaterTest` (403→302/SHA-256/สิทธิ์ 3 อย่างในแมนิเฟสต์/APK เสีย `InstallCheck.CORRUPT`/`upToDateVersion`/ลำดับ pending/HTML ฟอลแบ็ก 200 `tagFromHtml`/ตรวจสอบแท็ก) · `SliderTouchTest` (สถานะการแตะ/แทร็ก 6dp) · `RootRunnerTest` (หมดเวลา `sh` จริง/ไปป์หลาน/ปิด stdin/stderr 20 MB) — รวม **15,777 การตรวจสอบ**
 - ลายเซ็น: APK Signature Scheme **v3-only** คีย์เฉพาะ (`/workspace/padguard-keystore`, ไม่เปิดเผย)
 
 ## ไฟล์
 
-- `docs/releases/v0.0.8.md` — บันทึกรีลีส (ขนาด, แฮช, ลายนิ้วมือใบรับรอง, การตรวจสอบ)
+- `docs/releases/v0.0.9.md` — บันทึกรีลีส (ขนาด, แฮช, ลายนิ้วมือใบรับรอง, การตรวจสอบ)
 - `CHANGELOG.md` — ประวัติเวอร์ชัน
 - `docs/icon.png` — ตัวอย่างไอคอนเริ่มต้น
 

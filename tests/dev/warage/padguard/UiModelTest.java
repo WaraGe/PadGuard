@@ -41,6 +41,7 @@ public final class UiModelTest {
     deferredRecreate();
     v007Lifecycle();
     v008Lifecycle();
+    v009Features();
     System.out.println("PASS: UiModel JVM tests (" + checks + " checks)");
   }
 
@@ -467,10 +468,10 @@ public final class UiModelTest {
   }
 
   // ---- 10. Six-language README set stays linked in sync (v0.0.8) ----
-  private static final String TEST_COUNT = "15,169";
-  private static final String KEY_COUNT = "363";
-  private static final String APK_SIZE = "429,979";
-  private static final String APK_SHA256 = "2439bc482ed71c17dc1c67a443707735061daf211d1b9a3d07275bed15a5a554";
+  private static final String TEST_COUNT = "15,777";
+  private static final String KEY_COUNT = "372";
+  private static final String APK_SIZE = "434,075";
+  private static final String APK_SHA256 = "4bd68f2f5562a7397cbf7c515af6af6c459f07e47ed637cf8121c2178242bcc2";
 
   private static void readmeLinks() {
     String[] files = {
@@ -485,76 +486,65 @@ public final class UiModelTest {
         if (other.equals(f)) continue;
         check(text.contains("(" + other + ")"), f + " links to " + other);
       }
-      check(text.contains("PadGuard-0.0.8.apk"), f + " names the v0.0.8 APK");
-      check(text.contains("docs/releases/v0.0.8.md"), f + " links the v0.0.8 release notes");
-      check(text.contains("versionName 0.0.8"), f + " states versionName 0.0.8");
-      check(text.contains("versionCode 8"), f + " states versionCode 8");
-      check(text.contains("TrackerApps.nameOrder") && text.contains("sortedForDisplay")
-              && text.contains("notify_sort_attention") && text.contains("notify_sort_name")
-              && text.contains("notify_sort_attention_desc") && text.contains("notify_sort_name_desc")
-              && text.contains("notifySortByName"),
-          f + " documents the tracked-list sort toggle (attention first / by name)");
-      check(text.contains("readHtmlTag") && text.contains("canonical") && text.contains("og:url")
-              && text.contains("prerelease") && text.contains("draft") && text.contains("sha256sum")
-              && text.contains("parseSha256File"),
-          f + " documents the canonical-first readHtmlTag, prerelease/draft rejection and strict sha256sum");
-      check(text.contains("pendingState") && text.contains("update_pending_apk") && text.contains("safeApkName")
-              && text.contains("setProbeStateIfEpoch") && text.contains("setRootState")
-              && text.contains("CACHE_LOCK") && text.contains("refreshTile"),
-          f + " documents the pending-state, cache-epoch and tile-refresh audit fixes");
+      check(text.contains("PadGuard-0.0.9.apk"), f + " names the v0.0.9 APK");
+      check(text.contains("docs/releases/v0.0.9.md"), f + " links the v0.0.9 release notes");
+      check(text.contains("versionName 0.0.9"), f + " states versionName 0.0.9");
+      check(text.contains("versionCode 9"), f + " states versionCode 9");
+      check(text.contains("BackupFile") && text.contains("ACTION_CREATE_DOCUMENT")
+              && text.contains("ACTION_OPEN_DOCUMENT") && text.contains("backup_export_file_btn")
+              && text.contains("backup_import_file_btn") && text.contains("backup_file_caption"),
+          f + " documents the SAF backup file export/import (no extra permission)");
+      check(text.contains("CheckStamp") && text.contains("notify_checked_at") && text.contains("lastNotifyCheckMs"),
+          f + " documents the fresh-check clock caption (방금 점검 · HH:mm)");
+      check(text.contains("MAX_JSON_DEPTH") && text.contains("too_deep") && text.contains("topLevelValueStart")
+              && text.contains("backup_invalid_too_deep"),
+          f + " documents the 64-level JSON nesting limit and the top-level field scan");
       check(text.contains(TEST_COUNT) && text.contains(KEY_COUNT),
-          f + " states the v0.0.8 test count and key count (" + KEY_COUNT + ")");
-      check(!text.contains("14,789") && !text.contains("TESTCOUNT") && !text.contains("359"),
-          f + " has no stale v0.0.7 test count or key count");
-      check(!text.contains("PadGuard-0.0.7.apk") && !text.contains("PadGuard-0.0.6.apk")
-              && !text.contains("PadGuard-0.0.5.apk"),
+          f + " states the v0.0.9 test count and key count (" + KEY_COUNT + ")");
+      check(!text.contains("15,169") && !text.contains("TESTCOUNT") && !text.contains("363"),
+          f + " has no stale v0.0.8 test count or key count");
+      check(!text.contains("PadGuard-0.0.8.apk") && !text.contains("PadGuard-0.0.7.apk"),
           f + " has no stale APK download name");
-      check(!text.contains("docs/releases/v0.0.7.md") && !text.contains("docs/releases/v0.0.6.md")
-              && !text.contains("docs/releases/v0.0.5.md"),
+      check(!text.contains("docs/releases/v0.0.8.md") && !text.contains("docs/releases/v0.0.7.md"),
           f + " has no stale release-notes link");
-      check(!text.contains("versionName 0.0.7") && !text.contains("versionName 0.0.6")
-              && !text.contains("versionName 0.0.5"),
+      check(!text.contains("versionName 0.0.8") && !text.contains("versionName 0.0.7"),
           f + " has no stale versionName");
-      check(!text.contains("versionCode 7 ") && !text.contains("versionCode 6 ") && !text.contains("versionCode 5 "),
+      check(!text.contains("versionCode 8 ") && !text.contains("versionCode 7 "),
           f + " has no stale versionCode");
     }
-    File notes = new File("docs/releases/v0.0.8.md");
-    check(notes.isFile() && notes.length() > 500, "v0.0.8 release notes exist");
-    String notesText = readQuiet("docs/releases/v0.0.8.md");
-    check(notesText.contains(APK_SIZE), "v0.0.8 notes state the APK size");
-    check(notesText.contains(APK_SHA256), "v0.0.8 notes state the APK SHA-256");
+    File notes = new File("docs/releases/v0.0.9.md");
+    check(notes.isFile() && notes.length() > 500, "v0.0.9 release notes exist");
+    String notesText = readQuiet("docs/releases/v0.0.9.md");
+    check(notesText.contains(APK_SIZE), "v0.0.9 notes state the APK size");
+    check(notesText.contains(APK_SHA256), "v0.0.9 notes state the APK SHA-256");
     check(notesText.contains("612dfbf9940eda967db27381fa92ec0fecb3b7c78b55696bd0da731e0f32948c"),
-        "v0.0.8 notes state the signer certificate fingerprint");
+        "v0.0.9 notes state the signer certificate fingerprint");
     check(notesText.contains(TEST_COUNT) && notesText.contains("ALL TESTS PASSED"),
-        "v0.0.8 notes state the test result");
-    check(notesText.contains("TrackerApps.nameOrder") && notesText.contains("sortedForDisplay")
-            && notesText.contains("notify_sort_attention") && notesText.contains("notify_sort_name")
-            && notesText.contains("readHtmlTag") && notesText.contains("canonical")
-            && notesText.contains("prerelease:true") && notesText.contains("draft:true")
-            && notesText.contains("sha256sum") && notesText.contains("pendingState")
-            && notesText.contains("update_pending_apk") && notesText.contains("safeApkName")
-            && notesText.contains("setProbeStateIfEpoch") && notesText.contains("setRootState")
-            && notesText.contains("CACHE_LOCK") && notesText.contains("PhantomTileService")
-            && notesText.contains("refreshTile") && notesText.contains("notifySortByName"),
-        "v0.0.8 notes describe the new feature and every audit fix");
+        "v0.0.9 notes state the test result");
+    check(notesText.contains("BackupFile") && notesText.contains("ACTION_CREATE_DOCUMENT")
+            && notesText.contains("ACTION_OPEN_DOCUMENT") && notesText.contains("backup_export_file_btn")
+            && notesText.contains("backup_import_file_btn") && notesText.contains("CheckStamp")
+            && notesText.contains("notify_checked_at") && notesText.contains("MAX_JSON_DEPTH")
+            && notesText.contains("too_deep") && notesText.contains("topLevelValueStart")
+            && notesText.contains("StackOverflowError") && notesText.contains("REQ_BACKUP_EXPORT"),
+        "v0.0.9 notes describe the new features and every audit fix");
     check(notesText.contains("v3-only") && notesText.contains("정확히 3개")
-            && notesText.contains("versionCode 8") && notesText.contains("0.0.8"),
-        "v0.0.8 notes restate the signing, permission and version facts");
+            && notesText.contains("versionCode 9") && notesText.contains("0.0.8"),
+        "v0.0.9 notes restate the signing, permission and version facts");
     String changelog = readQuiet("CHANGELOG.md");
-    check(changelog.contains("## v0.0.8"), "CHANGELOG has the v0.0.8 section");
+    check(changelog.contains("## v0.0.9"), "CHANGELOG has the v0.0.9 section");
+    check(changelog.indexOf("## v0.0.9") < changelog.indexOf("## v0.0.8"),
+        "v0.0.9 is the newest CHANGELOG entry");
     check(changelog.indexOf("## v0.0.8") < changelog.indexOf("## v0.0.7"),
-        "v0.0.8 is the newest CHANGELOG entry");
-    check(changelog.indexOf("## v0.0.7") < changelog.indexOf("## v0.0.6"),
-        "v0.0.7 entry stays below v0.0.8");
-    check(changelog.indexOf("## v0.0.9") < 0, "no invented later entry");
-    String v8 = changelog.substring(changelog.indexOf("## v0.0.8"), changelog.indexOf("## v0.0.7"));
-    check(v8.contains(TEST_COUNT) && v8.contains(APK_SHA256) && v8.contains(APK_SIZE)
-            && v8.contains(KEY_COUNT),
-        "CHANGELOG v0.0.8 states the final test count, key count, APK size and hash");
-    check(v8.contains("TrackerApps.nameOrder") && v8.contains("sortedForDisplay")
-            && v8.contains("pendingState") && v8.contains("setProbeStateIfEpoch")
-            && v8.contains("canonical"),
-        "CHANGELOG v0.0.8 names the feature and the audit fixes");
+        "v0.0.8 entry stays below v0.0.9");
+    check(changelog.indexOf("## v0.1.0") < 0, "no invented later entry");
+    String v9 = changelog.substring(changelog.indexOf("## v0.0.9"), changelog.indexOf("## v0.0.8"));
+    check(v9.contains(TEST_COUNT) && v9.contains(APK_SHA256) && v9.contains(APK_SIZE)
+            && v9.contains(KEY_COUNT),
+        "CHANGELOG v0.0.9 states the final test count, key count, APK size and hash");
+    check(v9.contains("BackupFile") && v9.contains("CheckStamp") && v9.contains("MAX_JSON_DEPTH")
+            && v9.contains("topLevelValueStart") && v9.contains("too_deep"),
+        "CHANGELOG v0.0.9 names the features and the audit fixes");
   }
 
   // ---- 11. Narrow (360 dp) vs tablet (800 dp+) layout budgets (v0.0.4) ----
@@ -778,6 +768,59 @@ public final class UiModelTest {
     check(filter.contains("notifyOnlyAttention = onlyAttention;") && filter.contains("render();")
             && sort.contains("notifySortByName = byName;") && sort.contains("render();"),
         "filter and sort toggles only flip their field and re-render");
+  }
+
+  // ---- 15. v0.0.9: SAF backup file export/import, check stamp, 360 dp budgets ----
+  private static void v009Features() {
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    String manifest = readQuiet("AndroidManifest.xml");
+    // SAF needs no storage permission: still exactly the three permissions.
+    Matcher pm = Pattern.compile("<uses-permission\\s+android:name=\"([^\"]+)\"").matcher(manifest);
+    List<String> perms = new java.util.ArrayList<>();
+    while (pm.find()) perms.add(pm.group(1));
+    eq(3, perms.size(), "manifest still declares exactly 3 permissions after SAF backup");
+    check(!manifest.contains("WRITE_EXTERNAL_STORAGE") && !manifest.contains("READ_EXTERNAL_STORAGE")
+            && !manifest.contains("MANAGE_EXTERNAL_STORAGE") && !manifest.contains("persistableUriPermission"),
+        "no storage / persistable-URI permission was added for the backup file");
+    check(main.contains("private static final int REQ_BACKUP_EXPORT = 4101;")
+            && main.contains("private static final int REQ_BACKUP_IMPORT = 4102;")
+            && count(main, "startActivityForResult(") == 2
+            && count(main, "protected void onActivityResult(int requestCode, int resultCode, Intent data)") == 1,
+        "export/import use the two SAF request codes and one onActivityResult");
+    check(main.contains("new Intent(Intent.ACTION_CREATE_DOCUMENT)")
+            && main.contains("new Intent(Intent.ACTION_OPEN_DOCUMENT)"),
+        "backup file pickers use ACTION_CREATE_DOCUMENT / ACTION_OPEN_DOCUMENT (SAF)");
+    check(main.contains("BackupFile.suggestedName(System.currentTimeMillis())")
+            && main.contains("BackupFile.MIME_JSON") && main.contains("BackupFile.MIME_TYPES")
+            && main.contains("BackupFile.MAX_BYTES") && main.contains("BackupFile.isTooLarge(t)"),
+        "the picker title, MIME types and bounded read come from BackupFile");
+    check(main.contains("openOutputStream(uri, \"wt\")") && main.contains("openInputStream(uri)")
+            && main.contains("out.write(BackupFile.encodeUtf8(json))")
+            && main.contains("BackupFile.readText(in, BackupFile.MAX_BYTES)"),
+        "file bytes go through the ContentResolver document Uri (write UTF-8 / bounded read)");
+    check(!main.contains("getExternalStorage") && !main.contains("new FileOutputStream")
+            && !main.contains("Runtime.getRuntime"),
+        "no direct file path or shell access for the backup file");
+    // The file row is a full-width Views.actions row (stacked at 360 dp), never a cramped pairRow.
+    String backupSection = methodBody(main, "private void buildBackupSection(LinearLayout card)");
+    int fileRow = backupSection.indexOf("LinearLayout fileRow = Views.actions(card);");
+    check(fileRow > 0
+            && backupSection.indexOf("this::exportBackupFile", fileRow) > fileRow
+            && backupSection.indexOf("this::importBackupFile", fileRow) > fileRow,
+        "the two SAF buttons live in one Views.actions row (full width / stacked on phones)");
+    check(!backupSection.contains("pairRow(card)"),
+        "the backup section uses no always-horizontal pairRow (fits 360 dp in all six languages)");
+    check(NarrowLayout.buttonTextBudgetDp(360, 1) > 200f,
+        "a single-column button keeps a wide text budget at 360 dp (" + f(NarrowLayout.buttonTextBudgetDp(360, 1)) + " dp)");
+    for (String code : Lang.CODES) {
+      check(Lang.t(code, "backup_export_file_btn").length() <= 24,
+          code + " export-file label fits a 360 dp single-column button");
+      check(Lang.t(code, "backup_import_file_btn").length() <= 24,
+          code + " import-file label fits a 360 dp single-column button");
+      String stamp = Lang.format(code, "notify_checked_at", "06:30");
+      check(stamp.contains("06:30") && stamp.length() <= 32,
+          code + " fresh-check caption is compact: " + stamp);
+    }
   }
 
   // ---------------------------------------------------------------- helpers

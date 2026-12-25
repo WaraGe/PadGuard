@@ -430,6 +430,16 @@ public final class Lang {
       {"notify_sort_name", "이름순", "By name", "按名称", "名前順", "По имени", "ตามชื่อ"},
       {"notify_sort_attention_desc", "점검이 필요한 앱을 위로 정렬", "Sort apps that need attention to the top", "将需要检查的应用排到最上方", "確認が必要なアプリを上に並べる", "Сортировать приложения, которым нужно внимание, наверх", "เรียงแอปที่ต้องตรวจสอบไว้บนสุด"},
       {"notify_sort_name_desc", "앱 이름 순으로 정렬", "Sort by app name", "按应用名称排序", "アプリ名順に並べる", "Сортировать по названию приложения", "เรียงตามชื่อแอป"},
+      // ---- v0.0.9: SAF backup file export/import + fresh-check stamp + too-deep JSON reason ----
+      {"backup_file_caption", "JSON을 파일(.json)로 저장해 두었다가 나중에 그 파일에서 다시 불러올 수 있어요. 추가 권한은 필요 없어요.", "Save the JSON to a file (.json) and load it back later. No extra permission is needed.", "可将 JSON 保存为文件（.json），之后从该文件重新载入。无需额外权限。", "JSON をファイル（.json）に保存し、あとでそのファイルから読み込めます。追加の権限は必要ありません。", "Сохраните JSON в файл (.json) и позже загрузите его оттуда. Дополнительные разрешения не нужны.", "บันทึก JSON เป็นไฟล์ (.json) แล้วโหลดกลับจากไฟล์นั้นได้ภายหลัง ไม่ต้องใช้สิทธิ์เพิ่ม"},
+      {"backup_export_file_btn", "파일로 내보내기", "Export to file", "导出到文件", "ファイルに書き出す", "Сохранить в файл", "ส่งออกเป็นไฟล์"},
+      {"backup_import_file_btn", "파일에서 불러오기", "Load from file", "从文件载入", "ファイルから読み込む", "Загрузить из файла", "โหลดจากไฟล์"},
+      {"backup_file_exported", "백업 파일을 저장했어요.", "Backup file saved.", "已保存备份文件。", "バックアップファイルを保存しました。", "Файл резервной копии сохранён.", "บันทึกไฟล์สำรองแล้ว"},
+      {"backup_file_export_failed", "백업 파일을 저장하지 못했어요: %1$s", "Could not save the backup file: %1$s", "无法保存备份文件：%1$s", "バックアップファイルを保存できませんでした: %1$s", "Не удалось сохранить файл резервной копии: %1$s", "บันทึกไฟล์สำรองไม่สำเร็จ: %1$s"},
+      {"backup_file_read_failed", "파일을 읽지 못했어요: %1$s", "Could not read the file: %1$s", "无法读取文件：%1$s", "ファイルを読み取れませんでした: %1$s", "Не удалось прочитать файл: %1$s", "อ่านไฟล์ไม่สำเร็จ: %1$s"},
+      {"backup_file_unavailable", "이 기기에는 파일 선택 화면이 없어요. 복사·붙여넣기를 대신 쓸 수 있어요.", "No file picker is available on this device. You can copy and paste instead.", "此设备没有文件选择界面。可以改用复制粘贴。", "この端末にはファイル選択画面がありません。コピー＆貼り付けを代わりに使えます。", "На этом устройстве нет выбора файлов. Вместо этого можно копировать и вставлять.", "อุปกรณ์นี้ไม่มีหน้าจอเลือกไฟล์ ใช้คัดลอกและวางแทนได้"},
+      {"backup_invalid_too_deep", "JSON 중첩이 너무 깊어(최대 64단계) 읽을 수 없어요.", "The JSON is nested too deeply to read (64 levels max).", "JSON 嵌套过深（最多 64 层），无法读取。", "JSON の入れ子が深すぎて（最大 64 段）読み取れません。", "Слишком глубокая вложенность JSON (максимум 64 уровня).", "JSON ซ้อนกันลึกเกินไป (สูงสุด 64 ระดับ) จึงอ่านไม่ได้"},
+      {"notify_checked_at", "방금 점검 · %1$s", "Just checked · %1$s", "刚刚检查 · %1$s", "たった今確認 · %1$s", "Только что проверено · %1$s", "ตรวจสอบเมื่อสักครู่ · %1$s"},
   };
 
   private static final Map<String, String[]> ROWS_BY_KEY;
