@@ -25,6 +25,7 @@ public final class TrackerTest {
     attentionRemoveMapping();
     notificationRules();
     backup();
+    backupAudit();
     batteryWhitelist();
     jumpPlans();
     jumpComponents();
@@ -701,27 +702,257 @@ public final class TrackerTest {
         "the whitelist block sits before the backup section in the same card");
     String whitelist = methodBody(main, "private void buildWhitelistSection(LinearLayout card)");
     for (String needle : new String[] {"AppCatalog.isInstalled(this, pkg)", "AppStatus.batteryExempt(this, pkg)",
-        "BatteryWhitelist.needWhitelist(tracked, installedPkgs, exemptPkgs)", "notify_whitelist_title",
-        "notify_whitelist_none", "BatteryWhitelist.adbScript(need)", "notify_whitelist_caption",
-        "Views.output(card, script)", "Lang.f(\"notify_whitelist_copy\", need.size())",
-        "Lang.f(\"notify_whitelist_copied\", need.size())", "notify_whitelist_hint", "Views.actions(card)"}) {
+        "BatteryWhitelist.needWhitelist(tracked, installedPkgs, exemptPkgs)",
+        "BatteryWhitelist.exemptTracked(tracked, installedPkgs, exemptPkgs)", "notify_whitelist_title",
+        "notify_whitelist_none", "BatteryWhitelist.adbScript(need)",
+        "BatteryWhitelist.adbRestoreScript(exemptTracked)", "notify_whitelist_caption",
+        "notify_whitelist_restore_caption", "Views.output(card, script)",
+        "\"notify_whitelist_copy\"", "\"notify_whitelist_restore_copy\"",
+        "\"notify_whitelist_copied\"", "\"notify_whitelist_restore_copied\"",
+        "notify_whitelist_hint", "notify_whitelist_restore_hint", "notify_whitelist_show_restore",
+        "notify_whitelist_show_add", "setWhitelistRestore", "Views.actions(card)"}) {
       check(whitelist.contains(needle), "whitelist section has: " + needle);
     }
     check(whitelist.contains("copyText(script,") && !whitelist.contains("startActivity")
             && !whitelist.contains(".su(") && !whitelist.contains("Runtime.getRuntime"),
-        "whitelist commands are only copied to the clipboard — never launched or written by PadGuard");
+        "whitelist commands (add and restore) are only copied to the clipboard — never launched or written by PadGuard");
+    check(main.contains("private boolean whitelistRestore;")
+            && main.contains("out.putBoolean(\"whitelistRestore\", whitelistRestore);")
+            && main.contains("whitelistRestore = state.getBoolean(\"whitelistRestore\", false);")
+            && main.contains("private void setWhitelistRestore(boolean restore)"),
+        "whitelist add/restore toggle state survives a recreate");
     for (String key : new String[] {"notify_whitelist_title", "notify_whitelist_caption", "notify_whitelist_none",
-        "notify_whitelist_copy", "notify_whitelist_copied", "notify_whitelist_hint"}) {
+        "notify_whitelist_copy", "notify_whitelist_copied", "notify_whitelist_hint",
+        "notify_whitelist_show_restore", "notify_whitelist_show_add", "notify_whitelist_restore_caption",
+        "notify_whitelist_restore_copy", "notify_whitelist_restore_copied", "notify_whitelist_restore_hint"}) {
       check(Lang.hasKey(key), "whitelist Lang key exists: " + key);
     }
     for (String code : Lang.CODES) {
       check(!Lang.raw(code, "notify_whitelist_title").equals("notify_whitelist_title")
-              && !Lang.raw(code, "notify_whitelist_copy").equals("notify_whitelist_copy"),
-          code + " translates the whitelist section strings");
+              && !Lang.raw(code, "notify_whitelist_copy").equals("notify_whitelist_copy")
+              && !Lang.raw(code, "notify_whitelist_show_restore").equals("notify_whitelist_show_restore")
+              && !Lang.raw(code, "notify_whitelist_restore_caption").equals("notify_whitelist_restore_caption"),
+          code + " translates the whitelist section strings (add + restore)");
     }
     eq("3개 ADB 명령 복사", Lang.format("ko", "notify_whitelist_copy", 3), "ko whitelist copy button");
     check(Lang.format("ko", "notify_whitelist_copied", 2).contains("2"), "ko copied toast includes the count");
     check(Lang.format("ko", "notify_whitelist_caption", 3).contains("3"), "ko caption includes the count");
+    // v0.0.6: restore (-) commands + injection/count/copy-format audit.
+    eq("adb shell dumpsys deviceidle whitelist -", BatteryWhitelist.ADB_REMOVE_PREFIX,
+        "restore prefix is the standard removal command");
+    eq(Arrays.asList("com.kakao.talk"),
+        BatteryWhitelist.exemptTracked(tracked, installed, exempt),
+        "exemptTracked lists installed tracked apps that are already battery-exempt");
+    eq("adb shell dumpsys deviceidle whitelist -com.kakao.talk",
+        BatteryWhitelist.adbRestoreScript(Arrays.asList("com.kakao.talk")),
+        "restore script uses the - prefix for each exempt package");
+    check(BatteryWhitelist.exemptTracked(null, installed, exempt).isEmpty()
+            && BatteryWhitelist.exemptTracked(tracked, null, exempt).isEmpty()
+            && BatteryWhitelist.exemptTracked(tracked, installed, null).isEmpty(),
+        "exemptTracked treats null inputs as empty");
+    eq(Arrays.asList("com.a.one", "com.b.two"),
+        BatteryWhitelist.exemptTracked(
+            Arrays.asList("com.a.one", "com.a.one", "com.b.two", "com.gone.app", "bad pkg"),
+            Arrays.asList("com.a.one", "com.b.two"),
+            Arrays.asList("com.a.one", "com.b.two")),
+        "exemptTracked validates, filters uninstalled/invalid and de-duplicates in order");
+    eq("", BatteryWhitelist.adbRestoreScript(null), "null list -> empty restore script");
+    eq("", BatteryWhitelist.adbRestoreScript(Collections.emptyList()), "empty list -> empty restore script");
+    eq("adb shell dumpsys deviceidle whitelist -com.a.one",
+        BatteryWhitelist.adbRestoreScript(Arrays.asList("com.a.one", "com.a.one", "bad pkg", "com.a.one;rm")),
+        "restore script filters invalid and duplicate packages");
+    // Shell metacharacters, separators and control characters can never reach a command line.
+    String[] hostile = {"com.kakao.talk; rm -rf /", "com.kakao.talk && id", "com.kakao.talk | id",
+        "com.kakao.talk$(id)", "com.kakao.talk`id`", "com.kakao.talk\nadb shell ls",
+        "com.kakao.talk\r\nid", "com.kakao.talk\tid", "com.kakao.talk com.other.app",
+        "com.kakao.talk'", "com.kakao.talk\"", "com.kakao.talk>out", "com.kakao.talk<in",
+        "com.kakao.talk\\x", "com.kakao.talk/id", "com.kakao.talk-id", "com.kakao.talk\u0000",
+        "com.kakao.talk\u00A0", "com.kakao.talk$", "com.kakao.talk*", "com.kakao.talk?",
+        "com.kakao.talk[0]", "com.kakao.talk~", "com.kakao.talk#", "com.kakao.talk%PATH%",
+        "com.kakao.talk(unclosed", "com.kakao.talk,com.other.app", "com.kakao.talk:80"};
+    for (String bad : hostile) {
+      String shown = bad.replace("\n", "\\n").replace("\r", "\\r");
+      check(!TrackerApps.isValidPackage(bad), "validator rejects hostile package: " + shown);
+      check(BatteryWhitelist.needWhitelist(
+              Arrays.asList(bad, "com.good.app"), Arrays.asList(bad, "com.good.app"), Collections.emptyList())
+              .equals(Collections.singletonList("com.good.app")),
+          "needWhitelist drops hostile entry: " + shown);
+      check(BatteryWhitelist.exemptTracked(
+              Arrays.asList(bad, "com.good.app"), Arrays.asList(bad, "com.good.app"),
+              Arrays.asList(bad, "com.good.app"))
+              .equals(Collections.singletonList("com.good.app")),
+          "exemptTracked drops hostile entry: " + shown);
+      check(BatteryWhitelist.adbScript(Collections.singletonList(bad)).isEmpty(),
+          "adbScript builds no command from hostile entry: " + shown);
+      check(BatteryWhitelist.adbRestoreScript(Collections.singletonList(bad)).isEmpty(),
+          "adbRestoreScript builds no command from hostile entry: " + shown);
+    }
+    eq("adb shell dumpsys deviceidle whitelist +com.foo_bar.baz2",
+        BatteryWhitelist.adbScript(Collections.singletonList("com.foo_bar.baz2")),
+        "valid underscore/digit package still produces a command");
+    // 0 / 1 / many packages + copy format.
+    eq("", BatteryWhitelist.adbScript(Collections.emptyList()), "0 packages -> no lines");
+    eq(1, BatteryWhitelist.adbScript(Collections.singletonList("com.a.one")).split("\n").length,
+        "1 package -> 1 line");
+    List<String> many = new ArrayList<>();
+    for (int i = 0; i < 120; i++) many.add("com.example.app" + i);
+    String manyScript = BatteryWhitelist.adbScript(many);
+    String[] manyLines = manyScript.split("\n", -1);
+    eq(120, manyLines.length, "120 packages -> 120 lines");
+    eq("adb shell dumpsys deviceidle whitelist +com.example.app0", manyLines[0], "first line in order");
+    eq("adb shell dumpsys deviceidle whitelist +com.example.app119", manyLines[119], "last line in order");
+    check(!manyScript.contains("\r") && !manyScript.endsWith("\n") && !manyScript.contains("\n\n"),
+        "copy format: LF separated, no CR, no trailing or blank line");
+    boolean shapeOk = true;
+    for (String line : manyLines) {
+      if (!line.matches("adb shell dumpsys deviceidle whitelist \\+[A-Za-z0-9_.]+")) shapeOk = false;
+    }
+    check(shapeOk, "every add line is exactly adb shell dumpsys deviceidle whitelist +<pkg>");
+    String manyRestore = BatteryWhitelist.adbRestoreScript(many);
+    String[] manyRestoreLines = manyRestore.split("\n", -1);
+    eq(120, manyRestoreLines.length, "120 restore lines");
+    check(manyRestoreLines[0].equals("adb shell dumpsys deviceidle whitelist -com.example.app0")
+            && manyRestoreLines[119].equals("adb shell dumpsys deviceidle whitelist -com.example.app119")
+            && !manyRestore.contains(" +")
+            && !manyRestore.contains("\r") && !manyRestore.endsWith("\n"),
+        "restore lines only use the - removal prefix, in order, LF only");
+    // Source: the builder is copy-only — nothing in it can execute a command.
+    String whitelistSrc = readQuiet("src/dev/warage/padguard/BatteryWhitelist.java");
+    check(!whitelistSrc.contains("Runtime") && !whitelistSrc.contains("ProcessBuilder")
+            && !whitelistSrc.contains("startActivity") && !whitelistSrc.contains(".exec("),
+        "BatteryWhitelist never executes anything");
+    // 360 dp single-column labels stay compact in all six languages.
+    for (String code : Lang.CODES) {
+      check(Lang.t(code, "notify_whitelist_show_restore").length() <= 30,
+          code + " show-restore toggle label compact: " + Lang.t(code, "notify_whitelist_show_restore"));
+      check(Lang.t(code, "notify_whitelist_show_add").length() <= 30,
+          code + " show-add toggle label compact: " + Lang.t(code, "notify_whitelist_show_add"));
+      check(Lang.format(code, "notify_whitelist_restore_copy", 8).length() <= 34,
+          code + " restore copy label compact: " + Lang.format(code, "notify_whitelist_restore_copy", 8));
+    }
+    eq("8개 되돌리기 명령 복사", Lang.format("ko", "notify_whitelist_restore_copy", 8),
+        "ko restore copy button includes the count");
+    check(Lang.format("ko", "notify_whitelist_restore_copied", 8).contains("8"),
+        "ko restore copied toast includes the count");
+    check(Lang.format("ko", "notify_whitelist_restore_caption", 2).contains("2"),
+        "ko restore caption includes the count");
+    check(Lang.t("ko", "notify_whitelist_restore_hint").contains("-"),
+        "ko restore hint explains the - command");
+  }
+
+  /**
+   * v0.0.6 audit: malformed-object reasons, control/Unicode characters, exportedAt bounds,
+   * v1/v2 + future schema handling, duplicate packages and partial-list merge vs replace.
+   */
+  private static void backupAudit() {
+    // Truncated / unbalanced JSON objects are bad_json, not "no packages".
+    check(TrackerBackup.REASON_BAD_JSON.equals(TrackerBackup.parse("{").reason), "{ alone -> bad_json");
+    check(TrackerBackup.REASON_BAD_JSON.equals(TrackerBackup.parse("{\"app\":\"PadGuard\"").reason),
+        "unterminated backup object -> bad_json");
+    check(TrackerBackup.REASON_BAD_JSON.equals(
+            TrackerBackup.parse("{\"app\":\"PadGuard\",\"packages\":[\"com.a.b\"]").reason),
+        "object missing its closing brace -> bad_json");
+    check(TrackerBackup.REASON_NO_PACKAGES.equals(TrackerBackup.parse("{\"app\":\"PadGuard\"}").reason),
+        "a closed backup object without packages still reports no_packages");
+    check(TrackerBackup.parse("{\"packages\":[\"com.a.b\"]} trailing").valid,
+        "trailing bytes after a closed object are still tolerated");
+    check(TrackerBackup.parse("{\"note\":\"}\",\"packages\":[\"com.a.b\"]}").valid,
+        "a closing brace inside a string does not count as the object end");
+
+    // Raw line breaks / control characters can never smuggle a package into the list.
+    check(TrackerBackup.REASON_BAD_JSON.equals(TrackerBackup.parse("[\"com.a.b\\\n\",\"com.c.d\"]").reason),
+        "a backslash before a raw newline is malformed JSON (v0.0.6)");
+    check(TrackerBackup.REASON_BAD_JSON.equals(TrackerBackup.parse("[\"com.a.b\r\n\"]").reason),
+        "a raw CR/LF inside a JSON string is malformed JSON");
+    TrackerBackup.Result ctrl = TrackerBackup.parse(
+        "[\"com.a.b\\u0000\",\"com.a.b\\u0007\",\"com.a.b\\u001f\",\"com.c.d\"]");
+    check(ctrl.valid && ctrl.ignored == 3 && ctrl.packages.equals(Collections.singletonList("com.c.d")),
+        "control-character package entries are skipped and counted");
+    TrackerBackup.Result badUtf = TrackerBackup.parse(
+        "[\"com.a.b\uFFFD\",\"com.a.b\uD800\",\"com.a.b\u00A0\",\"com.c.d\"]");
+    check(badUtf.valid && badUtf.ignored == 3 && badUtf.packages.equals(Collections.singletonList("com.c.d")),
+        "replacement char, lone surrogate and NBSP entries are skipped and counted");
+    TrackerBackup.Result plainCtrl = TrackerBackup.parse("com.a.b\u0000,com.c.d");
+    check(plainCtrl.valid && plainCtrl.ignored == 1
+            && plainCtrl.packages.equals(Collections.singletonList("com.c.d")),
+        "plain list with a NUL-suffixed entry keeps the valid one");
+
+    // exportedAt: 40 chars kept, 41+ / unsafe characters dropped (never break the JSON).
+    String at40 = "2026-12-26T04:30:00+09:00-00000000000000";
+    eq(40, at40.length(), "test exportedAt is 40 chars");
+    check(TrackerBackup.exportJson(Collections.singletonList("com.a.b"), at40)
+            .contains("\"exportedAt\":\"" + at40 + "\""), "a 40-char exportedAt is kept");
+    check(!TrackerBackup.exportJson(Collections.singletonList("com.a.b"), at40 + "0").contains("exportedAt"),
+        "a 41-char exportedAt is omitted");
+    for (String unsafe : new String[] {at40 + "\n", "abc\"def", "2026-12-26\u0000", "2026 12 26"}) {
+      check(!TrackerBackup.exportJson(Collections.singletonList("com.a.b"), unsafe).contains("exportedAt"),
+          "unsafe exportedAt omitted: " + unsafe.replace("\n", "\\n"));
+    }
+    TrackerBackup.Result longAt = TrackerBackup.parse(
+        "{\"schema\":2,\"exportedAt\":\"" + at40 + "0\",\"packages\":[\"com.a.b\"]}");
+    check(longAt.valid && longAt.exportedAt.isEmpty(),
+        "a 41-char exportedAt in a pasted backup is dropped, packages still restore");
+    TrackerBackup.Result escAt = TrackerBackup.parse(
+        "{\"schema\":2,\"exportedAt\":\"2026-12-26T04:30:00+09:00\\u0000\",\"packages\":[\"com.a.b\"]}");
+    check(escAt.valid && escAt.exportedAt.isEmpty(), "escaped control char in exportedAt -> dropped");
+    TrackerBackup.Result okAt = TrackerBackup.parse(
+        "{\"schema\":2,\"exportedAt\":\"" + at40 + "\",\"packages\":[\"com.a.b\"]}");
+    eq(at40, okAt.exportedAt, "a 40-char exportedAt round-trips through parse");
+
+    // v1 / v2 compatibility and future schema rejection.
+    check(TrackerBackup.parse(
+            "{\"app\":\"PadGuard\",\"type\":\"tracked_apps\",\"version\":1,\"packages\":[\"com.a.b\"]}").valid,
+        "legacy v1 backup (version:1) restores");
+    check(TrackerBackup.parse(
+            "{\"app\":\"PadGuard\",\"type\":\"tracked_apps\",\"schema\":2,\"exportedAt\":\"2026-12-26T04:30:00+09:00\",\"packages\":[\"com.a.b\"]}").valid,
+        "v2 backup restores");
+    for (String s : new String[] {"0", "-1", "3", "99", "9999999", "\"x\"", "2.0", "12abc", "null", "true"}) {
+      check(TrackerBackup.REASON_UNSUPPORTED_SCHEMA.equals(
+              TrackerBackup.parse("{\"schema\":" + s + ",\"packages\":[\"com.a.b\"]}").reason),
+          "schema " + s + " -> unsupported_schema");
+    }
+    check(TrackerBackup.parse("{\"schema\":\"2\",\"packages\":[\"com.a.b\"]}").valid,
+        "quoted schema \"2\" accepted");
+    check(TrackerBackup.parse("{\"schema\":1,\"packages\":[\"com.a.b\"]}").valid, "schema 1 accepted");
+    check(TrackerBackup.REASON_UNSUPPORTED_SCHEMA.equals(
+            TrackerBackup.parse("{\"version\":2,\"packages\":[\"com.a.b\"]}").reason),
+        "legacy version 2 rejected");
+    check(TrackerBackup.REASON_UNSUPPORTED_SCHEMA.equals(
+            TrackerBackup.parse("{\"app\":\"Other\",\"schema\":2,\"packages\":[\"com.a.b\"]}").reason),
+        "foreign app rejected");
+    check(TrackerBackup.REASON_UNSUPPORTED_SCHEMA.equals(
+            TrackerBackup.parse("{\"type\":\"other\",\"schema\":2,\"packages\":[\"com.a.b\"]}").reason),
+        "foreign type rejected");
+
+    // Duplicates across JSON / plain / merge.
+    eq(Arrays.asList("com.a.b", "com.c.d", "Com.A.B"),
+        TrackerBackup.parse("[\"com.a.b\",\"com.c.d\",\"com.a.b\",\" com.a.b \",\"Com.A.B\"]").packages,
+        "JSON duplicates removed in order; case is kept as a distinct package name");
+    check(TrackerBackup.parse("[\"com.a.b\",\"com.a.b\"]").ignored == 0,
+        "a duplicate entry is not counted as ignored");
+    eq(Arrays.asList("com.a.b", "com.c.d", "com.e.f"),
+        TrackerBackup.merge(
+            Arrays.asList("com.a.b", "bad pkg", "com.a.b", "com.c.d"),
+            Arrays.asList("com.c.d", "com.e.f", "bad pkg")),
+        "merge validates and de-duplicates both the current and the restored list");
+    TrackerBackup.Result spacedPrefix = TrackerBackup.parse("package: com.a.b\npackage:com.c.d\npackage: com.a.b");
+    check(spacedPrefix.valid && spacedPrefix.ignored == 0
+            && spacedPrefix.packages.equals(Arrays.asList("com.a.b", "com.c.d")),
+        "a bare 'package:' token from 'package: <pkg>' is not counted as an ignored entry (v0.0.6)");
+
+    // Partial valid lists: merge adds only the valid new ones; replace drops the old list.
+    TrackerBackup.Result partial = TrackerBackup.parse("[\"com.kakao.talk\",\"bad pkg\",\"com.new.app\",42]");
+    check(partial.valid && partial.ignored == 2
+            && partial.packages.equals(Arrays.asList("com.kakao.talk", "com.new.app")),
+        "partially valid list reports the valid packages and the skipped count");
+    List<String> current = Arrays.asList("com.kakao.talk", "com.sampleapp");
+    eq(Arrays.asList("com.kakao.talk", "com.sampleapp", "com.new.app"),
+        TrackerBackup.merge(current, partial.packages),
+        "partial list merged keeps current order and adds new only");
+    eq(Arrays.asList("com.kakao.talk", "com.new.app"), TrackerBackup.merge(null, partial.packages),
+        "partial list replace drops the old list");
+    eq(current, TrackerBackup.merge(current, TrackerBackup.parse("bad only").packages),
+        "an invalid-only paste merges as a no-op");
   }
 
   private static String methodBody(String src, String signature) {

@@ -185,7 +185,8 @@ public final class PhantomProcess {
    * Parses the effective value from {@code dumpsys activity settings | grep max_phantom_processes}
    * — the line looks like {@code max_phantom_processes=32} (v0.0.3: tolerates blanks around
    * {@code =}, {@code key: value} output and CRLF, and only accepts the key as a whole token so a
-   * longer name ending in {@code max_phantom_processes} never matches). Returns -1 when absent.
+   * longer name ending in {@code max_phantom_processes} never matches; v0.0.6: also accepts a
+   * quoted key such as {@code "max_phantom_processes": 64}). Returns -1 when absent.
    */
   public static long parseDumpsysMax(String dumpsys) {
     if (dumpsys == null) return -1;
@@ -206,6 +207,11 @@ public final class PhantomProcess {
         }
       }
       int p = from;
+      // v0.0.6: tolerate the closing quote of a quoted key ("max_phantom_processes": 64).
+      if (p < dumpsys.length()
+          && (dumpsys.charAt(p) == '"' || dumpsys.charAt(p) == '\'')) {
+        p++;
+      }
       while (p < dumpsys.length() && (dumpsys.charAt(p) == ' ' || dumpsys.charAt(p) == '\t')) p++;
       if (p >= dumpsys.length()) return -1;
       char sep = dumpsys.charAt(p);

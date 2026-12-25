@@ -2,16 +2,16 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | ไทย
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[APK ล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) · [ประวัติการเปลี่ยนแปลง](CHANGELOG.md) · [บันทึกรีลีส v0.0.5](docs/releases/v0.0.5.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[APK ล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) · [ประวัติการเปลี่ยนแปลง](CHANGELOG.md) · [บันทึกรีลีส v0.0.6](docs/releases/v0.0.6.md)
 
-> **`v0.0.5` เกณฑ์เปรียบเทียบ · ตรวจสอบละเอียด** — ① **คำสั่ง PC-ADB แบบชุดสำหรับยกเว้นการปรับแต่งแบตเตอรี่** (`BatteryWhitelist`: `adb shell dumpsys deviceidle whitelist +<pkg>` สำหรับแอปที่ติดตามซึ่งยังต้องตั้งค่า คัดลอกเท่านั้น), ② ฟิลด์เมตา **`schema`/`exportedAt`** ในไฟล์สำรอง JSON พร้อมเหตุผลการปฏิเสธที่เจาะจง รองรับ UTF-8 BOM และขีดจำกัด 1 MB และการแก้จากการตรวจสอบ: `parseDumpsysMax` ข้ามรายการที่ไม่ใช่ตัวเลข, การสลับแบบ ADB และ su ตรวจสอบผลตัดสินทั้งหมด (รวม DeviceConfig), `CACHE_EPOCH` กันการตรวจไทล์ไปเขียนทับแคชใหม่หลังสลับ, HTML ฟอลแบ็กตอบ 200 (`tagFromHtml`), ตรวจสอบแท็กรีลีส, และทดสอบ `RootRunner` ด้วย stderr 20 MB
+> **`v0.0.6` ค้นหา · ตรวจสอบเชิงลึก** — ① **สลับและคัดลอกคำสั่งย้อนกลับ (-)** ของการยกเว้นการปรับแต่งแบตเตอรี่ (`BatteryWhitelist.exemptTracked`/`adbRestoreScript`), ② รายงานวินิจฉัยที่ละเอียดขึ้น (สถานะ Athena, `boot_count`, `battery_exempt_needed`, `backup schema`), และการแก้ไขจากการตรวจสอบ: การเทียบและเขียน `CACHE_EPOCH` แบบอะตอมิก (`CACHE_LOCK`/`setCachedMaxIfEpoch`), ทางสำรอง HTML 200 ขนาดใหญ่ (`readHtmlTag`), SHA-256 ครบ 64 ตัวอักษรเท่านั้น (`parseSha256File`), การเทียบ SemVer pre-release (`compareVersions`), การจัดการอ็อบเจกต์เสียหาย/อักขระควบคุมในไฟล์สำรอง, คอนทราสต์ non-text 3:1 ตาม WCAG
 
-## สิ่งที่เปลี่ยนใน v0.0.5
+## สิ่งที่เปลี่ยนใน v0.0.6
 
-- **คำสั่ง ADB แบบชุดสำหรับยกเว้นการปรับแต่งแบตเตอรี่ (`BatteryWhitelist`)**: ใต้รายการที่ติดตาม การ์ด `NOTIFICATION GUARD` แสดงบล็อกที่คัดลอกได้ โดยมีบรรทัด `adb shell dumpsys deviceidle whitelist +<pkg>` หนึ่งบรรทัดต่อแอปที่ติดตามและติดตั้งแล้วซึ่งยังเปิดการปรับแต่งแบตเตอรี่อยู่ (บัญชีอนุญาต Doze เดียวกับการตั้งค่าแบตเตอรี่ 'ไม่จำกัด' — เปรียบเทียบกับ Don't Kill My App / DKMA / appalive / Monik / Shizuku #237) PadGuard คัดลอกคำสั่งเท่านั้น ไม่รันเอง หากต้องการถอดให้เปลี่ยน `+` เป็น `-` และหลังรีบูต ColorOS หรืออัปเดตแอปให้ตรวจซ้ำด้วย [ตรวจสอบอีกครั้ง]
-- **ฟิลด์เมตาของไฟล์สำรอง JSON + ข้อผิดพลาดการกู้คืนโดยละเอียด (`TrackerBackup`)**: รูปแบบส่งออกเป็น `{"app":"PadGuard","type":"tracked_apps","schema":2,"exportedAt":"2026-12-26T04:30:00+09:00","packages":[...]}` และกล่องยืนยันการกู้คืนแสดงเวลาสำรอง ไฟล์สำรอง v0.0.4 (`"version":1`) กู้คืนได้เหมือนเดิม รองรับ UTF-8 BOM ข้อความที่วางเกิน 1,000,000 ตัวอักษร (`MAX_INPUT_CHARS`) ถูกปฏิเสธก่อน และข้อความที่ถูกปฏิเสธจะบอกรายละเอียดเหตุผล (ว่าง ใหญ่เกิน JSON เสีย ไม่มี packages schema ไม่รองรับ รายการว่าง ไม่มีแพ็กเกจที่ถูกต้อง)
-- **การแก้ไข**: `parseDumpsysMax` เคยหยุดที่รายการไม่ใช่ตัวเลขแรก (เช่น `max_phantom_processes=null` ก่อนบรรทัดตัวเลข) → ตอนนี้สแกนต่อ; การสลับแบบ ADB อย่างเดียว (`toggleDirect`) รายงานสำเร็จทั้งที่สวิตช์ globale เปลี่ยนแต่ DeviceConfig `max_phantom_processes` ยังเป็นตัวตัดสิน → ทั้งทางตรงและ su ตรวจสอบผลตัดสินทั้งหมด และถ้าคำสั่ง `device_config` ล้มเหลวจะเก็บค่าล่าสุดที่รู้ไว้ ไม่แกล้งบอกว่ากลับเป็นค่าเริ่มต้น; การตรวจไทล์ที่เปิดแผงก่อนการแตะอาจเขียนทับแคชใหม่ของการแตะ → `CACHE_EPOCH`; ฟอลแบ็ก HTML ของ updater ที่ตอบ 200 ล้มเหลวที่เครื่องหมายคำพูดปิด → `tagFromHtml`; `fallbackRelease` ปฏิเสธแท็กที่ไม่ใช่เวอร์ชัน; ขีดจำกัดแคป 16 MB ของ `RootRunner` ถูกตรึงด้วยการทดสอบ stderr 20 MB
-- **ตรวจสอบ**: `sh tests/run-tests.sh` ALL TESTS PASSED — 11,876 การตรวจสอบ (348 คีย์ข้อความ) บันทึกรีลีส: [docs/releases/v0.0.5.md](docs/releases/v0.0.5.md)
+- **คำสั่งย้อนกลับ (-) ของการยกเว้นการปรับแต่งแบตเตอรี่ (`BatteryWhitelist`)**: เมื่อมีแอปที่ติดตามซึ่งยกเว้นอยู่แล้ว บล็อกเดียวกันจะมีปุ่มสลับ **[ดูคำสั่งย้อนกลับ (-)]** แสดงและคัดลอก `adb shell dumpsys deviceidle whitelist -<pkg>` บรรทัดละแอป (`exemptTracked`, `adbRestoreScript`) เช่นเดียวกับคำสั่งเพิ่ม **คัดลอกเท่านั้น** ไม่รัน และคงการตรวจสอบชื่อแพ็กเกจ การตัดซ้ำ และรูปแบบบรรทัดเดิม อักขระพิเศษของเชลล์ เคาะว่าง และอักขระควบคุมจะไม่เข้าไปในคำสั่งใด ๆ (มีการทดสอบ regression การฉีดคำสั่ง)
+- **รายงานวินิจฉัยที่ละเอียดขึ้น (`Diagnostic`)**: ข้อความ [คัดลอกการวินิจฉัย] / [แชร์การวินิจฉัย] เพิ่ม `athena fast freeze` (enabled/disabled/unknown), `boot_count` (ค่า/unknown), `battery_exempt_needed` ในบรรทัดแอปที่ติดตาม และ `backup schema: 2` ค่าที่อ่านไม่ได้ยังคงเขียนว่า `unknown`
+- **แก้ไข**: ช่องว่างการแข่งขันแคบ ๆ ระหว่างการตรวจ `CACHE_EPOCH` กับการเขียนแคช (สลับเขียนทันหลังตรวจ แล้วโพรบเก่าเขียนทับ) → เทียบและเขียนแบบอะตอมิกใน `CACHE_LOCK` (`setCachedMaxIfEpoch`); หน้า GitHub release จริงที่ใหญ่กว่า 512 KB ทำให้ทางสำรอง HTML 200 ล้มเหลว → `readHtmlTag` หยุดเมื่อเจอแท็ก (เพดาน 2 MB); `parseSha256File` ตัด hex ที่ยาวกว่า 65 ตัวเหลือ 64 ตัวแรกแล้วเข้าใจผิดว่าเป็น SHA-256 และไดเจสต์ `sha512:` ถูกมองเป็น SHA-256 → รับเฉพาะ 64 ตัวพอดีและเฉพาะ `sha256:`; การเทียบ pre-release ของ `compareVersions` (`beta.2 < beta.10`, ไม่สน build metadata); `TrackerBackup` รายงาน `{` ที่ถูกตัดเป็น `no_packages` → `bad_json`, ปฏิเสธอักขระควบคุมในสตริง แบ็กสแลช+ขึ้นบรรทัดใหม่ และอักขระควบคุมใน `exportedAt`, `merge` ตรวจสอบรายการปัจจุบันด้วย, ข้ามโทเคน `package:` เปล่า ๆ จาก `package: <pkg>`; `parseDumpsysMax` อ่านคีย์ที่ใส่เครื่องหมายคำพูด (`"max_phantom_processes": 64`); คอนทราสต์ non-text 3:1 ของ WCAG 1.4.11 — ปรับสีแทร็กสไลเดอร์และขอบช่องป้อน/ช่องเลือกไอคอน
+- **ตรวจสอบ**: `sh tests/run-tests.sh` ALL TESTS PASSED — 12,385 การตรวจสอบ (354 คีย์ข้อความ) บันทึกรีลีส: [docs/releases/v0.0.6.md](docs/releases/v0.0.6.md)
 
 ## ทำอะไรได้บ้าง
 
@@ -73,7 +73,7 @@
 
 ## ติดตั้งและใช้งาน
 
-1. ดาวน์โหลด `PadGuard-0.0.5.apk` จาก [รีลีสล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) แล้วติดตั้ง (ตรวจ `.sha256` ได้)
+1. ดาวน์โหลด `PadGuard-0.0.6.apk` จาก [รีลีสล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) แล้วติดตั้ง (ตรวจ `.sha256` ได้)
 2. เปิดแอป → แท็บ **[การ์ด · ไทล์]** แล้วเลือกวิธีใดวิธีหนึ่ง:
    - **สิทธิ์ ADB (ไม่ต้อง root ครั้งเดียว)**
      ```bash
@@ -114,6 +114,7 @@
 - `boot_count` เพิ่มทุกครั้งที่รีบูตบน ColorOS 17 หรือไม่, ผลจริงของ `device_config get_sync_disabled_for_tests` / `is_sync_disabled_for_tests` และการคงอยู่ของ `set_sync_disabled_for_tests persistent`, รูปแบบ `dumpsys activity settings | grep max_phantom_processes` บน ColorOS 17, ตัวหมุน [ตรวจสอบทั้งหมด] และพฤติกรรม `onResume`, เกต `onTileAdded`/แตะสองครั้งของไทล์ และการเลื่อน recreate ตอนสลับธีม ยังต้องตรวจบนอุปกรณ์จริง
 
 - v0.0.5 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: ColorOS 17 จะเก็บรายการ `adb shell dumpsys deviceidle whitelist +<pkg>` หลังรีบูตหรืออัปเดตแอปหรือไม่, การตรวจผลตัดสินของการสลับแบบ ADB/su เมื่อมี DeviceConfig override จริง, การแย่งกันระหว่างตรวจไทล์กับการแตะของ `CACHE_EPOCH`, และเลย์เอาต์บล็อกบัญชีอนุญาต/เหตุผลสำรองโดยละเอียดที่ 360dp
+- v0.0.6 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: คำสั่งย้อนกลับ (-) นำรายการออกจากบัญชีอนุญาต Doze ของ ColorOS 17 จริงหรือไม่, ทางสำรอง HTML 200 ขนาดใหญ่ / `readHtmlTag` ทำงานผ่านพร็อกซีจริงหรือไม่, สี non-text 3:1 ใหม่แยกแยะได้บนจอจริงหรือไม่ และปุ่มสลับ/คำอธิบายย้อนกลับตัดบรรทัดอย่างไรที่ 360dp
 
 ## สร้างและทดสอบ
 
@@ -126,13 +127,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- แพ็กเกจ `dev.warage.padguard` · `versionName 0.0.5` · `versionCode 5` · minSdk 28 · targetSdk 35 · Java ล้วน
-- ชุดทดสอบ: `PhantomProcessTest` (แกะค่า/ตัดสิน/สร้างคำสั่ง/จัดการหมดเวลาและปฏิเสธ/แมปไทล์/โหมดซิงก์/ตราประทับการบูต `boot_count`/คำสั่งตรวจตาม SDK/`partialLiftOnly`/เกตไทล์/แกะ Athena แบบอ่านอย่างเดียว/`cacheFresh`/ตรวจไทล์ใหม่/ข้ามรายการไม่ใช่ตัวเลขใน dumpsys/ผลตัดสินการสลับ/`CACHE_EPOCH`) · `TrackerTest` (CRUD แอปที่ติดตาม/การ serialize/ทางถอยอินเทนต์ ColorOS/ลำดับ `attentionFirst` และการแมปอินเด็กซ์ลบ/กฎต้องตรวจสอบ/`TrackerBackup` สำรอง-กู้คืน JSON (schema/exportedAt, BOM, เหตุผล), `BatteryWhitelist` คำสั่ง ADB แบบชุด) · `LangTest` (ความครบถ้วน 348 คีย์ × 6 ภาษา/พอยต์เพลซโฮลเดอร์ตรงกัน/คีย์ในซอร์สมีจริง) · `UiModelTest` (แท็บ/แยกส่วน/`DIALOG_PERCENT=0`/พื้นหลังกลาง/คอนทราสต์สว่าง-มืด/คอนทราสต์ `dock_glass_pct 0/35/100` และ `card_glass_pct 0/20/100`/ไอคอน 5 แบบสอดคล้อง/พื้นที่แตะ 48dp/กล่องทึบ 5 กล่อง/ลิงก์ README 7 ไฟล์ตรงกัน/งบเลย์เอาต์ 360/800dp/สถานะ `DeferredRecreate`) · `AppUpdaterTest` (403→302/SHA-256/สิทธิ์ 3 อย่างในแมนิเฟสต์/APK เสีย `InstallCheck.CORRUPT`/`upToDateVersion`/ลำดับ pending/HTML ฟอลแบ็ก 200 `tagFromHtml`/ตรวจสอบแท็ก) · `SliderTouchTest` (สถานะการแตะ/แทร็ก 6dp) · `RootRunnerTest` (หมดเวลา `sh` จริง/ไปป์หลาน/ปิด stdin/stderr 20 MB) — รวม **11,876 การตรวจสอบ**
+- แพ็กเกจ `dev.warage.padguard` · `versionName 0.0.6` · `versionCode 6` · minSdk 28 · targetSdk 35 · Java ล้วน
+- ชุดทดสอบ: `PhantomProcessTest` (แกะค่า/ตัดสิน/สร้างคำสั่ง/จัดการหมดเวลาและปฏิเสธ/แมปไทล์/โหมดซิงก์/ตราประทับการบูต `boot_count`/คำสั่งตรวจตาม SDK/`partialLiftOnly`/เกตไทล์/แกะ Athena แบบอ่านอย่างเดียว/`cacheFresh`/ตรวจไทล์ใหม่/ข้ามรายการไม่ใช่ตัวเลขใน dumpsys/ผลตัดสินการสลับ/`CACHE_EPOCH`) · `TrackerTest` (CRUD แอปที่ติดตาม/การ serialize/ทางถอยอินเทนต์ ColorOS/ลำดับ `attentionFirst` และการแมปอินเด็กซ์ลบ/กฎต้องตรวจสอบ/`TrackerBackup` สำรอง-กู้คืน JSON (schema/exportedAt, BOM, เหตุผล), `BatteryWhitelist` คำสั่ง ADB แบบชุด) · `LangTest` (ความครบถ้วน 354 คีย์ × 6 ภาษา/พอยต์เพลซโฮลเดอร์ตรงกัน/คีย์ในซอร์สมีจริง) · `UiModelTest` (แท็บ/แยกส่วน/`DIALOG_PERCENT=0`/พื้นหลังกลาง/คอนทราสต์สว่าง-มืด/คอนทราสต์ `dock_glass_pct 0/35/100` และ `card_glass_pct 0/20/100`/ไอคอน 5 แบบสอดคล้อง/พื้นที่แตะ 48dp/กล่องทึบ 5 กล่อง/ลิงก์ README 7 ไฟล์ตรงกัน/งบเลย์เอาต์ 360/800dp/สถานะ `DeferredRecreate`) · `AppUpdaterTest` (403→302/SHA-256/สิทธิ์ 3 อย่างในแมนิเฟสต์/APK เสีย `InstallCheck.CORRUPT`/`upToDateVersion`/ลำดับ pending/HTML ฟอลแบ็ก 200 `tagFromHtml`/ตรวจสอบแท็ก) · `SliderTouchTest` (สถานะการแตะ/แทร็ก 6dp) · `RootRunnerTest` (หมดเวลา `sh` จริง/ไปป์หลาน/ปิด stdin/stderr 20 MB) — รวม **12,385 การตรวจสอบ**
 - ลายเซ็น: APK Signature Scheme **v3-only** คีย์เฉพาะ (`/workspace/padguard-keystore`, ไม่เปิดเผย)
 
 ## ไฟล์
 
-- `docs/releases/v0.0.5.md` — บันทึกรีลีส (ขนาด, แฮช, ลายนิ้วมือใบรับรอง, การตรวจสอบ)
+- `docs/releases/v0.0.6.md` — บันทึกรีลีส (ขนาด, แฮช, ลายนิ้วมือใบรับรอง, การตรวจสอบ)
 - `CHANGELOG.md` — ประวัติเวอร์ชัน
 - `docs/icon.png` — ตัวอย่างไอคอนเริ่มต้น
 

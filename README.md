@@ -2,16 +2,16 @@
 
 한국어 | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[최신 배포 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [변경 이력](CHANGELOG.md) · [v0.0.5 릴리스 노트](docs/releases/v0.0.5.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[최신 배포 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [변경 이력](CHANGELOG.md) · [v0.0.6 릴리스 노트](docs/releases/v0.0.6.md)
 
-> **`v0.0.5` 벤치마크 · 정밀 감사** — ① 배터리 최적화 제외가 필요한 추적 앱의 **일괄 PC-ADB 명령**(`BatteryWhitelist`: `adb shell dumpsys deviceidle whitelist +<pkg>`, 복사 전용), ② 백업 JSON **`schema`/`exportedAt` 메타 필드** + 구체적 거부 사유·UTF-8 BOM 허용·1 MB 상한, 그리고 감사 수정: `parseDumpsysMax` 비숫자 항목 건너뜀, ADB 전용·su 토글이 DeviceConfig까지 포함한 전체 판정 검증, `CACHE_EPOCH`로 타일 프로브가 토글 캐시를 덮지 않게, 업데이터 200 HTML 폴백(`tagFromHtml`), 릴리스 태그 검증, `RootRunner` 20 MB stderr 폭주 시험.
+> **`v0.0.6` 검색 · 심층 감사** — ① 배터리 최적화 제외 **되돌리기(-) 명령 토글·복사**(`BatteryWhitelist.exemptTracked`/`adbRestoreScript`), ② 진단 리포트 보강(Athena 상태·`boot_count`·`battery_exempt_needed`·`backup schema`), 그리고 감사 수정: `CACHE_EPOCH` 원자적 비교-쓰기(`CACHE_LOCK`/`setCachedMaxIfEpoch`), 대용량 200 HTML 폴백(`readHtmlTag`), 정확히 64자 SHA-256(`parseSha256File`), SemVer 프리릴리스 비교(`compareVersions`), 백업 손상 객체·제어문자 처리, WCAG 비텍스트 3:1 대비.
 
-## v0.0.5 변경점
+## v0.0.6 변경점
 
-- **배터리 최적화 제외 일괄 ADB 명령 (`BatteryWhitelist`)**: 추적 목록 아래 `NOTIFICATION GUARD` 카드가 설치돼 있고 아직 배터리 최적화가 켜진 추적 앱마다 `adb shell dumpsys deviceidle whitelist +<pkg>` 한 줄씩을 복사 블록으로 보여 줍니다(시스템 '제한 없음' 배터리 설정과 같은 Doze 화이트리스트 — Don't Kill My App · DKMA · appalive · Monik · Shizuku #237 벤치마크). PadGuard는 이 명령을 **복사만** 하고 실행하지 않으며, 빼려면 `+`를 `-`로 바꿔 실행하고 ColorOS 재부팅·앱 업데이트 후에는 [다시 확인]으로 상태를 다시 봅니다.
-- **백업 JSON 메타 필드 + 상세 복원 오류 (`TrackerBackup`)**: 내보내기 형식이 `{"app":"PadGuard","type":"tracked_apps","schema":2,"exportedAt":"2026-12-26T04:30:00+09:00","packages":[...]}`가 되었고, 복원 확인 다이얼로그에 백업 시각을 보여 줍니다. v0.0.4 백업(`"version":1`)도 그대로 복원되고, UTF-8 BOM이 붙은 파일도 읽으며, 1,000,000자를 넘는 붙여넣기(`MAX_INPUT_CHARS`)는 미리 거부합니다. 거부된 입력은 빈 내용·너무 큼·깨진 JSON·packages 없음·지원하지 않는 schema·빈 목록·유효한 패키지 없음 중 정확한 사유를 알려 줍니다.
-- **수정**: `parseDumpsysMax`가 첫 비숫자 항목(`max_phantom_processes=null` 뒤의 숫자 줄)에서 멈추던 문제 → 계속 스캔; `toggleDirect`가 전역 스위치만 바뀌었는데 DeviceConfig `max_phantom_processes`가 판정을 쥐고 있을 때도 성공으로 보고하던 문제 → 직접·su 경로 모두 전체 판정을 검증하고, `device_config` 명령이 실패하면 마지막으로 알던 값을 유지합니다(기본값으로 되돌았다고 거짓 보고하지 않음); 패널을 연 타일 프로브가 탭보다 먼저 시작돼 토글의 새 캐시를 덮을 수 있던 경합 → `CACHE_EPOCH`; 업데이터의 200 응답 HTML 폴백이 따옴표에서 실패하던 문제 → `tagFromHtml`; `fallbackRelease`가 버전이 아닌 태그를 거부; `RootRunner`의 16 MB 캡처 상한을 20 MB stderr 폭주 시험으로 고정.
-- **검증**: `sh tests/run-tests.sh` ALL TESTS PASSED — 11,876체크 (문자열 348키). 릴리스 노트: [docs/releases/v0.0.5.md](docs/releases/v0.0.5.md)
+- **배터리 최적화 제외 되돌리기(-) 명령 (`BatteryWhitelist`)**: 이미 배터리 최적화에서 제외된 추적 앱이 있으면 같은 블록에 **[배터리 제외 되돌리기 명령 (-) 보기]** 토글이 나타나 `adb shell dumpsys deviceidle whitelist -<pkg>` 한 줄씩을 보여 주고 복사합니다(`exemptTracked`·`adbRestoreScript`). 추가 명령과 마찬가지로 **복사 전용**이며 실행하지 않고, 패키지 검증·중복 제거·줄바꿈 형식을 그대로 따르며 셸 메타문자·공백·제어문자는 어떤 줄에도 들어가지 않습니다(주입 회귀 테스트).
+- **진단 리포트 보강 (`Diagnostic`)**: [진단 복사]·[진단 공유] 텍스트에 `athena fast freeze`(enabled/disabled/unknown), `boot_count`(값/unknown), `tracked apps`의 `battery_exempt_needed`, `backup schema: 2`를 추가해 지원 문의 때 캐시 유효성과 백업 형식을 바로 확인할 수 있습니다. 못 읽은 값은 계속 `unknown`으로 적습니다.
+- **수정**: `CACHE_EPOCH` 확인과 캐시 쓰기 사이의 좁은 경합(확인 직후 토글이 쓰고 낡은 프로브가 덮는 TOCTOU) → `CACHE_LOCK` 안에서 비교-쓰기를 원자적으로(`setCachedMaxIfEpoch`); 512 KB 넘는 실제 GitHub 릴리스 페이지에서 200 HTML 폴백이 실패하던 문제 → 태그를 찾는 즉시 멈추는 `readHtmlTag`(2 MB 상한); `parseSha256File`이 65자 이상 16진수 실행을 앞 64자로 잘라 SHA-256으로 오인하던 문제와 `sha512:` 다이제스트 처리 → 정확히 64자만, `sha256:`만; `compareVersions` 프리릴리스 비교(`beta.2 < beta.10`, 빌드 메타데이터 무시); `TrackerBackup`이 잘린 `{`를 `no_packages`로 보고하던 것 → `bad_json`, 문자열 안 제어문자·역슬래시+줄바꿈·`exportedAt` 제어문자 거부, `merge`의 현재 목록 검증, `package: <pkg>` 공백 토큰을 건너뜀; `parseDumpsysMax`가 따옴표 친 키(`"max_phantom_processes": 64`)를 읽도록; WCAG 1.4.11 비텍스트 3:1 대비 — 슬라이더 트랙·입력/아이콘 선택 테두리 색 조정.
+- **검증**: `sh tests/run-tests.sh` ALL TESTS PASSED — 12,385체크 (문자열 354키). 릴리스 노트: [docs/releases/v0.0.6.md](docs/releases/v0.0.6.md)
 
 ## 무엇을 해 주나요?
 
@@ -43,7 +43,7 @@ iDroid처럼 자식 프로세스를 수백 개 띄우는 앱을 쓸 때만 Andro
 | 항목 | PadGuard가 하는 일 |
 |---|---|
 | 배터리 최적화 제외 | `PowerManager.isIgnoringBatteryOptimizations(pkg)` — **실제 값**을 읽어 "제외됨 / 제한 있음" 표시 |
-| 배터리 최적화 제외 일괄 ADB | 제외가 필요한 설치된 추적 앱마다 `adb shell dumpsys deviceidle whitelist +<pkg>` 한 줄을 복사 블록으로 제공(`BatteryWhitelist`, 복사 전용 — 자동 실행 없음) |
+| 배터리 최적화 제외 일괄 ADB | 제외가 필요한 설치된 추적 앱마다 `adb shell dumpsys deviceidle whitelist +<pkg>` 한 줄을 복사 블록으로 제공하고, 이미 제외된 앱은 (-) 되돌리기 명령으로 전환해 복사(`BatteryWhitelist`, 복사 전용 — 자동 실행 없음) |
 | 알림 상태 | `AppOpsManager.checkOpNoThrow("android:post_notification")` — 허용 / 차단 / **확인 필요**(읽을 수 없을 때) |
 | 배터리 설정 | `IGNORE_BATTERY_OPTIMIZATION_SETTINGS` 목록 열기 → 실패 시 앱 정보 |
 | 자동 시작 | ColorOS/OPlus 내부 화면 후보 10개를 최신 패키지부터 시도 → 모두 실패하면 앱 정보로 이동(안내 토스트) |
@@ -74,7 +74,7 @@ iDroid처럼 자식 프로세스를 수백 개 띄우는 앱을 쓸 때만 Andro
 
 ## 설치하고 쓰는 방법
 
-1. [최신 릴리스](https://github.com/WaraGe/PadGuard/releases/latest)에서 `PadGuard-0.0.5.apk`를 받아 설치합니다. `.sha256`으로 무결성을 확인할 수 있습니다.
+1. [최신 릴리스](https://github.com/WaraGe/PadGuard/releases/latest)에서 `PadGuard-0.0.6.apk`를 받아 설치합니다. `.sha256`으로 무결성을 확인할 수 있습니다.
 2. 앱을 열고 **[보호 · 타일]** 탭에서 원하는 방법 하나를 고릅니다.
    - **ADB 권한 (루트 불필요, 1회)**
      ```bash
@@ -115,6 +115,7 @@ iDroid처럼 자식 프로세스를 수백 개 띄우는 앱을 쓸 때만 Andro
 - `boot_count`가 ColorOS 17에서 재부팅마다 증가하는지, `device_config get_sync_disabled_for_tests` / `is_sync_disabled_for_tests`의 실제 출력과 `set_sync_disabled_for_tests persistent`의 재부팅 유지, `dumpsys activity settings | grep max_phantom_processes`의 ColorOS 17 출력 형식, [전부 재점검] 스피너·`onResume` 동작, 타일 `onTileAdded`·더블탭 게이트, 자동 테마 전환 중 recreate 지연은 실기기 확인이 남아 있습니다.
 
 - v0.0.5도 실기기에서는 아직 확인 전입니다: ColorOS 17이 `adb shell dumpsys deviceidle whitelist +<pkg>` 항목을 재부팅·앱 업데이트 후에도 유지하는지, 실제 DeviceConfig 재정의가 있을 때 ADB 전용/su 토글의 판정 검증, `CACHE_EPOCH`의 타일 프로브 vs 탭 경합, 360dp에서 새 배터리 화이트리스트 블록·상세 백업 사유 UI의 모양.
+- v0.0.6도 실기기에서는 아직 확인 전입니다: 되돌리기(-) 명령이 ColorOS 17의 Doze 화이트리스트에서 실제로 항목을 빼는지, 큰 200 HTML 폴백·`readHtmlTag`가 실제 프록시 환경에서 동작하는지, 새 비텍스트 3:1 색이 실기기 디스플레이에서 구분되는지, 360dp에서 되돌리기 토글·캡션의 줄바꿈.
 
 ## 빌드와 테스트
 
@@ -127,13 +128,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- 패키지 `dev.warage.padguard` · `versionName 0.0.5` · `versionCode 5` · minSdk 28 · targetSdk 35 · 순수 Java.
-- 테스트 구성: `PhantomProcessTest`(상태 파싱·판정·명령 생성·타임아웃/거부 처리·타일 매핑·동기화 모드·부팅 스탬프/`boot_count`·SDK별 확인 명령·`partialLiftOnly`·타일 게이트·Athena 읽기 전용 파싱·`cacheFresh`·타일 재프로브·dumpsys 비숫자 건너뜀·토글 판정·`CACHE_EPOCH`) · `TrackerTest`(추적 앱 CRUD·직렬화·ColorOS 인텐트 후보 폴백·`attentionFirst` 정렬과 삭제 인덱스 매핑·점검 필요 규칙·`TrackerBackup` JSON 백업/복원(schema/exportedAt·BOM·사유), `BatteryWhitelist` ADB 일괄 명령) · `LangTest`(6개 언어 348키 무결성·자리표시자 일치·소스 키 존재) · `UiModelTest`(탭·섹션 분리·`DIALOG_PERCENT=0`·중성 배경·라이트/다크 대비·`dock_glass_pct 0/35/100` 및 `card_glass_pct 0/20/100` 대비·5종 아이콘 일관성·터치 영역 48dp·5개 다이얼로그 불투명·7개 README 링크 일치·360/800dp 레이아웃 예산·`DeferredRecreate` 상태 기계) · `AppUpdaterTest`(403→302 폴백·SHA-256·매니페스트 권한 3개·손상 APK `InstallCheck.CORRUPT`·`upToDateVersion`·pending 왕복 순서·HTML 200 폴백 `tagFromHtml`·태그 검증) · `SliderTouchTest`(터치 상태 기계·6dp 트랙) · `RootRunnerTest`(실제 `sh` 타임아웃·손자 파이프·stdin 닫힘·20 MB stderr 폭주) — 합계 **11,876체크**.
+- 패키지 `dev.warage.padguard` · `versionName 0.0.6` · `versionCode 6` · minSdk 28 · targetSdk 35 · 순수 Java.
+- 테스트 구성: `PhantomProcessTest`(상태 파싱·판정·명령 생성·타임아웃/거부 처리·타일 매핑·동기화 모드·부팅 스탬프/`boot_count`·SDK별 확인 명령·`partialLiftOnly`·타일 게이트·Athena 읽기 전용 파싱·`cacheFresh`·타일 재프로브·dumpsys 비숫자 건너뜀·토글 판정·`CACHE_EPOCH`) · `TrackerTest`(추적 앱 CRUD·직렬화·ColorOS 인텐트 후보 폴백·`attentionFirst` 정렬과 삭제 인덱스 매핑·점검 필요 규칙·`TrackerBackup` JSON 백업/복원(schema/exportedAt·BOM·사유), `BatteryWhitelist` ADB 일괄 명령) · `LangTest`(6개 언어 354키 무결성·자리표시자 일치·소스 키 존재) · `UiModelTest`(탭·섹션 분리·`DIALOG_PERCENT=0`·중성 배경·라이트/다크 대비·`dock_glass_pct 0/35/100` 및 `card_glass_pct 0/20/100` 대비·5종 아이콘 일관성·터치 영역 48dp·5개 다이얼로그 불투명·7개 README 링크 일치·360/800dp 레이아웃 예산·`DeferredRecreate` 상태 기계) · `AppUpdaterTest`(403→302 폴백·SHA-256·매니페스트 권한 3개·손상 APK `InstallCheck.CORRUPT`·`upToDateVersion`·pending 왕복 순서·HTML 200 폴백 `tagFromHtml`·태그 검증) · `SliderTouchTest`(터치 상태 기계·6dp 트랙) · `RootRunnerTest`(실제 `sh` 타임아웃·손자 파이프·stdin 닫힘·20 MB stderr 폭주) — 합계 **12,385체크**.
 - 서명: APK Signature Scheme **v3-only** 전용 키(`/workspace/padguard-keystore`, 비공개).
 
 ## 파일
 
-- `docs/releases/v0.0.5.md` — 릴리스 노트 (크기·해시·서명 지문·검증 내역)
+- `docs/releases/v0.0.6.md` — 릴리스 노트 (크기·해시·서명 지문·검증 내역)
 - `CHANGELOG.md` — 버전별 변경 이력
 - `docs/icon.png` — 기본 아이콘 미리보기
 

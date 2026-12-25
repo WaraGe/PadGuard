@@ -30,6 +30,7 @@ public final class PhantomProcessTest {
     v003Audit();
     v004Audit();
     v005Audit();
+    v006Audit();
     diagnosticReport();
     System.out.println("PASS: PhantomProcess JVM tests (" + checks + " checks)");
   }
@@ -799,11 +800,12 @@ public final class PhantomProcessTest {
     String readState = methodBody(guard, "static PhantomProcess.State readState(Context c, boolean probeDeviceConfig)");
     int epochGet = readState.indexOf("final long epochAtStart = CACHE_EPOCH.get();");
     int suRead = readState.indexOf("root.su(PhantomProcess.deviceConfigReadCommand()");
-    int guardedWrite = readState.indexOf("if (CACHE_EPOCH.get() == epochAtStart) setCachedMax(c, max);");
+    int guardedWrite = readState.indexOf("setCachedMaxIfEpoch(c, max, epochAtStart);");
     check(epochGet > 0 && suRead > epochGet && guardedWrite > suRead,
-        "readState captures the epoch before su and writes the cache only when no toggle changed it (v0.0.5)");
-    check(!readState.contains("\n        setCachedMax(c, max);"),
-        "the unguarded setCachedMax call is gone from readState");
+        "readState captures the epoch before su and writes the cache only when no toggle changed it (v0.0.5; atomic in v0.0.6)");
+    check(!readState.contains("\n        setCachedMax(c, max);")
+            && !readState.contains("if (CACHE_EPOCH.get() == epochAtStart)"),
+        "the unguarded / non-atomic setCachedMax check is gone from readState");
 
     String direct = methodBody(guard, "static ToggleResult toggleDirect(Context c, boolean lift)");
     check(!direct.contains(".su(") && !direct.contains("RootRunner"),
@@ -835,13 +837,163 @@ public final class PhantomProcessTest {
         "a direct-path failure falls through to the su path (which can write device_config)");
   }
 
+  /**
+   * v0.0.6 audit: atomic cache epoch, tile direct->su fallback contract, dumpsys parser formats,
+   * Android 12/13/14+ device_config commands, and the enriched diagnostic report.
+   */
+  private static void v006Audit() throws Exception {
+    // --- dumpsys activity settings: varied formats ---
+    eq(32L, PhantomProcess.parseDumpsysMax("max_phantom_processes=32"), "plain =");
+    eq(32L, PhantomProcess.parseDumpsysMax("max_phantom_processes = 32"), "blanks around =");
+    eq(32L, PhantomProcess.parseDumpsysMax("max_phantom_processes : 32"), "blanks around :");
+    eq(32L, PhantomProcess.parseDumpsysMax("max_phantom_processes:\t32\r\n"), "tab + CRLF");
+    eq(32L, PhantomProcess.parseDumpsysMax("\"max_phantom_processes\": 32"), "JSON-quoted key (v0.0.6)");
+    eq(64L, PhantomProcess.parseDumpsysMax("'max_phantom_processes': 64"), "single-quoted key (v0.0.6)");
+    eq(32L, PhantomProcess.parseDumpsysMax("DeviceConfig.max_phantom_processes=32"), "dotted prefix tolerated");
+    eq(32L, PhantomProcess.parseDumpsysMax("max_phantom_processes=032"), "leading zeros");
+    eq(2147483647L, PhantomProcess.parseDumpsysMax("max_phantom_processes=2147483648"),
+        "above Integer.MAX clamped");
+    eq(64L, PhantomProcess.parseDumpsysMax("max_phantom_processes=-1\nmax_phantom_processes=64"),
+        "negative skipped, later value used");
+    eq(64L, PhantomProcess.parseDumpsysMax("max_phantom_processes=null max_phantom_processes=64"),
+        "null skipped on one line");
+    eq(-1L, PhantomProcess.parseDumpsysMax("max_phantom_processes"), "key alone at end -> unknown");
+    eq(-1L, PhantomProcess.parseDumpsysMax("max_phantom_processes=+64"), "plus sign not accepted");
+    eq(-1L, PhantomProcess.parseDumpsysMax("max_phantom_processesx=64"), "longer key never matches");
+    eq(32L, PhantomProcess.parseDumpsysMax("settings: max_phantom_processes=32 (default)\n"),
+        "prefixed line");
+
+    // --- cache epoch: the compare-and-set and the write share one lock (v0.0.6 fix) ---
+    String guard = read("src/dev/warage/padguard/PhantomGuard.java");
+    check(guard.contains("private static final Object CACHE_LOCK = new Object();"),
+        "PhantomGuard declares CACHE_LOCK");
+    String setMax = methodBody(guard, "private static void setCachedMax(Context c, long max)");
+    check(setMax.contains("synchronized (CACHE_LOCK)") && setMax.contains("CACHE_EPOCH.incrementAndGet();"),
+        "setCachedMax bumps the epoch and writes inside CACHE_LOCK");
+    String setRoot = methodBody(guard, "static void setRootState(Context c, boolean ok)");
+    check(setRoot.contains("synchronized (CACHE_LOCK)")
+            && setRoot.indexOf("synchronized (CACHE_LOCK)") < setRoot.indexOf("e.remove(KEY_MAX_CACHE)"),
+        "negative root probe bumps the epoch under the same lock");
+    String cas = methodBody(guard, "static boolean setCachedMaxIfEpoch(Context c, long max, long expectedEpoch)");
+    int lock = cas.indexOf("synchronized (CACHE_LOCK)");
+    int compare = cas.indexOf("if (CACHE_EPOCH.get() != expectedEpoch) return false;");
+    int write = cas.indexOf("setCachedMax(c, max);");
+    int ret = cas.indexOf("return true;");
+    check(lock >= 0 && compare > lock && write > compare && ret > write,
+        "setCachedMaxIfEpoch checks the epoch and writes the cache atomically in one lock block");
+    check(!guard.contains("if (CACHE_EPOCH.get() == epochAtStart)"),
+        "the non-atomic check-then-write is gone");
+    String readState = methodBody(guard, "static PhantomProcess.State readState(Context c, boolean probeDeviceConfig)");
+    check(readState.contains("final long epochAtStart = CACHE_EPOCH.get();")
+            && readState.indexOf("final long epochAtStart = CACHE_EPOCH.get();")
+                < readState.indexOf("root.su(PhantomProcess.deviceConfigReadCommand()")
+            && readState.indexOf("root.su(PhantomProcess.deviceConfigReadCommand()")
+                < readState.indexOf("setCachedMaxIfEpoch(c, max, epochAtStart);"),
+        "readState still captures the epoch before su and hands it to the atomic write");
+
+    // --- toggleDirect -> su fallback contract ---
+    String toggle = methodBody(guard, "static ToggleResult toggle(Context c, boolean lift)");
+    int hasPerm = toggle.indexOf("if (hasWritePermission(c))");
+    int directCall = toggle.indexOf("ToggleResult direct = toggleDirect(c, lift);");
+    int directOk = toggle.indexOf("if (direct.ok)");
+    int suPath = toggle.indexOf("root.su(PhantomProcess.settingsPutCommand(lift)");
+    check(hasPerm >= 0 && directCall > hasPerm && directOk > directCall && directOk < suPath,
+        "a failed WRITE_SECURE_SETTINGS toggle still falls through to the su path");
+    String tile = read("src/dev/warage/padguard/PhantomTileService.java");
+    String onClick = methodBody(tile, "public void onClick()");
+    int tileDirect = onClick.indexOf("PhantomGuard.toggleDirect(this, lift)");
+    int tileOpen = onClick.indexOf("if (!r.ok) openApp();", tileDirect);
+    int tileReturn = onClick.indexOf("return;", tileDirect);
+    int tileSuThread = onClick.indexOf("new Thread(");
+    check(tileDirect > 0 && tileOpen > tileDirect && tileReturn > tileOpen && tileReturn < tileSuThread,
+        "the tile's direct path never blocks on su: a failed direct write opens the app instead (tile thread never falls back to su)");
+    check(onClick.indexOf("PhantomGuard.rootCached(this)") < tileSuThread,
+        "the tile only starts its su worker thread after the cached-root check");
+    String direct = methodBody(guard, "static ToggleResult toggleDirect(Context c, boolean lift)");
+    check(!direct.contains(".su(") && !direct.contains("Thread"), "toggleDirect stays main-thread safe");
+
+    // --- Android 12 / 13 / 14+ device_config ---
+    eq("device_config is_sync_disabled_for_tests", PhantomProcess.syncReadCommandForSdk(31),
+        "API 31 (Android 12) uses the legacy boolean");
+    eq("device_config is_sync_disabled_for_tests", PhantomProcess.syncReadCommandForSdk(32),
+        "API 32 (12L) uses the legacy boolean");
+    eq("device_config get_sync_disabled_for_tests", PhantomProcess.syncReadCommandForSdk(33),
+        "API 33 (Android 13) uses the mode string");
+    eq("device_config get_sync_disabled_for_tests", PhantomProcess.syncReadCommandForSdk(34),
+        "API 34 (Android 14) uses the mode string");
+    eq("device_config get_sync_disabled_for_tests", PhantomProcess.syncReadCommandForSdk(35),
+        "API 35 uses the mode string");
+    eq("device_config get_sync_disabled_for_tests", PhantomProcess.syncReadCommandForSdk(36),
+        "API 36 uses the mode string");
+    check(PhantomProcess.adbVerifyScript(34).contains("device_config get_sync_disabled_for_tests")
+            && !PhantomProcess.adbVerifyScript(34).contains("is_sync_disabled_for_tests"),
+        "Android 14 ADB verify block uses the 13+ mode command");
+    check(PhantomProcess.adbVerifyScript(32).contains("device_config is_sync_disabled_for_tests")
+            && !PhantomProcess.adbVerifyScript(32).contains("get_sync_disabled_for_tests"),
+        "Android 12 ADB verify block uses only the legacy command");
+    String readSync = methodBody(guard, "static int readSync(RootRunner root, int sdkInt)");
+    check(readSync.indexOf("if (sdkInt >= 33)") > 0
+            && readSync.indexOf("PhantomProcess.parseSyncDisabled(g.stdout)") > 0
+            && readSync.indexOf("syncReadLegacyCommand()") > readSync.indexOf("if (sdkInt >= 33)"),
+        "readSync asks Android 13+ for the mode and falls back to the Android 12 boolean on any non-answer");
+    check(guard.contains("readSync(root, Build.VERSION.SDK_INT)"),
+        "readSync is driven by the device SDK level");
+    eq(PhantomProcess.SYNC_NONE, PhantomProcess.parseSyncDisabled("none"), "Android 13+ none");
+    eq(PhantomProcess.SYNC_UNTIL_REBOOT, PhantomProcess.parseSyncDisabled("until_reboot"),
+        "Android 13+ until_reboot");
+    eq(PhantomProcess.SYNC_PERSISTENT, PhantomProcess.parseSyncDisabled("persistent"),
+        "Android 13+ persistent");
+    eq(PhantomProcess.SYNC_NONE, PhantomProcess.parseSyncDisabled("false"), "Android 12 false");
+    eq(PhantomProcess.SYNC_LEGACY_ON, PhantomProcess.parseSyncDisabled("true"), "Android 12 true");
+    check(PhantomProcess.syncReached(PhantomProcess.SYNC_PERSISTENT, true)
+            && !PhantomProcess.syncReached(PhantomProcess.SYNC_UNTIL_REBOOT, true)
+            && PhantomProcess.syncReached(PhantomProcess.SYNC_NONE, false),
+        "sync verification rules for all versions");
+
+    // --- diagnostic report enrichment ---
+    eq("enabled", Diagnostic.athenaName(PhantomProcess.ATHENA_ENABLED), "athenaName enabled");
+    eq("disabled", Diagnostic.athenaName(PhantomProcess.ATHENA_DISABLED), "athenaName disabled");
+    eq("unknown", Diagnostic.athenaName(PhantomProcess.ATHENA_UNKNOWN), "athenaName unknown");
+    eq("unknown", Diagnostic.athenaName(99), "athenaName bogus -> unknown");
+    eq("12", Diagnostic.bootCountName(12), "bootCountName value");
+    eq("unknown", Diagnostic.bootCountName(-1), "bootCountName -1 -> unknown");
+    Diagnostic.Report d = new Diagnostic.Report();
+    d.athena = PhantomProcess.ATHENA_DISABLED;
+    d.bootCount = 7;
+    d.backupSchema = 2;
+    d.trackedTotal = 5;
+    d.trackedBatteryExempt = 2;
+    d.trackedNotifAllowed = 3;
+    d.trackedNeedsAttention = 2;
+    String rep = Diagnostic.build(d);
+    check(rep.contains("athena fast freeze: disabled\n"), "report has the Athena status line");
+    check(rep.contains("boot_count: 7\n"), "report has the boot_count line");
+    check(rep.contains("backup schema: 2\n"), "report has the backup schema line");
+    check(rep.contains("tracked apps: total=5 battery_exempt=2 battery_exempt_needed=3"
+            + " notifications_allowed=3 needs_attention=2\n"),
+        "report states how many installed tracked apps still need a battery exemption");
+    Diagnostic.Report defaults = new Diagnostic.Report();
+    String def = Diagnostic.build(defaults);
+    check(def.contains("athena fast freeze: unknown\n") && def.contains("boot_count: unknown\n")
+            && def.contains("backup schema: 2\n") && def.contains("battery_exempt_needed=0"),
+        "default report prints unknown for unread Athena/boot_count and schema 2");
+    check(!def.toLowerCase(java.util.Locale.ROOT).contains("com."),
+        "the report never prints package names");
+    String main = read("src/dev/warage/padguard/MainActivity.java");
+    String dr = methodBody(main, "private Diagnostic.Report diagnosticReport()");
+    check(dr.contains("r.athena = athenaStatus;")
+            && dr.contains("r.bootCount = PhantomGuard.bootCount(this);")
+            && dr.contains("r.backupSchema = TrackerBackup.VERSION;"),
+        "MainActivity feeds the Athena status, boot counter and backup schema into the report");
+  }
+
   /** v0.0.3: Diagnostic report format + the installed-only tracked-app tally. */
   private static void diagnosticReport() {
     String empty = Diagnostic.build(null);
     check(empty.startsWith("PadGuard diagnostic report\n"), "null report still builds a header");
     check(empty.contains("time: unknown") && empty.contains("device: unknown"), "empty report uses unknown, never blanks");
     check(empty.contains("verdict: UNKNOWN") && empty.contains("source: NONE"), "empty verdict unknown");
-    check(empty.contains("tracked apps: total=0 battery_exempt=0 notifications_allowed=0 needs_attention=0"),
+    check(empty.contains("tracked apps: total=0 battery_exempt=0 battery_exempt_needed=0 notifications_allowed=0 needs_attention=0"),
         "zeroed counters");
 
     Diagnostic.Report r = new Diagnostic.Report();
@@ -871,9 +1023,12 @@ public final class PhantomProcessTest {
       "settings_enable_monitor_phantom_procs: 0 (off)",
       "device_config max_phantom_processes: 2147483647",
       "device_config sync_disabled_for_tests: persistent",
+      "athena fast freeze: unknown",
+      "boot_count: unknown",
       "WRITE_SECURE_SETTINGS: granted",
       "su (cached root): available",
-      "tracked apps: total=3 battery_exempt=2 notifications_allowed=2 needs_attention=1"
+      "tracked apps: total=3 battery_exempt=2 battery_exempt_needed=1 notifications_allowed=2 needs_attention=1",
+      "backup schema: 2"
     }) {
       check(out.contains(line), "report line: " + line);
     }

@@ -2,6 +2,25 @@
 
 PadGuard의 버전별 전체 변경점입니다. 최신 릴리스 요약과 다운로드는 [README.md](README.md) · [GitHub Releases](https://github.com/WaraGe/PadGuard/releases)를 참고하세요.
 
+## v0.0.6 (2026-12-26) — 검색 · 심층 감사 (정식)
+
+- **① 배터리 최적화 제외 되돌리기(-) 명령 토글·복사 (`BatteryWhitelist`)**: 이미 배터리 최적화에서 제외된 추적 앱이 있으면 NOTIFICATION GUARD 카드의 같은 블록에 **[배터리 제외 되돌리기 명령 (-) 보기]** 버튼이 나타나 `adb shell dumpsys deviceidle whitelist -<pkg>` 한 줄씩을 보여 주고 복사합니다. 순수 Java `BatteryWhitelist.exemptTracked`(설치·제외된 추적 앱, 추적 순서·검증·중복 제거)와 `adbRestoreScript`가 만들며, 추가 명령(`+`)과 같이 **복사 전용**입니다. 전환 상태는 화면 재생성에도 유지됩니다.
+- **② 진단 리포트 보강 (`Diagnostic`)**: [진단 복사]·[진단 공유] 텍스트에 `athena fast freeze: enabled|disabled|unknown`, `boot_count: <값>|unknown`, `tracked apps` 줄의 `battery_exempt_needed=<N>`, `backup schema: 2`를 추가했습니다. 못 읽은 값은 계속 `unknown`이며 패키지 이름·식별자는 넣지 않습니다.
+- **버그 수정 — 심층 감사**:
+  - **`CACHE_EPOCH` 확인-쓰기 TOCTOU (`PhantomGuard`)**: 확인 직후 토글이 쓰고 낡은 프로브가 덮어쓸 수 있던 창을 `CACHE_LOCK`으로 닫았습니다. 모든 캐시 쓰기(epoch 증가 + prefs 기록)가 같은 잠금 안이고, 프로브는 `setCachedMaxIfEpoch`로 비교-쓰기를 원자적으로 합니다(부정적 root 프로브의 epoch 증가·캐시 삭제도 같은 잠금).
+  - **512 KB 초과 200 HTML 폴백 실패 (`AppUpdater.readHtmlTag`)**: 실제 GitHub 릴리스 페이지처럼 큰 200 HTML에서 `response too large`로 실패하던 것을, 태그를 찾는 즉시 멈추는 증분 스캔(상한 2 MB)으로 고쳤습니다.
+  - **SHA-256 파싱 (`AppUpdater.parseSha256File`/digest)**: 65자 이상 16진수 실행을 앞 64자로 잘라 SHA-256으로 오인하던 문제와 `sha512:` 다이제스트를 SHA-256으로 쓰던 문제를 고쳐, 정확히 64자 토큰과 `sha256:`만 받습니다.
+  - **SemVer 프리릴리스 비교 (`AppUpdater.compareVersions`)**: `beta.2`가 `beta.10`보다 새롭다고 보던 문자열 비교를 점 단위 식별자 비교로 고쳤고(숫자는 수치 비교, 숫자 < 문자, 빌드 메타데이터 `+…` 무시) 회귀 테스트를 추가했습니다.
+  - **`TrackerBackup` 감사**: 잘린 JSON 객체를 `no_packages` 대신 `bad_json`으로; 문자열 안 제어문자 항목을 `trim()`이 고쳐 쓰지 않고 건너뜀; 역슬래시+실제 줄바꿈·CR/LF를 `bad_json`으로; `exportedAt`의 제어문자(끝 줄바꿈 포함) 거부(40자 이하·안전 문자만); `merge`가 현재 목록도 검증·중복 제거; `package: <pkg>`(콜론 뒤 공백)의 빈 `package:` 토큰을 건너뜀.
+  - **`parseDumpsysMax` 따옴표 키 (`PhantomProcess`)**: `"max_phantom_processes": 64` / `'max_phantom_processes': 64`도 읽습니다.
+  - **WCAG 1.4.11 비텍스트 3:1 대비**: 슬라이더 트랙과 검색·백업 입력/아이콘 선택 테두리가 3:1에 못 미치던 색을 조정했습니다(라이트 `op_slider_track`/`op_track` `#75879B`·`op_choice_stroke` `#6F8296`, 다크 `#607089`·`#667790`). 슬라이더는 `op_slider_track`, 입력·아이콘 칸 테두리는 `op_choice_stroke`를 쓰고, 장식용 `op_outline`은 그대로입니다.
+- **심층 감사 회귀 테스트**: `BatteryWhitelist` 셸 메타문자·공백·제어문자 28종 주입 차단과 0/1/120개·줄바꿈 형식, `TrackerBackup` UTF-8/제어문자/긴 `exportedAt`/v1·v2·미래 schema/중복/합치기 vs 덮어쓰기, `PhantomGuard`/`PhantomTileService` 원자성·`toggleDirect`→su 폴백·Android 12/13/14+ `device_config`, `AppUpdater`/`InstallCheck` 403→302·200 HTML(작은/큰 페이지)·손상 APK 삭제·`REQUEST_INSTALL_PACKAGES` 왕복, WCAG 비텍스트 3:1, 360dp 라벨 예산.
+- **문서·문자열**: 새 문자열 6개(6개 언어 × 6 = 36개 번역, 키 348 → 354, 자리표시자 일치), 7개 README(한국어 원본 + 6개 언어)를 v0.0.6 사실로 갱신하고 `UiModelTest.readmeLinks`로 고정했습니다.
+- **테스트**: `sh tests/run-tests.sh` 전체 통과 — `PhantomProcessTest` 709 · `TrackerTest` 729 · `LangTest` 9,219 · `UiModelTest` 1,327 · `AppUpdaterTest` 277 · `SliderTouchTest` 56 · `RootRunnerTest` 68 — 합계 **12,385체크**.
+- 버전: `v0.0.6` (`versionName="0.0.6"`, `versionCode="6"`) · UA `PadGuard/0.0.6` · 서명: 같은 전용 키 `612dfbf9…f32948c` v3-only · 권한 3개 유지(`INTERNET`, `REQUEST_INSTALL_PACKAGES`, `WRITE_SECURE_SETTINGS`).
+- 파일: `PadGuard-0.0.6.apk` 421,787 bytes · SHA-256 `a55d1e36176c4f02be33064dca0a478a1436f5eafa5d0070fbb795c3d211f479`.
+- 릴리스 노트: [docs/releases/v0.0.6.md](docs/releases/v0.0.6.md)
+
 ## v0.0.5 (2026-12-26) — 벤치마크 · 정밀 감사 (정식)
 
 - **벤치마크**: Don't Kill My App(oppo), DKMA Monster, appalive, Monik(ColorOS Shizuku 도구), Shizuku #237, appstraction #34 등에서 배터리 최적화 제외의 표준 shell 경로 `adb shell dumpsys deviceidle whitelist +<pkg>`(제거 `-`, 조회 `=`)와 ColorOS가 재부팅·앱 업데이트 후 화이트리스트를 되돌릴 수 있다는 실기기 보고를 확인했습니다. OEM 자동 시작은 adb로도 바꿀 수 없어 계속 수동입니다 — 새 권한 없이 **복사 전용** 블록만 채택했습니다.

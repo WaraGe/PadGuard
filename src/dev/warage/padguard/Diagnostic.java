@@ -59,7 +59,11 @@ public final class Diagnostic {
     r.trackedNeedsAttention = attention;
   }
 
-  /** Everything the report prints. Defaults describe an unread state. */
+  /**
+   * Everything the report prints. Defaults describe an unread state. v0.0.6: adds the read-only
+   * ColorOS Athena status, the Settings.Global boot counter and the tracked-list backup schema
+   * version, and splits out how many installed tracked apps still need a battery exemption.
+   */
   public static final class Report {
     public String appVersion = "";
     public String time = "";
@@ -72,6 +76,12 @@ public final class Diagnostic {
     public int sync = PhantomProcess.SYNC_UNKNOWN;
     public boolean adbGranted;
     public boolean rootCached;
+    /** v0.0.6: ColorOS Athena fast-freeze status (enabled / disabled / unknown). */
+    public int athena = PhantomProcess.ATHENA_UNKNOWN;
+    /** v0.0.6: {@code Settings.Global boot_count} (the stamp that decides cache validity), or -1. */
+    public int bootCount = -1;
+    /** v0.0.6: schema version the tracked-list backup export writes ({@link TrackerBackup#VERSION}). */
+    public int backupSchema = TrackerBackup.VERSION;
     public int trackedTotal;
     public int trackedBatteryExempt;
     public int trackedNotifAllowed;
@@ -93,18 +103,39 @@ public final class Diagnostic {
     sb.append("settings_enable_monitor_phantom_procs: ").append(monitorName(x.monitor)).append('\n');
     sb.append("device_config max_phantom_processes: ").append(maxName(x.maxPhantom)).append('\n');
     sb.append("device_config sync_disabled_for_tests: ").append(syncName(x.sync)).append('\n');
+    sb.append("athena fast freeze: ").append(athenaName(x.athena)).append('\n');
+    sb.append("boot_count: ").append(bootCountName(x.bootCount)).append('\n');
     sb.append("WRITE_SECURE_SETTINGS: ").append(x.adbGranted ? "granted" : "not granted").append('\n');
     sb.append("su (cached root): ").append(x.rootCached ? "available" : "not available").append('\n');
+    int total = Math.max(0, x.trackedTotal);
+    int exempt = Math.max(0, x.trackedBatteryExempt);
     sb.append("tracked apps: total=")
-        .append(Math.max(0, x.trackedTotal))
+        .append(total)
         .append(" battery_exempt=")
-        .append(Math.max(0, x.trackedBatteryExempt))
+        .append(exempt)
+        .append(" battery_exempt_needed=")
+        .append(Math.max(0, total - exempt))
         .append(" notifications_allowed=")
         .append(Math.max(0, x.trackedNotifAllowed))
         .append(" needs_attention=")
         .append(Math.max(0, x.trackedNeedsAttention))
         .append('\n');
+    sb.append("backup schema: ")
+        .append(x.backupSchema > 0 ? String.valueOf(x.backupSchema) : "unknown")
+        .append('\n');
     return sb.toString();
+  }
+
+  /** v0.0.6: ColorOS Athena fast-freeze status label for the report. */
+  public static String athenaName(int status) {
+    if (status == PhantomProcess.ATHENA_ENABLED) return "enabled";
+    if (status == PhantomProcess.ATHENA_DISABLED) return "disabled";
+    return "unknown";
+  }
+
+  /** v0.0.6: boot counter label; an unreadable counter is printed as unknown, never as 0. */
+  public static String bootCountName(int bootCount) {
+    return bootCount >= 0 ? String.valueOf(bootCount) : "unknown";
   }
 
   public static String stateName(int verdict) {

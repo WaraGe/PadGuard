@@ -134,6 +134,8 @@ public final class MainActivity extends Activity {
   private boolean notifyLoading;
   /** v0.0.4: tracked-list quick filter — false = 전체, true = 점검 필요만. */
   private boolean notifyOnlyAttention;
+  /** v0.0.6: battery-whitelist block shows the restore (-) commands instead of the add (+) ones. */
+  private boolean whitelistRestore;
   /** v0.0.4: pasted JSON backup text (kept across re-renders until restored). */
   private String backupInput = "";
   /** v0.0.4: read-only ColorOS Athena fast-freeze status (활성 / 비활성화됨 / 미확인). */
@@ -245,6 +247,7 @@ public final class MainActivity extends Activity {
     out.putString("guardProblem", guardProblem);
     out.putString("notifyQuery", notifyQuery);
     out.putBoolean("notifyOnlyAttention", notifyOnlyAttention);
+    out.putBoolean("whitelistRestore", whitelistRestore);
     out.putString("backupInput", backupInput);
   }
 
@@ -257,6 +260,7 @@ public final class MainActivity extends Activity {
     String q = state.getString("notifyQuery");
     notifyQuery = q == null ? "" : q;
     notifyOnlyAttention = state.getBoolean("notifyOnlyAttention", false);
+    whitelistRestore = state.getBoolean("whitelistRestore", false);
     String b = state.getString("backupInput");
     backupInput = b == null ? "" : b;
   }
@@ -1229,6 +1233,10 @@ public final class MainActivity extends Activity {
     }
     r.adbGranted = PhantomGuard.hasWritePermission(this);
     r.rootCached = PhantomGuard.rootCached(this);
+    // v0.0.6: support facts that decide how the cached state and a restore would behave.
+    r.athena = athenaStatus;
+    r.bootCount = PhantomGuard.bootCount(this);
+    r.backupSchema = TrackerBackup.VERSION;
     // v0.0.3: installed-only tally via the pure-Java helper (see Diagnostic.tally).
     Diagnostic.tally(
         r,
@@ -1730,7 +1738,7 @@ public final class MainActivity extends Activity {
     search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
     search.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
     GradientDrawable bg = Views.rounded(this, ink(R.color.op_surface_high), 14);
-    bg.setStroke(dp(1), ink(R.color.op_outline));
+    bg.setStroke(dp(1), ink(R.color.op_choice_stroke));
     search.setBackground(bg);
     search.setPadding(dp(16), dp(13), dp(16), dp(13));
     search.setMinHeight(dp(50));
@@ -1977,7 +1985,7 @@ public final class MainActivity extends Activity {
     input.setMaxLines(5);
     input.setGravity(Gravity.TOP | Gravity.START);
     GradientDrawable bg = Views.rounded(this, ink(R.color.op_surface_high), 14);
-    bg.setStroke(dp(1), ink(R.color.op_outline));
+    bg.setStroke(dp(1), ink(R.color.op_choice_stroke));
     input.setBackground(bg);
     input.setPadding(dp(14), dp(11), dp(14), dp(11));
     input.setText(backupInput);
@@ -2012,6 +2020,8 @@ public final class MainActivity extends Activity {
    * v0.0.5: batch PC-ADB battery-optimization exemption commands for the tracked apps that are
    * installed and still optimized. Only copied to the clipboard (Android lets neither a normal app
    * nor this one change another package's Doze allowlist) — PadGuard never runs these itself.
+   * v0.0.6: a toggle switches the same block to the reverse (-) commands for the tracked apps that
+   * are already exempt, so an exemption can be undone with one copy as well.
    */
   private void buildWhitelistSection(LinearLayout card) {
     List<String> installedPkgs = new ArrayList<>();
@@ -2022,21 +2032,48 @@ public final class MainActivity extends Activity {
       if (AppStatus.batteryExempt(this, pkg)) exemptPkgs.add(pkg);
     }
     List<String> need = BatteryWhitelist.needWhitelist(tracked, installedPkgs, exemptPkgs);
+    List<String> exemptTracked = BatteryWhitelist.exemptTracked(tracked, installedPkgs, exemptPkgs);
     Views.divider(card);
     Views.subheading(card, Lang.t("notify_whitelist_title"));
-    if (need.isEmpty()) {
+    if (need.isEmpty() && exemptTracked.isEmpty()) {
       Views.caption(card, Lang.t("notify_whitelist_none"));
       return;
     }
-    final String script = BatteryWhitelist.adbScript(need);
-    Views.caption(card, Lang.f("notify_whitelist_caption", need.size()));
+    boolean showRestore = !exemptTracked.isEmpty() && (whitelistRestore || need.isEmpty());
+    if (!need.isEmpty() && !exemptTracked.isEmpty()) {
+      // v0.0.6: full-width single button (stacked at 360 dp) rather than a side-by-side pair, so
+      // the 6-language labels always fit their budget.
+      LinearLayout toggleRow = Views.actions(card);
+      Views.button(
+          toggleRow,
+          Lang.t(showRestore ? "notify_whitelist_show_add" : "notify_whitelist_show_restore"),
+          () -> setWhitelistRestore(!showRestore));
+    }
+    final String script =
+        showRestore
+            ? BatteryWhitelist.adbRestoreScript(exemptTracked)
+            : BatteryWhitelist.adbScript(need);
+    int count = showRestore ? exemptTracked.size() : need.size();
+    Views.caption(
+        card,
+        Lang.f(showRestore ? "notify_whitelist_restore_caption" : "notify_whitelist_caption", count));
     Views.output(card, script);
     LinearLayout row = Views.actions(card);
+    final String copiedToast =
+        Lang.f(showRestore ? "notify_whitelist_restore_copied" : "notify_whitelist_copied", count);
     Views.button(
         row,
-        Lang.f("notify_whitelist_copy", need.size()),
-        () -> copyText(script, Lang.f("notify_whitelist_copied", need.size())));
-    Views.caption(card, Lang.t("notify_whitelist_hint"));
+        Lang.f(showRestore ? "notify_whitelist_restore_copy" : "notify_whitelist_copy", count),
+        () -> copyText(script, copiedToast));
+    Views.caption(
+        card, Lang.t(showRestore ? "notify_whitelist_restore_hint" : "notify_whitelist_hint"));
+  }
+
+  /** v0.0.6: flips the battery-whitelist block between the add (+) and restore (-) commands. */
+  private void setWhitelistRestore(boolean restore) {
+    if (whitelistRestore == restore) return;
+    whitelistRestore = restore;
+    render();
   }
 
   private void onRestoreBackupClick(String text) {
@@ -2217,7 +2254,7 @@ public final class MainActivity extends Activity {
     seek.setProgress(startPercent);
     seek.setContentDescription(Lang.t(dock ? "glass_dock_slider_desc" : "glass_card_slider_desc"));
     seek.setColors(
-        ink(R.color.op_track),
+        ink(R.color.op_slider_track),
         ink(R.color.op_primary),
         ink(R.color.op_surface),
         ink(R.color.op_primary));
@@ -2459,7 +2496,7 @@ public final class MainActivity extends Activity {
     cell.setContentDescription(
         optLabel + (selected ? Lang.t("icon_selected_suffix") : Lang.t("icon_choose_suffix")));
     GradientDrawable cellBg = Views.rounded(this, selected ? ink(R.color.op_primary_container) : 0x00000000, 16);
-    cellBg.setStroke(dp(1), ink(selected ? R.color.op_primary : R.color.op_outline));
+    cellBg.setStroke(dp(1), ink(selected ? R.color.op_primary : R.color.op_choice_stroke));
     cell.setBackground(
         new RippleDrawable(ColorStateList.valueOf(ink(R.color.op_outline)), cellBg, null));
     cell.setOnClickListener(v -> selectIcon(opt.id));
@@ -2468,7 +2505,7 @@ public final class MainActivity extends Activity {
     FrameLayout wrap = new FrameLayout(this);
     GradientDrawable thumbBg = Views.rounded(this, 0x00000000, 14);
     thumbBg.setStroke(
-        dp(selected ? 2 : 1), ink(selected ? R.color.op_primary : R.color.op_outline));
+        dp(selected ? 2 : 1), ink(selected ? R.color.op_primary : R.color.op_choice_stroke));
     ImageView thumb = new ImageView(this);
     thumb.setImageResource(previewIconRes(opt.id));
     thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);

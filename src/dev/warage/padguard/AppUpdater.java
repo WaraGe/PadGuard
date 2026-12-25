@@ -22,7 +22,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.0.5}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.0.6}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -43,10 +43,17 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.0.5";
+  public static final String USER_AGENT = "PadGuard/0.0.6";
   public static final int TIMEOUT_MS = 8000;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
   public static final long MAX_APK_BYTES = 64L * 1024L * 1024L;
+  /**
+   * v0.0.6: largest 200-response HTML page scanned for a release tag. The old fallback read the
+   * whole page into memory and rejected anything over 512 KB, which failed on real GitHub release
+   * pages; the scan now stops as soon as the tag is found, so the cap only bounds a page without
+   * one.
+   */
+  public static final int MAX_HTML_BYTES = 2 * 1024 * 1024;
   public static final int MAX_NOTES_LINES = 6;
 
   /** One release asset from the GitHub API. */
@@ -264,9 +271,10 @@ public final class AppUpdater {
         // Some networks/proxies already resolve the redirect: look for /releases/tag/<tag> in the
         // body. v0.0.5: an HTML href is followed by a quote or '>', so the tag ends at the first
         // delimiter (the old code rejected every real HTML page as "invalid character").
+        // v0.0.6: read incrementally and stop at the first tag — a real release page can be larger
+        // than the old 512 KB whole-body cap even though the canonical link is in <head>.
         try (InputStream in = c.getInputStream()) {
-          String body = readUtf8(in, 512 * 1024);
-          String t = tagFromHtml(body);
+          String t = readHtmlTag(in, MAX_HTML_BYTES);
           if (t != null) return t;
         }
         throw new IOException("latest release tag not found in page");
@@ -275,6 +283,26 @@ public final class AppUpdater {
     } finally {
       c.disconnect();
     }
+  }
+
+  /**
+   * v0.0.6: reads a 200-response HTML body in chunks and returns the first release tag found, so
+   * a large page does not have to be buffered completely. Throws when the body exceeds {@code cap}
+   * without containing a tag.
+   */
+  static String readHtmlTag(InputStream in, int cap) throws IOException {
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    byte[] buf = new byte[16 * 1024];
+    int n;
+    int total = 0;
+    while ((n = in.read(buf)) != -1) {
+      total += n;
+      if (total > cap) throw new IOException("response too large");
+      out.write(buf, 0, n);
+      String t = tagFromHtml(new String(out.toByteArray(), StandardCharsets.UTF_8));
+      if (t != null) return t;
+    }
+    return null;
   }
 
   /**
@@ -555,8 +583,14 @@ public final class AppUpdater {
     if (apk != null && apk.digest != null) {
       String d = apk.digest.trim();
       int colon = d.indexOf(':');
-      String hex = colon >= 0 ? d.substring(colon + 1) : d;
-      digestSha = parseSha256File(hex);
+      // v0.0.6 audit: only a SHA-256 digest can be verified here. Another algorithm (for example
+      // "sha512:…") used to have its first 64 hex characters taken as a SHA-256 value, which
+      // made verification fail against a perfectly good APK instead of falling back to the
+      // .sha256 asset.
+      String algo = colon >= 0 ? d.substring(0, colon).trim().toLowerCase(Locale.ROOT) : "sha256";
+      if ("sha256".equals(algo)) {
+        digestSha = parseSha256File(colon >= 0 ? d.substring(colon + 1) : d);
+      }
     }
     return new Release(
         tag,
@@ -574,7 +608,11 @@ public final class AppUpdater {
         digestSha);
   }
 
-  /** Extracts the first 64-character hex SHA-256 from a ".sha256" file body, lower-cased. */
+  /**
+   * Extracts a SHA-256 hex digest from a ".sha256" file body, lower-cased. v0.0.6: the hex run
+   * must be exactly 64 characters — a 65+ character run (for example a SHA-512 digest) is no
+   * longer truncated to its first 64 characters and mistaken for a SHA-256 value.
+   */
   public static String parseSha256File(String content) {
     if (content == null) return null;
     String t = content.trim();
@@ -587,8 +625,8 @@ public final class AppUpdater {
       if (hex) {
         if (run == 0) start = i;
         run++;
-        if (run == 64) return t.substring(start, start + 64).toLowerCase(Locale.ROOT);
       } else {
+        if (run == 64) return t.substring(start, start + 64).toLowerCase(Locale.ROOT);
         run = 0;
       }
     }
@@ -659,10 +697,13 @@ public final class AppUpdater {
    * Compares two version strings ("v1.0.0", "1.0.1", "1.0.0-beta.1"). Returns a negative number
    * when {@code a} is older, 0 when equal and a positive number when {@code a} is newer.
    * Missing numeric parts count as 0; a pre-release suffix sorts before the plain release.
+   * v0.0.6: build metadata ({@code +…}) is ignored and pre-release identifiers are compared the
+   * SemVer way — dot-separated, numeric identifiers (beta.2 < beta.10) numerically and numeric
+   * before alphanumeric — instead of one case-insensitive string comparison.
    */
   public static int compareVersions(String a, String b) {
-    String na = normalizeVersion(a);
-    String nb = normalizeVersion(b);
+    String na = stripBuildMetadata(normalizeVersion(a));
+    String nb = stripBuildMetadata(normalizeVersion(b));
     String acore = na;
     String apre = "";
     int ad = na.indexOf('-');
@@ -689,7 +730,60 @@ public final class AppUpdater {
     boolean bPre = !bpre.isEmpty();
     if (aPre != bPre) return aPre ? -1 : 1;
     if (!aPre) return 0;
-    return apre.compareToIgnoreCase(bpre);
+    return comparePrerelease(apre, bpre);
+  }
+
+  /** Drops the {@code +build} metadata part of a version (SemVer ignores it for ordering). */
+  private static String stripBuildMetadata(String version) {
+    int plus = version.indexOf('+');
+    return plus >= 0 ? version.substring(0, plus) : version;
+  }
+
+  /**
+   * v0.0.6: SemVer pre-release comparison over dot-separated identifiers: numeric identifiers are
+   * compared as numbers (leading zeros ignored), a numeric identifier is lower than an
+   * alphanumeric one, and when every shared identifier matches the shorter list is lower.
+   */
+  private static int comparePrerelease(String a, String b) {
+    String[] ai = a.split("\\.", -1);
+    String[] bi = b.split("\\.", -1);
+    int n = Math.max(ai.length, bi.length);
+    for (int i = 0; i < n; i++) {
+      if (i >= ai.length) return -1;
+      if (i >= bi.length) return 1;
+      String x = ai[i];
+      String y = bi[i];
+      boolean xn = isDigits(x);
+      boolean yn = isDigits(y);
+      int c;
+      if (xn && yn) {
+        String xz = stripLeadingZeros(x);
+        String yz = stripLeadingZeros(y);
+        if (xz.length() != yz.length()) return xz.length() < yz.length() ? -1 : 1;
+        c = xz.compareTo(yz);
+      } else if (xn != yn) {
+        return xn ? -1 : 1;
+      } else {
+        c = x.compareToIgnoreCase(y);
+      }
+      if (c != 0) return c < 0 ? -1 : 1;
+    }
+    return 0;
+  }
+
+  private static boolean isDigits(String s) {
+    if (s == null || s.isEmpty()) return false;
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c < '0' || c > '9') return false;
+    }
+    return true;
+  }
+
+  private static String stripLeadingZeros(String s) {
+    int i = 0;
+    while (i < s.length() - 1 && s.charAt(i) == '0') i++;
+    return s.substring(i);
   }
 
   private static long parseLongOrZero(String s) {

@@ -41,7 +41,7 @@ public final class AppUpdaterTest {
         "https://api.github.com/repos/WaraGe/PadGuard/releases/latest"
             .equals(AppUpdater.RELEASES_LATEST_API),
         "latest release API URL");
-    check("PadGuard/0.0.5".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.0.5");
+    check("PadGuard/0.0.6".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.0.6");
     // v1.1.9: only a manual check / check-then-install shows the busy state (busy line +
     // disabled update buttons); the silent daily auto check must not touch the UI state.
     check(!AppUpdater.checkShowsBusy(false, false),
@@ -151,6 +151,24 @@ public final class AppUpdaterTest {
     check(AppUpdater.compareVersions("v1.0.0-beta.1", "v1.0.0") < 0, "prerelease < release");
     check(AppUpdater.compareVersions("v1.0.0", "v1.0.0-beta.1") > 0, "release > prerelease");
     check(AppUpdater.compareVersions("v1.0.0-beta.2", "v1.0.0-beta.1") > 0, "beta.2 > beta.1");
+    // v0.0.6 audit: SemVer pre-release ordering — numeric identifiers compare as numbers.
+    check(AppUpdater.compareVersions("1.0.0-beta.2", "1.0.0-beta.10") < 0,
+        "beta.2 < beta.10 (numeric pre-release identifiers, old string compare got this wrong)");
+    check(AppUpdater.compareVersions("1.0.0-beta.10", "1.0.0-beta.2") > 0, "beta.10 > beta.2");
+    check(AppUpdater.compareVersions("1.0.0-rc.9", "1.0.0-rc.10") < 0, "rc.9 < rc.10");
+    check(AppUpdater.compareVersions("1.0.0-alpha", "1.0.0-alpha.1") < 0,
+        "shorter pre-release list sorts before a longer one with the same prefix");
+    check(AppUpdater.compareVersions("1.0.0-alpha.1", "1.0.0-alpha") > 0, "alpha.1 > alpha");
+    check(AppUpdater.compareVersions("1.0.0-1", "1.0.0-alpha") < 0,
+        "numeric pre-release identifier sorts before an alphanumeric one");
+    check(AppUpdater.compareVersions("1.0.0-001", "1.0.0-1") == 0,
+        "numeric pre-release identifiers ignore leading zeros");
+    check(AppUpdater.compareVersions("1.0.0-beta.2", "1.0.0-beta.2") == 0, "equal pre-release");
+    check(AppUpdater.compareVersions("1.0.0+build.1", "1.0.0+build.2") == 0,
+        "build metadata is ignored for ordering");
+    check(AppUpdater.compareVersions("1.0.0-beta.2+20130313", "1.0.0-beta.2+exp.sha.5114f85") == 0,
+        "build metadata after a pre-release is ignored");
+    check(AppUpdater.compareVersions("v0.0.6", "v0.0.5") > 0, "0.0.6 > 0.0.5");
     check(AppUpdater.compareVersions(null, "1.0.0") < 0, "null version is oldest");
     check(AppUpdater.compareVersions("1.0.0", null) > 0, "anything > null version");
     check(AppUpdater.isNewer("v1.0.0", "v1.0.1"), "isNewer(1.0.0, v1.0.1)");
@@ -173,6 +191,13 @@ public final class AppUpdaterTest {
     check(AppUpdater.parseSha256File(abcSha.substring(0, 63)) == null, "63 hex chars -> null");
     check(AppUpdater.parseSha256File(null) == null, "null -> null");
     check(AppUpdater.parseSha256File("") == null, "empty -> null");
+    // v0.0.6 audit: a longer hex run is not truncated to its first 64 characters.
+    check(AppUpdater.parseSha256File(abcSha + "a") == null, "65 hex chars -> null (no 64-char prefix truncation)");
+    check(AppUpdater.parseSha256File(abcSha + abcSha) == null, "128 hex chars (SHA-512 length) -> null");
+    check(abcSha.equals(AppUpdater.parseSha256File("sha256:" + abcSha + "\n")),
+        "sha256: prefix + 64 hex still parses");
+    check(abcSha.equals(AppUpdater.parseSha256File("  " + abcSha + "  PadGuard-0.0.6.apk\n")),
+        "64 hex + filename parses");
 
     File tmp = File.createTempFile("padguard-updater-test", ".apk");
     try {
@@ -255,6 +280,22 @@ public final class AppUpdaterTest {
     check(c.prerelease, "prerelease flag parsed");
     check("PadGuard-9.9.9.apk".equals(c.apkName), "falls back to first PadGuard-*.apk asset");
     check(abcSha.equals(c.digestSha256), "digest parsed without sha asset");
+    // v0.0.6: only a SHA-256 digest is kept; another algorithm is not cut down to 64 hex chars.
+    String sha512Json = "{\"tag_name\":\"v2.1.0\",\"assets\":[{\"name\":\"PadGuard-2.1.0.apk\","
+        + "\"browser_download_url\":\"https://x/a.apk\",\"digest\":\"sha512:" + abcSha + abcSha + "\"},"
+        + "{\"name\":\"PadGuard-2.1.0.apk.sha256\",\"browser_download_url\":\"https://x/a.sha256\"}]}";
+    AppUpdater.Release s512 = AppUpdater.parseLatestRelease(sha512Json);
+    check(s512.digestSha256 == null, "sha512 digest is ignored instead of being cut to 64 hex chars");
+    check(s512.shaUrl != null && "PadGuard-2.1.0.apk.sha256".equals(s512.shaName),
+        "the .sha256 asset stays available when the API digest uses another algorithm");
+    String bareDigestJson = "{\"tag_name\":\"v2.1.1\",\"assets\":[{\"name\":\"PadGuard-2.1.1.apk\","
+        + "\"browser_download_url\":\"https://x/b.apk\",\"digest\":\"" + abcSha + "\"}]}";
+    check(abcSha.equals(AppUpdater.parseLatestRelease(bareDigestJson).digestSha256),
+        "a bare 64-hex digest (no algorithm prefix) is still accepted as SHA-256");
+    String badDigestJson = "{\"tag_name\":\"v2.1.2\",\"assets\":[{\"name\":\"PadGuard-2.1.2.apk\","
+        + "\"browser_download_url\":\"https://x/c.apk\",\"digest\":\"sha256:" + abcSha + "ff\"}]}";
+    check(AppUpdater.parseLatestRelease(badDigestJson).digestSha256 == null,
+        "a malformed sha256 digest (66 hex chars) is rejected");
     check("PadGuard-9.9.9.apk.sha256".equals(c.shaName)
             && "https://x/y.sha256".equals(c.shaUrl),
         "sha asset matched to the chosen apk");
@@ -298,7 +339,7 @@ public final class AppUpdaterTest {
     // ---- 6. Static source checks: timeouts, User-Agent, no cleartext ----
     String updaterSrc = read("src/dev/warage/padguard/AppUpdater.java");
     for (String needle : new String[] {
-      "https://api.github.com/repos/", "PadGuard/0.0.5", "setConnectTimeout(connectTimeoutMs)",
+      "https://api.github.com/repos/", "PadGuard/0.0.6", "setConnectTimeout(connectTimeoutMs)",
       "setReadTimeout(readTimeoutMs)", "MessageDigest.getInstance(\"SHA-256\")",
       "setRequestProperty(\"User-Agent\", USER_AGENT)", "MAX_NOTES_LINES = 6", "TIMEOUT_MS = 8000"
     }) {
@@ -356,7 +397,7 @@ public final class AppUpdaterTest {
       final int port = ss.getLocalPort();
       final String base = "http://127.0.0.1:" + port;
       Thread server = new Thread(() -> {
-        for (int i = 0; i < 12; i++) {
+        for (int i = 0; i < 20; i++) {
           try (Socket sock = ss.accept()) {
             InputStream in = sock.getInputStream();
             byte[] buf = new byte[1024];
@@ -374,6 +415,19 @@ public final class AppUpdaterTest {
             } else if (r.startsWith("GET /page200 ")) {
               String html = "<!doctype html><html><head><link rel=\"canonical\" href=\"https://github.com/WaraGe/PadGuard/releases/tag/v1.3.0\"></head><body><a href=\"/WaraGe/PadGuard/releases/tag/v1.3.0\">latest</a></body></html>";
               byte[] hb = html.getBytes(StandardCharsets.UTF_8);
+              out.write(("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: "
+                  + hb.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
+              out.write(hb);
+            } else if (r.startsWith("GET /big200 ")) {
+              // v0.0.6: a real GitHub release page can exceed 512 KB while the canonical tag link
+              // sits in <head>. The old whole-body 512 KB cap failed on this; the incremental
+              // scan must find the tag near the top without reading the whole page.
+              StringBuilder big = new StringBuilder();
+              big.append("<!doctype html><html><head><link rel=\"canonical\" href=\"https://github.com/WaraGe/PadGuard/releases/tag/v1.4.0\"></head><body>");
+              String filler = repeat('x', 1000);
+              for (int k = 0; k < 700; k++) big.append("<p>").append(filler).append("</p>\n");
+              big.append("</body></html>");
+              byte[] hb = big.toString().getBytes(StandardCharsets.UTF_8);
               out.write(("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: "
                   + hb.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
               out.write(hb);
@@ -415,6 +469,31 @@ public final class AppUpdaterTest {
       AppUpdater.Result pageSame = AppUpdater.checkLatestFromUrls("1.3.0", base + "/api403", base + "/page200");
       check(pageSame.ok && !pageSame.updateAvailable && "1.3.0".equals(pageSame.release.version),
           "200 HTML fallback also decides up-to-date");
+      // v0.0.6 audit: a 700 KB 200 HTML page (> the old 512 KB whole-body cap) still yields the tag.
+      AppUpdater.Result bigPage = AppUpdater.checkLatestFromUrls("v1.1.1", base + "/api403", base + "/big200");
+      check(bigPage.ok && bigPage.updateAvailable && "v1.4.0".equals(bigPage.release.tagName),
+          "403 + large (>512 KB) 200 HTML page finds the tag in <head> (v0.0.6 fix)");
+    }
+    // v0.0.6: readHtmlTag stops at the first tag; a tagless body over the cap is still bounded.
+    {
+      StringBuilder htmlBody = new StringBuilder();
+      htmlBody.append("<html><head><link href=\"/releases/tag/v2.0.0\"></head><body>");
+      for (int k = 0; k < 400; k++) htmlBody.append(repeat('y', 1000));
+      String tag = AppUpdater.readHtmlTag(
+          new ByteArrayInputStream(htmlBody.toString().getBytes(StandardCharsets.UTF_8)), 1024 * 1024);
+      check("v2.0.0".equals(tag), "readHtmlTag returns the first tag in a large body");
+      boolean tooLarge = false;
+      try {
+        byte[] noTag = repeat('z', 4096).getBytes(StandardCharsets.UTF_8);
+        AppUpdater.readHtmlTag(new ByteArrayInputStream(noTag), 1024);
+      } catch (IOException e) {
+        tooLarge = e.getMessage() != null && e.getMessage().contains("too large");
+      }
+      check(tooLarge, "readHtmlTag throws when a tagless body exceeds the cap");
+      check(AppUpdater.readHtmlTag(
+              new ByteArrayInputStream("<html>no tag</html>".getBytes(StandardCharsets.UTF_8)), 1024) == null,
+          "readHtmlTag returns null when the body has no tag");
+      check(AppUpdater.MAX_HTML_BYTES >= 1024 * 1024, "MAX_HTML_BYTES is at least 1 MB");
     }
 
     // ---- 6d. Pre-install compatibility rules (InstallCheck) ----
@@ -657,8 +736,8 @@ public final class AppUpdaterTest {
         "no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission");
     check(!manifest.contains("READ_LOGS") && !manifest.contains("BIND_ACCESSIBILITY_SERVICE"),
         "no log or accessibility permissions");
-    check(manifest.contains("android:versionName=\"0.0.5\""), "manifest versionName 0.0.5");
-    check(manifest.contains("android:versionCode=\"5\""), "manifest versionCode 5");
+    check(manifest.contains("android:versionName=\"0.0.6\""), "manifest versionName 0.0.6");
+    check(manifest.contains("android:versionCode=\"6\""), "manifest versionCode 6");
     check(manifest.contains("android:name=\".UpdateFileProvider\""), "UpdateFileProvider declared");
     check(manifest.contains("android:authorities=\"dev.warage.padguard.updates\""),
         "UpdateFileProvider authority");

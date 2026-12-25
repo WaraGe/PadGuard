@@ -196,13 +196,19 @@ public final class TrackerBackup {
     return text.substring(start, end);
   }
 
-  /** Current list followed by every restored package that is not already tracked. */
+  /**
+   * Current list followed by every restored package that is not already tracked. v0.0.6: every
+   * entry of both lists goes through {@link TrackerApps#isValidPackage(String)} and duplicates are
+   * removed in order, so a corrupt/stale entry in the saved list can never ride along into the
+   * merged result.
+   */
   public static List<String> merge(List<String> current, List<String> restored) {
     List<String> out = new ArrayList<>();
     Set<String> seen = new LinkedHashSet<>();
     if (current != null) {
       for (String p : current) {
-        if (p != null && seen.add(p)) out.add(p);
+        if (!TrackerApps.isValidPackage(p) || !seen.add(p)) continue;
+        out.add(p);
       }
     }
     if (restored != null) {
@@ -222,6 +228,10 @@ public final class TrackerBackup {
     if (isArray) {
       open = 0;
     } else {
+      // v0.0.6 audit: a cut-off or unbalanced JSON object (for example "{" or a truncated paste
+      // before the packages key) is malformed JSON, not a backup that merely lacks packages —
+      // report bad_json instead of the misleading no_packages reason.
+      if (!objectClosed(t)) return Result.invalid(REASON_BAD_JSON, 0);
       // v0.0.5: check the meta fields when present (legacy v0.0.4 backups have none of schema or
       // version, only "version":1; both are accepted when they describe a compatible format).
       String app = jsonStringField(t, "app");
@@ -304,6 +314,12 @@ public final class TrackerBackup {
     List<String> out = new ArrayList<>();
     Set<String> seen = new LinkedHashSet<>();
     for (String s : raw) {
+      // v0.0.6 audit: a control character inside an entry (for example "com.a.b\u0000") is a
+      // corrupt paste — reject it instead of letting trim() silently repair it into a valid name.
+      if (hasControlChar(s)) {
+        ignored++;
+        continue;
+      }
       String p = s == null ? "" : s.trim();
       if (p.startsWith("package:")) p = p.substring("package:".length()).trim();
       if (!TrackerApps.isValidPackage(p)) {
@@ -374,9 +390,14 @@ public final class TrackerBackup {
     return t.substring(v, p);
   }
 
-  /** Keeps the exportedAt meta value to safe timestamp characters, bounded to 40 chars. */
+  /**
+   * Keeps the exportedAt meta value to safe timestamp characters, bounded to 40 chars. v0.0.6: a
+   * control character (even a trailing newline) rejects the whole value instead of being trimmed
+   * away into something that looks clean.
+   */
   private static String sanitizeTimestamp(String value) {
     if (value == null) return "";
+    if (hasControlChar(value)) return "";
     String t = value.trim();
     if (t.isEmpty() || t.length() > 40) return "";
     for (int i = 0; i < t.length(); i++) {
@@ -391,17 +412,52 @@ public final class TrackerBackup {
     return t;
   }
 
+  /**
+   * True when the JSON object starting at {@code t.charAt(0) == '{'} has its matching closing
+   * brace (braces inside strings and escaped characters are ignored). v0.0.6.
+   */
+  private static boolean objectClosed(String t) {
+    int depth = 0;
+    boolean inString = false;
+    for (int i = 0; i < t.length(); i++) {
+      char c = t.charAt(i);
+      if (inString) {
+        if (c == '\\') {
+          i++;
+          continue;
+        }
+        if (c == '"') inString = false;
+        continue;
+      }
+      if (c == '"') {
+        inString = true;
+      } else if (c == '{') {
+        depth++;
+      } else if (c == '}') {
+        depth--;
+        if (depth == 0) return true;
+        if (depth < 0) return false;
+      }
+    }
+    return false;
+  }
+
   /** Index of the closing quote of the JSON string starting at {@code quote}, or -1. */
   private static int stringEnd(String t, int quote) {
     int i = quote + 1;
     while (i < t.length()) {
       char c = t.charAt(i);
       if (c == '\\') {
+        // v0.0.6 audit: JSON has no raw line continuation — a backslash immediately before a
+        // newline makes the string (and the document) malformed instead of swallowing the line.
+        if (i + 1 >= t.length()) return -1;
+        char e = t.charAt(i + 1);
+        if (e == '\n' || e == '\r') return -1;
         i += 2;
         continue;
       }
       if (c == '"') return i;
-      if (c == '\n') return -1;
+      if (c == '\n' || c == '\r') return -1;
       i++;
     }
     return -1;
@@ -444,6 +500,16 @@ public final class TrackerBackup {
     return sb.toString();
   }
 
+  /** True when the text contains an ASCII control character (U+0000–U+001F or U+007F). v0.0.6. */
+  private static boolean hasControlChar(String s) {
+    if (s == null) return false;
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c < 0x20 || c == 0x7F) return true;
+    }
+    return false;
+  }
+
   // ---------------------------------------------------------------- plain text
 
   private static Result parsePlain(String t) {
@@ -452,7 +518,14 @@ public final class TrackerBackup {
     int ignored = 0;
     for (String token : t.split("[,\\s;]+")) {
       String p = token == null ? "" : token.trim();
-      if (p.isEmpty()) continue;
+      // v0.0.6 audit: "package: com.foo" (a space after the prefix) splits into a bare
+      // "package:" token plus the name — the bare prefix is not a bad entry and must not be
+      // counted as ignored.
+      if (p.isEmpty() || "package:".equals(p)) continue;
+      if (hasControlChar(token)) {
+        ignored++;
+        continue;
+      }
       if (p.startsWith("package:")) p = p.substring("package:".length()).trim();
       if (!TrackerApps.isValidPackage(p)) {
         ignored++;

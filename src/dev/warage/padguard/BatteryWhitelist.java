@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // PadGuard — pure-Java builder for the batch PC-ADB battery-optimization exemption commands
 // (v0.0.5 benchmark: DKMA / appalive / Monik / Shizuku #237 all use `dumpsys deviceidle whitelist`).
+// v0.0.6 audit: the reverse (`-`) commands for tracked apps that are already exempt, so an
+// exemption PadGuard suggested can be undone with one copyable block as well.
 package dev.warage.padguard;
 
 import java.util.ArrayList;
@@ -18,13 +20,23 @@ import java.util.Set;
  * for ColorOS, where the "Unrestricted" battery setting is backed by that allowlist. PadGuard
  * therefore never runs it itself — it only builds the copyable ADB lines for the tracked apps that
  * are installed and not yet exempt, exactly like the other manual ADB blocks in the Guard tab.
- * The commands are idempotent and reversible ({@code +} adds, {@code -} removes).
+ * The commands are idempotent and reversible ({@code +} adds, {@code -} removes): v0.0.6 adds
+ * {@link #exemptTracked} and {@link #adbRestoreScript} for the removal direction.
+ *
+ * <p>v0.0.6 audit: every line is built from a package name that passed
+ * {@link TrackerApps#isValidPackage(String)} (letters, digits, underscore and dots only), so a
+ * shell metacharacter — {@code ; | & $ ` ( ) > < ' "}, whitespace or a newline — can never reach
+ * the copied command. Both builders validate and de-duplicate again on their own, so they stay
+ * safe even when called with an arbitrary list.
  */
 public final class BatteryWhitelist {
   private BatteryWhitelist() {}
 
   /** Prefix of one add-to-Doze-allowlist command (the package name is appended). */
   public static final String ADB_ADD_PREFIX = "adb shell dumpsys deviceidle whitelist +";
+
+  /** v0.0.6: prefix of one removal command that undoes a Doze allowlist entry. */
+  public static final String ADB_REMOVE_PREFIX = "adb shell dumpsys deviceidle whitelist -";
 
   /**
    * Tracked apps that are installed and whose battery optimization exemption is not active yet:
@@ -34,6 +46,24 @@ public final class BatteryWhitelist {
    */
   public static List<String> needWhitelist(
       List<String> tracked, Collection<String> installed, Collection<String> batteryExempt) {
+    return filterTracked(tracked, installed, batteryExempt, false);
+  }
+
+  /**
+   * v0.0.6: tracked apps that are installed and already battery-optimized-exempt — the ones a
+   * {@link #adbRestoreScript} removal command can undo. Same order, validation and de-duplication
+   * rules as {@link #needWhitelist(List, Collection, Collection)}.
+   */
+  public static List<String> exemptTracked(
+      List<String> tracked, Collection<String> installed, Collection<String> batteryExempt) {
+    return filterTracked(tracked, installed, batteryExempt, true);
+  }
+
+  private static List<String> filterTracked(
+      List<String> tracked,
+      Collection<String> installed,
+      Collection<String> batteryExempt,
+      boolean wantExempt) {
     List<String> out = new ArrayList<>();
     if (tracked == null) return out;
     Set<String> installedSet = installed == null ? new HashSet<String>() : new HashSet<>(installed);
@@ -42,7 +72,8 @@ public final class BatteryWhitelist {
     Set<String> seen = new LinkedHashSet<>();
     for (String pkg : tracked) {
       if (!TrackerApps.isValidPackage(pkg)) continue;
-      if (!installedSet.contains(pkg) || exemptSet.contains(pkg)) continue;
+      if (!installedSet.contains(pkg)) continue;
+      if (exemptSet.contains(pkg) != wantExempt) continue;
       if (seen.add(pkg)) out.add(pkg);
     }
     return out;
@@ -53,13 +84,26 @@ public final class BatteryWhitelist {
    * package in order. Invalid or duplicate entries are ignored; an empty input gives "".
    */
   public static String adbScript(List<String> packages) {
+    return script(packages, ADB_ADD_PREFIX);
+  }
+
+  /**
+   * v0.0.6: the reverse copyable block — one {@code adb shell dumpsys deviceidle whitelist -<pkg>}
+   * line per package in order, removing the package from the Doze allowlist again. Same validation
+   * and de-duplication as {@link #adbScript(List)}; an empty input gives "".
+   */
+  public static String adbRestoreScript(List<String> packages) {
+    return script(packages, ADB_REMOVE_PREFIX);
+  }
+
+  private static String script(List<String> packages, String prefix) {
     StringBuilder sb = new StringBuilder();
     if (packages == null) return "";
     Set<String> seen = new LinkedHashSet<>();
     for (String pkg : packages) {
       if (!TrackerApps.isValidPackage(pkg) || !seen.add(pkg)) continue;
       if (sb.length() > 0) sb.append('\n');
-      sb.append(ADB_ADD_PREFIX).append(pkg);
+      sb.append(prefix).append(pkg);
     }
     return sb.toString();
   }

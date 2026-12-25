@@ -69,6 +69,14 @@ final class PhantomGuard {
    */
   private static final AtomicLong CACHE_EPOCH = new AtomicLong();
 
+  /**
+   * v0.0.6 audit: guards every cache mutation (epoch bump + SharedPreferences write) so the epoch
+   * compare-and-set is atomic with the write. The v0.0.5 check-then-write still left a window:
+   * a probe could pass the epoch check, a toggle could then write the new value, and the stale
+   * probe would overwrite it on the next instruction.
+   */
+  private static final Object CACHE_LOCK = new Object();
+
   static final String METHOD_PERMISSION = "permission";
   static final String METHOD_ROOT = "root";
 
@@ -149,38 +157,67 @@ final class PhantomGuard {
 
   static void setRootState(Context c, boolean ok) {
     try {
-      SharedPreferences.Editor e =
-          prefs(c)
-              .edit()
-              .putBoolean(KEY_ROOT_OK, ok)
-              .putBoolean(KEY_ROOT_PROBED, true)
-              .putLong(KEY_ROOT_ELAPSED, SystemClock.elapsedRealtime())
-              .putInt(KEY_ROOT_BOOT_COUNT, bootCount(c));
       if (!ok) {
-        CACHE_EPOCH.incrementAndGet();
-        e.remove(KEY_MAX_CACHE).remove(KEY_MAX_ELAPSED).remove(KEY_MAX_BOOT_COUNT);
+        // v0.0.6: the epoch bump, the cache removal and apply() all happen under the same lock,
+        // so a toggle's fresh cache written right after this block can never be erased by a
+        // delayed apply() from this one.
+        synchronized (CACHE_LOCK) {
+          SharedPreferences.Editor e =
+              prefs(c)
+                  .edit()
+                  .putBoolean(KEY_ROOT_OK, false)
+                  .putBoolean(KEY_ROOT_PROBED, true)
+                  .putLong(KEY_ROOT_ELAPSED, SystemClock.elapsedRealtime())
+                  .putInt(KEY_ROOT_BOOT_COUNT, bootCount(c));
+          CACHE_EPOCH.incrementAndGet();
+          e.remove(KEY_MAX_CACHE).remove(KEY_MAX_ELAPSED).remove(KEY_MAX_BOOT_COUNT);
+          e.apply();
+        }
+        return;
       }
-      e.apply();
+      prefs(c)
+          .edit()
+          .putBoolean(KEY_ROOT_OK, true)
+          .putBoolean(KEY_ROOT_PROBED, true)
+          .putLong(KEY_ROOT_ELAPSED, SystemClock.elapsedRealtime())
+          .putInt(KEY_ROOT_BOOT_COUNT, bootCount(c))
+          .apply();
     } catch (RuntimeException ignored) {
     }
   }
 
   /** Remembers the DeviceConfig value the full probe just read (for the tile's quick state). */
   private static void setCachedMax(Context c, long max) {
-    try {
-      CACHE_EPOCH.incrementAndGet();
-      SharedPreferences.Editor e = prefs(c).edit();
-      // v0.0.4: always stamp the probe time (even when the value is unknown) so the tile's
-      // staleness check can tell a fresh probe from none; only the value is dropped when unknown.
-      e.putLong(KEY_MAX_ELAPSED, SystemClock.elapsedRealtime())
-          .putInt(KEY_MAX_BOOT_COUNT, bootCount(c));
-      if (max >= 0) {
-        e.putLong(KEY_MAX_CACHE, max);
-      } else {
-        e.remove(KEY_MAX_CACHE);
+    synchronized (CACHE_LOCK) {
+      try {
+        CACHE_EPOCH.incrementAndGet();
+        SharedPreferences.Editor e = prefs(c).edit();
+        // v0.0.4: always stamp the probe time (even when the value is unknown) so the tile's
+        // staleness check can tell a fresh probe from none; only the value is dropped when unknown.
+        e.putLong(KEY_MAX_ELAPSED, SystemClock.elapsedRealtime())
+            .putInt(KEY_MAX_BOOT_COUNT, bootCount(c));
+        if (max >= 0) {
+          e.putLong(KEY_MAX_CACHE, max);
+        } else {
+          e.remove(KEY_MAX_CACHE);
+        }
+        e.apply();
+      } catch (RuntimeException ignored) {
       }
-      e.apply();
-    } catch (RuntimeException ignored) {
+    }
+  }
+
+  /**
+   * v0.0.6: writes a read-only probe's value only when no toggle changed the cache since the probe
+   * started. The epoch comparison and the write happen together under {@link #CACHE_LOCK}, closing
+   * the check-then-write race the v0.0.5 guard left open. Returns true when the cache was written.
+   */
+  static boolean setCachedMaxIfEpoch(Context c, long max, long expectedEpoch) {
+    synchronized (CACHE_LOCK) {
+      if (CACHE_EPOCH.get() != expectedEpoch) return false;
+      // Re-entrant lock: setCachedMax bumps the epoch and writes while the lock is still held.
+      setCachedMax(c, max);
+      return true;
     }
   }
 
@@ -367,7 +404,9 @@ final class PhantomGuard {
                   PhantomProcess.TIMEOUT_SEC);
           if (d.ok()) max = PhantomProcess.parseDumpsysMax(d.stdout);
         }
-        if (CACHE_EPOCH.get() == epochAtStart) setCachedMax(c, max);
+        // v0.0.6: atomic check-and-write — if a toggle wrote a newer value while this probe was
+        // reading, the helper leaves that value alone.
+        setCachedMaxIfEpoch(c, max, epochAtStart);
         sync = readSync(root, Build.VERSION.SDK_INT);
       } else {
         PhantomProcess.Outcome oc = classify(r);

@@ -6,7 +6,7 @@
   <color name="op_surface">#FFFFFFFF</color>
   <color name="op_surface_high">#FFF4F4F4</color>
   <color name="op_outline">#FFDAE0E7</color>
-  <color name="op_track">#FFB3BFCD</color>
+  <color name="op_track">#FF75879B</color>
   <color name="op_text">#FF14202C</color>
   <color name="op_text_secondary">#FF475565</color>
   <color name="op_text_muted">#FF566270</color>
@@ -22,8 +22,8 @@
   <color name="op_warning_container">#FFFDF0D5</color>
   <color name="op_scrim">#80000000</color>
   <color name="op_choice_fill">#FFEBF0F6</color>
-  <color name="op_choice_stroke">#FF74879D</color>
-  <color name="op_slider_track">#FF8C9DB1</color>
+  <color name="op_choice_stroke">#FF6F8296</color>
+  <color name="op_slider_track">#FF75879B</color>
   <color name="op_slider_thumb_ring">#FFFFFFFF</color>
   <!-- Launcher icon tile colors for the five activity-alias variants (adaptive icon background). -->
   <color name="icon_bg_classic">#FF1C2027</color>

@@ -32,6 +32,7 @@ public final class UiModelTest {
     neutralBackground();
     contrastLightAndDark();
     contrastAcrossGlassSliders();
+    nonTextContrast();
     icons();
     touchTargets();
     sectionSeparation();
@@ -241,6 +242,13 @@ public final class UiModelTest {
       check(ratio(c.get("op_warning"), c.get("op_warning_container")) >= 4.5, mode + " warning pill >= 4.5:1 (" + f(ratio(c.get("op_warning"), c.get("op_warning_container"))) + ")");
       check(ratio(c.get("op_danger"), c.get("op_danger_container")) >= 4.5, mode + " danger pill >= 4.5:1 (" + f(ratio(c.get("op_danger"), c.get("op_danger_container"))) + ")");
       check(ratio(c.get("op_primary"), c.get("op_primary_container")) >= 4.5, mode + " info pill >= 4.5:1 (" + f(ratio(c.get("op_primary"), c.get("op_primary_container"))) + ")");
+      // v0.0.6: WCAG 1.4.11 non-text contrast (3:1) for the controls identified by colour.
+      check(ratio(c.get("op_slider_track"), surface) >= 3.0, mode + " slider track on surface >= 3:1 (" + f(ratio(c.get("op_slider_track"), surface)) + ")");
+      check(ratio(c.get("op_slider_track"), bg) >= 3.0, mode + " slider track on background >= 3:1 (" + f(ratio(c.get("op_slider_track"), bg)) + ")");
+      check(ratio(c.get("op_choice_stroke"), c.get("op_choice_fill")) >= 3.0, mode + " choice stroke on choice fill >= 3:1 (" + f(ratio(c.get("op_choice_stroke"), c.get("op_choice_fill"))) + ")");
+      check(ratio(c.get("op_choice_stroke"), surface) >= 3.0, mode + " choice stroke on surface >= 3:1 (" + f(ratio(c.get("op_choice_stroke"), surface)) + ")");
+      check(ratio(c.get("op_primary"), surface) >= 3.0, mode + " selected indicator on surface >= 3:1 (" + f(ratio(c.get("op_primary"), surface)) + ")");
+      check(ratio(c.get("op_primary"), c.get("op_choice_fill")) >= 3.0, mode + " selected indicator on choice fill >= 3:1 (" + f(ratio(c.get("op_primary"), c.get("op_choice_fill"))) + ")");
     }
   }
 
@@ -261,6 +269,8 @@ public final class UiModelTest {
         check(ratio(c.get("op_text_secondary"), card) >= 4.5, mode + " card@" + p + "% secondary >= 4.5:1");
         check(ratio(c.get("op_text_muted"), card) >= 4.5, mode + " card@" + p + "% muted >= 4.5:1 (" + f(ratio(c.get("op_text_muted"), card)) + ")");
         check(ratio(c.get("op_primary"), card) >= 4.5, mode + " card@" + p + "% primary >= 4.5:1");
+        check(ratio(c.get("op_slider_track"), card) >= 3.0, mode + " card@" + p + "% slider track >= 3:1 (" + f(ratio(c.get("op_slider_track"), card)) + ")");
+        check(ratio(c.get("op_choice_stroke"), card) >= 3.0, mode + " card@" + p + "% choice stroke >= 3:1 (" + f(ratio(c.get("op_choice_stroke"), card)) + ")");
       }
       for (int p : new int[] {0, 35, 100}) {
         int dock = blend(parseColor(c.get("op_surface")), GlassLevel.alphaFor(GlassLevel.KIND_DOCK, p), bg);
@@ -275,6 +285,24 @@ public final class UiModelTest {
     eq(0, GlassLevel.alphaFor(GlassLevel.KIND_CARD, 100), "card 100% has zero fill alpha");
     eq(0, GlassLevel.alphaFor(GlassLevel.KIND_DOCK, 100), "dock 100% has zero fill alpha");
     eq(0, GlassLevel.alphaFor(GlassLevel.KIND_INDICATOR, 100), "indicator 100% has zero fill alpha");
+  }
+
+  // ---- 6b. Non-text contrast sources (v0.0.6) ----
+  private static void nonTextContrast() {
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    check(main.contains("ink(R.color.op_slider_track),"), "the glass slider track uses op_slider_track (3:1)");
+    check(!main.contains("ink(R.color.op_track),"), "the old low-contrast op_track is no longer the slider track");
+    int search = main.indexOf("search.setBackground(bg);");
+    check(search > 0 && main.lastIndexOf("op_choice_stroke", search) > main.lastIndexOf("op_surface_high", search),
+        "the search field border uses op_choice_stroke");
+    int backup = main.indexOf("input.setBackground(bg);");
+    check(backup > 0 && main.lastIndexOf("op_choice_stroke", backup) > main.lastIndexOf("op_surface_high", backup),
+        "the backup input border uses op_choice_stroke");
+    String cell = methodBody(main, "private View iconOptionCell(final IconChoice.Option opt, boolean selected, boolean locked)");
+    check(count(cell, "op_choice_stroke") >= 2,
+        "unselected icon cells and thumbnails use the 3:1 op_choice_stroke");
+    check(!cell.contains("selected ? R.color.op_primary : R.color.op_outline"),
+        "the old low-contrast op_outline stroke is gone from the icon cells");
   }
 
   // ---- 7. Five selectable icons ----
@@ -436,7 +464,11 @@ public final class UiModelTest {
     check(count(main, "Views.card(page)") == 13, "thirteen cards across the three tabs (got " + count(main, "Views.card(page)") + ")");
   }
 
-  // ---- 10. Six-language README set stays linked in sync (v0.0.5) ----
+  // ---- 10. Six-language README set stays linked in sync (v0.0.6) ----
+  private static final String TEST_COUNT = "12,385";
+  private static final String APK_SIZE = "421,787";
+  private static final String APK_SHA256 = "a55d1e36176c4f02be33064dca0a478a1436f5eafa5d0070fbb795c3d211f479";
+
   private static void readmeLinks() {
     String[] files = {
       "README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md",
@@ -450,57 +482,59 @@ public final class UiModelTest {
         if (other.equals(f)) continue;
         check(text.contains("(" + other + ")"), f + " links to " + other);
       }
-      check(text.contains("PadGuard-0.0.5.apk"), f + " names the v0.0.5 APK");
-      check(text.contains("docs/releases/v0.0.5.md"), f + " links the v0.0.5 release notes");
-      check(text.contains("versionName 0.0.5"), f + " states versionName 0.0.5");
-      check(text.contains("versionCode 5"), f + " states versionCode 5");
-      check(text.contains("BatteryWhitelist") && text.contains("dumpsys deviceidle whitelist"),
-          f + " documents the batch battery-exemption ADB block");
-      check(text.contains("TrackerBackup") && text.contains("\"schema\":2")
-              && text.contains("\"exportedAt\":"),
-          f + " documents the backup JSON schema/exportedAt meta fields");
-      check(text.contains("MAX_INPUT_CHARS") && text.contains("UTF-8 BOM"),
-          f + " documents the backup BOM tolerance and 1 MB cap");
-      check(text.contains("parseDumpsysMax"), f + " documents the dumpsys parser fix");
-      check(text.contains("toggleDirect") && text.contains("CACHE_EPOCH"),
-          f + " documents the toggle verdict and tile cache-epoch fixes");
-      check(text.contains("tagFromHtml"), f + " documents the updater HTML 200 fallback fix");
-      check(text.contains("11,876") && text.contains("348"),
-          f + " states the v0.0.5 test count and key count");
-      check(!text.contains("TESTCOUNT"), f + " has no unresolved test-count placeholder");
-      check(!text.contains("11,333") && !text.contains("334"), f + " has no stale test count");
-      check(!text.contains("PadGuard-0.0.4.apk") && !text.contains("PadGuard-0.0.3.apk"),
+      check(text.contains("PadGuard-0.0.6.apk"), f + " names the v0.0.6 APK");
+      check(text.contains("docs/releases/v0.0.6.md"), f + " links the v0.0.6 release notes");
+      check(text.contains("versionName 0.0.6"), f + " states versionName 0.0.6");
+      check(text.contains("versionCode 6"), f + " states versionCode 6");
+      check(text.contains("adbRestoreScript") && text.contains("exemptTracked")
+              && text.contains("whitelist -<pkg>"),
+          f + " documents the restore (-) battery-exemption toggle");
+      check(text.contains("athena fast freeze") && text.contains("battery_exempt_needed")
+              && text.contains("backup schema") && text.contains("boot_count"),
+          f + " documents the enriched diagnostic report");
+      check(text.contains("CACHE_LOCK") && text.contains("setCachedMaxIfEpoch")
+              && text.contains("readHtmlTag") && text.contains("parseSha256File")
+              && text.contains("compareVersions") && text.contains("WCAG"),
+          f + " documents the v0.0.6 audit fixes");
+      check(text.contains("parseDumpsysMax") && text.contains("bad_json"),
+          f + " documents the dumpsys and backup JSON fixes");
+      check(text.contains(TEST_COUNT) && text.contains("354"),
+          f + " states the v0.0.6 test count and key count (354)");
+      check(!text.contains("11,876") && !text.contains("TESTCOUNT"),
+          f + " has no stale v0.0.5 test count");
+      check(!text.contains("PadGuard-0.0.5.apk") && !text.contains("PadGuard-0.0.4.apk"),
           f + " has no stale APK download name");
-      check(!text.contains("docs/releases/v0.0.4.md") && !text.contains("docs/releases/v0.0.3.md"),
+      check(!text.contains("docs/releases/v0.0.5.md") && !text.contains("docs/releases/v0.0.4.md"),
           f + " has no stale release-notes link");
-      check(!text.contains("versionName 0.0.4") && !text.contains("versionName 0.0.3"),
+      check(!text.contains("versionName 0.0.5") && !text.contains("versionName 0.0.4"),
           f + " has no stale versionName");
-      check(!text.contains("versionCode 4 ") && !text.contains("versionCode 3 "),
+      check(!text.contains("versionCode 5 ") && !text.contains("versionCode 4 "),
           f + " has no stale versionCode");
     }
-    File notes = new File("docs/releases/v0.0.5.md");
-    check(notes.isFile() && notes.length() > 500, "v0.0.5 release notes exist");
-    String notesText = readQuiet("docs/releases/v0.0.5.md");
-    check(notesText.contains("421,787"), "v0.0.5 notes state the APK size");
-    check(notesText.contains("56aa9b5de76713802660d30e7c06f1335ba8b6b9b9dddc5fe7e742f973f6ec4d"), "v0.0.5 notes state the APK SHA-256");
+    File notes = new File("docs/releases/v0.0.6.md");
+    check(notes.isFile() && notes.length() > 500, "v0.0.6 release notes exist");
+    String notesText = readQuiet("docs/releases/v0.0.6.md");
+    check(notesText.contains(APK_SIZE), "v0.0.6 notes state the APK size");
+    check(notesText.contains(APK_SHA256), "v0.0.6 notes state the APK SHA-256");
     check(notesText.contains("612dfbf9940eda967db27381fa92ec0fecb3b7c78b55696bd0da731e0f32948c"),
-        "v0.0.5 notes state the signer certificate fingerprint");
-    check(notesText.contains("11,876") && notesText.contains("ALL TESTS PASSED"),
-        "v0.0.5 notes state the test result");
-    check(notesText.contains("BatteryWhitelist") && notesText.contains("\"schema\":2")
-            && notesText.contains("CACHE_EPOCH") && notesText.contains("tagFromHtml")
-            && notesText.contains("parseDumpsysMax"),
-        "v0.0.5 notes describe the new features and audit fixes");
+        "v0.0.6 notes state the signer certificate fingerprint");
+    check(notesText.contains(TEST_COUNT) && notesText.contains("ALL TESTS PASSED"),
+        "v0.0.6 notes state the test result");
+    check(notesText.contains("adbRestoreScript") && notesText.contains("exemptTracked")
+            && notesText.contains("CACHE_LOCK") && notesText.contains("readHtmlTag")
+            && notesText.contains("parseSha256File") && notesText.contains("compareVersions")
+            && notesText.contains("athena fast freeze") && notesText.contains("parseDumpsysMax"),
+        "v0.0.6 notes describe the new features and audit fixes");
     String changelog = readQuiet("CHANGELOG.md");
-    check(changelog.contains("## v0.0.5"), "CHANGELOG has the v0.0.5 section");
+    check(changelog.contains("## v0.0.6"), "CHANGELOG has the v0.0.6 section");
+    check(changelog.indexOf("## v0.0.6") < changelog.indexOf("## v0.0.5"),
+        "v0.0.6 is the newest CHANGELOG entry");
     check(changelog.indexOf("## v0.0.5") < changelog.indexOf("## v0.0.4"),
-        "v0.0.5 is the newest CHANGELOG entry");
-    check(changelog.indexOf("## v0.0.4") < changelog.indexOf("## v0.0.3"),
-        "v0.0.4 entry stays below v0.0.5");
+        "v0.0.5 entry stays below v0.0.6");
     check(changelog.indexOf("## v0.1.0") < 0, "no invented later entry");
-    String v5 = changelog.substring(changelog.indexOf("## v0.0.5"), changelog.indexOf("## v0.0.4"));
-    check(v5.contains("11,876") && v5.contains("56aa9b5de76713802660d30e7c06f1335ba8b6b9b9dddc5fe7e742f973f6ec4d") && v5.contains("421,787"),
-        "CHANGELOG v0.0.5 states the final test count, APK size and hash");
+    String v6 = changelog.substring(changelog.indexOf("## v0.0.6"), changelog.indexOf("## v0.0.5"));
+    check(v6.contains(TEST_COUNT) && v6.contains(APK_SHA256) && v6.contains(APK_SIZE),
+        "CHANGELOG v0.0.6 states the final test count, APK size and hash");
   }
 
   // ---- 11. Narrow (360 dp) vs tablet (800 dp+) layout budgets (v0.0.4) ----
@@ -540,7 +574,18 @@ public final class UiModelTest {
       // 8 counted apps is the worst realistic label; single-column 360 dp budget ~248 dp at 15 sp
       // (~13 dp per wide glyph) — allow at most 30 glyphs so the label never needs a 3rd line.
       check(label.length() <= 34, code + " whitelist copy label stays compact at 360 dp: " + label);
+      // v0.0.6: the restore (-) toggle and copy labels use the same full-width single column.
+      check(Lang.t(code, "notify_whitelist_show_restore").length() <= 30,
+          code + " restore-toggle label stays compact at 360 dp");
+      check(Lang.t(code, "notify_whitelist_show_add").length() <= 30,
+          code + " add-toggle label stays compact at 360 dp");
+      check(Lang.format(code, "notify_whitelist_restore_copy", 8).length() <= 34,
+          code + " restore copy label stays compact at 360 dp");
     }
+    check(!whitelist.contains("pairRow(card)"),
+        "v0.0.6: the whitelist add/restore toggle is a full-width row, never a cramped pair at 360 dp");
+    check(whitelist.contains("Lang.t(showRestore ? \"notify_whitelist_show_add\" : \"notify_whitelist_show_restore\")"),
+        "the add/restore toggle button switches both ways");
   }
 
   // ---- 12. DeferredRecreate state machine (v0.0.4 behaviour audit) ----
