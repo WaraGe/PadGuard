@@ -11,7 +11,7 @@
 - **依 Android 版本調整的檢查指令**: [ADB / ROOT] 卡片新增一鍵複製 4 行檢查指令（`settings get`、`device_config get`、Android 13+ 的 `get_sync_disabled_for_tests` 或 Android 12 的 `is_sync_disabled_for_tests`、`dumpsys activity settings | grep max_phantom_processes`），即使 ROM 的 `device_config` 傳回 `null`，最後一行也會顯示實際生效的 `max_phantom_processes`。su 同步讀取在 Android 12 上只使用布林指令。
 - **通知檢查 [全部重新檢查] + 進度指示**: 通知檢查分頁標題列按鈕與進度指示（`檢查中…`）；App 目錄在工作執行緒重新整理，返回後以最新電池/通知狀態重繪。`onResume` 在通知檢查分頁不再發起 su 探測。
 - **如實說明部分解除**: 當 `settings_enable_monitor_phantom_procs = 1` 而只有 DeviceConfig 上限被提高時，顯示「僅解除超過 32 個的限制，過度 CPU 使用終止檢查仍對背景 App 生效」的說明。
-- **修正**: 開機後 `0` 或開機初期記錄的 `elapsedRealtime` 時間戳在重開機後被誤判為同一次開機 → 用 `Settings.Global` 的 `boot_count` 判斷（`0` 時間戳僅在時鐘為 0 時信任）；透過 ADB 權限路徑重新開啟限制時，PadGuard 自己設定的 DeviceConfig 同步封鎖（`persistent`）會殘留 → `restoreOwnSyncIfNeeded` 一併還原為 `none`；固定同步指令 exit 0 但驗證失敗時未記錄；診斷報告追蹤 App 統計包含未安裝 App（`Diagnostic.tally`）；無分享處理程式時弹出空選擇器 → 用 `resolveActivity` 判斷後複製到剪貼簿（`<queries>` 增加 `ACTION_SEND` `text/plain`，權限仍為 3 個）；去除診斷報告中的時區偏移；`parseDumpsysMax` 支援空格、冒號並忽略子字串；`attentionFirst` 保留重複項目。
+- **修正**: 開機後 `0` 或開機初期記錄的 `elapsedRealtime` 時間戳在重開機後被誤判為同一次開機 → 用 `Settings.Global` 的 `boot_count` 判斷（`0` 時間戳僅在時鐘為 0 時信任）；透過 ADB 權限路徑重新開啟限制時，PadGuard 自己設定的 DeviceConfig 同步封鎖（`persistent`）會殘留 → `restoreOwnSyncIfNeeded` 一併還原為 `none`；固定同步指令 exit 0 但驗證失敗時未記錄；診斷報告追蹤 App 統計包含未安裝 App（`Diagnostic.tally`）；無分享處理程式時彈出空選擇器 → 用 `resolveActivity` 判斷後複製到剪貼簿（`<queries>` 增加 `ACTION_SEND` `text/plain`，權限仍為 3 個）；去除診斷報告中的時區偏移；`parseDumpsysMax` 支援空格、冒號並忽略子字串；`attentionFirst` 保留重複項目。
 - **驗證**: `sh tests/run-tests.sh` ALL TESTS PASSED — 10,356 項檢查。版本說明: [docs/releases/v0.0.3.md](docs/releases/v0.0.3.md)
 
 ## 功能
