@@ -151,7 +151,9 @@ public final class TrackerApps {
   /**
    * v0.0.2 display order: apps that need attention (battery optimized or notifications blocked)
    * first, then the rest. Stable inside each group — the saved order is the original one, this is
-   * only how the list is drawn — and never drops or duplicates an entry.
+   * only how the list is drawn — and never drops, reorders or duplicates an entry (v0.0.3: a
+   * duplicate entry is kept as often as it appears; only null entries are skipped). Rows carry
+   * the package name itself, so removing a row after this sort always removes that exact app.
    */
   public static List<String> attentionFirst(List<String> pkgs, Collection<String> needsAttention) {
     List<String> out = new ArrayList<>();
@@ -159,10 +161,10 @@ public final class TrackerApps {
     Set<String> attention = new HashSet<>();
     if (needsAttention != null) attention.addAll(needsAttention);
     for (String p : pkgs) {
-      if (p != null && attention.contains(p) && !out.contains(p)) out.add(p);
+      if (p != null && attention.contains(p)) out.add(p);
     }
     for (String p : pkgs) {
-      if (p != null && !out.contains(p)) out.add(p);
+      if (p != null && !attention.contains(p)) out.add(p);
     }
     return out;
   }

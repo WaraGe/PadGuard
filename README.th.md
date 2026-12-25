@@ -2,17 +2,17 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | ไทย
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[APK ล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) · [ประวัติการเปลี่ยนแปลง](CHANGELOG.md) · [บันทึกรีลีส v0.0.2](docs/releases/v0.0.2.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[APK ล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) · [ประวัติการเปลี่ยนแปลง](CHANGELOG.md) · [บันทึกรีลีส v0.0.3](docs/releases/v0.0.3.md)
 
-> **`v0.0.2` เบนช์มาร์ก·ความเสถียร** — การปรับปรุงความเสี่ยงต่ำ **3 อย่าง**ที่คัดจากเบนช์มาร์กแอป/เอกสาร Termux·ColorOS พร้อมการแก้ไขความเสถียร: ① แถวสถานะ `device_config sync_disabled_for_tests` + (หลังยืนยัน) ตรึงถาวร/คืนค่า, ② **คัดลอก·แชร์การวินิจฉัย**ในแตะเดียว, ③ **สรุป "ต้องตรวจสอบ"** และเรียงแอปที่ต้องตรวจสอบขึ้นบนในการตรวจการแจ้งเตือน แก้ปัญหาไทล์แตะสองครั้งเร็วซ้อนกัน, แคช su หลังรีบูต, recreate ระหว่างสลับธีมอัตโนมัติ และการเก็บกวาดเมื่อ su หมดเวลา
+> **`v0.0.3` ตรวจสอบละเอียด (อินเด็กซ์)** — การปรับปรุงความเสี่ยงต่ำ **2 อย่าง**ที่คัดจากเบนช์มาร์ก Android 15/16 · ColorOS 15–17 พร้อมการแก้บั๊กจากการตรวจสอบละเอียด: ① **คำสั่ง ADB ตรวจค่าปัจจุบันให้เหมาะกับเวอร์ชัน Android ของอุปกรณ์** (`get_sync_disabled_for_tests` หรือ `is_sync_disabled_for_tests` และ `dumpsys activity settings` เพื่อดูค่าที่ใช้จริง), ② ปุ่ม **[ตรวจสอบทั้งหมด]** พร้อมตัวหมุนในการตรวจการแจ้งเตือนและลดการเรียก su ที่ไม่จำเป็น แก้การตัดสินการบูตด้วย `boot_count`, บล็อกการซิงก์ DeviceConfig ที่ค้างบนเส้นทาง ADB, สรุปการวินิจฉัย/ทางถอยการแชร์ และการเก็บรายการซ้ำใน `attentionFirst`
 
-## สิ่งที่เปลี่ยนใน v0.0.2
+## สิ่งที่เปลี่ยนใน v0.0.3
 
-- **การซิงก์ DeviceConfig (`sync_disabled_for_tests`)**: su อ่าน `device_config get_sync_disabled_for_tests` (Android 13+: `persistent` / `until_reboot` / `none`; Android 12 ถอยไปใช้ `is_sync_disabled_for_tests` `true`/`false`) แล้วแสดงอย่างตรงไปตรงมาในการ์ดสถานะ **[การ์ด · ไทล์]** และแสดงการ์ดเตือนถ้าค่า DeviceConfig อาจถูก GMS เขียนทับหลังรีบูต ปุ่ม **[บล็อกการซิงก์ถาวร] / [เปิดการซิงก์กลับ]** ทำงานหลังกล่องยืนยันทึบเท่านั้นและตรวจโหมดซ้ำด้วยการอ่านใหม่ กล่องระบุว่านี่คือสวิตช์ทดสอบระดับอุปกรณ์ที่อาจบล็อกการกู้คืนอัตโนมัติ (RescueParty, rollback) ของการตั้งค่าอื่น และควรคืนค่าก่อนอัปเดตระบบ ถ้า PadGuard เป็นผู้บล็อกเองเท่านั้นถึงจะคืนเป็น `none` พร้อมกับการเปิดการจำกัดกลับ การ์ด [ADB / ROOT] มีปุ่มคัดลอกคำสั่ง ADB ของคำสั่งเดียวกันด้วย
-- **คัดลอก·แชร์การวินิจฉัยในแตะเดียว**: สร้างรายงานข้อความล้วนของผลตัดสิน ค่าต้นทาง โหมดซิงก์ สถานะสิทธิ์/su สรุปการตรวจการแจ้งเตือน และรุ่นอุปกรณ์/Android (ค่าที่อ่านไม่ได้เขียน `unknown`)
-- **สรุปและเรียงการตรวจการแจ้งเตือน**: แถว `ต้องตรวจสอบ N / M` (หรือ `พร้อมทั้งหมด`) เหนือรายการ และวาดแอปที่จำกัดแบตเตอรี่/บล็อกการแจ้งเตือนไว้บนสุด (ลำดับที่บันทึกไม่เปลี่ยน)
-- **การแก้ไข**: แตะไทล์สองครั้งเร็วไม่ทำให้ su รันซ้ำ (`SingleFlight`) , `onTileAdded` รีเฟรชทันที, แคช su หมดอายุหลังรีบูต (`sameBoot`), สถานะเร็วของไทล์ใช้แคช DeviceConfig (บูตเดียวกัน 24 ชม.), สลับธีมอัตโนมัติระหว่างทำงานเลื่อน recreate (`DeferredRecreate`), su หมดเวลาใช้ SIGKILL (`destroyForcibly`) เก็บโปรเซส รอ drain สั้น และปิด stdin (`RootRunner`)
-- **ตรวจสอบ**: `sh tests/run-tests.sh` ALL TESTS PASSED — 9,946 การตรวจสอบ บันทึกรีลีส: [docs/releases/v0.0.2.md](docs/releases/v0.0.2.md)
+- **คำสั่งตรวจสอบตามเวอร์ชัน Android**: การ์ด [ADB / ROOT] มีปุ่มคัดลอกคำสั่งตรวจ 4 บรรทัดให้เหมาะกับ SDK ของอุปกรณ์ (`settings get`, `device_config get`, `get_sync_disabled_for_tests` บน Android 13+ หรือ `is_sync_disabled_for_tests` บน Android 12 และ `dumpsys activity settings | grep max_phantom_processes`) โดยบรรทัด `dumpsys` แสดง `max_phantom_processes` ที่ใช้จริงแม้ ROM นั้น `device_config` จะตอบ `null` การอ่านการซิงก์ผ่าน su บน Android 12 ใช้เฉพาะคำสั่งบูลีน
+- **ตรวจการแจ้งเตือน [ตรวจสอบทั้งหมด] + ตัวหมุน**: ปุ่มที่หัวแท็บพร้อมตัวหมุน (`กำลังตรวจสอบ…`); แคตตาล็อกแอปอัปเดตใน worker thread แล้วระบายแถวใหม่ด้วยค่าแบตเตอรี่/การแจ้งเตือนล่าสุด `onResume` ไม่เรียก su probe จากแท็บตรวจการแจ้งเตือนอีก
+- **คำอธิบายการปลดบางส่วนตามจริง**: เมื่อ `settings_enable_monitor_phantom_procs = 1` แต่增加值 DeviceConfig อย่างเดียว จะมีข้อความว่าการตรวจปิดแอปที่ใช้ CPU มากยังทำงานกับแอปเบื้องหลังอยู่
+- **การแก้ไข**: เวลาที่บันทึกด้วย `elapsedRealtime` ตอนเป็น `0` หรือต้นการบูตไม่ถูกตัดสินว่าบูตเดียวกันหลังรีบูตอีก → ใช้ `boot_count` ใน `Settings.Global` (ค่า `0` เชื่อถือเฉพาะเมื่อนาฬิกาเป็น 0); การเปิดการจำกัดกลับผ่านเส้นทางสิทธิ์ ADB คืนบล็อกการซิงก์ DeviceConfig ที่ PadGuard ตั้งไว้ (`restoreOwnSyncIfNeeded`) เป็น `none` ด้วย; คำสั่งตรึงที่ exit 0 ถูกจำไว้แม้ตรวจไม่ผ่าน; สรุปแอปที่ติดตามในการวินิจฉัยไม่นับแอปที่ถอนแล้ว (`Diagnostic.tally`); เมื่อไม่มีแฮนด์เลอร์แชร์จะคัดลอกไปคลิปบอร์ดแทนเปิดตัวเลือกว่าง (`ACTION_SEND` `text/plain` ใน `<queries>` สิทธิ์ยัง 3 อย่าง); ตัดออฟเซตเขตเวลาในการวินิจฉัย; `parseDumpsysMax` รองรับช่องว่าง/โคลอนและคีย์ทั้งคำ; `attentionFirst` เก็บรายการซ้ำ
+- **ตรวจสอบ**: `sh tests/run-tests.sh` ALL TESTS PASSED — 10,356 การตรวจสอบ บันทึกรีลีส: [docs/releases/v0.0.3.md](docs/releases/v0.0.3.md)
 
 ## ทำอะไรได้บ้าง
 
@@ -72,7 +72,7 @@
 
 ## ติดตั้งและใช้งาน
 
-1. ดาวน์โหลด `PadGuard-0.0.2.apk` จาก [รีลีสล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) แล้วติดตั้ง (ตรวจ `.sha256` ได้)
+1. ดาวน์โหลด `PadGuard-0.0.3.apk` จาก [รีลีสล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) แล้วติดตั้ง (ตรวจ `.sha256` ได้)
 2. เปิดแอป → แท็บ **[การ์ด · ไทล์]** แล้วเลือกวิธีใดวิธีหนึ่ง:
    - **สิทธิ์ ADB (ไม่ต้อง root ครั้งเดียว)**
      ```bash
@@ -109,7 +109,7 @@
 - **ตัวเลือกหน้าเริ่มอัตโนมัติของ ColorOS** ใช้รูปแบบเดียวกับ PadCTS v1.2 ว่าตัวไหนเปิดได้จริงบน OPD2515 ต้องตรวจบนเครื่อง (ถ้าไม่เปิดจะไปที่ข้อมูลแอป)
 - สถานะเริ่มอัตโนมัติ ล็อกในแอปล่าสุด และหยุดแข็งเร็ว **อ่านไม่ได้** (แสดงเพียงทางลัด / ตรวจด้วยมือ)
 - สถานะการแจ้งเตือนอ่านจาก app-op `post_notification` โหมดที่อ่านไม่ได้จะแสดง "ต้องตรวจสอบ"
-- ผลลัพธ์จริงของ `device_config get_sync_disabled_for_tests` / `set_sync_disabled_for_tests persistent` และการคงอยู่หลังรีบูต, `onTileAdded`/เกตแตะสองครั้งของไทล์ และการเลื่อน recreate ระหว่างสลับธีมอัตโนมัติ ยังต้องตรวจบนอุปกรณ์จริง
+- `boot_count` เพิ่มทุกครั้งที่รีบูตบน ColorOS 17 หรือไม่, ผลจริงของ `device_config get_sync_disabled_for_tests` / `is_sync_disabled_for_tests` และการคงอยู่ของ `set_sync_disabled_for_tests persistent`, รูปแบบ `dumpsys activity settings | grep max_phantom_processes` บน ColorOS 17, ตัวหมุน [ตรวจสอบทั้งหมด] และพฤติกรรม `onResume`, เกต `onTileAdded`/แตะสองครั้งของไทล์ และการเลื่อน recreate ตอนสลับธีม ยังต้องตรวจบนอุปกรณ์จริง
 
 ## สร้างและทดสอบ
 
@@ -122,13 +122,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- แพ็กเกจ `dev.warage.padguard` · `versionName 0.0.2` · `versionCode 2` · minSdk 28 · targetSdk 35 · Java ล้วน
-- ชุดทดสอบ: `PhantomProcessTest` (แกะค่า/ตัดสิน/สร้างคำสั่ง/จัดการหมดเวลาและปฏิเสธ/แมปไทล์/โหมดซิงก์/`sameBoot`/เกตไทล์) · `TrackerTest` (CRUD แอปที่ติดตาม/บันทึก/ถอยตัวเลือก Intent ของ ColorOS/ลำดับ `attentionFirst`) · `LangTest` (300 คีย์ 6 ภาษา/ตัวแทนค่าตรงกัน/คีย์ในซอร์สมีจริง) · `UiModelTest` (แท็บ/แบ่งส่วน/`DIALOG_PERCENT=0`/พื้นหลังนิวทรัล/คอนทราสต์สว่าง-มืด/คอนทราสต์ `dock_glass_pct 0/35/100` และ `card_glass_pct 0/20/100`/ไอคอน 5 แบบ/พื้นที่แตะ 48dp/กล่องโต้ตอบทึบ 4 ตัว/ลิงก์ README 7 ไฟล์) · `AppUpdaterTest` (ถอย 403→302/SHA-256/สิทธิ์ 3 รายการในแมนิเฟสต์) · `SliderTouchTest` (สถานะการแตะ/แทร็ก 6dp) · `RootRunnerTest` (หมดเวลาจริงของ `sh`/ไปป์โปรเซสหลาน/ปิด stdin) — รวม **9,946 การตรวจสอบ**
+- แพ็กเกจ `dev.warage.padguard` · `versionName 0.0.3` · `versionCode 3` · minSdk 28 · targetSdk 35 · Java ล้วน
+- ชุดทดสอบ: `PhantomProcessTest` (แกะค่า/ตัดสิน/สร้างคำสั่ง/จัดการหมดเวลาและปฏิเสธ/แมปไทล์/โหมดซิงก์/ตราประทับการบูต `boot_count`/คำสั่งตรวจตาม SDK/`partialLiftOnly`/เกตไทล์) · `TrackerTest` (CRUD แอปที่ติดตาม/การ serialize/ทางถอยอินเทนต์ ColorOS/ลำดับ `attentionFirst` และการแมปอินเด็กซ์ลบ) · `LangTest` (ความครบถ้วน 306 คีย์ × 6 ภาษา/พอยต์เพลซโฮลเดอร์ตรงกัน/คีย์ในซอร์สมีจริง) · `UiModelTest` (แท็บ/แยกส่วน/`DIALOG_PERCENT=0`/พื้นหลังกลาง/คอนทราสต์สว่าง-มืด/คอนทราสต์ `dock_glass_pct 0/35/100` และ `card_glass_pct 0/20/100`/ไอคอน 5 แบบสอดคล้อง/พื้นที่แตะ 48dp/กล่องทึบ 4 กล่อง/ลิงก์ README 7 ไฟล์ตรงกัน) · `AppUpdaterTest` (403→302/SHA-256/สิทธิ์ 3 อย่างในแมนิเฟสต์) · `SliderTouchTest` (สถานะการแตะ/แทร็ก 6dp) · `RootRunnerTest` (หมดเวลา `sh` จริง/ไปป์หลาน/ปิด stdin) — รวม **10,356 การตรวจสอบ**
 - ลายเซ็น: APK Signature Scheme **v3-only** คีย์เฉพาะ (`/workspace/padguard-keystore`, ไม่เปิดเผย)
 
 ## ไฟล์
 
-- `docs/releases/v0.0.2.md` — บันทึกรีลีส (ขนาด, แฮช, ลายนิ้วมือใบรับรอง, การตรวจสอบ)
+- `docs/releases/v0.0.3.md` — บันทึกรีลีส (ขนาด, แฮช, ลายนิ้วมือใบรับรอง, การตรวจสอบ)
 - `CHANGELOG.md` — ประวัติเวอร์ชัน
 - `docs/icon.png` — ตัวอย่างไอคอนเริ่มต้น
 

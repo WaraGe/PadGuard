@@ -2,17 +2,17 @@
 
 한국어 | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[최신 배포 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [변경 이력](CHANGELOG.md) · [v0.0.2 릴리스 노트](docs/releases/v0.0.2.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[최신 배포 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [변경 이력](CHANGELOG.md) · [v0.0.3 릴리스 노트](docs/releases/v0.0.3.md)
 
-> **`v0.0.2` 벤치마크·안정화** — Termux·ColorOS 관련 앱/문서 벤치마크에서 고른 **저위험 개선 3가지**와 **안정화 수정**입니다. ① `device_config sync_disabled_for_tests` 상태 행 + (확인 후) 영구 고정/되돌리기, ② 원탭 **진단 복사·공유**, ③ 알림 점검 **`점검 필요` 요약·위로 정렬**. 타일 빠른 더블탭 경합, 재부팅 후 su 캐시, 자동 테마 전환 중 recreate, su 타임아웃 정리 버그를 고쳤습니다.
+> **`v0.0.3` 정밀 감사(인덱스)** — Android 15/16·ColorOS 15–17 벤치마크에서 고른 **저위험 개선 2가지**와 정밀 감사에서 찾은 **버그 수정**입니다. ① 기기 Android 버전에 맞춘 **현재 값 확인 ADB 명령**(`get_sync_disabled_for_tests` vs `is_sync_disabled_for_tests`, `dumpsys activity settings`로 실제 적용 값 확인), ② 알림 점검 **[전부 재점검]** 버튼·스피너와 불필요한 su 프로브 제거. `boot_count` 기반 부팅 판정, ADB 경로에서 남던 DeviceConfig 동기화 블록, 진단 집계·공유 폴백, `attentionFirst` 중복 보존을 고쳤습니다.
 
-## v0.0.2 변경점
+## v0.0.3 변경점
 
-- **DeviceConfig 동기화 (`sync_disabled_for_tests`)**: su로 `device_config get_sync_disabled_for_tests`(Android 13+ `persistent` / `until_reboot` / `none`, Android 12는 `is_sync_disabled_for_tests` `true`/`false`로 폴백)를 읽어 **[보호 · 타일]** 상태 카드에 정직하게 표시하고, DeviceConfig 값이 재부팅 후 GMS에 덮일 수 있으면 경고 카드를 띄웁니다. **[동기화 영구히 막기] / [동기화 다시 켜기]** 버튼은 확인 다이얼로그(불투명 고정) 뒤에만 실행하고 모드를 다시 읽어 검증합니다. 전역 테스트 스위치라 다른 Android 설정의 자동 복구(RescueParty·롤백)를 막을 수 있고 OS 업데이트 전에는 되돌려야 한다는 안내를 그대로 보여줍니다. PadGuard가 직접 막은 경우에만 제한을 다시 켤 때 함께 `none`으로 되돌립니다. [ADB / ROOT] 카드에 같은 명령의 ADB 복사 버튼도 추가했습니다.
-- **원탭 진단 복사·공유**: 판정·근거 값·동기화 모드·권한/su 상태·알림 점검 집계·기기/Android 버전을 평문 리포트로 만듭니다(못 읽은 값은 `unknown`).
-- **알림 점검 요약·정렬**: 목록 위에 `점검 필요 N / M`(또는 `모두 준비됨`) 요약, 배터리 제한·알림 차단 앱을 위로 표시(저장 순서는 그대로).
-- **수정**: 타일 빠른 더블탭 시 su 중복 실행 → `SingleFlight` 게이트, `onTileAdded` 즉시 갱신, 재부팅 후 su 캐시 무효화(`sameBoot`), 타일 빠른 상태의 DeviceConfig 캐시(같은 부팅·24시간), 자동 테마 전환 중 작업 끊김 → 재생성 지연(`DeferredRecreate`), su 타임아웃 시 SIGKILL(`destroyForcibly`)·회수·짧은 드레인 조인·stdin 닫기(`RootRunner`).
-- **검증**: `sh tests/run-tests.sh` ALL TESTS PASSED — 9,946체크. 릴리스 노트: [docs/releases/v0.0.2.md](docs/releases/v0.0.2.md)
+- **Android 버전별 확인 명령**: [ADB / ROOT] 카드에 지금 기기의 SDK에 맞는 확인 명령 4줄(`settings get`, `device_config get`, `get_sync_disabled_for_tests`(Android 13+) 또는 `is_sync_disabled_for_tests`(Android 12), `dumpsys activity settings | grep max_phantom_processes`)의 복사 버튼을 추가했습니다. `dumpsys` 줄은 `device_config`가 `null`을 돌려주는 ROM에서도 실제로 적용 중인 `max_phantom_processes`를 보여 줍니다. su 프로브의 동기화 읽기도 Android 12에서는 boolean 명령만 사용합니다.
+- **알림 점검 [전부 재점검] + 스피너**: 알림 점검 탭 헤더의 버튼과 진행 스피너(`점검 중…`). 앱 카탈로그 갱신은 워커 스레드에서 하고 상태 행은 돌아온 뒤 최신 배터리·알림 값으로 다시 그립니다. `onResume`은 알림 점검 탭에서 su 프로브를 띄우지 않습니다.
+- **정직한 부분 해제 안내**: `settings_enable_monitor_phantom_procs = 1`인데 DeviceConfig 한도만 올라간 상태에는 "32개 초과 제한만 풀렸고 과도한 CPU 사용 종료 검사는 아직 켜져 있음" 캡션을 표시합니다.
+- **수정**: 부팅 직후 `0`/부팅 초반에 찍힌 `elapsedRealtime` 스탬프를 재부팅 후에도 같은 부팅으로 오판하던 문제 → `Settings.Global`의 `boot_count`로 판정(`0` 스탬프는 시계가 0일 때만 신뢰), ADB 권한 경로로 제한을 다시 켤 때 PadGuard가 막아 둔 DeviceConfig 동기화(`persistent`)가 남던 문제 → `restoreOwnSyncIfNeeded`로 함께 `none` 복원, 동기화 고정 명령이 exit 0인데 검증 실패 시 기록이 빠지던 문제, 진단 리포트 추적 앱 집계가 미설치 앱을 포함하던 문제(`Diagnostic.tally`), 공유 핸들러가 없을 때 빈 선택창이 뜨던 문제 → `resolveActivity` 확인 후 클립보드 복사(`<queries>`에 `ACTION_SEND` `text/plain` 추가, 권한 3개 유지), 진단 리포트의 타임존 오프셋 제거, `parseDumpsysMax` 공백·콜론·부분 문자열 정밀화, `attentionFirst` 중복 항목 보존.
+- **검증**: `sh tests/run-tests.sh` ALL TESTS PASSED — 10,356체크. 릴리스 노트: [docs/releases/v0.0.3.md](docs/releases/v0.0.3.md)
 
 ## 무엇을 해 주나요?
 
@@ -72,7 +72,7 @@ iDroid처럼 자식 프로세스를 수백 개 띄우는 앱을 쓸 때만 Andro
 
 ## 설치하고 쓰는 방법
 
-1. [최신 릴리스](https://github.com/WaraGe/PadGuard/releases/latest)에서 `PadGuard-0.0.2.apk`를 받아 설치합니다. `.sha256`으로 무결성을 확인할 수 있습니다.
+1. [최신 릴리스](https://github.com/WaraGe/PadGuard/releases/latest)에서 `PadGuard-0.0.3.apk`를 받아 설치합니다. `.sha256`으로 무결성을 확인할 수 있습니다.
 2. 앱을 열고 **[보호 · 타일]** 탭에서 원하는 방법 하나를 고릅니다.
    - **ADB 권한 (루트 불필요, 1회)**
      ```bash
@@ -109,7 +109,7 @@ iDroid처럼 자식 프로세스를 수백 개 띄우는 앱을 쓸 때만 Andro
 - **ColorOS 자동 시작 화면 후보**는 PadCTS v1.2에서 쓰던 목록과 같은 패턴이며, OPD2515에서 어느 후보가 실제로 열리는지는 실기기 확인이 필요합니다(못 찾으면 앱 정보로 폴백).
 - 자동 시작·최근 앱 잠금·빠른 동결의 **상태는 읽지 못합니다**(읽을 수 있게 되기 전까지는 "바로가기 / 수동 확인"으로만 표시).
 - 알림 상태는 `post_notification` 앱옵으로 읽고, 읽을 수 없는 모드는 "확인 필요"로 표시합니다.
-- `device_config get_sync_disabled_for_tests` / `set_sync_disabled_for_tests persistent`의 실제 출력과 재부팅 후 유지 여부, 타일 `onTileAdded`·더블탭 게이트, 자동 테마 전환 중 recreate 지연은 실기기 확인이 남아 있습니다.
+- `boot_count`가 ColorOS 17에서 재부팅마다 증가하는지, `device_config get_sync_disabled_for_tests` / `is_sync_disabled_for_tests`의 실제 출력과 `set_sync_disabled_for_tests persistent`의 재부팅 유지, `dumpsys activity settings | grep max_phantom_processes`의 ColorOS 17 출력 형식, [전부 재점검] 스피너·`onResume` 동작, 타일 `onTileAdded`·더블탭 게이트, 자동 테마 전환 중 recreate 지연은 실기기 확인이 남아 있습니다.
 
 ## 빌드와 테스트
 
@@ -122,13 +122,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- 패키지 `dev.warage.padguard` · `versionName 0.0.2` · `versionCode 2` · minSdk 28 · targetSdk 35 · 순수 Java.
-- 테스트 구성: `PhantomProcessTest`(상태 파싱·판정·명령 생성·타임아웃/거부 처리·타일 매핑·동기화 모드·`sameBoot`·타일 게이트) · `TrackerTest`(추적 앱 CRUD·직렬화·ColorOS 인텐트 후보 폴백·`attentionFirst` 정렬) · `LangTest`(6개 언어 300키 무결성·자리표시자 일치·소스 키 존재) · `UiModelTest`(탭·섹션 분리·`DIALOG_PERCENT=0`·중성 배경·라이트/다크 대비·`dock_glass_pct 0/35/100` 및 `card_glass_pct 0/20/100` 대비·5종 아이콘 일관성·터치 영역 48dp·4개 다이얼로그 불투명·7개 README 링크 일치) · `AppUpdaterTest`(403→302 폴백·SHA-256·매니페스트 권한 3개) · `SliderTouchTest`(터치 상태 기계·6dp 트랙) · `RootRunnerTest`(실제 `sh` 타임아웃·손자 파이프·stdin 닫힘) — 합계 **9,946체크**.
+- 패키지 `dev.warage.padguard` · `versionName 0.0.3` · `versionCode 3` · minSdk 28 · targetSdk 35 · 순수 Java.
+- 테스트 구성: `PhantomProcessTest`(상태 파싱·판정·명령 생성·타임아웃/거부 처리·타일 매핑·동기화 모드·부팅 스탬프/`boot_count`·SDK별 확인 명령·`partialLiftOnly`·타일 게이트) · `TrackerTest`(추적 앱 CRUD·직렬화·ColorOS 인텐트 후보 폴백·`attentionFirst` 정렬과 삭제 인덱스 매핑) · `LangTest`(6개 언어 306키 무결성·자리표시자 일치·소스 키 존재) · `UiModelTest`(탭·섹션 분리·`DIALOG_PERCENT=0`·중성 배경·라이트/다크 대비·`dock_glass_pct 0/35/100` 및 `card_glass_pct 0/20/100` 대비·5종 아이콘 일관성·터치 영역 48dp·4개 다이얼로그 불투명·7개 README 링크 일치) · `AppUpdaterTest`(403→302 폴백·SHA-256·매니페스트 권한 3개) · `SliderTouchTest`(터치 상태 기계·6dp 트랙) · `RootRunnerTest`(실제 `sh` 타임아웃·손자 파이프·stdin 닫힘) — 합계 **10,356체크**.
 - 서명: APK Signature Scheme **v3-only** 전용 키(`/workspace/padguard-keystore`, 비공개).
 
 ## 파일
 
-- `docs/releases/v0.0.2.md` — 릴리스 노트 (크기·해시·서명 지문·검증 내역)
+- `docs/releases/v0.0.3.md` — 릴리스 노트 (크기·해시·서명 지문·검증 내역)
 - `CHANGELOG.md` — 버전별 변경 이력
 - `docs/icon.png` — 기본 아이콘 미리보기
 

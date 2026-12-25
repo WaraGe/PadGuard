@@ -434,7 +434,7 @@ public final class UiModelTest {
     check(count(main, "Views.card(page)") == 13, "thirteen cards across the three tabs (got " + count(main, "Views.card(page)") + ")");
   }
 
-  // ---- 10. Six-language README set stays linked in sync (v0.0.2) ----
+  // ---- 10. Six-language README set stays linked in sync (v0.0.3) ----
   private static void readmeLinks() {
     String[] files = {
       "README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md",
@@ -448,19 +448,42 @@ public final class UiModelTest {
         if (other.equals(f)) continue;
         check(text.contains("(" + other + ")"), f + " links to " + other);
       }
-      check(text.contains("PadGuard-0.0.2.apk"), f + " names the v0.0.2 APK");
-      check(text.contains("docs/releases/v0.0.2.md"), f + " links the v0.0.2 release notes");
-      check(text.contains("versionName 0.0.2"), f + " states versionName 0.0.2");
-      check(text.contains("versionCode 2"), f + " states versionCode 2");
+      check(text.contains("PadGuard-0.0.3.apk"), f + " names the v0.0.3 APK");
+      check(text.contains("docs/releases/v0.0.3.md"), f + " links the v0.0.3 release notes");
+      check(text.contains("versionName 0.0.3"), f + " states versionName 0.0.3");
+      check(text.contains("versionCode 3"), f + " states versionCode 3");
       check(text.contains("sync_disabled_for_tests"), f + " documents the DeviceConfig sync row");
-      check(!text.contains("8,649"), f + " has no stale v0.0.1 test count");
-      check(!text.contains("PadGuard-0.0.1.apk"), f + " no stale v0.0.1 download name");
+      check(text.contains("dumpsys activity settings"), f + " documents the effective-value check command");
+      check(text.contains("boot_count"), f + " documents the boot-count stamp");
+      check(text.contains("10,356"), f + " states the v0.0.3 test count");
+      check(!text.contains("9,946"), f + " has no stale v0.0.2 test count");
+      check(!text.contains("PadGuard-0.0.2.apk"), f + " no stale v0.0.2 download name");
+      check(!text.contains("docs/releases/v0.0.2.md"), f + " no stale v0.0.2 release-notes link");
+      check(!text.contains("versionName 0.0.2"), f + " no stale versionName 0.0.2");
+      check(!text.contains("versionCode 2 "), f + " no stale versionCode 2");
     }
-    File notes = new File("docs/releases/v0.0.2.md");
-    check(notes.isFile() && notes.length() > 500, "v0.0.2 release notes exist");
+    File notes = new File("docs/releases/v0.0.3.md");
+    check(notes.isFile() && notes.length() > 500, "v0.0.3 release notes exist");
+    String notesText = readQuiet("docs/releases/v0.0.3.md");
+    check(notesText.contains("405,403"), "v0.0.3 notes state the APK size");
+    check(notesText.contains("0fea2497cfc2fef77759cf945167ffc536cfb2af18ccf020ed3bc758dd975b10"),
+        "v0.0.3 notes state the APK SHA-256");
+    check(notesText.contains("612dfbf9940eda967db27381fa92ec0fecb3b7c78b55696bd0da731e0f32948c"),
+        "v0.0.3 notes state the signer certificate fingerprint");
+    check(notesText.contains("10,356") && notesText.contains("ALL TESTS PASSED"),
+        "v0.0.3 notes state the test result");
+    check(notesText.contains("boot_count") && notesText.contains("restoreOwnSyncIfNeeded"),
+        "v0.0.3 notes describe the audit fixes");
     String changelog = readQuiet("CHANGELOG.md");
-    check(changelog.contains("## v0.0.2"), "CHANGELOG has the v0.0.2 section");
-    check(changelog.indexOf("## v0.0.2") < changelog.indexOf("## v0.0.1"), "v0.0.2 is the newest CHANGELOG entry");
+    check(changelog.contains("## v0.0.3"), "CHANGELOG has the v0.0.3 section");
+    check(changelog.indexOf("## v0.0.3") < changelog.indexOf("## v0.0.2"),
+        "v0.0.3 is the newest CHANGELOG entry");
+    check(changelog.indexOf("## v0.0.2") < changelog.indexOf("## v0.0.1"),
+        "v0.0.2 entry stays below v0.0.3");
+    String v3 = changelog.substring(changelog.indexOf("## v0.0.3"), changelog.indexOf("## v0.0.2"));
+    check(v3.contains("10,356") && v3.contains("0fea2497cfc2fef77759cf945167ffc536cfb2af18ccf020ed3bc758dd975b10")
+            && v3.contains("405,403"),
+        "CHANGELOG v0.0.3 states the final test count, APK size and hash");
   }
 
   // ---------------------------------------------------------------- helpers

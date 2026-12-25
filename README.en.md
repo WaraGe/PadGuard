@@ -2,17 +2,17 @@
 
 [한국어](README.md) | English | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[Latest APK](https://github.com/WaraGe/PadGuard/releases/latest) · [Changelog](CHANGELOG.md) · [v0.0.2 release notes](docs/releases/v0.0.2.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[Latest APK](https://github.com/WaraGe/PadGuard/releases/latest) · [Changelog](CHANGELOG.md) · [v0.0.3 release notes](docs/releases/v0.0.3.md)
 
-> **`v0.0.2` benchmark & stabilization** — three low-risk improvements picked from a Termux / ColorOS app-and-docs benchmark plus stability fixes: (1) a `device_config sync_disabled_for_tests` status row with an explicit, confirmed pin/restore button, (2) one-tap **diagnostic copy/share**, (3) an alerts **"needs attention" summary** with attention-first order. Fixed the tile rapid-double-tap race, the post-reboot su cache, the auto-theme recreate during work, and su timeout cleanup.
+> **`v0.0.3` precision audit (index)** — two low-risk improvements picked from an Android 15/16 · ColorOS 15–17 benchmark plus fixes from the precision audit: (1) **current-value ADB check commands matched to the device's Android version** (`get_sync_disabled_for_tests` vs `is_sync_disabled_for_tests`, and `dumpsys activity settings` for the value actually enforced), (2) an alerts **[Re-check all]** button with a spinner and no unnecessary su probe. Fixed the `boot_count`-based boot check, the DeviceConfig sync block left behind on the ADB path, the diagnostic tally/share fallback, and `attentionFirst` duplicate preservation.
 
-## What changed in v0.0.2
+## What changed in v0.0.3
 
-- **DeviceConfig sync (`sync_disabled_for_tests`)**: su reads `device_config get_sync_disabled_for_tests` (Android 13+: `persistent` / `until_reboot` / `none`; Android 12 falls back to `is_sync_disabled_for_tests` `true`/`false`) and shows it honestly in the **[Guard · Tile]** status card, with a warning when a DeviceConfig value can be overwritten by GMS after a reboot. The **[Block sync permanently] / [Turn sync back on]** button only runs after an opaque confirm dialog and verifies the mode by re-reading. The dialog states that this global test switch can block automatic recovery (RescueParty, rollback) of other Android settings and should be turned back on before an OS update. Only a sync block PadGuard set itself is restored to `none` when the limit goes back on. The [ADB / ROOT] card also offers ADB copy buttons for the same commands.
-- **One-tap diagnostic copy/share**: a plain-text report of the verdict, raw values, sync mode, permission/su state, notification-guard counts and device/Android version (unreadable values are `unknown`).
-- **Alerts summary & order**: a `needs attention N / M` (or `all set`) row above the list; apps with battery limited or notifications blocked are drawn on top (the saved order is unchanged).
-- **Fixes**: rapid double tap on the tile no longer starts two su toggles (`SingleFlight` gate), `onTileAdded` refreshes at once, the su cache is invalidated after a reboot (`sameBoot`), the tile's quick state uses a same-boot 24h DeviceConfig cache, auto-theme flips during work defer the recreate (`DeferredRecreate`), and su timeouts use SIGKILL (`destroyForcibly`), reap, a short bounded drain join and closed stdin (`RootRunner`).
-- **Verification**: `sh tests/run-tests.sh` ALL TESTS PASSED — 9,946 checks. Release notes: [docs/releases/v0.0.2.md](docs/releases/v0.0.2.md)
+- **Android-version-aware check commands**: the [ADB / ROOT] card now has a copy button for the 4-line check block matched to the device SDK (`settings get`, `device_config get`, `get_sync_disabled_for_tests` on Android 13+ or `is_sync_disabled_for_tests` on Android 12, and `dumpsys activity settings | grep max_phantom_processes`), which shows the `max_phantom_processes` actually enforced even on ROMs where `device_config` returns `null`. The su sync probe on Android 12 now asks only the boolean command.
+- **Alerts [Re-check all] + spinner**: a header button and progress spinner (`Checking…`) on the Alerts tab; the app catalogue is refreshed on the worker thread and the rows redraw with fresh battery/notification values afterwards. `onResume` no longer fires an su probe from the Alerts tab.
+- **Honest partial-lift note**: when `settings_enable_monitor_phantom_procs = 1` but only the DeviceConfig cap was raised, a caption says the excessive-CPU kill check is still on for backgrounded apps.
+- **Fixes**: an `elapsedRealtime` stamp taken at `0` or early in a boot no longer looks like the same boot after a reboot → judged by `Settings.Global` `boot_count` (a `0` stamp is trusted only while the clock is 0); turning the limit back on through the ADB-permission path now also restores PadGuard's own DeviceConfig sync block (`restoreOwnSyncIfNeeded`); a persist command that exited 0 is remembered even if verification failed; the diagnostic tracked-app tally no longer counts uninstalled apps (`Diagnostic.tally`); sharing with no handler copies the report to the clipboard instead of opening an empty chooser (`ACTION_SEND` `text/plain` added to `<queries>`, still 3 permissions); the diagnostic time no longer carries the timezone offset; `parseDumpsysMax` handles blanks/colons and whole-token keys; `attentionFirst` preserves duplicates.
+- **Verification**: `sh tests/run-tests.sh` ALL TESTS PASSED — 10,356 checks. Release notes: [docs/releases/v0.0.3.md](docs/releases/v0.0.3.md)
 
 ## What it does
 
@@ -72,7 +72,7 @@ Track only the apps you care about (installed suggestions: KakaoTalk `com.kakao.
 
 ## Install and use
 
-1. Download `PadGuard-0.0.2.apk` from [Latest release](https://github.com/WaraGe/PadGuard/releases/latest) and install it (check the `.sha256` if you like).
+1. Download `PadGuard-0.0.3.apk` from [Latest release](https://github.com/WaraGe/PadGuard/releases/latest) and install it (check the `.sha256` if you like).
 2. Open the app → **[Guard · Tile]** tab and pick one path:
    - **ADB permission (no root, once)**
      ```bash
@@ -109,7 +109,7 @@ Track only the apps you care about (installed suggestions: KakaoTalk `com.kakao.
 - **ColorOS auto-start screen candidates** follow the same pattern as PadCTS v1.2; which candidate actually opens on OPD2515 needs an on-device check (falls back to App info when none opens).
 - Auto-start, recents-lock and fast-freeze **states cannot be read** (shown as shortcuts / manual checks only).
 - Notification state is read from the `post_notification` app-op; unreadable modes show "check needed".
-- The real output of `device_config get_sync_disabled_for_tests` / `set_sync_disabled_for_tests persistent`, its persistence across a reboot, the tile `onTileAdded`/double-tap gate and the deferred auto-theme recreate still need an on-device check.
+- Whether `boot_count` really increments on every ColorOS 17 reboot, the real output of `device_config get_sync_disabled_for_tests` / `is_sync_disabled_for_tests` and persistence of `set_sync_disabled_for_tests persistent`, the ColorOS 17 format of `dumpsys activity settings | grep max_phantom_processes`, the [Re-check all] spinner / `onResume` behaviour, the tile `onTileAdded`/double-tap gate and the deferred auto-theme recreate still need an on-device check.
 
 ## Build and tests
 
@@ -122,13 +122,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- Package `dev.warage.padguard` · `versionName 0.0.2` · `versionCode 2` · minSdk 28 · targetSdk 35 · pure Java.
-- Test suites: `PhantomProcessTest` (parsing, verdicts, command generation, timeout/denial handling, tile mapping, sync mode, `sameBoot`, tile gate) · `TrackerTest` (tracked-app CRUD, serialization, ColorOS intent candidate fallback, `attentionFirst` order) · `LangTest` (6-language 300-key integrity, placeholder parity, source keys exist) · `UiModelTest` (tabs, section separation, `DIALOG_PERCENT=0`, neutral background, light/dark contrast, `dock_glass_pct 0/35/100` and `card_glass_pct 0/20/100` contrast, five-icon consistency, 48dp touch targets, four opaque dialogs, seven README links) · `AppUpdaterTest` (403→302 fallback, SHA-256, manifest's 3 permissions) · `SliderTouchTest` (touch state machine, 6dp track) · `RootRunnerTest` (real `sh` timeout, grandchild pipe, closed stdin) — **9,946 checks** total.
+- Package `dev.warage.padguard` · `versionName 0.0.3` · `versionCode 3` · minSdk 28 · targetSdk 35 · pure Java.
+- Test suites: `PhantomProcessTest` (parsing, verdicts, command generation, timeout/denial handling, tile mapping, sync mode, boot stamp/`boot_count`, SDK check commands, `partialLiftOnly`, tile gate) · `TrackerTest` (tracked-app CRUD, serialization, ColorOS intent candidate fallback, `attentionFirst` order and delete-index mapping) · `LangTest` (6-language 306-key integrity, placeholder parity, source keys exist) · `UiModelTest` (tabs, section separation, `DIALOG_PERCENT=0`, neutral background, light/dark contrast, `dock_glass_pct 0/35/100` and `card_glass_pct 0/20/100` contrast, five-icon consistency, 48dp touch targets, four opaque dialogs, seven README links) · `AppUpdaterTest` (403→302 fallback, SHA-256, manifest's 3 permissions) · `SliderTouchTest` (touch state machine, 6dp track) · `RootRunnerTest` (real `sh` timeout, grandchild pipe, closed stdin) — **10,356 checks** total.
 - Signing: APK Signature Scheme **v3-only** dedicated key (`/workspace/padguard-keystore`, private).
 
 ## Files
 
-- `docs/releases/v0.0.2.md` — release notes (size, hash, certificate fingerprint, verification)
+- `docs/releases/v0.0.3.md` — release notes (size, hash, certificate fingerprint, verification)
 - `CHANGELOG.md` — version history
 - `docs/icon.png` — default icon preview
 

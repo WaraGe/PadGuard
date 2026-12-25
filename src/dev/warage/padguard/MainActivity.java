@@ -117,6 +117,7 @@ public final class MainActivity extends Activity {
   // ---- Guard tab state ----
   private PhantomProcess.State guardState;
   private boolean guardLoading;
+  private boolean guardQuietRunning;
   private boolean guardBusy;
   private boolean syncBusy;
   private String guardNotice;
@@ -129,6 +130,8 @@ public final class MainActivity extends Activity {
   // ---- Notify tab state ----
   private List<String> tracked = new ArrayList<>();
   private String notifyQuery = "";
+  /** v0.0.3: "전부 재점검" in flight — the header button and a spinner row show it. */
+  private boolean notifyLoading;
 
   // ---- UI state ----
   private String iconId = IconChoice.DEFAULT_ID;
@@ -276,8 +279,13 @@ public final class MainActivity extends Activity {
     // Returning from an ADB grant, a ColorOS settings shortcut or another app: re-read the live
     // state so the permission pills and battery/notification checks reflect what changed.
     AppCatalog.invalidate();
-    refreshGuardQuiet();
-    if (!guardBusy && Tabs.NOTIFY.equals(tab)) render();
+    if (Tabs.NOTIFY.equals(tab)) {
+      // v0.0.3: battery/notification states are quick binder calls; re-read them here without
+      // launching su (the guard probe only runs on the Guard tab or before the first state).
+      if (!guardBusy && !notifyLoading) render();
+    } else if (Tabs.GUARD.equals(tab) || guardState == null) {
+      refreshGuardQuiet();
+    }
   }
 
   private boolean firstResume = true;
@@ -855,6 +863,9 @@ public final class MainActivity extends Activity {
       }
       guardDetailBlock(card, Lang.t("guard_detail_sync"), syncVal, syncColor, true);
       Views.caption(card, Lang.t("guard_sync_note"));
+      if (PhantomProcess.partialLiftOnly(st)) {
+        Views.caption(card, Lang.t("guard_note_partial"));
+      }
       if (PhantomProcess.syncAtRisk(st)) {
         Views.callout(
             card,
@@ -986,6 +997,18 @@ public final class MainActivity extends Activity {
         syncCopyRow,
         Lang.t("guard_cmd_copy_sync_restore"),
         () -> copyText(PhantomProcess.adbSyncCommand(false), Lang.t("guard_cmd_sync_copied")));
+
+    // v0.0.3: Android-version-aware read/verify block (Android 12 legacy vs 13+ sync command,
+    // and the dumpsys effective value for ROMs where device_config get answers null).
+    Views.subheading(card, Lang.t("guard_cmd_verify_label"));
+    final String verifyScript = PhantomProcess.adbVerifyScript(Build.VERSION.SDK_INT);
+    Views.output(card, verifyScript);
+    LinearLayout verifyRow = Views.actions(card);
+    Views.button(
+        verifyRow,
+        Lang.t("guard_cmd_copy_verify"),
+        () -> copyText(verifyScript, Lang.t("guard_cmd_copied")));
+    Views.caption(card, Lang.t("guard_cmd_verify_caption"));
   }
 
   private void buildGuardTileCard(LinearLayout page) {
@@ -1166,7 +1189,8 @@ public final class MainActivity extends Activity {
     Diagnostic.Report r = new Diagnostic.Report();
     r.appVersion = versionLabel();
     try {
-      r.time = new SimpleDateFormat("yyyy-MM-dd HH:mm Z", Locale.US).format(new Date());
+      // v0.0.3: local time without the UTC offset — a shared report should not carry the timezone.
+      r.time = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(new Date());
     } catch (RuntimeException e) {
       r.time = "";
     }
@@ -1184,15 +1208,26 @@ public final class MainActivity extends Activity {
     }
     r.adbGranted = PhantomGuard.hasWritePermission(this);
     r.rootCached = PhantomGuard.rootCached(this);
-    r.trackedTotal = tracked.size();
-    for (String pkg : tracked) {
-      if (!AppCatalog.isInstalled(this, pkg)) continue;
-      boolean exempt = AppStatus.batteryExempt(this, pkg);
-      int ns = AppStatus.notificationState(this, pkg);
-      if (exempt) r.trackedBatteryExempt++;
-      if (ns == AppStatus.NOTIF_ALLOWED) r.trackedNotifAllowed++;
-      if (!exempt || ns == AppStatus.NOTIF_BLOCKED) r.trackedNeedsAttention++;
-    }
+    // v0.0.3: installed-only tally via the pure-Java helper (see Diagnostic.tally).
+    Diagnostic.tally(
+        r,
+        tracked,
+        new Diagnostic.AppCheck() {
+          @Override
+          public boolean installed(String pkg) {
+            return AppCatalog.isInstalled(MainActivity.this, pkg);
+          }
+
+          @Override
+          public boolean batteryExempt(String pkg) {
+            return AppStatus.batteryExempt(MainActivity.this, pkg);
+          }
+
+          @Override
+          public int notificationState(String pkg) {
+            return AppStatus.notificationState(MainActivity.this, pkg);
+          }
+        });
     return r;
   }
 
@@ -1201,14 +1236,21 @@ public final class MainActivity extends Activity {
   }
 
   private void shareDiagnostic() {
+    final String report = Diagnostic.build(diagnosticReport());
     try {
       Intent send = new Intent(Intent.ACTION_SEND);
       send.setType("text/plain");
       send.putExtra(Intent.EXTRA_SUBJECT, Lang.t("diag_share_title"));
-      send.putExtra(Intent.EXTRA_TEXT, Diagnostic.build(diagnosticReport()));
+      send.putExtra(Intent.EXTRA_TEXT, report);
+      // v0.0.3: with no handler, copy the report instead of opening an empty chooser. The
+      // manifest <queries> declares ACTION_SEND text/plain so this check is accurate on 11+.
+      if (send.resolveActivity(getPackageManager()) == null) {
+        copyText(report, Lang.t("diag_copied"));
+        return;
+      }
       startActivity(Intent.createChooser(send, Lang.t("diag_share_title")));
     } catch (RuntimeException e) {
-      copyDiagnostic();
+      copyText(report, Lang.t("diag_copied"));
     }
   }
 
@@ -1241,18 +1283,21 @@ public final class MainActivity extends Activity {
   }
 
   private void refreshGuardQuiet() {
-    if (guardLoading || guardBusy) return;
+    if (guardLoading || guardBusy || guardQuietRunning) return;
+    guardQuietRunning = true;
     worker.submit(
         () -> {
           PhantomProcess.State st;
           try {
             st = PhantomGuard.readState(MainActivity.this, true);
           } catch (Throwable t) {
+            postUi(() -> guardQuietRunning = false);
             return;
           }
           final PhantomProcess.State fs = st;
           postUi(
               () -> {
+                guardQuietRunning = false;
                 guardState = fs;
                 guardError = null;
                 PhantomGuard.refreshTile(MainActivity.this);
@@ -1304,17 +1349,51 @@ public final class MainActivity extends Activity {
   // ---------------------------------------------------------------- NOTIFY tab
 
   private void buildNotifyPage(LinearLayout page) {
-    Views.header(page, Lang.t("page_notify_title"), Lang.t("page_notify_summary"), null);
+    // v0.0.3: "전부 재점검" header button + spinner: re-queries the app catalogue on the worker
+    // thread, then redraws with fresh battery/notification values.
+    View refresh =
+        Views.tonalTextButton(
+            this,
+            Lang.t(notifyLoading ? "notify_rechecking" : "notify_recheck"),
+            R.drawable.op_ic_refresh,
+            Lang.t("notify_recheck"),
+            this::onNotifyRefreshClick);
+    refresh.setEnabled(!notifyLoading);
+    refresh.setAlpha(notifyLoading ? 0.5f : 1f);
+    Views.header(page, Lang.t("page_notify_title"), Lang.t("page_notify_summary"), refresh);
     buildTrackedListCard(page);
     buildAddAppCard(page);
     buildColorOsTipsCard(page);
     footer(page);
   }
 
+  /** v0.0.3: re-check every tracked app's battery/notification state with visible spinner feedback. */
+  private void onNotifyRefreshClick() {
+    if (notifyLoading) return;
+    notifyLoading = true;
+    render();
+    worker.submit(
+        () -> {
+          try {
+            AppCatalog.invalidate();
+            AppCatalog.installed(MainActivity.this); // warm the catalogue off the UI thread
+            AppCatalog.installedPackages(MainActivity.this);
+          } catch (Throwable ignored) {
+          }
+          postUi(
+              () -> {
+                notifyLoading = false;
+                render();
+              });
+        });
+  }
+
   private void buildTrackedListCard(LinearLayout page) {
     LinearLayout card = Views.card(page);
     Views.cardHeader(
         card, Lang.t("notify_overline"), Lang.t("notify_list_title"), Lang.t("notify_list_summary"));
+
+    if (notifyLoading) busyRow(card, Lang.t("notify_rechecking"));
 
     if (tracked.isEmpty()) {
       LinearLayout empty = new LinearLayout(this);

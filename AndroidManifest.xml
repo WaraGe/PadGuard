@@ -2,8 +2,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="dev.warage.padguard"
-    android:versionCode="2"
-    android:versionName="0.0.2">
+    android:versionCode="3"
+    android:versionName="0.0.3">
   <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
 
   <!-- Exactly three permissions:
@@ -20,11 +20,17 @@
 
   <!-- Android 11+ package visibility without QUERY_ALL_PACKAGES:
        - launchable apps (MAIN/LAUNCHER) fill the notification guard's app picker;
-       - the suggested packages and the ColorOS/OPlus auto-start screens are queried by name. -->
+       - the suggested packages and the ColorOS/OPlus auto-start screens are queried by name;
+       - ACTION_SEND text/plain lets the diagnostic "share report" button check whether a
+         share target exists before opening the chooser (falls back to clipboard copy). -->
   <queries>
     <intent>
       <action android:name="android.intent.action.MAIN"/>
       <category android:name="android.intent.category.LAUNCHER"/>
+    </intent>
+    <intent>
+      <action android:name="android.intent.action.SEND"/>
+      <data android:mimeType="text/plain"/>
     </intent>
     <package android:name="com.kakao.talk"/>
     <package android:name="com.sampleapp"/>

@@ -46,6 +46,12 @@ public final class PhantomProcess {
   /** DeviceConfig namespace + key holding the maximum phantom processes per device. */
   public static final String NAMESPACE = "activity_manager";
 
+  /**
+   * {@code Settings.Global} key holding the boot counter (readable without any permission). It
+   * increments on every boot, so a stored stamp is only trusted when the counter still matches.
+   */
+  public static final String BOOT_COUNT_KEY = "boot_count";
+
   public static final String KEY_MAX = "max_phantom_processes";
   public static final int DEFAULT_MAX = 32;
   public static final int UNLIMITED_MAX = Integer.MAX_VALUE;
@@ -177,25 +183,47 @@ public final class PhantomProcess {
 
   /**
    * Parses the effective value from {@code dumpsys activity settings | grep max_phantom_processes}
-   * — the line looks like {@code max_phantom_processes=32}. Returns -1 when absent.
+   * — the line looks like {@code max_phantom_processes=32} (v0.0.3: tolerates blanks around
+   * {@code =}, {@code key: value} output and CRLF, and only accepts the key as a whole token so a
+   * longer name ending in {@code max_phantom_processes} never matches). Returns -1 when absent.
    */
   public static long parseDumpsysMax(String dumpsys) {
     if (dumpsys == null) return -1;
-    String marker = "max_phantom_processes=";
-    int i = dumpsys.indexOf(marker);
-    if (i < 0) return -1;
-    int start = i + marker.length();
-    int end = start;
-    while (end < dumpsys.length()) {
-      char ch = dumpsys.charAt(end);
-      if (ch < '0' || ch > '9') break;
-      end++;
-    }
-    if (end == start) return -1;
-    try {
-      return Math.min(Long.parseLong(dumpsys.substring(start, end)), (long) UNLIMITED_MAX);
-    } catch (NumberFormatException e) {
-      return -1;
+    String marker = KEY_MAX;
+    int from = 0;
+    while (true) {
+      int i = dumpsys.indexOf(marker, from);
+      if (i < 0) return -1;
+      from = i + marker.length();
+      // The key must be a whole token: the character before it cannot be part of an identifier.
+      if (i > 0) {
+        char before = dumpsys.charAt(i - 1);
+        if ((before >= 'a' && before <= 'z')
+            || (before >= 'A' && before <= 'Z')
+            || (before >= '0' && before <= '9')
+            || before == '_') {
+          continue;
+        }
+      }
+      int p = from;
+      while (p < dumpsys.length() && (dumpsys.charAt(p) == ' ' || dumpsys.charAt(p) == '\t')) p++;
+      if (p >= dumpsys.length()) return -1;
+      char sep = dumpsys.charAt(p);
+      if (sep != '=' && sep != ':') continue;
+      p++;
+      while (p < dumpsys.length() && (dumpsys.charAt(p) == ' ' || dumpsys.charAt(p) == '\t')) p++;
+      int start = p;
+      while (p < dumpsys.length()) {
+        char ch = dumpsys.charAt(p);
+        if (ch < '0' || ch > '9') break;
+        p++;
+      }
+      if (p == start) return -1; // "null" or a non-numeric value on this line: unknown
+      try {
+        return Math.min(Long.parseLong(dumpsys.substring(start, p)), (long) UNLIMITED_MAX);
+      } catch (NumberFormatException e) {
+        return -1;
+      }
     }
   }
 
@@ -342,10 +370,32 @@ public final class PhantomProcess {
    * {@code nowElapsedMs}. {@code SystemClock.elapsedRealtime()} restarts at 0 on every reboot, so a
    * stamp larger than the current value proves the device rebooted since the probe (temporary root
    * is gone after a full reboot; a cached DeviceConfig value may have been reset).
+   *
+   * <p>v0.0.3 edge cases: a stamp recorded at exactly {@code 0} (right after boot) proves nothing
+   * — after a reboot the counter starts at 0 again and any later value is {@code >= 0} — so it is
+   * only trusted while the clock is still 0. A stamp taken early in one boot (say 3 s after boot)
+   * would also look "current" once the next boot is past 3 s, which is why the app stores
+   * {@link #BOOT_COUNT_KEY} next to the stamp and uses {@link #sameBoot(long, int, long, int)}.
+   * A cleared app (prefs wiped) has no stamp at all ({@code -1}) and is never trusted.
    */
   public static boolean sameBoot(long probedElapsedMs, long nowElapsedMs) {
     if (probedElapsedMs < 0 || nowElapsedMs < 0) return false;
+    if (probedElapsedMs == 0) return nowElapsedMs == 0;
     return nowElapsedMs >= probedElapsedMs;
+  }
+
+  /**
+   * v0.0.3: same-boot check with the {@code Settings.Global} boot counter. When both counters are
+   * known (>= 0) they decide alone — the boot counter increments on every boot, so equal counters
+   * mean the same boot even for a stamp taken at elapsed 0, and different counters always mean a
+   * reboot even when the new elapsed value is already larger than the old stamp. When either
+   * counter is unknown (-1) it falls back to the elapsed-only rule above.
+   */
+  public static boolean sameBoot(
+      long probedElapsedMs, int probedBootCount, long nowElapsedMs, int nowBootCount) {
+    if (probedElapsedMs < 0 || nowElapsedMs < 0) return false;
+    if (probedBootCount >= 0 && nowBootCount >= 0) return probedBootCount == nowBootCount;
+    return sameBoot(probedElapsedMs, nowElapsedMs);
   }
 
   // ---------------------------------------------------------------- toggling
@@ -405,6 +455,64 @@ public final class PhantomProcess {
   /** ADB command for the DeviceConfig value (for China ROMs that ignore the global setting). */
   public static String adbDeviceConfigCommand(boolean lift) {
     return "adb shell " + deviceConfigCommand(lift);
+  }
+
+  // ------------------------------------------------- Android-version-aware read/verify
+
+  /** The sync read command for a device SDK: Android 13+ (API 33) answers the mode string. */
+  public static String syncReadCommandForSdk(int sdkInt) {
+    return sdkInt >= 33 ? syncReadCommand() : syncReadLegacyCommand();
+  }
+
+  /** ADB form of the Android-version-appropriate sync read command. */
+  public static String adbSyncReadCommand(int sdkInt) {
+    return "adb shell " + syncReadCommandForSdk(sdkInt);
+  }
+
+  /** ADB command that reads the global setting value. */
+  public static String adbSettingsReadCommand() {
+    return "adb shell " + settingsReadCommand();
+  }
+
+  /** ADB command that reads the stored DeviceConfig override (prints {@code null} when unset). */
+  public static String adbDeviceConfigReadCommand() {
+    return "adb shell " + deviceConfigReadCommand();
+  }
+
+  /**
+   * ADB command that prints the value ActivityManager is actually enforcing — the fallback for
+   * ROMs where {@code device_config get} answers {@code null}; needs no root.
+   */
+  public static String adbDumpsysMaxCommand() {
+    return "adb shell \"dumpsys activity settings | grep max_phantom_processes\"";
+  }
+
+  /**
+   * One copyable ADB block that reads every value PadGuard's diagnostic report shows, using the
+   * sync command the device's Android version actually supports (Android 12: legacy
+   * {@code is_sync_disabled_for_tests}; Android 13+: {@code get_sync_disabled_for_tests}).
+   */
+  public static String adbVerifyScript(int sdkInt) {
+    return adbSettingsReadCommand()
+        + "\n"
+        + adbDeviceConfigReadCommand()
+        + "\n"
+        + adbSyncReadCommand(sdkInt)
+        + "\n"
+        + adbDumpsysMaxCommand();
+  }
+
+  /**
+   * True when only the DeviceConfig cap was raised while the global monitoring switch is still on:
+   * the 32-process trim is gone, but Android's excessive-CPU kill for backgrounded apps still runs
+   * (it is switched off only by {@code settings_enable_monitor_phantom_procs = 0}). The UI shows an
+   * honest note in that state instead of calling the restriction fully off.
+   */
+  public static boolean partialLiftOnly(State st) {
+    return st != null
+        && st.verdict == VERDICT_LIFTED
+        && st.source == SOURCE_DEVICE_CONFIG
+        && st.monitor == 1;
   }
 
   // ---------------------------------------------------------------- outcome handling

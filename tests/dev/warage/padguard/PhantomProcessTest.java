@@ -27,6 +27,8 @@ public final class PhantomProcessTest {
     syncRisk();
     tileGate();
     sourceContracts();
+    v003Audit();
+    diagnosticReport();
     System.out.println("PASS: PhantomProcess JVM tests (" + checks + " checks)");
   }
 
@@ -376,6 +378,325 @@ public final class PhantomProcessTest {
       i += needle.length();
     }
     return n;
+  }
+
+  /** v0.0.3: boot-stamp edge cases, dumpsys hardening, SDK-aware ADB verify script, partial lift,
+   * and the fixed sync-restore / boot-count contracts in PhantomGuard. */
+  private static void v003Audit() throws IOException {
+    // --- sameBoot: a 0 stamp (right after boot) or an early stamp must not look "same boot" ---
+    check(PhantomProcess.sameBoot(0L, 0L), "stamp 0 at clock 0 is the same boot");
+    check(!PhantomProcess.sameBoot(0L, 1L), "stamp 0 is ambiguous: later clock is not trusted");
+    check(!PhantomProcess.sameBoot(0L, 600000L), "stamp 0 after a reboot is never trusted (v0.0.3)");
+    check(PhantomProcess.sameBoot(3000L, 4000L), "elapsed-only fallback: 3s stamp at 4s is same boot");
+    check(!PhantomProcess.sameBoot(3000L, 2000L), "elapsed-only fallback: clock restarted -> reboot");
+
+    // Boot counter: authoritative even when the new boot's elapsed value is larger than the stamp.
+    check(PhantomProcess.sameBoot(3000L, 7, 600000L, 8) == false,
+        "early stamp + next boot counter -> rebooted (elapsed alone would wrongly say same boot)");
+    check(PhantomProcess.sameBoot(3000L, 7, 600000L, 7), "same boot counter -> same boot despite long uptime");
+    check(PhantomProcess.sameBoot(0L, 7, 0L, 7), "stamp 0 with equal boot counter -> same boot");
+    check(PhantomProcess.sameBoot(0L, 7, 600000L, 7), "stamp 0 with equal boot counter -> trusted");
+    check(!PhantomProcess.sameBoot(0L, 7, 600000L, 8), "stamp 0 with a new boot counter -> rebooted");
+    check(!PhantomProcess.sameBoot(0L, -1, 600000L, -1), "unknown boot counters fall back to the 0-stamp rule");
+    check(!PhantomProcess.sameBoot(5000L, -1, 1000L, -1), "unknown boot counters fall back to elapsed");
+    check(PhantomProcess.sameBoot(5000L, -1, 7000L, -1), "unknown boot counters: later elapsed is trusted");
+    check(PhantomProcess.sameBoot(5000L, 3, 7000L, -1), "one unknown boot counter -> elapsed fallback");
+    check(!PhantomProcess.sameBoot(-1L, 7, 600000L, 7), "missing elapsed stamp is never trusted even if a boot counter exists");
+    check(!PhantomProcess.sameBoot(100L, -1, -1L, 7), "missing now stamp is never trusted");
+    eq("boot_count", PhantomProcess.BOOT_COUNT_KEY, "Settings.Global boot counter key");
+
+    // --- dumpsys activity settings parser hardening ---
+    eq(32L, PhantomProcess.parseDumpsysMax("  max_phantom_processes = 32\n"), "blanks around = tolerated");
+    eq(64L, PhantomProcess.parseDumpsysMax("max_phantom_processes:\t64\r\n"), "colon + tab + CRLF tolerated");
+    eq(32L, PhantomProcess.parseDumpsysMax("  max_phantom_processes=32 (default)\r\n"), "trailing text ignored");
+    eq(32L, PhantomProcess.parseDumpsysMax("mymax_phantom_processes=4\n  max_phantom_processes=32"),
+        "substring of a longer identifier is skipped (whole-token match)");
+    eq(2147483647L, PhantomProcess.parseDumpsysMax("MAX_KEY=1\n max_phantom_processes=2147483647"),
+        "second occurrence with a valid value");
+    eq(-1L, PhantomProcess.parseDumpsysMax("max_phantom_processes=null"), "null -> unknown");
+    eq(-1L, PhantomProcess.parseDumpsysMax("max_phantom_processes="), "missing value -> unknown");
+    eq(-1L, PhantomProcess.parseDumpsysMax("max_phantom_processes 32"), "no separator -> unknown");
+
+    // --- Android-version-aware ADB verify script ---
+    eq("device_config get_sync_disabled_for_tests", PhantomProcess.syncReadCommandForSdk(33),
+        "API 33+ uses get_sync_disabled_for_tests");
+    eq("device_config get_sync_disabled_for_tests", PhantomProcess.syncReadCommandForSdk(36),
+        "API 36 (Android 16) uses get_sync_disabled_for_tests");
+    eq(PhantomProcess.syncReadLegacyCommand(), PhantomProcess.syncReadCommandForSdk(32),
+        "API 32 (Android 12L) falls back to is_sync_disabled_for_tests");
+    eq(PhantomProcess.syncReadLegacyCommand(), PhantomProcess.syncReadCommandForSdk(28),
+        "API 28 falls back to is_sync_disabled_for_tests");
+    eq("adb shell device_config get_sync_disabled_for_tests", PhantomProcess.adbSyncReadCommand(35),
+        "ADB sync read (13+)");
+    eq("adb shell device_config is_sync_disabled_for_tests", PhantomProcess.adbSyncReadCommand(32),
+        "ADB sync read (12)");
+    eq("adb shell settings get global settings_enable_monitor_phantom_procs",
+        PhantomProcess.adbSettingsReadCommand(), "ADB settings read");
+    eq("adb shell device_config get activity_manager max_phantom_processes",
+        PhantomProcess.adbDeviceConfigReadCommand(), "ADB device_config read");
+    eq("adb shell \"dumpsys activity settings | grep max_phantom_processes\"",
+        PhantomProcess.adbDumpsysMaxCommand(), "ADB effective dumpsys read");
+    String v36 = PhantomProcess.adbVerifyScript(36);
+    String[] lines36 = v36.split("\n");
+    eq(4, lines36.length, "verify script has 4 lines (Android 13+)");
+    eq(PhantomProcess.adbSettingsReadCommand(), lines36[0], "line 1 reads the global setting");
+    eq(PhantomProcess.adbDeviceConfigReadCommand(), lines36[1], "line 2 reads DeviceConfig");
+    eq("adb shell device_config get_sync_disabled_for_tests", lines36[2], "line 3 reads the sync mode (13+)");
+    eq(PhantomProcess.adbDumpsysMaxCommand(), lines36[3], "line 4 reads the effective max via dumpsys");
+    String v32 = PhantomProcess.adbVerifyScript(32);
+    check(v32.contains("adb shell device_config is_sync_disabled_for_tests"), "Android 12 script uses the legacy sync read");
+    check(!v32.contains("get_sync_disabled_for_tests"), "Android 12 script never asks for the 13+ sync command");
+    check(v36.contains("get_sync_disabled_for_tests") && !v36.contains("is_sync_disabled_for_tests"),
+        "Android 13+ script never asks for the legacy sync command");
+    for (int sdk : new int[] {28, 31, 32, 33, 34, 35, 36}) {
+      String s = PhantomProcess.adbVerifyScript(sdk);
+      check(s.startsWith("adb shell "), "script starts with adb shell (API " + sdk + ")");
+      check(s.contains("dumpsys activity settings") && s.contains("max_phantom_processes"),
+          "script includes the effective dumpsys line (API " + sdk + ")");
+    }
+
+    // --- partial lift: only the DeviceConfig cap is raised while monitoring stays on ---
+    check(PhantomProcess.partialLiftOnly(PhantomProcess.evaluate(1, 2147483647L)),
+        "monitor 1 + unlimited DeviceConfig = partial lift (excessive-CPU check still on)");
+    check(!PhantomProcess.partialLiftOnly(PhantomProcess.evaluate(0, 2147483647L)),
+        "both off -> not partial");
+    check(!PhantomProcess.partialLiftOnly(PhantomProcess.evaluate(0, -1)),
+        "settings-only lift -> not partial");
+    check(!PhantomProcess.partialLiftOnly(PhantomProcess.evaluate(-1, 2147483647L)),
+        "monitor unset (China ROM without the switch) -> no claim either way");
+    check(!PhantomProcess.partialLiftOnly(PhantomProcess.evaluate(1, 32)), "restricted -> not partial");
+    check(!PhantomProcess.partialLiftOnly(null), "null -> not partial");
+    check(Lang.hasKey("guard_note_partial"), "partial-lift caption key exists");
+
+    // --- PhantomGuard source contracts for v0.0.3 fixes ---
+    String guard = read("src/dev/warage/padguard/PhantomGuard.java");
+    for (String needle : new String[] {
+      "KEY_ROOT_BOOT_COUNT", "KEY_MAX_BOOT_COUNT", "static int bootCount(Context c)",
+      "PhantomProcess.BOOT_COUNT_KEY", "p.getInt(KEY_ROOT_BOOT_COUNT, -1)",
+      "p.getInt(KEY_MAX_BOOT_COUNT, -1)", "bootCount(c)",
+      "private static boolean restoreOwnSyncIfNeeded(Context c, boolean lift, RootRunner root)",
+      "if (lift || !syncSetByApp(c)) return false;",
+      "static int readSync(RootRunner root, int sdkInt)",
+      "readSync(root, Build.VERSION.SDK_INT)",
+      "if (persist) setSyncSetByApp(c, true);",
+      "if (!persist) setSyncSetByApp(c, false);"
+    }) {
+      check(guard.contains(needle), "PhantomGuard v0.0.3 source has: " + needle);
+    }
+    String toggle = methodBody(guard, "static ToggleResult toggle(Context c, boolean lift)");
+    int directOk = toggle.indexOf("if (direct.ok)");
+    int restoreDirect = toggle.indexOf("restoreOwnSyncIfNeeded(c, lift, null)");
+    int suPath = toggle.indexOf("root.su(PhantomProcess.settingsPutCommand(lift)");
+    check(directOk > 0 && restoreDirect > directOk && restoreDirect < suPath,
+        "the WRITE_SECURE_SETTINGS path now restores PadGuard's own sync block before returning (v0.0.3 fix)");
+    check(toggle.indexOf("restoreOwnSyncIfNeeded(c, lift, root)") > suPath,
+        "the su path also restores PadGuard's own sync block");
+    check(count(toggle, "restoreOwnSyncIfNeeded(") == 2, "both toggle paths go through restoreOwnSyncIfNeeded");
+    String helper = methodBody(guard, "private static boolean restoreOwnSyncIfNeeded(Context c, boolean lift, RootRunner root)");
+    for (String needle : new String[] {"if (lift || !syncSetByApp(c)) return false;", "syncSetByApp(c)", "syncRestoreCommand()", "setSyncSetByApp(c, false)", "PhantomProcess.TIMEOUT_SEC"}) {
+      check(helper.contains(needle), "restoreOwnSyncIfNeeded has: " + needle);
+    }
+    String direct = methodBody(guard, "static ToggleResult toggleDirect(Context c, boolean lift)");
+    check(!direct.contains(".su(") && !direct.contains("RootRunner"),
+        "toggleDirect (tile main thread) still never launches su");
+    String syncToggle = methodBody(guard, "static ToggleResult setSyncDisabled(Context c, boolean persist)");
+    int remember = syncToggle.indexOf("if (persist) setSyncSetByApp(c, true);");
+    int verify = syncToggle.indexOf("int after = readSync(root, Build.VERSION.SDK_INT);");
+    int cleared = syncToggle.indexOf("if (!persist) setSyncSetByApp(c, false);");
+    check(remember > 0 && verify > remember && cleared > verify,
+        "persist is remembered as soon as the command exits 0; restore clears the flag only after verification");
+    String readSync = methodBody(guard, "static int readSync(RootRunner root, int sdkInt)");
+    check(readSync.indexOf("if (sdkInt >= 33)") > 0 && readSync.indexOf("syncReadLegacyCommand()") > 0,
+        "readSync asks the 13+ command only on API 33+ and keeps the Android 12 fallback");
+    String rootCached = methodBody(guard, "static boolean rootCached(Context c)");
+    check(rootCached.contains("PhantomProcess.sameBoot(") && rootCached.contains("bootCount(c)"),
+        "rootCached compares the boot counter with the stored stamp");
+
+    // --- MainActivity source contracts for v0.0.3 ---
+    String main = read("src/dev/warage/padguard/MainActivity.java");
+    for (String needle : new String[] {
+      "PhantomProcess.partialLiftOnly(st)", "guard_note_partial",
+      "PhantomProcess.adbVerifyScript(Build.VERSION.SDK_INT)", "guard_cmd_verify_label",
+      "guard_cmd_copy_verify", "guard_cmd_verify_caption",
+      "Diagnostic.tally(", "new Diagnostic.AppCheck()",
+      "send.resolveActivity(getPackageManager()) == null",
+      "private void onNotifyRefreshClick()", "notifyLoading", "notify_recheck", "notify_rechecking",
+      "notifyLoading ? \"notify_rechecking\" : \"notify_recheck\"",
+      "if (notifyLoading) busyRow(card, Lang.t(\"notify_rechecking\"));",
+      "private boolean guardQuietRunning;", "if (guardLoading || guardBusy || guardQuietRunning) return;"
+    }) {
+      check(main.contains(needle), "MainActivity v0.0.3 source has: " + needle);
+    }
+    check(main.indexOf("send.resolveActivity(getPackageManager()) == null")
+            < main.indexOf("startActivity(Intent.createChooser(send"),
+        "shareDiagnostic checks for a handler before opening the chooser (v0.0.3)");
+    check(main.contains("new SimpleDateFormat(\"yyyy-MM-dd HH:mm\", Locale.US)"),
+        "diagnostic time has no timezone offset (v0.0.3)");
+    check(!main.contains("yyyy-MM-dd HH:mm Z"), "old timezone-bearing time format is gone");
+    String notifyRefresh = methodBody(main, "private void onNotifyRefreshClick()");
+    check(notifyRefresh.indexOf("notifyLoading = true;") > 0
+            && notifyRefresh.contains("AppCatalog.invalidate();")
+            && notifyRefresh.contains("worker.submit(")
+            && notifyRefresh.indexOf("notifyLoading = false;") > notifyRefresh.indexOf("worker.submit("),
+        "onNotifyRefreshClick invalidates the catalogue on the worker and clears the spinner on the UI thread");
+    String onResume = methodBody(main, "protected void onResume()");
+    int notifyBranch = onResume.indexOf("if (Tabs.NOTIFY.equals(tab))");
+    int guardCall = onResume.indexOf("refreshGuardQuiet();");
+    check(notifyBranch > 0 && guardCall > notifyBranch,
+        "onResume refreshes the Notify tab directly and only probes su on the Guard tab (v0.0.3)");
+    check(!onResume.contains("AppCatalog.invalidate();\n    refreshGuardQuiet();"),
+        "onResume no longer fires su on every resume from the Notify tab");
+    check(onResume.indexOf("Tabs.GUARD.equals(tab) || guardState == null") > 0,
+        "the quiet su probe is limited to the Guard tab or a missing state");
+    String guardQuiet = methodBody(main, "private void refreshGuardQuiet()");
+    check(guardQuiet.indexOf("guardQuietRunning = true;") > 0
+            && guardQuiet.contains("postUi(() -> guardQuietRunning = false);")
+            && guardQuiet.contains("guardQuietRunning = false;\n                guardState = fs;"),
+        "refreshGuardQuiet is single-flight and resets its gate on both the success and failure paths");
+    String manifest = read("AndroidManifest.xml");
+    check(manifest.contains("<action android:name=\"android.intent.action.SEND\"/>"),
+        "manifest <queries> declares ACTION_SEND for the share-handler check");
+    check(manifest.contains("<data android:mimeType=\"text/plain\"/>")
+            && manifest.indexOf("android.intent.action.SEND") < manifest.indexOf("</queries>"),
+        "ACTION_SEND text/plain query sits inside <queries>");
+    String status = read("src/dev/warage/padguard/AppStatus.java");
+    check(Diagnostic.NOTIF_UNKNOWN == -1 && Diagnostic.NOTIF_BLOCKED == 0 && Diagnostic.NOTIF_ALLOWED == 1,
+        "Diagnostic notification constants match the AppStatus contract");
+    check(status.contains("NOTIF_UNKNOWN = -1") && status.contains("NOTIF_BLOCKED = 0")
+            && status.contains("NOTIF_ALLOWED = 1"),
+        "AppStatus declares the same -1/0/1 notification states");
+  }
+
+  /** v0.0.3: Diagnostic report format + the installed-only tracked-app tally. */
+  private static void diagnosticReport() {
+    String empty = Diagnostic.build(null);
+    check(empty.startsWith("PadGuard diagnostic report\n"), "null report still builds a header");
+    check(empty.contains("time: unknown") && empty.contains("device: unknown"), "empty report uses unknown, never blanks");
+    check(empty.contains("verdict: UNKNOWN") && empty.contains("source: NONE"), "empty verdict unknown");
+    check(empty.contains("tracked apps: total=0 battery_exempt=0 notifications_allowed=0 needs_attention=0"),
+        "zeroed counters");
+
+    Diagnostic.Report r = new Diagnostic.Report();
+    r.appVersion = "v0.0.3";
+    r.time = "2026-12-26 02:00";
+    r.device = "OPPO OPD2515";
+    r.android = "Android 16 (SDK 36)";
+    r.monitor = 0;
+    r.maxPhantom = 2147483647L;
+    r.verdict = PhantomProcess.VERDICT_LIFTED;
+    r.source = PhantomProcess.SOURCE_BOTH;
+    r.sync = PhantomProcess.SYNC_PERSISTENT;
+    r.adbGranted = true;
+    r.rootCached = true;
+    r.trackedTotal = 3;
+    r.trackedBatteryExempt = 2;
+    r.trackedNotifAllowed = 2;
+    r.trackedNeedsAttention = 1;
+    String out = Diagnostic.build(r);
+    for (String line : new String[] {
+      "PadGuard v0.0.3 diagnostic report",
+      "time: 2026-12-26 02:00",
+      "device: OPPO OPD2515",
+      "android: Android 16 (SDK 36)",
+      "verdict: LIFTED",
+      "source: SETTINGS+DEVICE_CONFIG",
+      "settings_enable_monitor_phantom_procs: 0 (off)",
+      "device_config max_phantom_processes: 2147483647",
+      "device_config sync_disabled_for_tests: persistent",
+      "WRITE_SECURE_SETTINGS: granted",
+      "su (cached root): available",
+      "tracked apps: total=3 battery_exempt=2 notifications_allowed=2 needs_attention=1"
+    }) {
+      check(out.contains(line), "report line: " + line);
+    }
+    // No private identifiers, package names or timezone offsets can appear in the report.
+    String lower = out.toLowerCase(java.util.Locale.ROOT);
+    for (String banned : new String[] {"imei", "meid", "serial", "android_id", "mac", "package:",
+        "com.", "dev.warage", "+09", "+00", "gmt"}) {
+      check(!lower.contains(banned), "report contains no sensitive token: " + banned);
+    }
+    for (String key : new String[] {Diagnostic.stateName(PhantomProcess.VERDICT_RESTRICTED),
+        Diagnostic.stateName(99), Diagnostic.sourceName(PhantomProcess.SOURCE_SETTINGS),
+        Diagnostic.sourceName(PhantomProcess.SOURCE_DEVICE_CONFIG), Diagnostic.sourceName(7),
+        Diagnostic.monitorName(1), Diagnostic.monitorName(-1), Diagnostic.maxName(-1),
+        Diagnostic.maxName(32), Diagnostic.syncName(PhantomProcess.SYNC_NONE),
+        Diagnostic.syncName(PhantomProcess.SYNC_UNTIL_REBOOT),
+        Diagnostic.syncName(PhantomProcess.SYNC_LEGACY_ON), Diagnostic.syncName(99)}) {
+      check(key != null && !key.isEmpty() && !key.startsWith("%"), "Diagnostic name helper returns a label: " + key);
+    }
+    eq("RESTRICTED", Diagnostic.stateName(PhantomProcess.VERDICT_RESTRICTED), "stateName restricted");
+    eq("UNKNOWN", Diagnostic.stateName(99), "stateName unknown");
+    eq("unset/null", Diagnostic.monitorName(PhantomProcess.MONITOR_UNSET), "monitorName unset");
+    eq("unknown/unset", Diagnostic.maxName(-1), "maxName unknown");
+    eq("until_reboot", Diagnostic.syncName(PhantomProcess.SYNC_UNTIL_REBOOT), "syncName until_reboot");
+
+    // tally(): uninstalled tracked apps are not counted, counters stay consistent, needs-attention
+    // follows the Notify tab rule (not battery-exempt OR notifications blocked).
+    java.util.List<String> tracked = java.util.Arrays.asList("a.one", "b.two", "c.gone", "d.four", "e.five", "f.six");
+    Diagnostic.AppCheck check = new Diagnostic.AppCheck() {
+      @Override public boolean installed(String pkg) { return !pkg.equals("c.gone"); }
+      @Override public boolean batteryExempt(String pkg) {
+        return pkg.equals("a.one") || pkg.equals("d.four") || pkg.equals("f.six");
+      }
+      @Override public int notificationState(String pkg) {
+        if (pkg.equals("a.one")) return Diagnostic.NOTIF_ALLOWED;
+        if (pkg.equals("b.two") || pkg.equals("d.four")) return Diagnostic.NOTIF_BLOCKED;
+        if (pkg.equals("e.five")) return Diagnostic.NOTIF_ALLOWED;
+        return Diagnostic.NOTIF_UNKNOWN;
+      }
+    };
+    Diagnostic.Report tr = new Diagnostic.Report();
+    Diagnostic.tally(tr, tracked, check);
+    eq(5, tr.trackedTotal, "tally total counts installed apps only (6 tracked, 1 uninstalled)");
+    eq(3, tr.trackedBatteryExempt, "tally battery-exempt installed apps");
+    eq(2, tr.trackedNotifAllowed, "tally allowed notifications");
+    eq(3, tr.trackedNeedsAttention, "tally needs-attention (limited b/e + blocked d; unknown-but-exempt f is not)");
+    check(tr.trackedBatteryExempt <= tr.trackedTotal && tr.trackedNotifAllowed <= tr.trackedTotal
+            && tr.trackedNeedsAttention <= tr.trackedTotal,
+        "tally counters never exceed the total");
+
+    Diagnostic.Report all = new Diagnostic.Report();
+    Diagnostic.tally(all, java.util.Arrays.asList("a.one", "e.five"), new Diagnostic.AppCheck() {
+      @Override public boolean installed(String pkg) { return true; }
+      @Override public boolean batteryExempt(String pkg) { return true; }
+      @Override public int notificationState(String pkg) { return Diagnostic.NOTIF_ALLOWED; }
+    });
+    eq(2, all.trackedTotal, "all-configured total");
+    eq(0, all.trackedNeedsAttention, "all-configured -> nothing needs attention");
+
+    Diagnostic.Report none = new Diagnostic.Report();
+    Diagnostic.tally(none, java.util.Arrays.asList("a.one"), new Diagnostic.AppCheck() {
+      @Override public boolean installed(String pkg) { return true; }
+      @Override public boolean batteryExempt(String pkg) { return false; }
+      @Override public int notificationState(String pkg) { return Diagnostic.NOTIF_UNKNOWN; }
+    });
+    eq(0, none.trackedBatteryExempt, "all-unconfigured exempt count 0");
+    eq(0, none.trackedNotifAllowed, "all-unconfigured allowed count 0");
+    eq(1, none.trackedNeedsAttention, "all-unconfigured -> needs attention");
+
+    Diagnostic.Report untouched = new Diagnostic.Report();
+    untouched.trackedTotal = 9;
+    Diagnostic.tally(untouched, null, check);
+    Diagnostic.tally(untouched, tracked, null);
+    Diagnostic.tally(null, tracked, check);
+    eq(9, untouched.trackedTotal, "null inputs leave the report untouched");
+  }
+
+  /** Extracts one method body (brace-balanced) from a Java source string. */
+  private static String methodBody(String src, String signature) {
+    int i = src.indexOf(signature);
+    check(i >= 0, "method found: " + signature);
+    int j = src.indexOf('{', i);
+    int depth = 0;
+    for (int k = j; k < src.length(); k++) {
+      char ch = src.charAt(k);
+      if (ch == '{') depth++;
+      else if (ch == '}') {
+        depth--;
+        if (depth == 0) return src.substring(j, k + 1);
+      }
+    }
+    return src.substring(j);
   }
 
   // ---------------------------------------------------------------- v0.0.2 additions

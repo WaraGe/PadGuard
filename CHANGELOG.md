@@ -2,6 +2,27 @@
 
 PadGuard의 버전별 전체 변경점입니다. 최신 릴리스 요약과 다운로드는 [README.md](README.md) · [GitHub Releases](https://github.com/WaraGe/PadGuard/releases)를 참고하세요.
 
+## v0.0.3 (2026-12-26) — 3차 정밀 감사 · 인덱스 (정식)
+
+- **벤치마크 (Android 15/16 · ColorOS 15–17)**: `agnostic-apollo/Android-Docs`("Phantom, cached and empty processes"), `termux/termux-app#2366`, `termux/termux-app` commit `b696303`(dumpsys 파서·Android 12~16 동일), `Droid-Deck/DroidDeck` `docs/phantom-processes.md`·issue #713(2026-10~11, HyperOS·ColorOS·MagicOS·OriginOS에서 `settings_enable_monitor_phantom_procs`가 `null`이고 `device_config activity_manager max_phantom_processes`만 씀), AOSP `DeviceConfigService.java`(`get_sync_disabled_for_tests`/`is_sync_disabled_for_tests`), OEM 자동 시작 자료(`juanamd/react-native-battery-whitelist`, `android-oem-settings`, ColorOS 15/16 자동 시작 안내)를 확인했습니다. 핵심 사실: ① `dumpsys activity settings | grep max_phantom_processes`는 `device_config get`이 `null`이어도 ActivityManager가 실제로 적용 중인 값을 보여 줌. ② Android 12는 `is_sync_disabled_for_tests`(true/false)만, Android 13+는 `get_sync_disabled_for_tests`(persistent/until_reboot/none)를 지원. ③ `max_phantom_processes`만 올리면 32개 초과 정리만 꺼지고, 모니터링 스위치가 1이면 백그라운드 앱의 과도한 CPU 사용 종료 검사는 계속 켜져 있음. ④ ColorOS 15/16 자동 시작은 `com.oplus.battery` 계열 화면이고 상태 읽기는 여전히 불가. 저위험 2가지만 채택했고 자동 시작 후보 변경·Shizuku 연동·새 권한은 제외했습니다.
+- **① Android 버전에 맞춘 ADB 확인 명령 (`PhantomProcess.adbVerifyScript`, `[ADB / ROOT]` 카드)**: 지금 기기의 SDK에 맞춰 `settings get`, `device_config get`, `get_sync_disabled_for_tests`(Android 13+) 또는 `is_sync_disabled_for_tests`(Android 12), `dumpsys activity settings | grep max_phantom_processes` 4줄을 복사 버튼 하나로 제공합니다. su 프로브의 동기화 읽기도 `readSync(root, sdkInt)`로 바꿔 Android 12에서는 boolean 명령만 사용합니다.
+- **② 알림 점검 [전부 재점검] + 스피너, su 프로브 범위 축소 (`MainActivity`)**: 알림 점검 탭 헤더에 [전부 재점검] 버튼과 진행 스피너(`점검 중…`)를 추가했습니다. 앱 카탈로그 갱신은 워커 스레드에서 하고 상태 행은 돌아온 뒤 최신 값으로 다시 그립니다. `onResume`은 알림 점검 탭에서 su 프로브를 더 이상 띄우지 않고(가드 탭 또는 상태 미확인일 때만), 조용한 su 프로브는 `guardQuietRunning` 게이트로 한 번만 실행합니다.
+- **정직한 부분 해제 안내 (`PhantomProcess.partialLiftOnly`)**: `settings_enable_monitor_phantom_procs = 1`인데 DeviceConfig 한도만 올라간 상태에는 "32개 초과 제한만 풀렸고 과도한 CPU 사용 종료 검사는 아직 켜져 있음" 캡션을 표시합니다.
+- **버그 수정 — 정밀 감사**:
+  - **부팅 스탬프 오판 (`PhantomProcess.sameBoot`, `PhantomGuard`)**: `elapsedRealtime()`이 부팅 직후 `0`이거나 부팅 초반(예: 3초)에 찍힌 스탬프는 다음 부팅에서도 "같은 부팅"으로 통과해 재부팅 후 낡은 su 캐시·DeviceConfig 캐시를 신뢰할 수 있었습니다. `Settings.Global`의 `boot_count`를 스탬프와 함께 저장해 두 카운터가 모두 읽히면 카운터로만 판정하고, `0` 스탬프는 시계가 `0`일 때만 신뢰합니다. `pm clear`처럼 prefs가 비워진 경우(스탬프 없음)는 계속 신뢰하지 않습니다.
+  - **제한을 다시 켤 때 동기화 블록이 남던 문제 (`PhantomGuard.toggle`)**: `WRITE_SECURE_SETTINGS`(ADB) 경로는 `toggleDirect` 성공 시 즉시 반환해서, PadGuard가 직접 `persistent`로 막아 둔 DeviceConfig 동기화를 함께 `none`으로 되돌리는 단계를 건너뛰었습니다. 이제 두 경로 모두 `restoreOwnSyncIfNeeded`를 거칩니다. 타일의 `toggleDirect` 메인 스레드 경로는 여전히 `su`를 쓰지 않습니다.
+  - **동기화 고정 기록 누락 (`PhantomGuard.setSyncDisabled`)**: `set_sync_disabled_for_tests persistent`가 exit 0으로 끝났는데 재읽기 검증이 실패하면 PadGuard가 막았다는 사실을 기억하지 못했습니다. 이제 명령이 exit 0이면 `guard_sync_set_by_app`을 기록하고, `none` 복원은 검증까지 통과해야 해제합니다.
+  - **진단 리포트 추적 앱 집계 불일치 (`Diagnostic.tally`)**: `total`이 추적 목록 전체(설치 안 된 앱 포함)라 다른 세 집계와 어긋났습니다. 설치된 추적 앱만 세도록 순수 Java 헬퍼로 분리했습니다(`needs_attention` 규칙은 화면의 `점검 필요` 판정과 동일).
+  - **공유 대상이 없을 때 빈 선택창 (`shareDiagnostic`, `<queries>`)**: `resolveActivity`로 핸들러를 확인하고 없으면 진단 내용을 클립보드에 복사 + 토스트합니다. Android 11+ 패키지 가시성을 위해 `<queries>`에 `ACTION_SEND` `text/plain`을 추가했습니다(권한 추가 없음, 3개 유지).
+  - **진단 리포트 타임존 오프셋 제거**: 공유용 리포트 시간에서 `+0900` 같은 UTC 오프셋을 뺐습니다.
+  - **dumpsys 파서 정밀화 (`parseDumpsysMax`)**: `max_phantom_processes = 32`, `:` 구분, CRLF, 뒤따르는 부가 텍스트를 허용하고, 더 긴 식별자(`mymax_phantom_processes=…`)의 부분 문자열은 무시합니다.
+  - **`attentionFirst` 감사·정정 (`TrackerApps`)**: 자동 정렬 후에도 행은 패키지 이름 자체를 들고 있고 삭제도 패키지 이름으로 하므로 "정렬 후 잘못된 앱 삭제" 버그는 없음을 회귀 테스트로 고정했습니다. 다만 중복 항목이 있으면 조용히 하나로 합치던 동작은 주석("never drops or duplicates")에 맞게 보존하도록 고쳤습니다(중복은 그대로 유지, null만 건너뜀).
+- **문서**: 7개 README(한국어 원본 + 6개 언어)를 v0.0.3 사실로 갱신하고 `UiModelTest.readmeLinks`로 고정했습니다.
+- **테스트**: `sh tests/run-tests.sh` 전체 통과 — `PhantomProcessTest` 534 · `TrackerTest` 281 · `LangTest` 7,994 · `UiModelTest` 1,225 · `AppUpdaterTest` 211 · `SliderTouchTest` 56 · `RootRunnerTest` 55 — 합계 **10,356체크** (언어 키 300 → 306, 새 키 6개 × 6개 언어 자리표시자 일치).
+- 버전: `v0.0.3` (`versionName="0.0.3"`, `versionCode="3"`) · UA `PadGuard/0.0.3` · 서명: 같은 전용 키 `612dfbf9…f32948c` v3-only · 권한 3개 유지(`INTERNET`, `REQUEST_INSTALL_PACKAGES`, `WRITE_SECURE_SETTINGS`).
+- 파일: `PadGuard-0.0.3.apk` 405,403 bytes · SHA-256 `0fea2497cfc2fef77759cf945167ffc536cfb2af18ccf020ed3bc758dd975b10`.
+- 릴리스 노트: [docs/releases/v0.0.3.md](docs/releases/v0.0.3.md)
+
 ## v0.0.2 (2026-12-26) — 벤치마크 · 안정화 (정식)
 
 - **벤치마크 (유사 앱·공식 문서)**: Termux 공식 문서(`agnostic-apollo/Android-Docs` "Phantom, cached and empty processes"), `termux/termux-app#2366`, `DroidDeck/docs/phantom-processes.md`, `Phantom-Process-Killer`·`adb-disable-phantom-process-killer`·`TermuxDisableProcces` 도우미, ColorOS/OEM 알림 쪽은 `judemanutd/AutoStarter`, `OmarAbuShanb/enhanced-autostarter`, `dirkam/backgroundable-android`, `dontkillmyapp.com/oppo`, `urbandroid-team/dont-kill-my-app#51`을 확인했습니다. 그중 **저위험·유용한 3가지**만 채택했습니다(아래 ①~③).

@@ -12,6 +12,51 @@ package dev.warage.padguard;
 public final class Diagnostic {
   private Diagnostic() {}
 
+  /** Notification states, the same numeric contract as {@code AppStatus}. */
+  public static final int NOTIF_UNKNOWN = -1;
+  public static final int NOTIF_BLOCKED = 0;
+  public static final int NOTIF_ALLOWED = 1;
+
+  /**
+   * Live per-app checks the Android layer supplies (a test seam: the tally below stays pure Java).
+   */
+  public interface AppCheck {
+    boolean installed(String pkg);
+
+    boolean batteryExempt(String pkg);
+
+    /** {@link #NOTIF_UNKNOWN}, {@link #NOTIF_BLOCKED} or {@link #NOTIF_ALLOWED}. */
+    int notificationState(String pkg);
+  }
+
+  /**
+   * Fills the report's tracked-app counters from the tracked list. v0.0.3: the total counts the
+   * apps that are actually installed (the same apps the other three counters look at), so a
+   * tracked package that was later uninstalled can no longer make the report read like
+   * {@code total=8 battery_exempt=5} with an unexplained gap. Needs-attention is the same rule
+   * the Notify tab uses: not battery-exempt, or notifications blocked.
+   */
+  public static void tally(Report r, java.util.List<String> tracked, AppCheck check) {
+    if (r == null || tracked == null || check == null) return;
+    int total = 0;
+    int exempt = 0;
+    int allowed = 0;
+    int attention = 0;
+    for (String pkg : tracked) {
+      if (pkg == null || !check.installed(pkg)) continue;
+      total++;
+      boolean isExempt = check.batteryExempt(pkg);
+      int ns = check.notificationState(pkg);
+      if (isExempt) exempt++;
+      if (ns == NOTIF_ALLOWED) allowed++;
+      if (!isExempt || ns == NOTIF_BLOCKED) attention++;
+    }
+    r.trackedTotal = total;
+    r.trackedBatteryExempt = exempt;
+    r.trackedNotifAllowed = allowed;
+    r.trackedNeedsAttention = attention;
+  }
+
   /** Everything the report prints. Defaults describe an unread state. */
   public static final class Report {
     public String appVersion = "";

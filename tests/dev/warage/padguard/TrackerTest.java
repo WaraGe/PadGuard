@@ -22,6 +22,7 @@ public final class TrackerTest {
     crud();
     defaults();
     attentionOrder();
+    attentionRemoveMapping();
     jumpPlans();
     jumpComponents();
     sourceContracts();
@@ -169,6 +170,74 @@ public final class TrackerTest {
         list,
         TrackerApps.parse(TrackerApps.serialize(list)),
         "saved order is untouched (sorting is display only)");
+  }
+
+  /**
+   * v0.0.3 audit: the attention-first visual sort must never make the delete button remove the
+   * wrong app. The list rows receive the sorted package itself and removal is by package name,
+   * so each displayed row maps back to that exact saved entry. Also verifies attentionFirst is
+   * a true permutation (duplicates kept, nothing dropped, size preserved).
+   */
+  private static void attentionRemoveMapping() {
+    List<String> saved =
+        Arrays.asList("com.a.one", "com.b.two", "com.c.three", "com.d.four");
+    List<String> attention = Arrays.asList("com.d.four"); // last saved app needs attention
+    List<String> ordered = TrackerApps.attentionFirst(saved, attention);
+    eq(
+        Arrays.asList("com.d.four", "com.a.one", "com.b.two", "com.c.three"),
+        ordered,
+        "visual order puts the flagged app first");
+    eq(saved.size(), ordered.size(), "sort preserves the row count");
+    // Every displayed row index resolves to the same package in the saved list.
+    for (int i = 0; i < ordered.size(); i++) {
+      check(saved.contains(ordered.get(i)), "row " + i + " maps to a saved package");
+      eq(1, Collections.frequency(saved, ordered.get(i)), "row " + i + " maps to exactly one saved entry");
+    }
+    // Simulate tapping the delete button on visual row 0 (the flagged app at the top):
+    // MainActivity builds the row from ordered.get(i) and calls removeTracked(pkg, label), so the
+    // removed package is ordered.get(0) = com.d.four, not saved.get(0) = com.a.one.
+    List<String> afterRow0 = TrackerApps.remove(saved, ordered.get(0));
+    eq(Arrays.asList("com.a.one", "com.b.two", "com.c.three"), afterRow0,
+        "deleting visual row 0 removes the flagged app, not the first saved app");
+    check(!afterRow0.contains("com.d.four") && afterRow0.contains("com.a.one"),
+        "the other apps stay in their saved order after deleting the top row");
+    // Deleting visual row 2 (com.b.two) removes only that package.
+    List<String> afterRow2 = TrackerApps.remove(saved, ordered.get(2));
+    eq(Arrays.asList("com.a.one", "com.c.three", "com.d.four"), afterRow2,
+        "deleting visual row 2 removes exactly the row's package");
+    // Round trip through the store keeps the saved order minus the removed package.
+    List<String> reparsed = TrackerApps.parse(TrackerApps.serialize(afterRow0));
+    eq(afterRow0, reparsed, "removal after a sorted display serializes back in saved order");
+
+    // Permutation property: duplicates are kept (never dropped or duplicated), nulls dropped.
+    List<String> withDup = Arrays.asList("com.a.one", "com.b.two", "com.a.one");
+    eq(
+        Arrays.asList("com.b.two", "com.a.one", "com.a.one"),
+        TrackerApps.attentionFirst(withDup, Arrays.asList("com.b.two")),
+        "duplicate saved entries are not silently dropped by the sort (v0.0.3)");
+    eq(withDup, TrackerApps.attentionFirst(withDup, Collections.emptyList()),
+        "duplicates keep their relative order when nothing needs attention");
+    eq(
+        Arrays.asList("com.b.two", "com.a.one"),
+        TrackerApps.attentionFirst(Arrays.asList("com.a.one", null, "com.b.two"), Arrays.asList("com.b.two")),
+        "null entries are skipped without affecting the rest");
+    // All-configured: every tracked app flagged -> original order, size kept.
+    eq(saved, TrackerApps.attentionFirst(saved, saved), "all configured keeps the original order");
+    // Unknown state: a flagged package that is not tracked is ignored.
+    eq(saved, TrackerApps.attentionFirst(saved, Arrays.asList("com.ghost.app")),
+        "unknown flagged package does not enter the list");
+
+    // Source contract: rows are built with the sorted package (never a saved index) and the
+    // remove button captures that package.
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    check(main.contains("addTrackedAppRow(card, ordered.get(i), i == 0)"),
+        "list rows are built from the sorted package");
+    check(main.contains("() -> removeTracked(pkg, label)"),
+        "the remove button captures the row's package name");
+    check(!main.contains("tracked.remove(") && !main.contains("ordered.remove("),
+        "no index-based removal on the saved or sorted list");
+    check(main.contains("tracked = TrackerApps.remove(tracked, pkg);"),
+        "removal goes through TrackerApps.remove by package name");
   }
 
   private static void jumpPlans() {

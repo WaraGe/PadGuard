@@ -6,6 +6,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.service.quicksettings.TileService;
@@ -45,6 +46,9 @@ final class PhantomGuard {
   /** Last DeviceConfig max_phantom_processes read through su, trusted for the tile in the same boot. */
   static final String KEY_MAX_CACHE = "guard_max_cache";
   static final String KEY_MAX_ELAPSED = "guard_max_elapsed";
+  /** v0.0.3: Settings.Global boot_count stored next to each stamp — the authoritative boot check. */
+  static final String KEY_ROOT_BOOT_COUNT = "guard_root_boot_count";
+  static final String KEY_MAX_BOOT_COUNT = "guard_max_boot_count";
   /** True while PadGuard itself set DeviceConfig sync to persistent (restored on "limit on"). */
   static final String KEY_SYNC_SET_BY_APP = "guard_sync_set_by_app";
   /** A cached DeviceConfig value is trusted for the tile display for at most 24 h. */
@@ -81,6 +85,19 @@ final class PhantomGuard {
     return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
   }
 
+  /**
+   * The {@code Settings.Global} boot counter (no permission needed), or -1 when unreadable. The
+   * elapsedRealtime stamp restarts at 0 on every boot, which is ambiguous for a probe taken right
+   * after boot or early in the previous boot; the boot counter has no such ambiguity.
+   */
+  static int bootCount(Context c) {
+    try {
+      return Settings.Global.getInt(c.getContentResolver(), PhantomProcess.BOOT_COUNT_KEY, -1);
+    } catch (Throwable t) {
+      return -1;
+    }
+  }
+
   static boolean hasWritePermission(Context c) {
     try {
       return c.checkSelfPermission(PhantomProcess.PERMISSION) == PackageManager.PERMISSION_GRANTED;
@@ -97,7 +114,11 @@ final class PhantomGuard {
     try {
       SharedPreferences p = prefs(c);
       if (!p.getBoolean(KEY_ROOT_OK, false)) return false;
-      return PhantomProcess.sameBoot(p.getLong(KEY_ROOT_ELAPSED, -1L), SystemClock.elapsedRealtime());
+      return PhantomProcess.sameBoot(
+          p.getLong(KEY_ROOT_ELAPSED, -1L),
+          p.getInt(KEY_ROOT_BOOT_COUNT, -1),
+          SystemClock.elapsedRealtime(),
+          bootCount(c));
     } catch (RuntimeException e) {
       return false;
     }
@@ -118,8 +139,9 @@ final class PhantomGuard {
               .edit()
               .putBoolean(KEY_ROOT_OK, ok)
               .putBoolean(KEY_ROOT_PROBED, true)
-              .putLong(KEY_ROOT_ELAPSED, SystemClock.elapsedRealtime());
-      if (!ok) e.remove(KEY_MAX_CACHE).remove(KEY_MAX_ELAPSED);
+              .putLong(KEY_ROOT_ELAPSED, SystemClock.elapsedRealtime())
+              .putInt(KEY_ROOT_BOOT_COUNT, bootCount(c));
+      if (!ok) e.remove(KEY_MAX_CACHE).remove(KEY_MAX_ELAPSED).remove(KEY_MAX_BOOT_COUNT);
       e.apply();
     } catch (RuntimeException ignored) {
     }
@@ -130,9 +152,11 @@ final class PhantomGuard {
     try {
       SharedPreferences.Editor e = prefs(c).edit();
       if (max >= 0) {
-        e.putLong(KEY_MAX_CACHE, max).putLong(KEY_MAX_ELAPSED, SystemClock.elapsedRealtime());
+        e.putLong(KEY_MAX_CACHE, max)
+            .putLong(KEY_MAX_ELAPSED, SystemClock.elapsedRealtime())
+            .putInt(KEY_MAX_BOOT_COUNT, bootCount(c));
       } else {
-        e.remove(KEY_MAX_CACHE).remove(KEY_MAX_ELAPSED);
+        e.remove(KEY_MAX_CACHE).remove(KEY_MAX_ELAPSED).remove(KEY_MAX_BOOT_COUNT);
       }
       e.apply();
     } catch (RuntimeException ignored) {
@@ -149,7 +173,8 @@ final class PhantomGuard {
       SharedPreferences p = prefs(c);
       long now = SystemClock.elapsedRealtime();
       long at = p.getLong(KEY_MAX_ELAPSED, -1L);
-      if (!PhantomProcess.sameBoot(at, now)) return -1;
+      if (!PhantomProcess.sameBoot(
+          at, p.getInt(KEY_MAX_BOOT_COUNT, -1), now, bootCount(c))) return -1;
       if (now - at > MAX_CACHE_TTL_MS) return -1;
       return p.getLong(KEY_MAX_CACHE, -1L);
     } catch (RuntimeException e) {
@@ -219,7 +244,7 @@ final class PhantomGuard {
           if (d.ok()) max = PhantomProcess.parseDumpsysMax(d.stdout);
         }
         setCachedMax(c, max);
-        sync = readSync(root);
+        sync = readSync(root, Build.VERSION.SDK_INT);
       } else {
         PhantomProcess.Outcome oc = classify(r);
         if (oc.status == PhantomProcess.OUT_DENIED
@@ -233,14 +258,18 @@ final class PhantomGuard {
   }
 
   /**
-   * Reads the DeviceConfig sync mode: {@code get_sync_disabled_for_tests} (Android 13+) first,
-   * then the Android 12 boolean {@code is_sync_disabled_for_tests}. Unknown when neither answers.
+   * Reads the DeviceConfig sync mode with the command this Android version supports: Android 13+
+   * (API 33) asks {@code get_sync_disabled_for_tests} (persistent / until_reboot / none) and
+   * falls back to the Android 12 boolean {@code is_sync_disabled_for_tests} (true / false) if it
+   * does not answer; Android 12 asks only the boolean. Unknown when neither answers.
    */
-  private static int readSync(RootRunner root) {
-    RootRunner.Result g = root.su(PhantomProcess.syncReadCommand(), PhantomProcess.TIMEOUT_SEC);
-    if (g.ok()) {
-      int s = PhantomProcess.parseSyncDisabled(g.stdout);
-      if (s != PhantomProcess.SYNC_UNKNOWN) return s;
+  static int readSync(RootRunner root, int sdkInt) {
+    if (sdkInt >= 33) {
+      RootRunner.Result g = root.su(PhantomProcess.syncReadCommand(), PhantomProcess.TIMEOUT_SEC);
+      if (g.ok()) {
+        int s = PhantomProcess.parseSyncDisabled(g.stdout);
+        if (s != PhantomProcess.SYNC_UNKNOWN) return s;
+      }
     }
     RootRunner.Result b = root.su(PhantomProcess.syncReadLegacyCommand(), PhantomProcess.TIMEOUT_SEC);
     if (b.ok()) {
@@ -259,10 +288,14 @@ final class PhantomGuard {
    * called on a background thread (su may take seconds; it has an 8-second timeout per command).
    */
   static ToggleResult toggle(Context c, boolean lift) {
-    // 1) WRITE_SECURE_SETTINGS: direct, no root. Verified by re-reading the value.
+    // 1) WRITE_SECURE_SETTINGS: direct, no root. Verified by re-reading the value. v0.0.3: a
+    // DeviceConfig sync block PadGuard set itself is still undone on "limit on" in this path.
     if (hasWritePermission(c)) {
       ToggleResult direct = toggleDirect(c, lift);
-      if (direct.ok) return direct;
+      if (direct.ok) {
+        boolean syncRestored = restoreOwnSyncIfNeeded(c, lift, null);
+        return new ToggleResult(true, direct.method, direct.deviceConfigOk, null, syncRestored);
+      }
     }
 
     // 2) su (temporary root): settings put + best-effort DeviceConfig.
@@ -288,14 +321,7 @@ final class PhantomGuard {
 
     // Turning the limit back on also undoes a DeviceConfig sync block PadGuard itself applied.
     // A sync block the user set by hand (not through PadGuard) is left alone.
-    boolean syncRestored = false;
-    if (!lift && syncSetByApp(c)) {
-      RootRunner.Result r3 = root.su(PhantomProcess.syncRestoreCommand(), PhantomProcess.TIMEOUT_SEC);
-      if (r3 != null && r3.ok()) {
-        syncRestored = true;
-        setSyncSetByApp(c, false);
-      }
-    }
+    boolean syncRestored = restoreOwnSyncIfNeeded(c, lift, root);
 
     int after = readMonitorValue(c);
     if (after == want) {
@@ -303,6 +329,23 @@ final class PhantomGuard {
     }
     return new ToggleResult(
         false, METHOD_ROOT, deviceConfigOk, Lang.t("guard_err_verify"), syncRestored);
+  }
+
+  /**
+   * Restores the DeviceConfig sync block to {@code none} when turning the limit back on and
+   * PadGuard itself applied that block ({@code guard_sync_set_by_app}). Best effort: if su is not
+   * available the flag stays set and the notice does not claim it was restored. Always runs on a
+   * background thread (su).
+   */
+  private static boolean restoreOwnSyncIfNeeded(Context c, boolean lift, RootRunner root) {
+    if (lift || !syncSetByApp(c)) return false;
+    RootRunner r = root == null ? new RootRunner() : root;
+    RootRunner.Result res = r.su(PhantomProcess.syncRestoreCommand(), PhantomProcess.TIMEOUT_SEC);
+    if (res != null && res.ok()) {
+      setSyncSetByApp(c, false);
+      return true;
+    }
+    return false;
   }
 
   /**
@@ -322,11 +365,14 @@ final class PhantomGuard {
       return new ToggleResult(false, METHOD_ROOT, false, describe(oc, r));
     }
     setRootState(c, true);
-    int after = readSync(root);
+    // v0.0.3: remember a persist command that exited 0 even if the re-read could not prove it, so
+    // a later "limit on" can still undo the block; a restore only clears the flag once verified.
+    if (persist) setSyncSetByApp(c, true);
+    int after = readSync(root, Build.VERSION.SDK_INT);
     if (!PhantomProcess.syncReached(after, persist)) {
       return new ToggleResult(false, METHOD_ROOT, false, Lang.t("guard_err_verify"));
     }
-    setSyncSetByApp(c, persist);
+    if (!persist) setSyncSetByApp(c, false);
     return new ToggleResult(true, METHOD_ROOT, false, null);
   }
 

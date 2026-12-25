@@ -2,17 +2,17 @@
 
 [한국어](README.md) | [English](README.en.md) | 简体中文 | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [更新日志](CHANGELOG.md) · [v0.0.2 发布说明](docs/releases/v0.0.2.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [更新日志](CHANGELOG.md) · [v0.0.3 发布说明](docs/releases/v0.0.3.md)
 
-> **`v0.0.2` 基准测试·稳定化** — 从 Termux / ColorOS 相关应用与文档的基准测试中选出的**3 项低风险改进**以及**稳定性修复**：① `device_config sync_disabled_for_tests` 状态行与（确认后的）永久固定/恢复，② 一键**诊断复制·分享**，③ 通知检查的**「需要检查」汇总与置顶排序**。修复了磁贴快速双击竞争、重启后的 su 缓存、自动主题切换中的 recreate、su 超时清理等问题。
+> **`v0.0.3` 精确审计（索引）** — 从 Android 15/16 · ColorOS 15–17 基准测试中选出的**2 项低风险改进**以及精确审计发现的**问题修复**：① 按设备 Android 版本适配的**当前值检查 ADB 命令**（`get_sync_disabled_for_tests` 与 `is_sync_disabled_for_tests`，并用 `dumpsys activity settings` 查看实际生效值），② 通知检查 **[全部重新检查]** 按钮与进度指示，并去掉不必要的 su 探测。修复了基于 `boot_count` 的开机判定、ADB 路径下残留的 DeviceConfig 同步屏蔽、诊断统计与分享回退、`attentionFirst` 重复项保留等问题。
 
-## v0.0.2 变更
+## v0.0.3 变更
 
-- **DeviceConfig 同步（`sync_disabled_for_tests`）**: su 读取 `device_config get_sync_disabled_for_tests`（Android 13+ 为 `persistent` / `until_reboot` / `none`，Android 12 回退到 `is_sync_disabled_for_tests` 的 `true`/`false`），在 **[守护 · 磁贴]** 状态卡片中如实显示；当 DeviceConfig 值可能在重启后被 GMS 覆盖时显示警告卡片。**[永久屏蔽同步] / [重新开启同步]** 按钮只在不透明确认对话框之后执行，并重新读取模式进行验证。该全局测试开关可能阻止其他 Android 设置的自动恢复（RescueParty、回滚），升级系统前应恢复——这些说明原文照示。仅当同步屏蔽是 PadGuard 自己设置时，重新开启限制才会一并恢复为 `none`。[ADB / ROOT] 卡片也添加了相同命令的 ADB 复制按钮。
-- **一键诊断复制·分享**: 把判定、依据值、同步模式、权限/su 状态、通知检查统计、设备/Android 版本生成为纯文本报告（读不到的值写 `unknown`）。
-- **通知检查汇总·排序**: 列表上方显示 `需要检查 N / M`（或 `全部就绪`），把电池受限或通知被屏蔽的应用排在最上面（保存顺序不变）。
-- **修复**: 磁贴快速双击导致 su 重复执行 → `SingleFlight` 闸门；`onTileAdded` 立即刷新；重启后 su 缓存失效（`sameBoot`）；磁贴快速状态使用 DeviceConfig 缓存（同一启动、24 小时）；自动主题切换中断工作 → 延迟重新创建（`DeferredRecreate`）；su 超时使用 SIGKILL（`destroyForcibly`）、回收、短暂排空 join、启动后关闭 stdin（`RootRunner`）。
-- **验证**: `sh tests/run-tests.sh` ALL TESTS PASSED — 9,946 项检查。发布说明: [docs/releases/v0.0.2.md](docs/releases/v0.0.2.md)
+- **按 Android 版本适配的检查命令**: [ADB / ROOT] 卡片新增一键复制 4 行检查命令（`settings get`、`device_config get`、Android 13+ 的 `get_sync_disabled_for_tests` 或 Android 12 的 `is_sync_disabled_for_tests`、`dumpsys activity settings | grep max_phantom_processes`），即使 ROM 的 `device_config` 返回 `null`，最后一行也会显示实际生效的 `max_phantom_processes`。su 同步读取在 Android 12 上只使用布尔命令。
+- **通知检查 [全部重新检查] + 进度指示**: 通知检查标签页标题栏按钮与进度指示（`检查中…`）；应用目录在工作线程刷新，返回后以最新电池/通知状态重绘。`onResume` 在通知检查标签页不再发起 su 探测。
+- **如实说明部分解除**: 当 `settings_enable_monitor_phantom_procs = 1` 而只有 DeviceConfig 上限被提高时，显示“仅解除超过 32 个的限制，过度 CPU 使用终止检查仍对后台应用生效”的说明。
+- **修复**: 开机后 `0` 或开机初期记录的 `elapsedRealtime` 时间戳在重启后被误判为同一次开机 → 用 `Settings.Global` 的 `boot_count` 判断（`0` 时间戳仅在时钟为 0 时信任）；通过 ADB 权限路径重新开启限制时，PadGuard 自己设置的 DeviceConfig 同步屏蔽（`persistent`）会残留 → `restoreOwnSyncIfNeeded` 一并恢复为 `none`；固定同步命令 exit 0 但验证失败时未记录；诊断报告追踪应用统计包含未安装应用（`Diagnostic.tally`）；无分享处理程序时弹出空选择器 → 用 `resolveActivity` 判断后复制到剪贴板（`<queries>` 增加 `ACTION_SEND` `text/plain`，权限仍为 3 个）；去除诊断报告中的时区偏移；`parseDumpsysMax` 支持空格、冒号并忽略子串；`attentionFirst` 保留重复项。
+- **验证**: `sh tests/run-tests.sh` ALL TESTS PASSED — 10,356 项检查。发布说明: [docs/releases/v0.0.3.md](docs/releases/v0.0.3.md)
 
 ## 功能
 
@@ -72,7 +72,7 @@
 
 ## 安装与使用
 
-1. 从 [最新发布](https://github.com/WaraGe/PadGuard/releases/latest) 下载 `PadGuard-0.0.2.apk` 并安装（可用 `.sha256` 校验）。
+1. 从 [最新发布](https://github.com/WaraGe/PadGuard/releases/latest) 下载 `PadGuard-0.0.3.apk` 并安装（可用 `.sha256` 校验）。
 2. 打开应用 → **[守护 · 磁贴]**，选择一种方式：
    - **ADB 授权（无需 root，一次）**
      ```bash
@@ -109,7 +109,7 @@
 - **ColorOS 自动启动页面候选**沿用 PadCTS v1.2 的同一模式；OPD2515 上哪个候选能实际打开需真机确认（都打不开则回退到应用信息）。
 - 自动启动、最近任务锁定、快速冻结的**状态无法读取**（仅显示“快捷入口 / 手动确认”）。
 - 通知状态通过 `post_notification` app-op 读取，读不到的模式显示“需要确认”。
-- `device_config get_sync_disabled_for_tests` / `set_sync_disabled_for_tests persistent` 的真实输出与重启后是否保持、磁贴 `onTileAdded`·双击闸门、自动主题切换中的 recreate 延迟仍需真机确认。
+- `boot_count` 在 ColorOS 17 上是否每次重启递增、`device_config get_sync_disabled_for_tests` / `is_sync_disabled_for_tests` 的实际输出与 `set_sync_disabled_for_tests persistent` 重启后是否保持、`dumpsys activity settings | grep max_phantom_processes` 在 ColorOS 17 的输出格式、[全部重新检查] 进度与 `onResume` 行为、磁贴 `onTileAdded`·双击闸门、自动主题切换中的 recreate 延后仍需实机确认。
 
 ## 构建与测试
 
@@ -122,13 +122,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- 包名 `dev.warage.padguard` · `versionName 0.0.2` · `versionCode 2` · minSdk 28 · targetSdk 35 · 纯 Java。
-- 测试：`PhantomProcessTest`（解析、判定、命令生成、超时/拒绝处理、磁贴映射、同步模式、`sameBoot`、磁贴闸门）· `TrackerTest`（追踪应用 CRUD、序列化、ColorOS Intent 候选回退、`attentionFirst` 排序）· `LangTest`（6 语言 300 键完整性、占位符一致、源码键存在）· `UiModelTest`（标签、分区、`DIALOG_PERCENT=0`、中性背景、浅/深色对比度、`dock_glass_pct 0/35/100` 与 `card_glass_pct 0/20/100` 对比度、5 图标一致性、48dp 触摸区域、4 个不透明弹窗、7 个 README 链接一致）· `AppUpdaterTest`（403→302 回退、SHA-256、清单 3 个权限）· `SliderTouchTest`（触摸状态机、6dp 轨道）· `RootRunnerTest`（真实 `sh` 超时、孙进程管道、关闭 stdin） — 合计 **9,946 项检查**。
+- 包名 `dev.warage.padguard` · `versionName 0.0.3` · `versionCode 3` · minSdk 28 · targetSdk 35 · 纯 Java。
+- 测试：`PhantomProcessTest`（解析、判定、命令生成、超时/拒绝处理、磁贴映射、同步模式、开机时间戳/`boot_count`、按 SDK 的检查命令、`partialLiftOnly`、磁贴闸门）· `TrackerTest`（追踪应用 CRUD、序列化、ColorOS 意图候选回退、`attentionFirst` 排序与删除索引映射）· `LangTest`（6 种语言 306 键完整性、占位符一致、源键存在）· `UiModelTest`（标签、分区、`DIALOG_PERCENT=0`、中性背景、明暗对比、`dock_glass_pct 0/35/100` 与 `card_glass_pct 0/20/100` 对比、5 种图标一致、48dp 触控区域、4 个不透明对话框、7 个 README 链接一致）· `AppUpdaterTest`（403→302 回退、SHA-256、清单 3 个权限）· `SliderTouchTest`（触控状态机、6dp 轨道）· `RootRunnerTest`（真实 `sh` 超时、孙进程管道、stdin 关闭）— 合计 **10,356 项检查**。
 - 签名：APK Signature Scheme **v3-only** 专用密钥（`/workspace/padguard-keystore`，非公开）。
 
 ## 文件
 
-- `docs/releases/v0.0.2.md` — 发布说明（大小、哈希、证书指纹、验证）
+- `docs/releases/v0.0.3.md` — 发布说明（大小、哈希、证书指纹、验证）
 - `CHANGELOG.md` — 版本变更历史
 - `docs/icon.png` — 默认图标预览
 
