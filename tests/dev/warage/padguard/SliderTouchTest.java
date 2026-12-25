@@ -18,8 +18,24 @@ public final class SliderTouchTest {
     verticalSwipeYieldsToTheScrollView();
     cancelAndReset();
     edgeCases();
+    trackGeometry();
     sourceContracts();
     System.out.println("PASS: SliderTouchTest JVM tests (" + checks + " checks)");
+  }
+
+  /** v0.0.2 audit (PadCTS v1.2.3 lesson): a thin 6dp track, never a track stretched to view height. */
+  private static void trackGeometry() throws IOException {
+    String seek = read("src/dev/warage/padguard/GlassSeekBar.java");
+    check(seek.contains("trackHalf = 3f * density;"), "track half-thickness is 3dp (6dp track)");
+    check(seek.contains("thumbRadius = 11f * density;"), "thumb radius is 11dp");
+    check(seek.contains("canvas.drawRoundRect(left, cy - trackHalf, right, cy + trackHalf, trackHalf, trackHalf,"),
+        "inactive track is drawn at the 6dp thickness around the vertical centre");
+    check(seek.contains("canvas.drawRoundRect(left, cy - trackHalf, cx, cy + trackHalf, trackHalf, trackHalf,"),
+        "active fill uses the same 6dp thickness");
+    check(seek.contains("int desiredH = Math.round(48f * density);"), "slider keeps a 48dp touch height");
+    check(!seek.contains("bounds.top") && !seek.contains("bounds.bottom"),
+        "the track is never stretched to the view bounds (no fat pill)");
+    check(seek.contains("float cy = h * 0.5f;"), "track is vertically centred");
   }
 
   /** v1.2.3: ACTION_DOWN only remembers the press; nothing is claimed or changed yet. */

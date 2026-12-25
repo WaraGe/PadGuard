@@ -5,6 +5,7 @@ package dev.warage.padguard;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -145,5 +146,24 @@ public final class TrackerApps {
       if (s.equals(pkg)) return true;
     }
     return false;
+  }
+
+  /**
+   * v0.0.2 display order: apps that need attention (battery optimized or notifications blocked)
+   * first, then the rest. Stable inside each group — the saved order is the original one, this is
+   * only how the list is drawn — and never drops or duplicates an entry.
+   */
+  public static List<String> attentionFirst(List<String> pkgs, Collection<String> needsAttention) {
+    List<String> out = new ArrayList<>();
+    if (pkgs == null) return out;
+    Set<String> attention = new HashSet<>();
+    if (needsAttention != null) attention.addAll(needsAttention);
+    for (String p : pkgs) {
+      if (p != null && attention.contains(p) && !out.contains(p)) out.add(p);
+    }
+    for (String p : pkgs) {
+      if (p != null && !out.contains(p)) out.add(p);
+    }
+    return out;
   }
 }

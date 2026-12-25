@@ -6,6 +6,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.service.quicksettings.TileService;
 
@@ -27,6 +28,11 @@ import android.service.quicksettings.TileService;
  * <p>Every su call runs on a background thread at the call site; the tile uses its own thread too,
  * so the UI thread never blocks. Timeouts, denials and launch failures are classified by
  * {@link PhantomProcess#classify} and reported truthfully.
+ *
+ * <p>v0.0.2: the su probe also reads {@code device_config get_sync_disabled_for_tests} (falling
+ * back to the Android 12 boolean) and caches the DeviceConfig value with an elapsedRealtime stamp
+ * so a full reboot invalidates both the cached su grant and the cached value. The sync block is
+ * only changed by the explicit, user-confirmed {@link #setSyncDisabled} call.
  */
 final class PhantomGuard {
   private PhantomGuard() {}
@@ -34,6 +40,15 @@ final class PhantomGuard {
   static final String PREFS = "ui";
   static final String KEY_ROOT_OK = "guard_root_ok";
   static final String KEY_ROOT_PROBED = "guard_root_probed";
+  /** elapsedRealtime() of the probe: a stamp larger than now proves a reboot (temporary root lost). */
+  static final String KEY_ROOT_ELAPSED = "guard_root_elapsed";
+  /** Last DeviceConfig max_phantom_processes read through su, trusted for the tile in the same boot. */
+  static final String KEY_MAX_CACHE = "guard_max_cache";
+  static final String KEY_MAX_ELAPSED = "guard_max_elapsed";
+  /** True while PadGuard itself set DeviceConfig sync to persistent (restored on "limit on"). */
+  static final String KEY_SYNC_SET_BY_APP = "guard_sync_set_by_app";
+  /** A cached DeviceConfig value is trusted for the tile display for at most 24 h. */
+  static final long MAX_CACHE_TTL_MS = 24L * 60L * 60L * 1000L;
 
   static final String METHOD_PERMISSION = "permission";
   static final String METHOD_ROOT = "root";
@@ -45,12 +60,20 @@ final class PhantomGuard {
     final boolean deviceConfigOk;
     /** User-facing failure text (null on success). */
     final String detail;
+    /** True when restoring the limit also undid PadGuard's own DeviceConfig sync block. */
+    final boolean syncRestored;
 
     ToggleResult(boolean ok, String method, boolean deviceConfigOk, String detail) {
+      this(ok, method, deviceConfigOk, detail, false);
+    }
+
+    ToggleResult(
+        boolean ok, String method, boolean deviceConfigOk, String detail, boolean syncRestored) {
       this.ok = ok;
       this.method = method;
       this.deviceConfigOk = deviceConfigOk;
       this.detail = detail;
+      this.syncRestored = syncRestored;
     }
   }
 
@@ -66,9 +89,15 @@ final class PhantomGuard {
     }
   }
 
+  /**
+   * True only while the cached su grant is still valid: temporary root is lost on a full reboot, so
+   * a probe stamp from a previous boot (elapsedRealtime restarted) is not trusted.
+   */
   static boolean rootCached(Context c) {
     try {
-      return prefs(c).getBoolean(KEY_ROOT_OK, false);
+      SharedPreferences p = prefs(c);
+      if (!p.getBoolean(KEY_ROOT_OK, false)) return false;
+      return PhantomProcess.sameBoot(p.getLong(KEY_ROOT_ELAPSED, -1L), SystemClock.elapsedRealtime());
     } catch (RuntimeException e) {
       return false;
     }
@@ -84,11 +113,61 @@ final class PhantomGuard {
 
   static void setRootState(Context c, boolean ok) {
     try {
-      prefs(c)
-          .edit()
-          .putBoolean(KEY_ROOT_OK, ok)
-          .putBoolean(KEY_ROOT_PROBED, true)
-          .apply();
+      SharedPreferences.Editor e =
+          prefs(c)
+              .edit()
+              .putBoolean(KEY_ROOT_OK, ok)
+              .putBoolean(KEY_ROOT_PROBED, true)
+              .putLong(KEY_ROOT_ELAPSED, SystemClock.elapsedRealtime());
+      if (!ok) e.remove(KEY_MAX_CACHE).remove(KEY_MAX_ELAPSED);
+      e.apply();
+    } catch (RuntimeException ignored) {
+    }
+  }
+
+  /** Remembers the DeviceConfig value the full probe just read (for the tile's quick state). */
+  private static void setCachedMax(Context c, long max) {
+    try {
+      SharedPreferences.Editor e = prefs(c).edit();
+      if (max >= 0) {
+        e.putLong(KEY_MAX_CACHE, max).putLong(KEY_MAX_ELAPSED, SystemClock.elapsedRealtime());
+      } else {
+        e.remove(KEY_MAX_CACHE).remove(KEY_MAX_ELAPSED);
+      }
+      e.apply();
+    } catch (RuntimeException ignored) {
+    }
+  }
+
+  /**
+   * Cached DeviceConfig max from the last full su probe, or -1 when absent, from a previous boot,
+   * older than {@link #MAX_CACHE_TTL_MS}, or when the su grant itself is no longer valid.
+   */
+  static long cachedMax(Context c) {
+    try {
+      if (!rootCached(c)) return -1;
+      SharedPreferences p = prefs(c);
+      long now = SystemClock.elapsedRealtime();
+      long at = p.getLong(KEY_MAX_ELAPSED, -1L);
+      if (!PhantomProcess.sameBoot(at, now)) return -1;
+      if (now - at > MAX_CACHE_TTL_MS) return -1;
+      return p.getLong(KEY_MAX_CACHE, -1L);
+    } catch (RuntimeException e) {
+      return -1;
+    }
+  }
+
+  static boolean syncSetByApp(Context c) {
+    try {
+      return prefs(c).getBoolean(KEY_SYNC_SET_BY_APP, false);
+    } catch (RuntimeException e) {
+      return false;
+    }
+  }
+
+  private static void setSyncSetByApp(Context c, boolean value) {
+    try {
+      prefs(c).edit().putBoolean(KEY_SYNC_SET_BY_APP, value).apply();
     } catch (RuntimeException ignored) {
     }
   }
@@ -108,19 +187,25 @@ final class PhantomGuard {
     }
   }
 
-  /** Fast state for the tile: Settings.Global + cached root flag only (never launches su). */
+  /**
+   * Fast state for the tile: Settings.Global + the cached su probe (never launches su). The cached
+   * DeviceConfig value is only used while the su grant is from this boot, so a DeviceConfig-only
+   * lift on a China ROM shows the same verdict as the app instead of drifting to "unknown".
+   */
   static PhantomProcess.State readQuickState(Context c) {
-    return PhantomProcess.evaluate(readMonitorValue(c), -1);
+    return PhantomProcess.evaluate(readMonitorValue(c), cachedMax(c));
   }
 
   /**
    * Full state for the app screen. With {@code probeDeviceConfig} true it also asks {@code su}
    * for the DeviceConfig {@code max_phantom_processes} value (and the effective dumpsys value
-   * when unset) and refreshes the cached root flag. Run this off the main thread.
+   * when unset) plus the sync mode, and refreshes the cached root flag. Run this off the main
+   * thread.
    */
   static PhantomProcess.State readState(Context c, boolean probeDeviceConfig) {
     int monitor = readMonitorValue(c);
     long max = -1;
+    int sync = PhantomProcess.SYNC_UNKNOWN;
     if (probeDeviceConfig) {
       RootRunner root = new RootRunner();
       RootRunner.Result r = root.su(PhantomProcess.deviceConfigReadCommand(), PhantomProcess.TIMEOUT_SEC);
@@ -133,6 +218,8 @@ final class PhantomGuard {
                   PhantomProcess.TIMEOUT_SEC);
           if (d.ok()) max = PhantomProcess.parseDumpsysMax(d.stdout);
         }
+        setCachedMax(c, max);
+        sync = readSync(root);
       } else {
         PhantomProcess.Outcome oc = classify(r);
         if (oc.status == PhantomProcess.OUT_DENIED
@@ -142,7 +229,24 @@ final class PhantomGuard {
         // A timeout leaves the cached root flag untouched and max unknown — never a guess.
       }
     }
-    return PhantomProcess.evaluate(monitor, max);
+    return PhantomProcess.evaluate(monitor, max, sync);
+  }
+
+  /**
+   * Reads the DeviceConfig sync mode: {@code get_sync_disabled_for_tests} (Android 13+) first,
+   * then the Android 12 boolean {@code is_sync_disabled_for_tests}. Unknown when neither answers.
+   */
+  private static int readSync(RootRunner root) {
+    RootRunner.Result g = root.su(PhantomProcess.syncReadCommand(), PhantomProcess.TIMEOUT_SEC);
+    if (g.ok()) {
+      int s = PhantomProcess.parseSyncDisabled(g.stdout);
+      if (s != PhantomProcess.SYNC_UNKNOWN) return s;
+    }
+    RootRunner.Result b = root.su(PhantomProcess.syncReadLegacyCommand(), PhantomProcess.TIMEOUT_SEC);
+    if (b.ok()) {
+      return PhantomProcess.parseSyncDisabled(b.stdout);
+    }
+    return PhantomProcess.SYNC_UNKNOWN;
   }
 
   static PhantomProcess.Outcome classify(RootRunner.Result r) {
@@ -179,12 +283,51 @@ final class PhantomGuard {
     RootRunner.Result r2 =
         root.su(PhantomProcess.deviceConfigCommand(lift), PhantomProcess.TIMEOUT_SEC);
     if (r2 != null && r2.ok()) deviceConfigOk = true;
+    // Keep the tile's cached DeviceConfig value in step with what was just written.
+    setCachedMax(c, deviceConfigOk ? PhantomProcess.deviceConfigMaxFor(lift) : -1);
+
+    // Turning the limit back on also undoes a DeviceConfig sync block PadGuard itself applied.
+    // A sync block the user set by hand (not through PadGuard) is left alone.
+    boolean syncRestored = false;
+    if (!lift && syncSetByApp(c)) {
+      RootRunner.Result r3 = root.su(PhantomProcess.syncRestoreCommand(), PhantomProcess.TIMEOUT_SEC);
+      if (r3 != null && r3.ok()) {
+        syncRestored = true;
+        setSyncSetByApp(c, false);
+      }
+    }
 
     int after = readMonitorValue(c);
     if (after == want) {
-      return new ToggleResult(true, METHOD_ROOT, deviceConfigOk, null);
+      return new ToggleResult(true, METHOD_ROOT, deviceConfigOk, null, syncRestored);
     }
-    return new ToggleResult(false, METHOD_ROOT, deviceConfigOk, Lang.t("guard_err_verify"));
+    return new ToggleResult(
+        false, METHOD_ROOT, deviceConfigOk, Lang.t("guard_err_verify"), syncRestored);
+  }
+
+  /**
+   * Applies the explicit DeviceConfig sync change the user confirmed: persistent (block GMS from
+   * resetting local DeviceConfig overrides) or none (restore the device default). Verified by
+   * re-reading the mode. Runs on a background thread (su with an 8-second timeout).
+   */
+  static ToggleResult setSyncDisabled(Context c, boolean persist) {
+    RootRunner root = new RootRunner();
+    RootRunner.Result r = root.su(PhantomProcess.syncCommand(persist), PhantomProcess.TIMEOUT_SEC);
+    PhantomProcess.Outcome oc = classify(r);
+    if (!oc.ok()) {
+      if (oc.status == PhantomProcess.OUT_DENIED
+          || oc.status == PhantomProcess.OUT_LAUNCH_FAILED) {
+        setRootState(c, false);
+      }
+      return new ToggleResult(false, METHOD_ROOT, false, describe(oc, r));
+    }
+    setRootState(c, true);
+    int after = readSync(root);
+    if (!PhantomProcess.syncReached(after, persist)) {
+      return new ToggleResult(false, METHOD_ROOT, false, Lang.t("guard_err_verify"));
+    }
+    setSyncSetByApp(c, persist);
+    return new ToggleResult(true, METHOD_ROOT, false, null);
   }
 
   /**

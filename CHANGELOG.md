@@ -2,6 +2,35 @@
 
 PadGuard의 버전별 전체 변경점입니다. 최신 릴리스 요약과 다운로드는 [README.md](README.md) · [GitHub Releases](https://github.com/WaraGe/PadGuard/releases)를 참고하세요.
 
+## v0.0.2 (2026-12-26) — 벤치마크 · 안정화 (정식)
+
+- **벤치마크 (유사 앱·공식 문서)**: Termux 공식 문서(`agnostic-apollo/Android-Docs` "Phantom, cached and empty processes"), `termux/termux-app#2366`, `DroidDeck/docs/phantom-processes.md`, `Phantom-Process-Killer`·`adb-disable-phantom-process-killer`·`TermuxDisableProcces` 도우미, ColorOS/OEM 알림 쪽은 `judemanutd/AutoStarter`, `OmarAbuShanb/enhanced-autostarter`, `dirkam/backgroundable-android`, `dontkillmyapp.com/oppo`, `urbandroid-team/dont-kill-my-app#51`을 확인했습니다. 그중 **저위험·유용한 3가지**만 채택했습니다(아래 ①~③).
+- **① `device_config sync_disabled_for_tests` 정직한 상태 행 + 선택적 고정/되돌리기 (`PhantomProcess`, `PhantomGuard`, `MainActivity`)**:
+  - su 프로브가 `device_config get_sync_disabled_for_tests`(Android 13+: `persistent` / `until_reboot` / `none`)를 읽고, Android 12에서는 `device_config is_sync_disabled_for_tests`(`true`/`false` — `true`는 지속 여부를 구분할 수 없다고 솔직히 표시)로 폴백합니다. 못 읽으면 "확인 필요".
+  - **[보호 · 타일] 상태 카드**에 `device_config sync_disabled_for_tests` 행을 추가했습니다. `persistent`에서 제한이 DeviceConfig까지 쓰는 중이면 "재부팅 후 값이 되돌아갈 수 있어요" 경고 카드가 뜨고, **[동기화 영구히 막기] / [동기화 다시 켜기]** 버튼이 나옵니다.
+  - **탭 한 번으로 자동 변경하지 않습니다.** 버튼은 확인 다이얼로그(불투명 고정)로 한 번 더 묻고, 전역 테스트 스위치라 다른 Android 설정의 자동 복구(RescueParty·롤백)가 막힐 수 있다는 점과 OS 업데이트 전에는 되돌리라는 안내를 그대로 보여줍니다. 실행 후 모드를 다시 읽어 검증합니다.
+  - **PadGuard가 직접 `persistent`로 막은 경우**에만, 제한을 다시 켜는 동작이 그 동기화 블록도 함께 `none`으로 되돌리고 알림에 알려 줍니다. 사용자가 직접 바꾼 동기화는 건드리지 않습니다.
+  - **[ADB / ROOT] 카드**에 동기화 막기/되돌리기 ADB 명령(`adb shell device_config set_sync_disabled_for_tests persistent|none`)과 복사 버튼 2개를 추가했습니다.
+- **② 원탭 진단 복사/공유 (`Diagnostic`)**: 상태 카드의 **[진단 복사] · [진단 공유]** — 판정·근거(settings/device_config 값), 동기화 모드, `WRITE_SECURE_SETTINGS`·su 상태, 알림 점검 집계(전체/배터리 제외/알림 허용/점검 필요), 기기·Android 버전을 평문으로 만듭니다. 못 읽은 값은 `unknown`으로 적고 추측하지 않습니다.
+- **③ 알림 점검 `점검 필요` 요약 + 위로 정렬 (`TrackerApps.attentionFirst`)**: 목록 카드 맨 위에 `점검 필요 N / M`(또는 `모두 준비됨`) 요약 행, 배터리 제한·알림 차단 앱을 위로 그리는 표시 전용 정렬을 넣었습니다. 저장 순서는 그대로이고, 새 항목 추가·제거·직렬화는 바꾸지 않습니다.
+- **버그 수정 — 빠른 설정 타일 수명주기** (`PhantomTileService`):
+  - **빠른 더블탭 경합**: su 전환이 끝나기 전 두 번째 탭도 같은 방향으로 또 다른 su 스레드를 띄우던 문제. 프로세스 전역 `SingleFlight` 게이트로 su 전환을 하나만 허용하고 추가 탭은 타일만 새로 읽습니다. 스레드 시작 실패·예외 시 게이트를 반드시 해제합니다.
+  - **타일 추가 직후 갱신**: `onTileAdded()`에서 타일을 바로 그리고 `requestListeningState()`를 요청합니다.
+  - **재부팅 후 `su` 캐시**: 프로브를 `SystemClock.elapsedRealtime()` 스탬프와 함께 저장해(`PhantomProcess.sameBoot`) 지난 부팅의 스탬프는 신뢰하지 않습니다. 완전 재부팅 후 일시 루팅이 풀리면 타일이 "권한 필요"로 정직하게 표시되고 앱 안내를 엽니다.
+  - **타일 상태 어긋남**: 전체 프로브가 읽은 DeviceConfig 값을 같은 부팅·24시간 안에서만 캐시(`guard_max_cache`)해 빠른 상태에 사용합니다. 중국롬처럼 `settings_enable_monitor_phantom_procs`가 `null`이고 DeviceConfig만으로 해제한 경우 타일이 "확인 필요/제한 켜짐"으로 어긋나던 문제를 막습니다. 전환 직후에는 캐시를 방향에 맞게 즉시 갱신합니다.
+- **버그 수정 — 자동 테마 전환 중 화면 재생성이 작업을 끊던 문제** (`DeferredRecreate`, `MainActivity.onConfigurationChanged`): 자동 테마에서 시스템 라이트/다크가 바뀌면 `onConfigurationChanged`가 무조건 `recreate()`를 불러, 토글·동기화 변경·업데이트 다운로드 중 결과가 파괴된 화면으로 가 버리고 새 화면이 전환 전 값을 읽을 수 있었습니다. 이제 작업 중에는 `DeferredRecreate`에 플래그만 남기고 작업이 끝난 뒤(`finishToggle`·`finishSyncToggle`·`onDownloaded`) 한 번만 재생성하며, 전환이 되돌아오면 플래그를 지웁니다.
+- **버그 수정 — `su` 타임아웃·좀비·파이프 정리** (`RootRunner`):
+  - 타임아웃 시 `destroyForcibly()`(SIGKILL — PadCTS v1.2.4 교훈: SIGSTOP된 프로세스에는 SIGTERM이 닿지 않음)로 죽이고 `waitFor(2초)`로 회수합니다.
+  - 손자 프로세스가 stdout 파이프를 쥐고 있으면 기존 드레인 조인(3초+3초)이 호출자를 타임아웃보다 6초 더 붙잡던 문제. 타임아웃 뒤에는 300 ms씩만 기다리고, 출력 복사는 드레인 스레드와 같은 `synchronized (sink)` 안에서 합니다(데이터 레이스 제거).
+  - 자식의 stdin 파이프를 시작 직후 닫아 어떤 명령도 stdin을 기다리지 않게 합니다.
+- **슬라이더 트랙 높이 점검**: `GlassSeekBar`는 고정 6dp 트랙(`trackHalf = 3f * density`, 세로 가운데 정렬), 48dp 높이, 11dp 손잡이이며 세로 스와이프는 `ScrollView`에 양보합니다 — 26dp 뚱뚱한 알약이 아님을 회귀 테스트로 고정했습니다.
+- **다이얼로그 불투명 정책**: 새로 추가된 동기화 확인 다이얼로그까지 4개 다이얼로그 모두 `DIALOG_PERCENT = 0` 고정 불투명 표면을 씁니다. 배경은 중성 `#F5F6F8` / `#0E1014` 그대로입니다.
+- **문서**: 7개 README(한국어 원본 + 6개 언어) 링크·버전·테스트 수를 서로 맞췄고, 이 시점을 회귀 테스트(`UiModelTest.readmeLinks`)로 고정했습니다.
+- **테스트**: `sh tests/run-tests.sh` 전체 통과 — `PhantomProcessTest` 352 · `TrackerTest` 258 · `LangTest` 7,838 · `UiModelTest` 1,176 · `AppUpdaterTest` 211 · `SliderTouchTest` 56 · `RootRunnerTest` 55 — 합계 **9,946체크** (언어 키 263 → 300, 새 키 37개 · 6개 언어 자리표시자 일치).
+- 버전: `v0.0.2` (`versionName="0.0.2"`, `versionCode="2"`) · UA `PadGuard/0.0.2` · 서명: 같은 전용 키 `612dfbf9…f32948c` v3-only · 권한 3개 유지(`INTERNET`, `REQUEST_INSTALL_PACKAGES`, `WRITE_SECURE_SETTINGS`).
+- 파일: `PadGuard-0.0.2.apk` 401,307 bytes · SHA-256 `a20e54ad9385635cad4a9594c5de7bcc43be586b2b1de0877c71381a58b73bd9`.
+- 릴리스 노트: [docs/releases/v0.0.2.md](docs/releases/v0.0.2.md)
+
 ## v0.0.1 (2026-12-26) — 첫 공개 (정식)
 
 - **새 앱 `PadGuard`** (`dev.warage.padguard`, versionName `0.0.1`, versionCode `1`, minSdk 28, targetSdk 35, 순수 Java) — PadFont·PadCTS와 같은 앱 틀 위에 자식 프로세스("팬텀 프로세스") 제한 타일과 중국롬 알림 점검기를 묶었습니다.

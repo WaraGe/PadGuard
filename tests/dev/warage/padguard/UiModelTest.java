@@ -35,6 +35,7 @@ public final class UiModelTest {
     icons();
     touchTargets();
     sectionSeparation();
+    readmeLinks();
     System.out.println("PASS: UiModel JVM tests (" + checks + " checks)");
   }
 
@@ -170,10 +171,11 @@ public final class UiModelTest {
         "dialogs excluded from the sliders");
 
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
-    eq(3, count(main, "new AlertDialog.Builder(this).setView(box).create()"), "three custom dialogs");
-    eq(3, count(main, "box.setBackground(LiquidGlassDrawable.dialog(this));"), "all dialogs use the fixed opaque dialog surface");
+    eq(4, count(main, "new AlertDialog.Builder(this).setView(box).create()"), "four custom dialogs");
+    eq(4, count(main, "box.setBackground(LiquidGlassDrawable.dialog(this));"), "all dialogs use the fixed opaque dialog surface");
     check(!main.contains("box.setBackground(LiquidGlassDrawable.card(this))"), "no dialog uses the card surface");
-    for (String method : new String[] {"showPermissionDialog()", "showUpdateDialog(", "showInstallBlockedDialog("}) {
+    for (String method : new String[] {"showPermissionDialog()", "showUpdateDialog(",
+        "showInstallBlockedDialog(", "showSyncConfirmDialog("}) {
       int i = main.indexOf("private void " + method);
       check(i > 0, "dialog method exists: " + method);
       int end = main.indexOf("private ", i + 10);
@@ -430,6 +432,35 @@ public final class UiModelTest {
     // guard 4 + notify 3 + settings (theme, dock glass, card glass, language, icon, update,
     // guide) 7 = 13.
     check(count(main, "Views.card(page)") == 13, "thirteen cards across the three tabs (got " + count(main, "Views.card(page)") + ")");
+  }
+
+  // ---- 10. Six-language README set stays linked in sync (v0.0.2) ----
+  private static void readmeLinks() {
+    String[] files = {
+      "README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md",
+      "README.ru.md", "README.th.md"
+    };
+    for (String f : files) {
+      File file = new File(f);
+      check(file.isFile() && file.length() > 4000, "README exists: " + f);
+      String text = readQuiet(f);
+      for (String other : files) {
+        if (other.equals(f)) continue;
+        check(text.contains("(" + other + ")"), f + " links to " + other);
+      }
+      check(text.contains("PadGuard-0.0.2.apk"), f + " names the v0.0.2 APK");
+      check(text.contains("docs/releases/v0.0.2.md"), f + " links the v0.0.2 release notes");
+      check(text.contains("versionName 0.0.2"), f + " states versionName 0.0.2");
+      check(text.contains("versionCode 2"), f + " states versionCode 2");
+      check(text.contains("sync_disabled_for_tests"), f + " documents the DeviceConfig sync row");
+      check(!text.contains("8,649"), f + " has no stale v0.0.1 test count");
+      check(!text.contains("PadGuard-0.0.1.apk"), f + " no stale v0.0.1 download name");
+    }
+    File notes = new File("docs/releases/v0.0.2.md");
+    check(notes.isFile() && notes.length() > 500, "v0.0.2 release notes exist");
+    String changelog = readQuiet("CHANGELOG.md");
+    check(changelog.contains("## v0.0.2"), "CHANGELOG has the v0.0.2 section");
+    check(changelog.indexOf("## v0.0.2") < changelog.indexOf("## v0.0.1"), "v0.0.2 is the newest CHANGELOG entry");
   }
 
   // ---------------------------------------------------------------- helpers

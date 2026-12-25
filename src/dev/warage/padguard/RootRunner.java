@@ -2,6 +2,7 @@
 package dev.warage.padguard;
 
 import java.io.ByteArrayOutputStream;
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -10,9 +11,32 @@ import java.util.concurrent.TimeUnit;
 /**
  * Runs shell commands through {@code su} (temporary root from Shark-en + KernelSU) and captures
  * exit code, stdout and stderr with a timeout.
+ *
+ * <p>v0.0.2 hardening (PadCTS v1.2.4 lesson — a stopped process ignores SIGTERM, only SIGKILL
+ * reaches it):
+ *
+ * <ul>
+ *   <li>on timeout the child is killed with {@link Process#destroyForcibly()} (SIGKILL) and reaped
+ *       with a short {@code waitFor} so no zombie {@code su} is left behind;
+ *   <li>the drain threads are joined with a short bound after a timeout (300 ms instead of 3 s
+ *       each): a surviving grandchild can keep the stdout pipe open, and a timeout must never
+ *       hold the caller much past the timeout itself;
+ *   <li>the captured bytes are copied under the same lock the drain thread writes with, so a
+ *       daemon drain thread that is still alive after the bound cannot race the copy;
+ *   <li>stdin of the child is closed right after start (none of our commands reads stdin).
+ * </ul>
  */
 public class RootRunner {
   private static final int MAX_CAPTURE_BYTES = 16 * 1024 * 1024;
+
+  /** How long the drain threads may keep the caller waiting after a timeout kill. */
+  static final long TIMEOUT_DRAIN_JOIN_MS = 300;
+
+  /** How long the drain threads may take to flush after a normal exit. */
+  static final long NORMAL_DRAIN_JOIN_MS = 3000;
+
+  /** How long the killed child gets to be reaped after SIGKILL. */
+  static final long REAP_WAIT_SEC = 2;
 
   public static final class Result {
     public final boolean launched;
@@ -71,6 +95,8 @@ public class RootRunner {
       String msg = e.getMessage() == null ? e.toString() : e.getMessage();
       return new Result(false, msg, -1, false, "", "");
     }
+    // None of our commands reads stdin: close the pipe so the child never waits on it.
+    closeQuietly(p.getOutputStream());
     final ByteArrayOutputStream out = new ByteArrayOutputStream();
     final ByteArrayOutputStream err = new ByteArrayOutputStream();
     Thread tOut = drain(p.getInputStream(), out);
@@ -81,28 +107,36 @@ public class RootRunner {
       finished = p.waitFor(timeoutSec, TimeUnit.SECONDS);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
-      p.destroyForcibly();
-      return new Result(true, null, -1, true, "", "");
+      killHard(p);
+      return new Result(true, null, -1, true, text(out), text(err));
     }
     boolean timedOut = !finished;
     if (timedOut) {
-      p.destroyForcibly();
-      try {
-        p.waitFor(2, TimeUnit.SECONDS);
-      } catch (InterruptedException ignored) {
-        Thread.currentThread().interrupt();
-      }
+      killHard(p);
     }
-    joinQuietly(tOut);
-    joinQuietly(tErr);
+    long joinMs = timedOut ? TIMEOUT_DRAIN_JOIN_MS : NORMAL_DRAIN_JOIN_MS;
+    joinQuietly(tOut, joinMs);
+    joinQuietly(tErr, joinMs);
     int code = timedOut ? -1 : p.exitValue();
-    return new Result(
-        true,
-        null,
-        code,
-        timedOut,
-        new String(out.toByteArray(), StandardCharsets.UTF_8),
-        new String(err.toByteArray(), StandardCharsets.UTF_8));
+    return new Result(true, null, code, timedOut, text(out), text(err));
+  }
+
+  /**
+   * SIGKILL (destroyForcibly) the child — SIGTERM can never reach a SIGSTOP'd su/sh — and wait
+   * briefly so the process is reaped instead of lingering as a zombie. The stdout/stderr drain
+   * threads are never joined for long after this: a grandchild that inherited the pipe may keep
+   * it open, and the caller must not be held past its timeout.
+   */
+  private static void killHard(Process p) {
+    try {
+      p.destroyForcibly();
+    } catch (RuntimeException ignored) {
+    }
+    try {
+      p.waitFor(REAP_WAIT_SEC, TimeUnit.SECONDS);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
   }
 
   private static Thread drain(final InputStream in, final ByteArrayOutputStream sink) {
@@ -127,9 +161,24 @@ public class RootRunner {
     return t;
   }
 
-  private static void joinQuietly(Thread t) {
+  /** Copies what arrived so far under the drain thread's lock (no race with a live drain). */
+  private static String text(ByteArrayOutputStream sink) {
+    synchronized (sink) {
+      return new String(sink.toByteArray(), StandardCharsets.UTF_8);
+    }
+  }
+
+  private static void closeQuietly(Closeable c) {
+    if (c == null) return;
     try {
-      t.join(3000);
+      c.close();
+    } catch (IOException ignored) {
+    }
+  }
+
+  private static void joinQuietly(Thread t, long ms) {
+    try {
+      t.join(ms);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
     }

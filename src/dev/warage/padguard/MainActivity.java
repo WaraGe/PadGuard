@@ -58,8 +58,10 @@ import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -116,9 +118,13 @@ public final class MainActivity extends Activity {
   private PhantomProcess.State guardState;
   private boolean guardLoading;
   private boolean guardBusy;
+  private boolean syncBusy;
   private String guardNotice;
   private String guardProblem;
   private String guardError;
+
+  /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
+  private final DeferredRecreate themeRecreate = new DeferredRecreate();
 
   // ---- Notify tab state ----
   private List<String> tracked = new ArrayList<>();
@@ -289,12 +295,34 @@ public final class MainActivity extends Activity {
       boolean darkNow =
           ThemeMode.isDark(ThemeMode.AUTO, newConfig.uiMode & ThemeMode.NIGHT_MASK);
       if (darkNow != lastRenderedDark) {
-        recreate();
+        // v0.0.2 (PadFont v1.2.4 lesson): never recreate() mid-action. Recreating while a toggle,
+        // sync change or update download is in flight would destroy the instance that owns the
+        // worker result — the finished notice is posted to a dead activity and the recreated
+        // screen could read the pre-toggle value. Remember the flip and recreate when work ends.
+        if (themeRecreate.onSystemThemeFlip(working())) {
+          recreate();
+          return;
+        }
+        applyLanguage();
+        render();
         return;
       }
+      // The device flipped back before a deferred recreate ran: nothing left to apply.
+      themeRecreate.clear();
     }
     applyLanguage();
     render();
+  }
+
+  /**
+   * Runs a deferred auto-theme recreate now that no background action is in flight. Returns true
+   * when recreate() was requested (the caller stops touching this instance's views).
+   */
+  private boolean applyDeferredThemeRecreate() {
+    if (working()) return false;
+    if (!themeRecreate.onWorkFinished()) return false;
+    recreate();
+    return true;
   }
 
   // ---------------------------------------------------------------- language
@@ -812,6 +840,50 @@ public final class MainActivity extends Activity {
       }
       guardDetailBlock(card, Lang.t("guard_detail_method"), methodVal, methodColor, false);
       Views.caption(card, Lang.t("guard_note_both"));
+
+      // v0.0.2: DeviceConfig sync mode (device_config get_sync_disabled_for_tests)
+      String syncVal = Lang.t(PhantomProcess.syncLabelKey(st.sync));
+      int syncColor;
+      if (st.sync == PhantomProcess.SYNC_PERSISTENT || st.sync == PhantomProcess.SYNC_LEGACY_ON) {
+        syncColor = R.color.op_success;
+      } else if (st.sync == PhantomProcess.SYNC_UNTIL_REBOOT) {
+        syncColor = R.color.op_primary;
+      } else if (st.sync == PhantomProcess.SYNC_NONE) {
+        syncColor = R.color.op_warning;
+      } else {
+        syncColor = R.color.op_text_secondary;
+      }
+      guardDetailBlock(card, Lang.t("guard_detail_sync"), syncVal, syncColor, true);
+      Views.caption(card, Lang.t("guard_sync_note"));
+      if (PhantomProcess.syncAtRisk(st)) {
+        Views.callout(
+            card,
+            Views.Tone.WARNING,
+            Lang.t("guard_sync_reset_title"),
+            Lang.t("guard_sync_reset_body"));
+      }
+      if (syncBusy) busyRow(card, Lang.t("guard_btn_working"));
+      boolean canSync = PhantomGuard.rootCached(this) && !guardBusy && !syncBusy && !guardLoading;
+      LinearLayout syncRow = Views.actions(card);
+      Button syncBtn =
+          Views.button(
+              syncRow,
+              Lang.t(
+                  PhantomProcess.syncActive(st.sync)
+                      ? "guard_sync_btn_restore"
+                      : "guard_sync_btn_persist"),
+              this::onSyncButtonClick);
+      syncBtn.setEnabled(canSync);
+      syncBtn.setAlpha(canSync ? 1f : 0.45f);
+      if (!PhantomGuard.rootCached(this) && !guardLoading) {
+        Views.caption(card, Lang.t("guard_sync_need_root"));
+      }
+
+      // v0.0.2: 1-tap diagnostic copy / share
+      LinearLayout diagRow = pairRow(card);
+      Views.button(diagRow, Lang.t("diag_btn_copy"), this::copyDiagnostic);
+      Views.button(diagRow, Lang.t("diag_btn_share"), this::shareDiagnostic);
+      Views.caption(card, Lang.t("diag_caption"));
     }
     if (guardError != null) {
       Views.callout(card, Views.Tone.DANGER, Lang.t("status_read_failed"), guardError);
@@ -897,6 +969,23 @@ public final class MainActivity extends Activity {
         Lang.t("guard_cmd_copy_restrict"),
         () -> copyText(PhantomProcess.adbToggleCommand(false), Lang.t("guard_cmd_copied")));
     Views.caption(card, Lang.t("guard_cmd_caption"));
+
+    Views.subheading(card, Lang.t("guard_cmd_sync_label"));
+    Views.output(
+        card,
+        Lang.f(
+            "guard_cmd_sync_output",
+            PhantomProcess.adbSyncCommand(true),
+            PhantomProcess.adbSyncCommand(false)));
+    LinearLayout syncCopyRow = pairRow(card);
+    Views.button(
+        syncCopyRow,
+        Lang.t("guard_cmd_copy_sync_persist"),
+        () -> copyText(PhantomProcess.adbSyncCommand(true), Lang.t("guard_cmd_sync_copied")));
+    Views.button(
+        syncCopyRow,
+        Lang.t("guard_cmd_copy_sync_restore"),
+        () -> copyText(PhantomProcess.adbSyncCommand(false), Lang.t("guard_cmd_sync_copied")));
   }
 
   private void buildGuardTileCard(LinearLayout page) {
@@ -957,13 +1046,170 @@ public final class MainActivity extends Activity {
     if (after != null) guardState = after;
     if (r.ok) {
       guardNotice = Lang.t(lift ? "guard_notice_lifted" : "guard_notice_restricted");
+      if (!lift && r.syncRestored) {
+        guardNotice = guardNotice + " " + Lang.t("guard_notice_sync_restored");
+      }
       guardProblem = null;
     } else {
       guardProblem = r.detail;
       guardNotice = null;
     }
     PhantomGuard.refreshTile(this);
+    if (applyDeferredThemeRecreate()) return;
     render();
+  }
+
+  // ---------------------------------------------------------------- DeviceConfig sync (v0.0.2)
+
+  /** Sync button in the status card: block (persistent) or restore (none), after a confirm. */
+  private void onSyncButtonClick() {
+    if (working() || guardLoading || guardState == null) return;
+    if (!PhantomGuard.rootCached(this)) {
+      Toast.makeText(this, Lang.t("guard_sync_need_root"), Toast.LENGTH_SHORT).show();
+      return;
+    }
+    final boolean persist = !PhantomProcess.syncActive(guardState.sync);
+    showSyncConfirmDialog(persist);
+  }
+
+  /** Honest confirm before changing the device-wide DeviceConfig sync switch. */
+  private void showSyncConfirmDialog(final boolean persist) {
+    LinearLayout box = new LinearLayout(this);
+    box.setOrientation(LinearLayout.VERTICAL);
+    box.setBackground(LiquidGlassDrawable.dialog(this));
+    int pad = dp(22);
+    box.setPadding(pad, pad, pad, dp(16));
+    Views.overline(box, Lang.t("sync_dialog_overline"));
+    Views.title(box, Lang.t(persist ? "sync_dialog_persist_title" : "sync_dialog_restore_title"));
+    TextView body = new TextView(this);
+    body.setText(Lang.t(persist ? "sync_dialog_persist_body" : "sync_dialog_restore_body"));
+    body.setTextSize(Views.CAPTION + 1);
+    body.setTextColor(ink(R.color.op_text_secondary));
+    body.setLineSpacing(0, 1.18f);
+    body.setPadding(0, dp(4), 0, dp(4));
+    box.addView(body);
+    Views.output(box, PhantomProcess.syncCommand(persist));
+    final AlertDialog[] holder = new AlertDialog[1];
+    LinearLayout buttons = Views.buttonColumn(box);
+    Views.primaryButton(
+        buttons,
+        Lang.t(persist ? "sync_dialog_persist_ok" : "sync_dialog_restore_ok"),
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+          runSyncToggle(persist);
+        });
+    Views.button(
+        buttons,
+        Lang.t("update_close"),
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+        });
+    AlertDialog dialog = new AlertDialog.Builder(this).setView(box).create();
+    holder[0] = dialog;
+    dialog.show();
+    Window w = dialog.getWindow();
+    if (w != null) {
+      w.setBackgroundDrawable(new ColorDrawable(0x00000000));
+      int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.9f);
+      w.setLayout(Math.min(width, dp(520)), ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+  }
+
+  private void runSyncToggle(final boolean persist) {
+    if (guardBusy || syncBusy) return;
+    syncBusy = true;
+    guardNotice = null;
+    guardProblem = null;
+    render();
+    worker.submit(
+        () -> {
+          final PhantomGuard.ToggleResult r;
+          try {
+            r = PhantomGuard.setSyncDisabled(MainActivity.this, persist);
+          } catch (Throwable t) {
+            final PhantomGuard.ToggleResult failed =
+                new PhantomGuard.ToggleResult(
+                    false, PhantomGuard.METHOD_ROOT, false, Lang.f("guard_err_failed", message(t)));
+            postUi(() -> finishSyncToggle(failed, null, persist));
+            return;
+          }
+          PhantomProcess.State st = null;
+          try {
+            st = PhantomGuard.readState(MainActivity.this, true);
+          } catch (Throwable ignored) {
+          }
+          final PhantomProcess.State after = st;
+          postUi(() -> finishSyncToggle(r, after, persist));
+        });
+  }
+
+  private void finishSyncToggle(
+      PhantomGuard.ToggleResult r, PhantomProcess.State after, boolean persist) {
+    syncBusy = false;
+    guardLoading = false;
+    if (after != null) guardState = after;
+    if (r.ok) {
+      guardNotice = Lang.t(persist ? "guard_notice_sync_persisted" : "guard_notice_sync_restored_now");
+      guardProblem = null;
+    } else {
+      guardProblem = r.detail;
+      guardNotice = null;
+    }
+    PhantomGuard.refreshTile(this);
+    if (applyDeferredThemeRecreate()) return;
+    render();
+  }
+
+  // ---------------------------------------------------------------- diagnostic report (v0.0.2)
+
+  private Diagnostic.Report diagnosticReport() {
+    Diagnostic.Report r = new Diagnostic.Report();
+    r.appVersion = versionLabel();
+    try {
+      r.time = new SimpleDateFormat("yyyy-MM-dd HH:mm Z", Locale.US).format(new Date());
+    } catch (RuntimeException e) {
+      r.time = "";
+    }
+    String maker = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.trim();
+    String model = Build.MODEL == null ? "" : Build.MODEL.trim();
+    r.device = (maker + " " + model).trim();
+    r.android = "Android " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")";
+    PhantomProcess.State st = guardState;
+    if (st != null) {
+      r.monitor = st.monitor;
+      r.maxPhantom = st.maxPhantom;
+      r.verdict = st.verdict;
+      r.source = st.source;
+      r.sync = st.sync;
+    }
+    r.adbGranted = PhantomGuard.hasWritePermission(this);
+    r.rootCached = PhantomGuard.rootCached(this);
+    r.trackedTotal = tracked.size();
+    for (String pkg : tracked) {
+      if (!AppCatalog.isInstalled(this, pkg)) continue;
+      boolean exempt = AppStatus.batteryExempt(this, pkg);
+      int ns = AppStatus.notificationState(this, pkg);
+      if (exempt) r.trackedBatteryExempt++;
+      if (ns == AppStatus.NOTIF_ALLOWED) r.trackedNotifAllowed++;
+      if (!exempt || ns == AppStatus.NOTIF_BLOCKED) r.trackedNeedsAttention++;
+    }
+    return r;
+  }
+
+  private void copyDiagnostic() {
+    copyText(Diagnostic.build(diagnosticReport()), Lang.t("diag_copied"));
+  }
+
+  private void shareDiagnostic() {
+    try {
+      Intent send = new Intent(Intent.ACTION_SEND);
+      send.setType("text/plain");
+      send.putExtra(Intent.EXTRA_SUBJECT, Lang.t("diag_share_title"));
+      send.putExtra(Intent.EXTRA_TEXT, Diagnostic.build(diagnosticReport()));
+      startActivity(Intent.createChooser(send, Lang.t("diag_share_title")));
+    } catch (RuntimeException e) {
+      copyDiagnostic();
+    }
   }
 
   private void refreshGuard() {
@@ -1097,10 +1343,29 @@ public final class MainActivity extends Activity {
       empty.addView(d);
       card.addView(empty, new LinearLayout.LayoutParams(-1, -2));
     } else {
-      for (int i = 0; i < tracked.size(); i++) {
-        if (i > 0) Views.divider(card);
-        addTrackedAppRow(card, tracked.get(i), i == 0);
+      // v0.0.2: at-a-glance summary + attention-first order (battery limited / notifications
+      // blocked on top). The saved list keeps the user's order; only the drawing is re-ordered.
+      Set<String> attention = new HashSet<>();
+      for (String pkg : tracked) {
+        if (!AppCatalog.isInstalled(this, pkg)) continue;
+        boolean exempt = AppStatus.batteryExempt(this, pkg);
+        int ns = AppStatus.notificationState(this, pkg);
+        if (!exempt || ns == AppStatus.NOTIF_BLOCKED) attention.add(pkg);
       }
+      int needs = attention.size();
+      pillRow(
+          card,
+          Lang.t(needs > 0 ? "notify_summary_attention_label" : "notify_summary_ok_label"),
+          needs > 0
+              ? Lang.f("notify_summary_attention_pill", needs, tracked.size())
+              : Lang.f("notify_summary_ok_pill", tracked.size()),
+          needs > 0 ? Readiness.Level.WARN : Readiness.Level.OK);
+      List<String> ordered = TrackerApps.attentionFirst(tracked, attention);
+      for (int i = 0; i < ordered.size(); i++) {
+        if (i > 0) Views.divider(card);
+        addTrackedAppRow(card, ordered.get(i), i == 0);
+      }
+      if (tracked.size() > 1) Views.caption(card, Lang.t("notify_sort_caption"));
       Views.divider(card);
       Views.caption(card, Lang.t("notify_tracked_caption"));
     }
@@ -1983,7 +2248,7 @@ public final class MainActivity extends Activity {
   // ---------------------------------------------------------------- refresh / working
 
   private boolean working() {
-    return guardBusy || updateDownloading;
+    return guardBusy || syncBusy || updateDownloading;
   }
 
   private void onRefreshClick() {
@@ -2346,6 +2611,7 @@ public final class MainActivity extends Activity {
         } else if (toast && !updateMessage.isEmpty()) {
           Toast.makeText(MainActivity.this, updateMessage, Toast.LENGTH_LONG).show();
         }
+        applyDeferredThemeRecreate();
       }
     };
   }

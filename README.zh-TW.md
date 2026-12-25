@@ -2,9 +2,18 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | 繁體中文 | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [變更記錄](CHANGELOG.md) · [v0.0.1 版本說明](docs/releases/v0.0.1.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [變更記錄](CHANGELOG.md) · [v0.0.2 版本說明](docs/releases/v0.0.2.md)
 
-> **首個公開發行 `v0.0.1`** — 用**快速設定磚**一鍵開關 Android **子行程（幽靈行程）限制**，並把中國版 ColorOS 上**不讓通知中斷的「通知守護」一鍵檢查**整合在同一個 App。沿用 PadFont / PadCTS 的完整介面框架：純中性白（`#F5F6F8`）/ 深色（`#0E1014`）純色背景、分離的 Liquid Glass 底欄與卡片透明度滑桿、永遠不透明的對話框、5 種 App 圖示、App 內更新與 6 種語言。
+> **`v0.0.2` 基準測試·穩定化** — 從 Termux / ColorOS 相關 App 與文件的基準測試中選出的**3 項低風險改進**以及**穩定性修正**：① `device_config sync_disabled_for_tests` 狀態列與（確認後的）永久固定/還原，② 一鍵**診斷複製·分享**，③ 通知檢查的**「需要檢查」摘要與置頂排序**。修正了磚快速雙擊競爭、重新開機後的 su 快取、自動主題切換中的 recreate、su 逾時清理等問題。
+
+## v0.0.2 變更
+
+- **DeviceConfig 同步（`sync_disabled_for_tests`）**: su 讀取 `device_config get_sync_disabled_for_tests`（Android 13+ 為 `persistent` / `until_reboot` / `none`，Android 12 退回 `is_sync_disabled_for_tests` 的 `true`/`false`），在 **[守護 · 磚]** 狀態卡片中如實顯示；DeviceConfig 值可能在重新開機後被 GMS 覆寫時顯示警告卡片。**[永久封鎖同步] / [重新開啟同步]** 按鈕只會在不透明確認對話框之後執行，並重新讀取模式驗證。此全域測試開關可能阻擋其他 Android 設定的自動復原（RescueParty、回滾），更新系統前應還原——說明原文照示。只有在同步封鎖是 PadGuard 自己設定時，重新開啟限制才會一併還原為 `none`。[ADB / ROOT] 卡片也新增了相同指令的 ADB 複製按鈕。
+- **一鍵診斷複製·分享**: 把判定、依據值、同步模式、權限/su 狀態、通知檢查統計、裝置/Android 版本產生成純文字報告（讀不到的值寫 `unknown`）。
+- **通知檢查摘要·排序**: 清單上方顯示 `需要檢查 N / M`（或 `全部就緒`），把電池受限或通知被封鎖的 App 排在最上面（儲存順序不變）。
+- **修正**: 磚快速雙擊導致 su 重複執行 → `SingleFlight` 閘門；`onTileAdded` 立即重新整理；重新開機後 su 快取失效（`sameBoot`）；磚快速狀態使用 DeviceConfig 快取（同一次開機、24 小時）；自動主題切換中斷工作 → 延後重建（`DeferredRecreate`）；su 逾時使用 SIGKILL（`destroyForcibly`）、回收、短暫排空 join、啟動後關閉 stdin（`RootRunner`）。
+- **驗證**: `sh tests/run-tests.sh` ALL TESTS PASSED — 9,946 項檢查。版本說明: [docs/releases/v0.0.2.md](docs/releases/v0.0.2.md)
+- `device_config get_sync_disabled_for_tests` / `set_sync_disabled_for_tests persistent` 的實際輸出與重新開機後是否維持、磚 `onTileAdded`·雙擊閘門、自動主題切換中的 recreate 延後仍需實機確認。
 
 ## 功能
 
@@ -64,7 +73,7 @@
 
 ## 安裝與使用
 
-1. 從 [最新發行](https://github.com/WaraGe/PadGuard/releases/latest) 下載 `PadGuard-0.0.1.apk` 並安裝（可用 `.sha256` 驗證）。
+1. 從 [最新發行](https://github.com/WaraGe/PadGuard/releases/latest) 下載 `PadGuard-0.0.2.apk` 並安裝（可用 `.sha256` 驗證）。
 2. 開啟 App → **[守護 · 磚]**，選擇一種方式：
    - **ADB 授權（不需 root，一次）**
      ```bash
@@ -113,13 +122,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- 套件 `dev.warage.padguard` · `versionName 0.0.1` · `versionCode 1` · minSdk 28 · targetSdk 35 · 純 Java。
-- 測試：`PhantomProcessTest`（解析、判定、命令產生、逾時/拒絕處理、磚對應）· `TrackerTest`（追蹤 App CRUD、序列化、ColorOS Intent 候選退回）· `LangTest`（6 語言 263 鍵完整性、佔位符一致、原始碼鍵存在）· `UiModelTest`（分頁、分區、`DIALOG_PERCENT=0`、中性背景、淺/深色對比、`dock_glass_pct 0/35/100` 與 `card_glass_pct 0/20/100` 對比、5 圖示一致性、48dp 觸控區域）· `AppUpdaterTest`（403→302 退回、SHA-256、清單 3 個權限）· `SliderTouchTest` — 合計 **8,649 項檢查**。
+- 套件 `dev.warage.padguard` · `versionName 0.0.2` · `versionCode 2` · minSdk 28 · targetSdk 35 · 純 Java。
+- 測試：`PhantomProcessTest`（解析、判定、命令產生、逾時/拒絕處理、磚對應、同步模式、`sameBoot`、磚閘門）· `TrackerTest`（追蹤 App CRUD、序列化、ColorOS Intent 候選退回、`attentionFirst` 排序）· `LangTest`（6 語言 300 鍵完整性、佔位符一致、原始碼鍵存在）· `UiModelTest`（分頁、分區、`DIALOG_PERCENT=0`、中性背景、淺/深色對比、`dock_glass_pct 0/35/100` 與 `card_glass_pct 0/20/100` 對比、5 圖示一致性、48dp 觸控區域、4 個不透明對話框、7 個 README 連結一致）· `AppUpdaterTest`（403→302 退回、SHA-256、清單 3 個權限）· `SliderTouchTest`（觸控狀態機、6dp 軌道）· `RootRunnerTest`（真實 `sh` 逾時、孫行程管道、關閉 stdin） — 合計 **9,946 項檢查**。
 - 簽章：APK Signature Scheme **v3-only** 專用金鑰（`/workspace/padguard-keystore`，非公開）。
 
 ## 檔案
 
-- `docs/releases/v0.0.1.md` — 版本說明（大小、雜湊、憑證指紋、驗證）
+- `docs/releases/v0.0.2.md` — 版本說明（大小、雜湊、憑證指紋、驗證）
 - `CHANGELOG.md` — 版本變更歷史
 - `docs/icon.png` — 預設圖示預覽
 

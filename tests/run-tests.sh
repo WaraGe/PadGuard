@@ -26,6 +26,8 @@ mkdir -p build/test-classes
   src/dev/warage/padguard/GlassSliderGesture.java \
   src/dev/warage/padguard/NarrowLayout.java \
   src/dev/warage/padguard/SingleFlight.java \
+  src/dev/warage/padguard/DeferredRecreate.java \
+  src/dev/warage/padguard/Diagnostic.java \
   src/dev/warage/padguard/RootRunner.java \
   src/dev/warage/padguard/AppUpdater.java \
   src/dev/warage/padguard/InstallCheck.java \
@@ -34,7 +36,8 @@ mkdir -p build/test-classes
   tests/dev/warage/padguard/LangTest.java \
   tests/dev/warage/padguard/UiModelTest.java \
   tests/dev/warage/padguard/AppUpdaterTest.java \
-  tests/dev/warage/padguard/SliderTouchTest.java
+  tests/dev/warage/padguard/SliderTouchTest.java \
+  tests/dev/warage/padguard/RootRunnerTest.java
 
 echo "== Running JVM unit tests =="
 "$JAVA" -cp build/test-classes dev.warage.padguard.PhantomProcessTest
@@ -43,6 +46,7 @@ echo "== Running JVM unit tests =="
 "$JAVA" -cp build/test-classes dev.warage.padguard.UiModelTest
 "$JAVA" -cp build/test-classes dev.warage.padguard.AppUpdaterTest
 "$JAVA" -cp build/test-classes dev.warage.padguard.SliderTouchTest
+"$JAVA" -cp build/test-classes dev.warage.padguard.RootRunnerTest
 
 echo ""
 echo "ALL TESTS PASSED"

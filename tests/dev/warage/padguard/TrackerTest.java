@@ -21,6 +21,7 @@ public final class TrackerTest {
     parseAndSerialize();
     crud();
     defaults();
+    attentionOrder();
     jumpPlans();
     jumpComponents();
     sourceContracts();
@@ -130,6 +131,44 @@ public final class TrackerTest {
     List<String> mergedAgain = TrackerApps.mergeDefaults(merged, installed);
     eq(3, mergedAgain.size(), "mergeDefaults is idempotent");
     eq(3, TrackerApps.mergeDefaults(null, installed).size(), "mergeDefaults from null");
+  }
+
+  /** v0.0.2: apps needing attention are drawn first without changing the saved order. */
+  private static void attentionOrder() {
+    List<String> list =
+        Arrays.asList("com.a.one", "com.b.two", "com.c.three", "com.d.four");
+    eq(
+        Arrays.asList("com.c.three", "com.a.one", "com.b.two", "com.d.four"),
+        TrackerApps.attentionFirst(list, Arrays.asList("com.c.three")),
+        "flagged app moves to the top, the rest keep their order");
+    eq(
+        Arrays.asList("com.b.two", "com.d.four", "com.a.one", "com.c.three"),
+        TrackerApps.attentionFirst(list, Arrays.asList("com.d.four", "com.b.two")),
+        "two flagged apps keep their relative order on top");
+    eq(list, TrackerApps.attentionFirst(list, Collections.emptyList()), "nothing flagged -> original order");
+    eq(list, TrackerApps.attentionFirst(list, null), "null attention set -> original order");
+    eq(
+        list,
+        TrackerApps.attentionFirst(list, Arrays.asList("com.zzz.unknown")),
+        "a flagged package that is not tracked is ignored");
+    eq(list, TrackerApps.attentionFirst(list, list), "all flagged -> still the original order");
+    eq(
+        Collections.emptyList(),
+        TrackerApps.attentionFirst(Collections.emptyList(), Arrays.asList("com.a.one")),
+        "empty list stays empty");
+    eq(Collections.emptyList(), TrackerApps.attentionFirst(null, Arrays.asList("com.a.one")), "null list -> empty");
+    eq(
+        Arrays.asList("com.a.one"),
+        TrackerApps.attentionFirst(Arrays.asList("com.a.one"), Arrays.asList("com.a.one")),
+        "single flagged app");
+    List<String> reordered = TrackerApps.attentionFirst(list, Arrays.asList("com.d.four"));
+    eq(list.size(), reordered.size(), "no entry added or dropped");
+    check(reordered.containsAll(list), "every tracked entry survives the re-order");
+    // The saved order itself is never rewritten by the display sort.
+    eq(
+        list,
+        TrackerApps.parse(TrackerApps.serialize(list)),
+        "saved order is untouched (sorting is display only)");
   }
 
   private static void jumpPlans() {
@@ -246,10 +285,19 @@ public final class TrackerTest {
       "TrackingStore.save(this, tracked)", "TrackingStore.load(this)",
       "TrackerApps.mergeDefaults(tracked, AppCatalog.installedPackages(this))",
       "AppCatalog.matches(a, q)", "notify_footer_honest", "buildTrackedListCard(page)",
-      "buildAddAppCard(page)", "buildColorOsTipsCard(page)", "notify_search_hint"
+      "buildAddAppCard(page)", "buildColorOsTipsCard(page)", "notify_search_hint",
+      "TrackerApps.attentionFirst(tracked, attention)", "notify_summary_attention_label",
+      "notify_summary_ok_label", "notify_summary_attention_pill", "notify_summary_ok_pill",
+      "notify_sort_caption"
     }) {
       check(main.contains(needle), "MainActivity notify source has: " + needle);
     }
+    int sortIdx = main.indexOf("TrackerApps.attentionFirst(tracked, attention)");
+    check(main.indexOf("pillRow(", main.indexOf("private void buildTrackedListCard")) > 0
+            && main.indexOf("pillRow(", main.indexOf("private void buildTrackedListCard")) < sortIdx,
+        "the summary row is shown above the attention-first list");
+    check(main.indexOf("AppStatus.notificationState(this, pkg)", main.indexOf("private void buildTrackedListCard")) > 0,
+        "attention is decided from the live battery/notification checks");
     int planIdx = main.indexOf("List<SettingsJumps.JumpSpec> plan = SettingsJumps.plan(kind, pkg);");
     int tryIdx = main.indexOf("startActivity(intent);", planIdx);
     int catchIdx = main.indexOf("catch (RuntimeException e)", tryIdx);

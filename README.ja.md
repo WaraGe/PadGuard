@@ -2,9 +2,17 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | 日本語 | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [変更履歴](CHANGELOG.md) · [v0.0.1 リリースノート](docs/releases/v0.0.1.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [変更履歴](CHANGELOG.md) · [v0.0.2 リリースノート](docs/releases/v0.0.2.md)
 
-> **初の公開版 `v0.0.1`** — **クイック設定タイル**から Android の**子プロセス（ファントムプロセス）制限**をオン／オフするアプリに、中国版 ColorOS で**通知を切らさないための「通知ガード」ワンタップ点検**をまとめました。PadFont / PadCTS と同じ枠組み（純粋なニュートラル白 `#F5F6F8` / ダーク `#0E1014` の単色背景、分離した Liquid Glass ドック・カード透明度スライダー、常に不透明なダイアログ、5 種類のアプリアイコン、アプリ内アップデート、6 言語）です。
+> **`v0.0.2` ベンチマーク・安定化** — Termux・ColorOS 関連のアプリ／ドキュメントのベンチマークから選んだ**低リスクの改善 3 つ**と**安定化修正**です。① `device_config sync_disabled_for_tests` の状態行と（確認のうえでの）永続固定／戻す、② ワンタップの**診断コピー・共有**、③ 通知チェックの**「要確認」要約と上寄せ並び**。タイルの素早いダブルタップ競合、再起動後の su キャッシュ、自動テーマ切替中の recreate、su タイムアウト処理の不具合を直しました。
+
+## v0.0.2 の変更点
+
+- **DeviceConfig 同期（`sync_disabled_for_tests`）**: su で `device_config get_sync_disabled_for_tests`（Android 13+ は `persistent` / `until_reboot` / `none`、Android 12 は `is_sync_disabled_for_tests` の `true`/`false` にフォールバック）を読み、**[ガード · タイル]** の状態カードに正直に表示します。DeviceConfig の値が再起動後に GMS に上書きされ得る場合は警告カードを出します。**[同期を永久に遮断] / [同期を再びオンにする]** ボタンは不透明な確認ダイアログのあとにだけ実行し、モードを読み直して検証します。端末全体のテスト用スイッチなので他の Android 設定の自動復旧（RescueParty・ロールバック）を妨げることがあり、OS 更新の前には戻すべきだという案内をそのまま示します。PadGuard が自ら遮断した場合にのみ、制限を戻すときに一緒に `none` へ戻します。[ADB / ROOT] カードには同じコマンドの ADB コピーボタンも追加しました。
+- **ワンタップ診断コピー・共有**: 判定・根拠の値・同期モード・権限／su 状態・通知チェックの集計・端末／Android バージョンを平文レポートにします（読めない値は `unknown`）。
+- **通知チェックの要約・並び**: 一覧の上に `要確認 N / M`（または `すべて準備完了`）の要約、バッテリー制限・通知ブロックのアプリを上に表示（保存順はそのまま）。
+- **修正**: タイルの素早いダブルタップで su が二重実行される問題 → `SingleFlight` ゲート、`onTileAdded` で即時更新、再起動後の su キャッシュ無効化（`sameBoot`）、タイル高速状態の DeviceConfig キャッシュ（同じ起動・24 時間）、自動テーマ切替中の作業中断 → 再生成を遅延（`DeferredRecreate`）、su タイムアウト時の SIGKILL（`destroyForcibly`）・回収・短いドレイン join・stdin クローズ（`RootRunner`）。
+- **検証**: `sh tests/run-tests.sh` ALL TESTS PASSED — 9,946 チェック。リリースノート: [docs/releases/v0.0.2.md](docs/releases/v0.0.2.md)
 
 ## できること
 
@@ -64,7 +72,7 @@ iDroid のように数百の子プロセスを生むアプリを使うときだ�
 
 ## インストールと使い方
 
-1. [最新リリース](https://github.com/WaraGe/PadGuard/releases/latest) から `PadGuard-0.0.1.apk` をダウンロードしてインストール（`.sha256` で検証可）。
+1. [最新リリース](https://github.com/WaraGe/PadGuard/releases/latest) から `PadGuard-0.0.2.apk` をダウンロードしてインストール（`.sha256` で検証可）。
 2. アプリを開き **[ガード · タイル]** で方法を選びます。
    - **ADB 権限（root 不要・一度だけ）**
      ```bash
@@ -101,6 +109,7 @@ iDroid のように数百の子プロセスを生むアプリを使うときだ�
 - **ColorOS 自動起動画面の候補**は PadCTS v1.2 と同じパターンです。OPD2515 で実際に開く候補は実機確認が必要です（開けなければアプリ情報へフォールバック）。
 - 自動起動・最近アプリのロック・クイック凍結の**状態は読み取れません**（ショートカット／手動確認のみ）。
 - 通知状態は `post_notification` app-op で読み、読めないモードは「要確認」と表示します。
+- `device_config get_sync_disabled_for_tests` / `set_sync_disabled_for_tests persistent` の実際の出力と再起動後の維持、タイルの `onTileAdded`・ダブルタップゲート、自動テーマ切替中の recreate 遅延は実機での確認が残っています。
 
 ## ビルドとテスト
 
@@ -113,13 +122,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- パッケージ `dev.warage.padguard` · `versionName 0.0.1` · `versionCode 1` · minSdk 28 · targetSdk 35 · 純 Java。
-- テスト：`PhantomProcessTest`（状態解析・判定・コマンド生成・タイムアウト/拒否処理・タイル対応）· `TrackerTest`（追跡アプリ CRUD・シリアライズ・ColorOS Intent 候補フォールバック）· `LangTest`（6 言語 263 キーの整合性・プレースホルダー一致・ソースのキー存在）· `UiModelTest`（タブ・セクション分離・`DIALOG_PERCENT=0`・ニュートラル背景・ライト/ダークコントラスト・`dock_glass_pct 0/35/100` と `card_glass_pct 0/20/100` のコントラスト・5 アイコン整合・48dp タッチ領域）· `AppUpdaterTest`（403→302 フォールバック・SHA-256・マニフェストの権限 3 つ）· `SliderTouchTest` — 合計 **8,649 チェック**。
+- パッケージ `dev.warage.padguard` · `versionName 0.0.2` · `versionCode 2` · minSdk 28 · targetSdk 35 · 純 Java。
+- テスト：`PhantomProcessTest`（状態解析・判定・コマンド生成・タイムアウト/拒否処理・タイル対応・同期モード・`sameBoot`・タイルゲート）· `TrackerTest`（追跡アプリ CRUD・シリアライズ・ColorOS Intent 候補フォールバック・`attentionFirst` 並び）· `LangTest`（6 言語 300 キーの整合性・プレースホルダー一致・ソースのキー存在）· `UiModelTest`（タブ・セクション分離・`DIALOG_PERCENT=0`・ニュートラル背景・ライト/ダークコントラスト・`dock_glass_pct 0/35/100` と `card_glass_pct 0/20/100` のコントラスト・5 アイコン整合・48dp タッチ領域・4 ダイアログ不透明・7 README リンク一致）· `AppUpdaterTest`（403→302 フォールバック・SHA-256・マニフェストの権限 3 つ）· `SliderTouchTest`（タッチ状態機械・6dp トラック）· `RootRunnerTest`（実際の `sh` タイムアウト・孫パイプ・stdin クローズ） — 合計 **9,946 チェック**。
 - 署名：APK Signature Scheme **v3-only** 専用キー（`/workspace/padguard-keystore`、非公開）。
 
 ## ファイル
 
-- `docs/releases/v0.0.1.md` — リリースノート（サイズ・ハッシュ・証明書指紋・検証）
+- `docs/releases/v0.0.2.md` — リリースノート（サイズ・ハッシュ・証明書指紋・検証）
 - `CHANGELOG.md` — バージョン履歴
 - `docs/icon.png` — 既定アイコンのプレビュー
 

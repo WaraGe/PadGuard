@@ -24,9 +24,15 @@ import java.util.Locale;
  *       (ADB) or {@code su}.
  * </ul>
  *
- * <p>{@code device_config set_sync_disabled_for_tests} is deliberately never touched: it disables
- * config sync for testing and is not needed for a local override. The state is therefore honest:
- * whenever a value could not be read the verdict is {@link #VERDICT_UNKNOWN} instead of a guess.
+ * <p>{@code device_config set_sync_disabled_for_tests} is the device-wide switch that stops
+ * Google Play services (GMS) from overwriting DeviceConfig values a few minutes after boot or on
+ * a config update. PadGuard never changes it as a side effect of a toggle: it only reads the mode
+ * ({@code persistent} / {@code until_reboot} / {@code none}) to show an honest status row, and
+ * changes it only when the user confirms the explicit sync button. A DeviceConfig override without
+ * a sync block may be reset after a reboot, which the state reports via {@link #syncAtRisk}.
+ *
+ * <p>The state is honest: whenever a value could not be read the verdict is
+ * {@link #VERDICT_UNKNOWN} instead of a guess.
  */
 public final class PhantomProcess {
   private PhantomProcess() {}
@@ -72,6 +78,20 @@ public final class PhantomProcess {
   public static final int OUT_ERROR = 3;
   public static final int OUT_LAUNCH_FAILED = 4;
 
+  /**
+   * DeviceConfig sync modes ({@code device_config get_sync_disabled_for_tests}, Android 13+;
+   * Android 12 only answers {@code is_sync_disabled_for_tests true/false}).
+   */
+  public static final int SYNC_UNKNOWN = -1;
+  /** Sync is on (the default): GMS may reset a local DeviceConfig override after a reboot. */
+  public static final int SYNC_NONE = 0;
+  /** Sync is disabled until the next reboot; the override is lost after a reboot. */
+  public static final int SYNC_UNTIL_REBOOT = 1;
+  /** Sync is disabled persistently; the override survives a reboot. */
+  public static final int SYNC_PERSISTENT = 2;
+  /** Android 12 answered {@code is_sync_disabled_for_tests true}: off, mode cannot be told. */
+  public static final int SYNC_LEGACY_ON = 3;
+
   /** Timeout for one su command (read or write), in seconds. */
   public static final long TIMEOUT_SEC = 8;
 
@@ -83,12 +103,15 @@ public final class PhantomProcess {
     public final long maxPhantom;
     public final int verdict;
     public final int source;
+    /** DeviceConfig sync mode ({@link #SYNC_UNKNOWN} when it could not be read). */
+    public final int sync;
 
-    State(int monitor, long maxPhantom, int verdict, int source) {
+    State(int monitor, long maxPhantom, int verdict, int source, int sync) {
       this.monitor = monitor;
       this.maxPhantom = maxPhantom;
       this.verdict = verdict;
       this.source = source;
+      this.sync = sync;
     }
 
     public boolean lifted() {
@@ -188,24 +211,141 @@ public final class PhantomProcess {
    * </ul>
    */
   public static State evaluate(int monitor, long maxPhantom) {
+    return evaluate(monitor, maxPhantom, SYNC_UNKNOWN);
+  }
+
+  /** Same as {@link #evaluate(int, long)} with the DeviceConfig sync mode attached. */
+  public static State evaluate(int monitor, long maxPhantom, int sync) {
     int m = monitor == 0 ? 0 : monitor == 1 ? 1 : MONITOR_UNSET;
     long max = maxPhantom >= 0 ? Math.min(maxPhantom, (long) UNLIMITED_MAX) : -1;
     boolean unlimited = max >= UNLIMITED_THRESHOLD;
+    int s = normalizeSync(sync);
     if (m == 0) {
       int src = unlimited ? SOURCE_BOTH : SOURCE_SETTINGS;
-      return new State(0, max, VERDICT_LIFTED, src);
+      return new State(0, max, VERDICT_LIFTED, src, s);
     }
     if (m == 1) {
-      if (unlimited) return new State(1, max, VERDICT_LIFTED, SOURCE_DEVICE_CONFIG);
-      return new State(1, max, VERDICT_RESTRICTED, SOURCE_SETTINGS);
+      if (unlimited) return new State(1, max, VERDICT_LIFTED, SOURCE_DEVICE_CONFIG, s);
+      return new State(1, max, VERDICT_RESTRICTED, SOURCE_SETTINGS, s);
     }
     if (max >= 0) {
       if (unlimited || max > DEFAULT_MAX) {
-        return new State(MONITOR_UNSET, max, VERDICT_LIFTED, SOURCE_DEVICE_CONFIG);
+        return new State(MONITOR_UNSET, max, VERDICT_LIFTED, SOURCE_DEVICE_CONFIG, s);
       }
-      return new State(MONITOR_UNSET, max, VERDICT_RESTRICTED, SOURCE_DEVICE_CONFIG);
+      return new State(MONITOR_UNSET, max, VERDICT_RESTRICTED, SOURCE_DEVICE_CONFIG, s);
     }
-    return new State(MONITOR_UNSET, -1, VERDICT_UNKNOWN, SOURCE_NONE);
+    return new State(MONITOR_UNSET, -1, VERDICT_UNKNOWN, SOURCE_NONE, s);
+  }
+
+  private static int normalizeSync(int sync) {
+    switch (sync) {
+      case SYNC_NONE:
+      case SYNC_UNTIL_REBOOT:
+      case SYNC_PERSISTENT:
+      case SYNC_LEGACY_ON:
+        return sync;
+      default:
+        return SYNC_UNKNOWN;
+    }
+  }
+
+  // ---------------------------------------------------------------- DeviceConfig sync
+
+  /**
+   * Parses {@code device_config get_sync_disabled_for_tests} (Android 13+: persistent /
+   * until_reboot / none) or {@code device_config is_sync_disabled_for_tests} (Android 12: true /
+   * false; true cannot tell persistent from until_reboot). Anything else is unknown.
+   */
+  public static int parseSyncDisabled(String raw) {
+    if (raw == null) return SYNC_UNKNOWN;
+    String s = raw.trim().toLowerCase(Locale.ROOT);
+    if (s.isEmpty() || "null".equals(s)) return SYNC_UNKNOWN;
+    if ("persistent".equals(s)) return SYNC_PERSISTENT;
+    if ("until_reboot".equals(s)) return SYNC_UNTIL_REBOOT;
+    if ("none".equals(s) || "false".equals(s)) return SYNC_NONE;
+    if ("true".equals(s)) return SYNC_LEGACY_ON;
+    return SYNC_UNKNOWN;
+  }
+
+  /** True only for the persistent mode: the one that keeps a local override across reboots. */
+  public static boolean syncBlocksReset(int sync) {
+    return sync == SYNC_PERSISTENT;
+  }
+
+  /** True when sync is disabled in any form (the mode is not "none"). */
+  public static boolean syncActive(int sync) {
+    return sync == SYNC_PERSISTENT || sync == SYNC_UNTIL_REBOOT || sync == SYNC_LEGACY_ON;
+  }
+
+  /**
+   * True when a lifted state depends on a DeviceConfig override that sync is not blocking, so GMS
+   * can reset it after a reboot. The UI shows an honest warning and offers the sync button then.
+   */
+  public static boolean syncAtRisk(State st) {
+    if (st == null || st.verdict != VERDICT_LIFTED) return false;
+    boolean deviceConfigCarries = st.source == SOURCE_BOTH || st.source == SOURCE_DEVICE_CONFIG;
+    return deviceConfigCarries && (st.sync == SYNC_NONE || st.sync == SYNC_UNTIL_REBOOT);
+  }
+
+  /** {@code device_config get_sync_disabled_for_tests} (Android 13+). */
+  public static String syncReadCommand() {
+    return "device_config get_sync_disabled_for_tests";
+  }
+
+  /** Android 12 fallback that only answers true/false. */
+  public static String syncReadLegacyCommand() {
+    return "device_config is_sync_disabled_for_tests";
+  }
+
+  public static String syncPersistCommand() {
+    return "device_config set_sync_disabled_for_tests persistent";
+  }
+
+  public static String syncRestoreCommand() {
+    return "device_config set_sync_disabled_for_tests none";
+  }
+
+  /** The su command for one sync change: persist=true blocks sync, false restores the default. */
+  public static String syncCommand(boolean persist) {
+    return persist ? syncPersistCommand() : syncRestoreCommand();
+  }
+
+  /** The same command for a PC ADB shell. */
+  public static String adbSyncCommand(boolean persist) {
+    return "adb shell " + syncCommand(persist);
+  }
+
+  /** True when the re-read sync mode proves the requested change landed. */
+  public static boolean syncReached(int after, boolean persist) {
+    if (persist) return after == SYNC_PERSISTENT || after == SYNC_LEGACY_ON;
+    return after == SYNC_NONE;
+  }
+
+  /** Lang key of the sync status row for a mode. */
+  public static String syncLabelKey(int sync) {
+    switch (sync) {
+      case SYNC_NONE:
+        return "guard_val_sync_none";
+      case SYNC_UNTIL_REBOOT:
+        return "guard_val_sync_until_reboot";
+      case SYNC_PERSISTENT:
+        return "guard_val_sync_persistent";
+      case SYNC_LEGACY_ON:
+        return "guard_val_sync_legacy";
+      default:
+        return "guard_val_sync_unknown";
+    }
+  }
+
+  /**
+   * True when an elapsed-realtime stamp taken at {@code probedElapsedMs} belongs to the same boot as
+   * {@code nowElapsedMs}. {@code SystemClock.elapsedRealtime()} restarts at 0 on every reboot, so a
+   * stamp larger than the current value proves the device rebooted since the probe (temporary root
+   * is gone after a full reboot; a cached DeviceConfig value may have been reset).
+   */
+  public static boolean sameBoot(long probedElapsedMs, long nowElapsedMs) {
+    if (probedElapsedMs < 0 || nowElapsedMs < 0) return false;
+    return nowElapsedMs >= probedElapsedMs;
   }
 
   // ---------------------------------------------------------------- toggling

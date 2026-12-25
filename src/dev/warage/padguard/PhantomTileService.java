@@ -24,9 +24,32 @@ import android.service.quicksettings.TileService;
  * <p>Tap behaviour: with {@code WRITE_SECURE_SETTINGS} it writes the global setting directly and
  * updates immediately; otherwise it runs the su toggle on a worker thread (never the main
  * thread — su has an 8-second timeout); without either it opens PadGuard on the Guard tab.
+ *
+ * <p>v0.0.2 lifecycle fixes:
+ *
+ * <ul>
+ *   <li>a rapid double-tap while the su toggle is still running used to start a second worker with
+ *       the same stale direction (two concurrent {@code su} toggles). The process-wide
+ *       {@link SingleFlight} gate lets only one su toggle run; extra taps just refresh the tile;
+ *   <li>{@link #onTileAdded()} refreshes the tile right away when it is dropped into Quick
+ *       Settings (the platform would otherwise show the default subtitle until the panel opens);
+ *   <li>{@code rootCached} is only trusted in the boot that probed it (PhantomGuard), so after a
+ *       full reboot — where the temporary root is gone — the tile honestly shows "권한 필요" and
+ *       opens the guide instead of launching a doomed {@code su}.
+ * </ul>
  */
 public final class PhantomTileService extends TileService {
   private static final Handler MAIN = new Handler(Looper.getMainLooper());
+  /** One in-flight su toggle per process: a second tap while su runs is ignored. */
+  private static final SingleFlight<Object> TOGGLE = new SingleFlight<>();
+  private static final Object SENTINEL = new Object();
+
+  @Override
+  public void onTileAdded() {
+    super.onTileAdded();
+    updateTile();
+    PhantomGuard.refreshTile(this);
+  }
 
   @Override
   public void onStartListening() {
@@ -49,18 +72,40 @@ public final class PhantomTileService extends TileService {
       return;
     }
     if (PhantomGuard.rootCached(this)) {
-      // su may take seconds: run on a worker thread and post the tile refresh.
-      new Thread(
-              () -> {
-                final PhantomGuard.ToggleResult r = PhantomGuard.toggle(this, lift);
-                MAIN.post(
-                    () -> {
-                      updateTile();
-                      if (!r.ok) openApp();
-                    });
-              },
-              "padguard-tile-toggle")
-          .start();
+      // su may take seconds: run on a worker thread and post the tile refresh. A rapid double
+      // tap must not start a second su toggle with the same stale direction: the gate admits one.
+      if (!TOGGLE.begin(SENTINEL)) {
+        updateTile();
+        return;
+      }
+      try {
+        new Thread(
+                () -> {
+                  final PhantomGuard.ToggleResult r;
+                  try {
+                    r = PhantomGuard.toggle(this, lift);
+                  } catch (Throwable t) {
+                    MAIN.post(
+                        () -> {
+                          TOGGLE.take();
+                          updateTile();
+                          openApp();
+                        });
+                    return;
+                  }
+                  MAIN.post(
+                      () -> {
+                        TOGGLE.take();
+                        updateTile();
+                        if (!r.ok) openApp();
+                      });
+                },
+                "padguard-tile-toggle")
+            .start();
+      } catch (Throwable t) {
+        TOGGLE.reset();
+        openApp();
+      }
       return;
     }
     // Neither permission nor a known root: open the app's guide (honest — nothing was changed).
