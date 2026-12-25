@@ -39,6 +39,7 @@ public final class UiModelTest {
     readmeLinks();
     narrowLayout();
     deferredRecreate();
+    v007Lifecycle();
     System.out.println("PASS: UiModel JVM tests (" + checks + " checks)");
   }
 
@@ -464,10 +465,11 @@ public final class UiModelTest {
     check(count(main, "Views.card(page)") == 13, "thirteen cards across the three tabs (got " + count(main, "Views.card(page)") + ")");
   }
 
-  // ---- 10. Six-language README set stays linked in sync (v0.0.6) ----
-  private static final String TEST_COUNT = "12,385";
-  private static final String APK_SIZE = "421,787";
-  private static final String APK_SHA256 = "a55d1e36176c4f02be33064dca0a478a1436f5eafa5d0070fbb795c3d211f479";
+  // ---- 10. Six-language README set stays linked in sync (v0.0.7) ----
+  private static final String TEST_COUNT = "14,789";
+  private static final String KEY_COUNT = "359";
+  private static final String APK_SIZE = "425,883";
+  private static final String APK_SHA256 = "c5a46f2f017d3d85ee7f97722377ef2b92c6033c6895bb4e3a00ec98a119227f";
 
   private static void readmeLinks() {
     String[] files = {
@@ -482,59 +484,60 @@ public final class UiModelTest {
         if (other.equals(f)) continue;
         check(text.contains("(" + other + ")"), f + " links to " + other);
       }
-      check(text.contains("PadGuard-0.0.6.apk"), f + " names the v0.0.6 APK");
-      check(text.contains("docs/releases/v0.0.6.md"), f + " links the v0.0.6 release notes");
-      check(text.contains("versionName 0.0.6"), f + " states versionName 0.0.6");
-      check(text.contains("versionCode 6"), f + " states versionCode 6");
-      check(text.contains("adbRestoreScript") && text.contains("exemptTracked")
-              && text.contains("whitelist -<pkg>"),
-          f + " documents the restore (-) battery-exemption toggle");
-      check(text.contains("athena fast freeze") && text.contains("battery_exempt_needed")
-              && text.contains("backup schema") && text.contains("boot_count"),
-          f + " documents the enriched diagnostic report");
-      check(text.contains("CACHE_LOCK") && text.contains("setCachedMaxIfEpoch")
-              && text.contains("readHtmlTag") && text.contains("parseSha256File")
-              && text.contains("compareVersions") && text.contains("WCAG"),
-          f + " documents the v0.0.6 audit fixes");
-      check(text.contains("parseDumpsysMax") && text.contains("bad_json"),
-          f + " documents the dumpsys and backup JSON fixes");
-      check(text.contains(TEST_COUNT) && text.contains("354"),
-          f + " states the v0.0.6 test count and key count (354)");
-      check(!text.contains("11,876") && !text.contains("TESTCOUNT"),
-          f + " has no stale v0.0.5 test count");
-      check(!text.contains("PadGuard-0.0.5.apk") && !text.contains("PadGuard-0.0.4.apk"),
+      check(text.contains("PadGuard-0.0.7.apk"), f + " names the v0.0.7 APK");
+      check(text.contains("docs/releases/v0.0.7.md"), f + " links the v0.0.7 release notes");
+      check(text.contains("versionName 0.0.7"), f + " states versionName 0.0.7");
+      check(text.contains("versionCode 7"), f + " states versionCode 7");
+      check(text.contains("TrackerApps.filterQuery") && text.contains("notify_list_search_hint")
+              && text.contains("notify_list_search_none") && text.contains("notify_list_search_count"),
+          f + " documents the tracked-list quick search");
+      check(text.contains("notify_whitelist_badge_pill") && text.contains("notify_whitelist_badge_label"),
+          f + " documents the battery-exemption count badge");
+      check(text.contains("readHtmlTag") && text.contains("setRootStateIfEpoch")
+              && text.contains("PhantomTileService") && text.contains("presentDialog")
+              && text.contains("activeDialog") && text.contains("AppCatalog")
+              && text.contains("isPlainSeparator") && text.contains("notifyListQuery"),
+          f + " documents the v0.0.7 audit fixes");
+      check(text.contains("CACHE_LOCK") && text.contains("TrackedRow") && text.contains("Unicode"),
+          f + " documents the cache-lock, snapshot and Unicode details");
+      check(text.contains(TEST_COUNT) && text.contains(KEY_COUNT),
+          f + " states the v0.0.7 test count and key count (" + KEY_COUNT + ")");
+      check(!text.contains("12,385") && !text.contains("TESTCOUNT") && !text.contains("354"),
+          f + " has no stale v0.0.6 test count or key count");
+      check(!text.contains("PadGuard-0.0.6.apk") && !text.contains("PadGuard-0.0.5.apk"),
           f + " has no stale APK download name");
-      check(!text.contains("docs/releases/v0.0.5.md") && !text.contains("docs/releases/v0.0.4.md"),
+      check(!text.contains("docs/releases/v0.0.6.md") && !text.contains("docs/releases/v0.0.5.md"),
           f + " has no stale release-notes link");
-      check(!text.contains("versionName 0.0.5") && !text.contains("versionName 0.0.4"),
+      check(!text.contains("versionName 0.0.6") && !text.contains("versionName 0.0.5"),
           f + " has no stale versionName");
-      check(!text.contains("versionCode 5 ") && !text.contains("versionCode 4 "),
+      check(!text.contains("versionCode 6 ") && !text.contains("versionCode 5 "),
           f + " has no stale versionCode");
     }
-    File notes = new File("docs/releases/v0.0.6.md");
-    check(notes.isFile() && notes.length() > 500, "v0.0.6 release notes exist");
-    String notesText = readQuiet("docs/releases/v0.0.6.md");
-    check(notesText.contains(APK_SIZE), "v0.0.6 notes state the APK size");
-    check(notesText.contains(APK_SHA256), "v0.0.6 notes state the APK SHA-256");
+    File notes = new File("docs/releases/v0.0.7.md");
+    check(notes.isFile() && notes.length() > 500, "v0.0.7 release notes exist");
+    String notesText = readQuiet("docs/releases/v0.0.7.md");
+    check(notesText.contains(APK_SIZE), "v0.0.7 notes state the APK size");
+    check(notesText.contains(APK_SHA256), "v0.0.7 notes state the APK SHA-256");
     check(notesText.contains("612dfbf9940eda967db27381fa92ec0fecb3b7c78b55696bd0da731e0f32948c"),
-        "v0.0.6 notes state the signer certificate fingerprint");
+        "v0.0.7 notes state the signer certificate fingerprint");
     check(notesText.contains(TEST_COUNT) && notesText.contains("ALL TESTS PASSED"),
-        "v0.0.6 notes state the test result");
-    check(notesText.contains("adbRestoreScript") && notesText.contains("exemptTracked")
-            && notesText.contains("CACHE_LOCK") && notesText.contains("readHtmlTag")
-            && notesText.contains("parseSha256File") && notesText.contains("compareVersions")
-            && notesText.contains("athena fast freeze") && notesText.contains("parseDumpsysMax"),
-        "v0.0.6 notes describe the new features and audit fixes");
+        "v0.0.7 notes state the test result");
+    check(notesText.contains("TrackerApps.filterQuery") && notesText.contains("notify_list_search_hint")
+            && notesText.contains("notify_whitelist_badge_pill") && notesText.contains("readHtmlTag")
+            && notesText.contains("setRootStateIfEpoch") && notesText.contains("presentDialog")
+            && notesText.contains("activeDialog") && notesText.contains("AppCatalog")
+            && notesText.contains("isPlainSeparator") && notesText.contains("notifyListQuery"),
+        "v0.0.7 notes describe the new features and audit fixes");
     String changelog = readQuiet("CHANGELOG.md");
-    check(changelog.contains("## v0.0.6"), "CHANGELOG has the v0.0.6 section");
+    check(changelog.contains("## v0.0.7"), "CHANGELOG has the v0.0.7 section");
+    check(changelog.indexOf("## v0.0.7") < changelog.indexOf("## v0.0.6"),
+        "v0.0.7 is the newest CHANGELOG entry");
     check(changelog.indexOf("## v0.0.6") < changelog.indexOf("## v0.0.5"),
-        "v0.0.6 is the newest CHANGELOG entry");
-    check(changelog.indexOf("## v0.0.5") < changelog.indexOf("## v0.0.4"),
-        "v0.0.5 entry stays below v0.0.6");
-    check(changelog.indexOf("## v0.1.0") < 0, "no invented later entry");
-    String v6 = changelog.substring(changelog.indexOf("## v0.0.6"), changelog.indexOf("## v0.0.5"));
-    check(v6.contains(TEST_COUNT) && v6.contains(APK_SHA256) && v6.contains(APK_SIZE),
-        "CHANGELOG v0.0.6 states the final test count, APK size and hash");
+        "v0.0.6 entry stays below v0.0.7");
+    check(changelog.indexOf("## v0.0.8") < 0, "no invented later entry");
+    String v7 = changelog.substring(changelog.indexOf("## v0.0.7"), changelog.indexOf("## v0.0.6"));
+    check(v7.contains(TEST_COUNT) && v7.contains(APK_SHA256) && v7.contains(APK_SIZE),
+        "CHANGELOG v0.0.7 states the final test count, APK size and hash");
   }
 
   // ---- 11. Narrow (360 dp) vs tablet (800 dp+) layout budgets (v0.0.4) ----
@@ -612,6 +615,64 @@ public final class UiModelTest {
         "working() covers toggle, sync change and update download");
     eq(3, count(methodBody(main, "private boolean applyDeferredThemeRecreate()"), "return"),
         "applyDeferredThemeRecreate has the guard, the work-finished check and the recreate");
+  }
+
+  // ---- 13. v0.0.7 lifecycle / thread-safety contracts (MainActivity, AppCatalog) ----
+  private static void v007Lifecycle() {
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    // One dialog at a time: duplicates are replaced, and the active dialog is dismissed on destroy.
+    check(main.contains("private AlertDialog activeDialog;"), "MainActivity tracks the active dialog");
+    check(main.contains("private boolean presentDialog(AlertDialog dialog)"),
+        "MainActivity has the single-dialog presenter");
+    eq(5, count(main, "if (!presentDialog(dialog)) return;"),
+        "all five custom dialogs go through presentDialog (no stacked duplicate windows)");
+    eq(5, count(main, "new AlertDialog.Builder(this).setView(box).create()"),
+        "exactly five custom dialogs remain");
+    String present = methodBody(main, "private boolean presentDialog(AlertDialog dialog)");
+    check(present.contains("if (isDestroyed() || isFinishing()) return false;")
+            && present.contains("if (previous != null && previous != dialog)")
+            && present.contains("if (previous.isShowing()) previous.dismiss();")
+            && present.contains("dialog.setOnDismissListener(")
+            && present.contains("if (activeDialog == dialog) activeDialog = null;"),
+        "presentDialog refuses a dead activity, replaces an older dialog and clears itself on dismiss");
+    String destroy = methodBody(main, "protected void onDestroy()");
+    check(destroy.contains("main.removeCallbacksAndMessages(null);"),
+        "onDestroy drops queued main-handler callbacks that capture the activity");
+    check(destroy.contains("activeDialog.dismiss();") && destroy.contains("activeDialog = null;"),
+        "onDestroy dismisses the active dialog window");
+    check(destroy.indexOf("main.removeCallbacksAndMessages(null);") < destroy.indexOf("worker.shutdown();")
+            && destroy.contains("worker.shutdown();"),
+        "callbacks/dialog are cleaned before the worker executor shuts down");
+    check(main.contains("postUi(this::showPermissionDialog);")
+            && !main.contains("frame.post(this::showPermissionDialog)"),
+        "the tile permission dialog is posted through the activity handler (removable in onDestroy)");
+    // Every worker result path goes through postUi / delivery guards that check isDestroyed.
+    check(main.contains("if (isDestroyed() || isFinishing()) return;\n          r.run();"),
+        "postUi still guards every worker result with isDestroyed() || isFinishing()");
+    check(!main.contains("new Handler()") && main.contains("new Handler(Looper.getMainLooper())"),
+        "every Handler binds to the main looper explicitly");
+    int deliveryGuards = count(main, "if (isDestroyed() || isFinishing()) return;");
+    check(deliveryGuards >= 3, "postUi and both update deliveries guard a destroyed activity (" + deliveryGuards + ")");
+
+    // AppCatalog cache: UI thread and worker thread both touch it, so both entry points lock.
+    String catalog = readQuiet("src/dev/warage/padguard/AppCatalog.java");
+    check(catalog.contains("static synchronized void invalidate()"),
+        "AppCatalog.invalidate is synchronized (main + worker threads share the cache)");
+    check(catalog.contains("static synchronized List<App> installed(Context c)"),
+        "AppCatalog.installed is synchronized (cache build/invalidate cannot race)");
+    check(catalog.contains("cache = Collections.unmodifiableList(out);"),
+        "the published catalogue is an immutable snapshot");
+    check(catalog.contains("cache != null && now - cacheAt < CACHE_MS"),
+        "the 60 s catalogue cache still works");
+
+    // New tracked-list search state is saved with the other recreate state.
+    check(main.contains("out.putString(\"notifyListQuery\", notifyListQuery);")
+            && main.contains("String lq = state.getString(\"notifyListQuery\");")
+            && main.contains("notifyListQuery = lq == null ? \"\" : lq;"),
+        "the tracked-list search text is part of the saved instance state");
+    check(main.contains("private final class TrackedRow") == false
+            && main.contains("private static final class TrackedRow"),
+        "TrackedRow is a small static snapshot holder (no hidden activity reference)");
   }
 
   // ---------------------------------------------------------------- helpers

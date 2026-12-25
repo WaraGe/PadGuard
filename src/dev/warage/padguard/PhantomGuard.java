@@ -222,6 +222,22 @@ final class PhantomGuard {
   }
 
   /**
+   * v0.0.7 audit: applies a read-only probe's negative root result only when no toggle changed the
+   * cache since that probe started. A delayed "denied" reading from an old probe must not erase
+   * the fresh root flag and cached DeviceConfig value a toggle just wrote (the v0.0.6 fix closed
+   * the same stale-probe race for a successful read; this is the negative branch). The epoch
+   * check and the state/cache write share one {@link #CACHE_LOCK} block.
+   */
+  static boolean setRootStateIfEpoch(Context c, boolean ok, long expectedEpoch) {
+    synchronized (CACHE_LOCK) {
+      if (CACHE_EPOCH.get() != expectedEpoch) return false;
+      // Re-entrant lock: setRootState(false) bumps the epoch and drops the cache under this lock.
+      setRootState(c, ok);
+      return true;
+    }
+  }
+
+  /**
    * Cached DeviceConfig max from the last full su probe, or -1 when absent, from a previous boot,
    * older than {@link #MAX_CACHE_TTL_MS}, or when the su grant itself is no longer valid.
    */
@@ -311,13 +327,16 @@ final class PhantomGuard {
    * thread (su has an 8-second timeout per command).
    */
   static int probeAthena(Context c) {
+    // v0.0.7: a negative result from this read-only probe is only applied when no toggle wrote
+    // the cache while it was running (same epoch rule as readState).
+    final long epochAtStart = CACHE_EPOCH.get();
     RootRunner root = new RootRunner();
     RootRunner.Result d = root.su(PhantomProcess.athenaDisabledCommand(), PhantomProcess.TIMEOUT_SEC);
     if (!d.ok()) {
       PhantomProcess.Outcome oc = classify(d);
       if (oc.status == PhantomProcess.OUT_DENIED
           || oc.status == PhantomProcess.OUT_LAUNCH_FAILED) {
-        setRootState(c, false);
+        setRootStateIfEpoch(c, false, epochAtStart);
       }
       setCachedAthena(c, PhantomProcess.ATHENA_UNKNOWN);
       return PhantomProcess.ATHENA_UNKNOWN;
@@ -330,7 +349,7 @@ final class PhantomGuard {
     if (!e.ok()) {
       PhantomProcess.Outcome oe = classify(e);
       if (oe.status == PhantomProcess.OUT_DENIED || oe.status == PhantomProcess.OUT_LAUNCH_FAILED) {
-        setRootState(c, false);
+        setRootStateIfEpoch(c, false, epochAtStart);
       }
       setCachedAthena(c, PhantomProcess.ATHENA_UNKNOWN);
       return PhantomProcess.ATHENA_UNKNOWN;
@@ -412,7 +431,9 @@ final class PhantomGuard {
         PhantomProcess.Outcome oc = classify(r);
         if (oc.status == PhantomProcess.OUT_DENIED
             || oc.status == PhantomProcess.OUT_LAUNCH_FAILED) {
-          setRootState(c, false);
+          // v0.0.7: stale-probe guard on the negative branch too — a toggle that wrote a fresh
+          // root flag/cache while this probe ran wins over this old reading.
+          setRootStateIfEpoch(c, false, epochAtStart);
         }
         // A timeout leaves the cached root flag untouched and max unknown — never a guess.
       }

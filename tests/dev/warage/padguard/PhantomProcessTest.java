@@ -31,6 +31,7 @@ public final class PhantomProcessTest {
     v004Audit();
     v005Audit();
     v006Audit();
+    v007Audit();
     diagnosticReport();
     System.out.println("PASS: PhantomProcess JVM tests (" + checks + " checks)");
   }
@@ -985,6 +986,74 @@ public final class PhantomProcessTest {
             && dr.contains("r.bootCount = PhantomGuard.bootCount(this);")
             && dr.contains("r.backupSchema = TrackerBackup.VERSION;"),
         "MainActivity feeds the Athena status, boot counter and backup schema into the report");
+  }
+
+  /**
+   * v0.0.7 audit: the negative root-probe branch now obeys the cache epoch (a delayed denied
+   * reading cannot erase a toggle's fresh cache), CACHE_LOCK only ever nests into same-lock
+   * helpers and never wraps su, and the tile's su worker uses the application context.
+   */
+  private static void v007Audit() throws Exception {
+    String guard = read("src/dev/warage/padguard/PhantomGuard.java");
+    check(guard.contains("static boolean setRootStateIfEpoch(Context c, boolean ok, long expectedEpoch)"),
+        "PhantomGuard declares the epoch-guarded negative root state helper (v0.0.7)");
+    String casRoot = methodBody(guard,
+        "static boolean setRootStateIfEpoch(Context c, boolean ok, long expectedEpoch)");
+    int lock = casRoot.indexOf("synchronized (CACHE_LOCK)");
+    int cmp = casRoot.indexOf("if (CACHE_EPOCH.get() != expectedEpoch) return false;");
+    int write = casRoot.indexOf("setRootState(c, ok);");
+    check(lock >= 0 && cmp > lock && write > cmp,
+        "setRootStateIfEpoch compares the epoch and writes under one CACHE_LOCK block");
+    String readState = methodBody(guard,
+        "static PhantomProcess.State readState(Context c, boolean probeDeviceConfig)");
+    check(readState.contains("setRootStateIfEpoch(c, false, epochAtStart);")
+            && !readState.contains("setRootState(c, false);"),
+        "readState's denied/failed su reading no longer wipes the cache unconditionally");
+    check(readState.indexOf("final long epochAtStart = CACHE_EPOCH.get();")
+            < readState.indexOf("setRootStateIfEpoch(c, false, epochAtStart);"),
+        "the negative branch uses the same epoch captured before the su probe");
+    String probe = methodBody(guard, "static int probeAthena(Context c)");
+    check(probe.contains("final long epochAtStart = CACHE_EPOCH.get();")
+            && probe.contains("setRootStateIfEpoch(c, false, epochAtStart);")
+            && !probe.contains("setRootState(c, false);"),
+        "probeAthena's denied reading also respects the epoch");
+
+    // CACHE_LOCK deadlock audit: the two guarded writers only nest into the same-lock helpers
+    // (Java intrinsic locks are re-entrant) and never launch su or take a second monitor.
+    for (String sig : new String[] {
+      "private static void setCachedMax(Context c, long max)",
+      "static void setRootState(Context c, boolean ok)",
+      "static boolean setCachedMaxIfEpoch(Context c, long max, long expectedEpoch)",
+      "static boolean setRootStateIfEpoch(Context c, boolean ok, long expectedEpoch)"
+    }) {
+      String body = methodBody(guard, sig);
+      check(count(body, "synchronized (") == 1
+              && body.contains("synchronized (CACHE_LOCK)")
+              && !body.contains("RootRunner")
+              && !body.contains(".su(")
+              && !body.contains("root.su("),
+          "CACHE_LOCK block in " + sig + " takes no other monitor and runs no su command");
+    }
+    String casMax = methodBody(guard,
+        "static boolean setCachedMaxIfEpoch(Context c, long max, long expectedEpoch)");
+    check(count(casMax, "synchronized (") == 1
+            && casMax.indexOf("synchronized (CACHE_LOCK)") < casMax.indexOf("setCachedMax(c, max);"),
+        "setCachedMaxIfEpoch only nests into the re-entrant setCachedMax helper");
+
+    // Tile: the su worker holds the application context, not the service instance.
+    String tile = read("src/dev/warage/padguard/PhantomTileService.java");
+    String onClick = methodBody(tile, "public void onClick()");
+    check(onClick.contains("final Context app = getApplicationContext();")
+            && onClick.contains("PhantomGuard.toggle(app, lift)")
+            && !onClick.contains("PhantomGuard.toggle(this, lift)"),
+        "the tile su worker uses the application context so it cannot pin the tile service");
+    check(onClick.indexOf("if (!TOGGLE.begin(SENTINEL))") < onClick.indexOf("new Thread("),
+        "the rapid-double-tap gate still precedes the su worker thread");
+    String update = methodBody(tile, "private void updateTile()");
+    check(update.indexOf("try {") > 0 && update.indexOf("try {") < update.indexOf("getQsTile()"),
+        "updateTile wraps getQsTile() in the try guard so a stale post after unbind is a no-op");
+    check(count(update, "catch (Throwable ignored)") >= 1,
+        "updateTile still swallows tile-binder failures");
   }
 
   /** v0.0.3: Diagnostic report format + the installed-only tracked-app tally. */

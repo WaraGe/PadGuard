@@ -2,6 +2,26 @@
 
 PadGuard의 버전별 전체 변경점입니다. 최신 릴리스 요약과 다운로드는 [README.md](README.md) · [GitHub Releases](https://github.com/WaraGe/PadGuard/releases)를 참고하세요.
 
+## v0.0.7 (2026-12-26) — UX 정돈 · 심층 감사 (정식)
+
+- **① 추적 앱 목록 빠른 검색 (`TrackerApps.matchesQuery`/`filterQuery`, `MainActivity`)**: NOTIFICATION GUARD 카드의 전체 / 점검 필요만 필터 아래에 검색 입력을 추가했습니다. 앱 이름 또는 패키지명 부분 일치(대소문자 무시·앞뒤 공백 무시, 한국어/일본어 라벨 포함)로 즉시 행을 거르고, 입력하는 동안 전체 화면을 다시 그리지 않아 키보드와 커서가 유지됩니다. 검색 중에는 `N개 표시` / 결과 없음 안내가 뜨고, 검색어(`notifyListQuery`)는 화면 재생성에도 보존됩니다. 점검 필요만 필터와 함께(AND) 적용됩니다.
+- **② 배터리 최적화 제외 현황 배지 (`MainActivity.buildWhitelistSection`)**: 같은 카드의 배터리 최적화 제외 일괄 ADB 명령 블록에 **제외 필요 N개 · 완료 M개**(`notify_whitelist_badge_pill`) pill 배지를 추가했습니다(설치된 추적 앱 기준, 필요가 없으면 초록 OK).
+- **버그 수정 — 심층 감사**:
+  - **`AppUpdater.readHtmlTag` 청크 경계에서 태그가 잘리던 문제**: 16 KB 읽기 경계가 `/releases/tag/v0.0.7` 중간에 걸리면 `v0.0` 같은 잘린 태그를 반환했습니다. 이제 바이트 단위 증분 스캐너로 바꿔 태그 문자가 버퍼 끝까지 이어지면 구분자(또는 EOF)가 올 때까지 보류하고, 매 청크마다 전체 버퍼를 UTF-8로 다시 디코딩·재스캔하던 O(n²)도 한 번씩만 스캔하도록 줄였습니다.
+  - **`PhantomGuard` 음성 root 프로브가 토글의 새 캐시를 지우던 창**: `readState`/`probeAthena`가 시작 시 `CACHE_EPOCH`를 캡처하고, su 거부·실행 실패 시 `setRootStateIfEpoch(c, false, epochAtStart)`로 epoch가 그대로일 때만 반영합니다. v0.0.6이 성공 프로브의 stale 쓰기를 막았던 같은 규칙을 음성 분기에도 적용했습니다. `CACHE_LOCK` 안에서는 같은 잠금 헬퍼만 중첩(재진입)하고 su를 실행하지 않아 교착이 없음을 회귀 테스트로 고정했습니다.
+  - **`PhantomTileService` 서비스 누수·해제 후 콜백**: su 토글 워커가 `TileService` 인스턴스 대신 application context로 `PhantomGuard.toggle(app, lift)`을 호출하고, `updateTile()`의 `getQsTile()`을 try 안으로 옮겨 서비스가 해제된 뒤 MAIN.post로 늦게 도착한 갱신이 조용한 no-op이 되게 했습니다.
+  - **`MainActivity` 다이얼로그 중복·핸들러 정리**: `activeDialog` + `presentDialog()`로 한 번에 하나의 다이얼로그만 띄웁니다(새 다이얼로그가 기존 것을 교체해 두 타일 실행의 권한 안내 등이 겹쳐 쌓이지 않음). `onDestroy`에서 `main.removeCallbacksAndMessages(null)`과 `activeDialog.dismiss()`를 수행하고, 타일의 권한 안내 요청은 `frame.post` 대신 `postUi`로 보냅니다(진행 중 결과를 버리면 안 되는 `onPause`에서는 정리하지 않음).
+  - **`AppCatalog` 캐시 스레드 안전성**: UI 스레드(검색 결과·추천)와 워커 스레드([전부 재점검])가 공유하는 정적 캐시의 `installed()`/`invalidate()`를 `synchronized`로 묶고 게시 목록을 unmodifiable 스냅샷으로 만들었습니다.
+  - **`TrackerBackup` plain 복원의 Unicode 구분자**: 전각 공백 U+3000·NBSP·제로폭 공백 U+200B·CJK 목록 구분자(、 ， ；)를 구분자로 인식해 한국/중국/일본 페이지나 채팅에서 복사한 목록도 복원됩니다. 제어문자 항목은 계속 건너뛰고 셈(기존 규칙 유지).
+  - **`TrackerApps.parse` 단독 CR 줄바꿈**: LF·CRLF뿐 아니라 단독 CR도 줄바꿈으로 처리합니다.
+  - **200개 추적 앱 성능**: `buildTrackedListCard`가 추적 앱마다 한 번 `TrackedRow` 스냅샷(설치·제외·알림 상태·라벨·아이콘)을 만들어 요약·점검 필요 집합·검색 행·화이트리스트 블록이 재사용합니다. 행마다·필터마다 반복하던 binder 조회와 검색 타이핑마다의 재조회가 사라졌습니다.
+- **심층 감사 회귀 테스트**: `AppUpdaterTest`(readHtmlTag 모든 청크 경계 1바이트 포함, 마커 분할, EOF 종료 태그, 구분자 규칙, 불량 후보 건너뛰기), `PhantomProcessTest`(v007Audit: `setRootStateIfEpoch` 원자성·적용, `CACHE_LOCK` 내 su/2차 모니터 없음, 타일 application context·`updateTile` 가드), `TrackerTest`(v007Audit: `matchesQuery`/`filterQuery`, 단독 CR, Unicode 구분자 6종+혼합+제어문자 유지, 0/1/200개 라운드트립·need/exempt/스크립트 수, 검색·배지·스냅샷·상태 보존·configChanges 소스 계약), `LangTest`(새 키 5개×6개 언어 자리표시자 + 모든 키 줄바꿈 개수 6개 언어 일치 검사 추가), `UiModelTest`(v007Lifecycle: `presentDialog` 5개 호출·중복 방지·`onDestroy` 정리·`postUi` 가드·`AppCatalog` 동기화·`notifyListQuery` 상태 보존).
+- **문서·문자열**: 새 문자열 5개(`notify_list_search_hint`, `notify_list_search_count`, `notify_list_search_none`, `notify_whitelist_badge_label`, `notify_whitelist_badge_pill`) × 6개 언어 = 30개 번역, 키 354 → **359**. 7개 README(한국어 원본 + 6개 언어)를 v0.0.7 사실로 갱신하고 `UiModelTest.readmeLinks`로 고정했습니다.
+- **테스트**: `sh tests/run-tests.sh` 전체 통과 — `PhantomProcessTest` 733 · `TrackerTest` 797 · `LangTest` 11,503 · `UiModelTest` 1,347 · `AppUpdaterTest` 285 · `SliderTouchTest` 56 · `RootRunnerTest` 68 — 합계 **14,789체크**.
+- 버전: `v0.0.7` (`versionName="0.0.7"`, `versionCode="7"`) · UA `PadGuard/0.0.7` · 서명: 같은 전용 키 `612dfbf9…f32948c` v3-only · 권한 3개 유지(`INTERNET`, `REQUEST_INSTALL_PACKAGES`, `WRITE_SECURE_SETTINGS`).
+- 파일: `PadGuard-0.0.7.apk` 425,883 bytes · SHA-256 `c5a46f2f017d3d85ee7f97722377ef2b92c6033c6895bb4e3a00ec98a119227f`.
+- 릴리스 노트: [docs/releases/v0.0.7.md](docs/releases/v0.0.7.md)
+
 ## v0.0.6 (2026-12-26) — 검색 · 심층 감사 (정식)
 
 - **① 배터리 최적화 제외 되돌리기(-) 명령 토글·복사 (`BatteryWhitelist`)**: 이미 배터리 최적화에서 제외된 추적 앱이 있으면 NOTIFICATION GUARD 카드의 같은 블록에 **[배터리 제외 되돌리기 명령 (-) 보기]** 버튼이 나타나 `adb shell dumpsys deviceidle whitelist -<pkg>` 한 줄씩을 보여 주고 복사합니다. 순수 Java `BatteryWhitelist.exemptTracked`(설치·제외된 추적 앱, 추적 순서·검증·중복 제거)와 `adbRestoreScript`가 만들며, 추가 명령(`+`)과 같이 **복사 전용**입니다. 전환 상태는 화면 재생성에도 유지됩니다.

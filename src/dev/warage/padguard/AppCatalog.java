@@ -40,13 +40,19 @@ final class AppCatalog {
   private static long cacheAt;
   private static final long CACHE_MS = 60_000L;
 
-  static void invalidate() {
+  /**
+   * v0.0.7 audit: the catalogue cache is read and invalidated from both the UI thread (search
+   * results, default suggestions) and the worker thread ([Re-check all]). Both methods are
+   * synchronized on the class so a rebuild can never publish a list that a concurrent
+   * invalidate() already discarded, and every caller sees the same immutable snapshot.
+   */
+  static synchronized void invalidate() {
     cache = null;
     cacheAt = 0;
   }
 
   /** Installed launchable apps (excluding PadGuard itself), sorted by localized name. */
-  static List<App> installed(Context c) {
+  static synchronized List<App> installed(Context c) {
     long now = System.currentTimeMillis();
     if (cache != null && now - cacheAt < CACHE_MS) return cache;
     PackageManager pm = c.getPackageManager();
@@ -83,9 +89,9 @@ final class AppCatalog {
             return byName != 0 ? byName : a.pkg.compareTo(b.pkg);
           }
         });
-    cache = out;
+    cache = Collections.unmodifiableList(out);
     cacheAt = now;
-    return out;
+    return cache;
   }
 
   /** Package names of all launchable apps plus every visible suggested package installed. */

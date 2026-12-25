@@ -131,12 +131,15 @@ public final class PhantomTileService extends TileService {
         updateTile();
         return;
       }
+      // v0.0.7 audit: the su worker only needs the application context, so a toggle that outlives
+      // the tile service (it can take seconds) no longer keeps the service instance alive.
+      final Context app = getApplicationContext();
       try {
         new Thread(
                 () -> {
                   final PhantomGuard.ToggleResult r;
                   try {
-                    r = PhantomGuard.toggle(this, lift);
+                    r = PhantomGuard.toggle(app, lift);
                   } catch (Throwable t) {
                     MAIN.post(
                         () -> {
@@ -166,11 +169,13 @@ public final class PhantomTileService extends TileService {
   }
 
   private void updateTile() {
-    Tile tile = getQsTile();
-    if (tile == null) return;
-    PhantomProcess.State st = PhantomGuard.readQuickState(this);
-    boolean capable = PhantomGuard.capable(this);
     try {
+      // v0.0.7 audit: a posted refresh can arrive after the service was unbound — keep
+      // getQsTile() inside the guard so a stale callback is a quiet no-op instead of a crash.
+      Tile tile = getQsTile();
+      if (tile == null) return;
+      PhantomProcess.State st = PhantomGuard.readQuickState(this);
+      boolean capable = PhantomGuard.capable(this);
       tile.setLabel(Lang.t("tile_label"));
       if (Build.VERSION.SDK_INT >= 29) {
         tile.setSubtitle(Lang.t(PhantomProcess.tileSubtitleKey(st.verdict, capable)));

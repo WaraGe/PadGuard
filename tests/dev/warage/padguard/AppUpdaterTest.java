@@ -41,7 +41,7 @@ public final class AppUpdaterTest {
         "https://api.github.com/repos/WaraGe/PadGuard/releases/latest"
             .equals(AppUpdater.RELEASES_LATEST_API),
         "latest release API URL");
-    check("PadGuard/0.0.6".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.0.6");
+    check("PadGuard/0.0.7".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.0.7");
     // v1.1.9: only a manual check / check-then-install shows the busy state (busy line +
     // disabled update buttons); the silent daily auto check must not touch the UI state.
     check(!AppUpdater.checkShowsBusy(false, false),
@@ -339,7 +339,7 @@ public final class AppUpdaterTest {
     // ---- 6. Static source checks: timeouts, User-Agent, no cleartext ----
     String updaterSrc = read("src/dev/warage/padguard/AppUpdater.java");
     for (String needle : new String[] {
-      "https://api.github.com/repos/", "PadGuard/0.0.6", "setConnectTimeout(connectTimeoutMs)",
+      "https://api.github.com/repos/", "PadGuard/0.0.7", "setConnectTimeout(connectTimeoutMs)",
       "setReadTimeout(readTimeoutMs)", "MessageDigest.getInstance(\"SHA-256\")",
       "setRequestProperty(\"User-Agent\", USER_AGENT)", "MAX_NOTES_LINES = 6", "TIMEOUT_MS = 8000"
     }) {
@@ -494,6 +494,81 @@ public final class AppUpdaterTest {
               new ByteArrayInputStream("<html>no tag</html>".getBytes(StandardCharsets.UTF_8)), 1024) == null,
           "readHtmlTag returns null when the body has no tag");
       check(AppUpdater.MAX_HTML_BYTES >= 1024 * 1024, "MAX_HTML_BYTES is at least 1 MB");
+    }
+    // v0.0.7 audit: a read boundary inside a tag must never yield a truncated tag. The byte-level
+    // scanner waits for the delimiter — try every chunk size of a realistic page (cut=1 is a
+    // one-byte-per-read stream).
+    {
+      String page =
+          "<html><head><link rel=\"canonical\" href=\"https://github.com/WaraGe/PadGuard/releases/tag/v0.0.7\">"
+              + "<body>" + repeat('a', 200) + "</body></html>";
+      final byte[] pageBytes = page.getBytes(StandardCharsets.UTF_8);
+      int badCuts = 0;
+      for (int cut = 1; cut < pageBytes.length; cut++) {
+        final int chunk = cut;
+        InputStream chunked =
+            new InputStream() {
+              int pos = 0;
+
+              @Override
+              public int read() {
+                return pos < pageBytes.length ? pageBytes[pos++] & 0xff : -1;
+              }
+
+              @Override
+              public int read(byte[] b, int off, int len) {
+                if (pos >= pageBytes.length) return -1;
+                int n = Math.min(Math.min(chunk, len), pageBytes.length - pos);
+                System.arraycopy(pageBytes, pos, b, off, n);
+                pos += n;
+                return n;
+              }
+            };
+        String got = AppUpdater.readHtmlTag(chunked, 65536);
+        if (!"v0.0.7".equals(got)) badCuts++;
+      }
+      check(badCuts == 0, "readHtmlTag returns the full tag for every chunk boundary (bad=" + badCuts + ")");
+      // A marker split across chunks is also reassembled.
+      byte[] dripBytes = "xx/releases/tag/v0.0.7>".getBytes(StandardCharsets.UTF_8);
+      InputStream drip =
+          new InputStream() {
+            int pos = 0;
+
+            @Override
+            public int read() {
+              return pos < dripBytes.length ? dripBytes[pos++] & 0xff : -1;
+            }
+
+            @Override
+            public int read(byte[] b, int off, int len) {
+              if (pos >= dripBytes.length) return -1;
+              b[off] = dripBytes[pos++];
+              return 1;
+            }
+          };
+      check("v0.0.7".equals(AppUpdater.readHtmlTag(drip, 4096)),
+          "a marker and tag split into one-byte reads are reassembled");
+      // Delimiters and end-of-stream follow the String parser's rules.
+      check("v0.0.7".equals(AppUpdater.readHtmlTag(
+              new ByteArrayInputStream("/releases/tag/v0.0.7>".getBytes(StandardCharsets.UTF_8)), 4096)),
+          "unquoted href ends at '>'");
+      check("v0.0.7".equals(AppUpdater.readHtmlTag(
+              new ByteArrayInputStream("x /releases/tag/v0.0.7".getBytes(StandardCharsets.UTF_8)), 4096)),
+          "a tag that ends exactly at end of stream is accepted at EOF");
+      check("v0.0.7".equals(AppUpdater.readHtmlTag(
+              new ByteArrayInputStream("/releases/tag/v0.0.7 ".getBytes(StandardCharsets.UTF_8)), 4096)),
+          "whitespace ends a tag");
+      check(AppUpdater.readHtmlTag(
+              new ByteArrayInputStream("/releases/tag/v0.0.7%20bad".getBytes(StandardCharsets.UTF_8)), 4096)
+          == null,
+          "a non-delimiter after the run (opaque path) is not a tag");
+      check("v0.0.7".equals(AppUpdater.readHtmlTag(
+              new ByteArrayInputStream(
+                  "/releases/tag/v1%20bad\"></a><a href=\"/releases/tag/v0.0.7\">"
+                      .getBytes(StandardCharsets.UTF_8)), 4096)),
+          "the scan continues past an invalid candidate to the next real tag");
+      // The String helper keeps the same answers.
+      check("v0.0.7".equals(AppUpdater.tagFromHtml(page)), "tagFromHtml still finds the tag");
     }
 
     // ---- 6d. Pre-install compatibility rules (InstallCheck) ----
@@ -736,8 +811,8 @@ public final class AppUpdaterTest {
         "no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission");
     check(!manifest.contains("READ_LOGS") && !manifest.contains("BIND_ACCESSIBILITY_SERVICE"),
         "no log or accessibility permissions");
-    check(manifest.contains("android:versionName=\"0.0.6\""), "manifest versionName 0.0.6");
-    check(manifest.contains("android:versionCode=\"6\""), "manifest versionCode 6");
+    check(manifest.contains("android:versionName=\"0.0.7\""), "manifest versionName 0.0.7");
+    check(manifest.contains("android:versionCode=\"7\""), "manifest versionCode 7");
     check(manifest.contains("android:name=\".UpdateFileProvider\""), "UpdateFileProvider declared");
     check(manifest.contains("android:authorities=\"dev.warage.padguard.updates\""),
         "UpdateFileProvider authority");

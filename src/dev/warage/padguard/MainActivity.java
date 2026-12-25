@@ -58,9 +58,12 @@ import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -110,6 +113,23 @@ public final class MainActivity extends Activity {
     void onDownloaded(boolean ok, File apk, String message, boolean toast);
   }
 
+  /** v0.0.7: one tracked app's live checks, read once per render and reused by rows/search. */
+  private static final class TrackedRow {
+    final String label;
+    final boolean installed;
+    final boolean exempt;
+    final int notifState;
+    final Drawable icon;
+
+    TrackedRow(String label, boolean installed, boolean exempt, int notifState, Drawable icon) {
+      this.label = label;
+      this.installed = installed;
+      this.exempt = exempt;
+      this.notifState = notifState;
+      this.icon = icon;
+    }
+  }
+
   private FrameLayout frame;
   private ScrollView scroll;
   private int pendingScrollY;
@@ -136,6 +156,12 @@ public final class MainActivity extends Activity {
   private boolean notifyOnlyAttention;
   /** v0.0.6: battery-whitelist block shows the restore (-) commands instead of the add (+) ones. */
   private boolean whitelistRestore;
+  /** v0.0.7: tracked-list quick search text (matches app name or package name). */
+  private String notifyListQuery = "";
+  /** v0.0.7: one live snapshot of the tracked apps per render (search/filters reuse it). */
+  private Map<String, TrackedRow> trackedRows;
+  /** v0.0.7: the one custom dialog on screen — duplicates are replaced, dismissed in onDestroy. */
+  private AlertDialog activeDialog;
   /** v0.0.4: pasted JSON backup text (kept across re-renders until restored). */
   private String backupInput = "";
   /** v0.0.4: read-only ColorOS Athena fast-freeze status (활성 / 비활성화됨 / 미확인). */
@@ -231,7 +257,8 @@ public final class MainActivity extends Activity {
     if (intent.getBooleanExtra(EXTRA_SHOW_PERMISSION_DIALOG, false)) {
       intent.removeExtra(EXTRA_SHOW_PERMISSION_DIALOG);
       if (!PhantomGuard.capable(this)) {
-        frame.post(this::showPermissionDialog);
+        // v0.0.7: posted through the activity handler so onDestroy can drop a pending callback.
+        postUi(this::showPermissionDialog);
       }
     }
     return changed;
@@ -249,6 +276,7 @@ public final class MainActivity extends Activity {
     out.putBoolean("notifyOnlyAttention", notifyOnlyAttention);
     out.putBoolean("whitelistRestore", whitelistRestore);
     out.putString("backupInput", backupInput);
+    out.putString("notifyListQuery", notifyListQuery);
   }
 
   private void restoreState(Bundle state) {
@@ -263,6 +291,31 @@ public final class MainActivity extends Activity {
     whitelistRestore = state.getBoolean("whitelistRestore", false);
     String b = state.getString("backupInput");
     backupInput = b == null ? "" : b;
+    String lq = state.getString("notifyListQuery");
+    notifyListQuery = lq == null ? "" : lq;
+  }
+
+  /**
+   * v0.0.7: shows one custom dialog at a time. A new dialog replaces any older one instead of
+   * stacking a duplicate window (for example two tile launches both asking for permission), and
+   * the active dialog is dismissed in onDestroy so its window never leaks with the activity.
+   */
+  private boolean presentDialog(AlertDialog dialog) {
+    if (isDestroyed() || isFinishing()) return false;
+    AlertDialog previous = activeDialog;
+    activeDialog = dialog;
+    if (previous != null && previous != dialog) {
+      try {
+        if (previous.isShowing()) previous.dismiss();
+      } catch (RuntimeException ignored) {
+      }
+    }
+    dialog.setOnDismissListener(
+        d -> {
+          if (activeDialog == dialog) activeDialog = null;
+        });
+    dialog.show();
+    return true;
   }
 
   private void postUi(Runnable r) {
@@ -317,6 +370,16 @@ public final class MainActivity extends Activity {
   @Override
   protected void onDestroy() {
     super.onDestroy();
+    // v0.0.7 audit: drop queued UI callbacks (they capture this activity) and dismiss the active
+    // dialog window before the instance goes away; then let in-flight su work finish cleanly.
+    main.removeCallbacksAndMessages(null);
+    if (activeDialog != null) {
+      try {
+        activeDialog.dismiss();
+      } catch (RuntimeException ignored) {
+      }
+      activeDialog = null;
+    }
     worker.shutdown();
   }
 
@@ -1154,7 +1217,7 @@ public final class MainActivity extends Activity {
         });
     AlertDialog dialog = new AlertDialog.Builder(this).setView(box).create();
     holder[0] = dialog;
-    dialog.show();
+    if (!presentDialog(dialog)) return;
     Window w = dialog.getWindow();
     if (w != null) {
       w.setBackgroundDrawable(new ColorDrawable(0x00000000));
@@ -1366,7 +1429,7 @@ public final class MainActivity extends Activity {
         });
     AlertDialog dialog = new AlertDialog.Builder(this).setView(box).create();
     holder[0] = dialog;
-    dialog.show();
+    if (!presentDialog(dialog)) return;
     Window w = dialog.getWindow();
     if (w != null) {
       w.setBackgroundDrawable(new ColorDrawable(0x00000000));
@@ -1468,15 +1531,28 @@ public final class MainActivity extends Activity {
       // v0.0.4: the summary total counts installed apps only (the same set the needs count looks
       // at), "needs attention" is the exact negation of "all checks passed" (limited, blocked, or
       // unreadable), and the 전체 / 점검 필요만 filter narrows the drawn rows.
+      // v0.0.7: read each tracked app's live state once into a snapshot. The summary, the
+      // 전체/점검 필요만 filter, the quick-search rows and the battery-whitelist block all reuse it
+      // — with a 200-app list that is one round of binder checks per app per render instead of
+      // repeating battery/notification/icon lookups for every row and on every keystroke.
+      Map<String, TrackedRow> rows = new LinkedHashMap<>();
+      Map<String, String> labels = new HashMap<>();
       Set<String> attention = new HashSet<>();
       int installedCount = 0;
       for (String pkg : tracked) {
-        if (!AppCatalog.isInstalled(this, pkg)) continue;
+        if (pkg == null || rows.containsKey(pkg)) continue;
+        boolean isInstalled = AppCatalog.isInstalled(this, pkg);
+        boolean exempt = isInstalled && AppStatus.batteryExempt(this, pkg);
+        int ns = isInstalled ? AppStatus.notificationState(this, pkg) : AppStatus.NOTIF_UNKNOWN;
+        String label = isInstalled ? AppCatalog.labelOf(this, pkg) : pkg;
+        Drawable icon = isInstalled ? AppCatalog.iconOf(this, pkg) : null;
+        rows.put(pkg, new TrackedRow(label, isInstalled, exempt, ns, icon));
+        labels.put(pkg, label);
+        if (!isInstalled) continue;
         installedCount++;
-        boolean exempt = AppStatus.batteryExempt(this, pkg);
-        int ns = AppStatus.notificationState(this, pkg);
         if (TrackerApps.needsAttention(exempt, ns)) attention.add(pkg);
       }
+      trackedRows = rows;
       int needs = attention.size();
       pillRow(
           card,
@@ -1513,10 +1589,51 @@ public final class MainActivity extends Activity {
             Lang.t("notify_summary_ok_label"),
             Lang.t("notify_filter_empty"));
       } else {
-        for (int i = 0; i < ordered.size(); i++) {
-          if (i > 0) Views.divider(card);
-          addTrackedAppRow(card, ordered.get(i), i == 0);
-        }
+        // v0.0.7: quick search of the tracked list (app name or package substring), combined
+        // with 전체 / 점검 필요만. Typing filters the rows in place — no full re-render, so the
+        // keyboard and cursor stay put and no live check is repeated.
+        final EditText listSearch = new EditText(this);
+        listSearch.setHint(Lang.t("notify_list_search_hint"));
+        listSearch.setTextSize(Views.BODY);
+        listSearch.setTextColor(ink(R.color.op_text));
+        listSearch.setHintTextColor(ink(R.color.op_text_muted));
+        listSearch.setSingleLine(true);
+        listSearch.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        listSearch.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+        GradientDrawable listSearchBg = Views.rounded(this, ink(R.color.op_surface_high), 14);
+        listSearchBg.setStroke(dp(1), ink(R.color.op_choice_stroke));
+        listSearch.setBackground(listSearchBg);
+        listSearch.setPadding(dp(16), dp(13), dp(16), dp(13));
+        listSearch.setMinHeight(dp(50));
+        listSearch.setText(notifyListQuery);
+        if (!notifyListQuery.isEmpty()) listSearch.setSelection(notifyListQuery.length());
+        LinearLayout.LayoutParams lslp = new LinearLayout.LayoutParams(-1, -2);
+        lslp.setMargins(0, dp(8), 0, dp(4));
+        card.addView(listSearch, lslp);
+        final TextView listSearchInfo = searchCaption("");
+        listSearchInfo.setVisibility(View.GONE);
+        card.addView(listSearchInfo, new LinearLayout.LayoutParams(-1, -2));
+        final LinearLayout listBox = new LinearLayout(this);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        card.addView(listBox, new LinearLayout.LayoutParams(-1, -2));
+        final List<String> baseOrdered = ordered;
+        final Map<String, String> searchLabels = labels;
+        populateTrackedList(listBox, listSearchInfo, baseOrdered, searchLabels, notifyListQuery);
+        listSearch.addTextChangedListener(
+            new TextWatcher() {
+              @Override
+              public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+              @Override
+              public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+              @Override
+              public void afterTextChanged(Editable s) {
+                notifyListQuery = s == null ? "" : s.toString();
+                populateTrackedList(
+                    listBox, listSearchInfo, baseOrdered, searchLabels, notifyListQuery);
+              }
+            });
       }
       if (tracked.size() > 1) Views.caption(card, Lang.t("notify_sort_caption"));
       Views.divider(card);
@@ -1542,9 +1659,40 @@ public final class MainActivity extends Activity {
     Views.callout(card, Views.Tone.INFO, Lang.t("notify_honest_title"), Lang.t("notify_footer_honest"));
   }
 
+  /**
+   * v0.0.7: draws the tracked rows that match {@code query} (app name or package substring) out
+   * of the attention-filtered {@code base} list. Runs on each search keystroke and reuses the
+   * per-render snapshot — no live check is repeated.
+   */
+  private void populateTrackedList(
+      LinearLayout card,
+      TextView info,
+      List<String> base,
+      Map<String, String> labels,
+      String query) {
+    List<String> ordered = TrackerApps.filterQuery(base, labels, query);
+    card.removeAllViews();
+    String q = query == null ? "" : query.trim();
+    if (q.isEmpty()) {
+      info.setVisibility(View.GONE);
+    } else {
+      info.setVisibility(View.VISIBLE);
+      info.setText(
+          ordered.isEmpty()
+              ? Lang.t("notify_list_search_none")
+              : Lang.f("notify_list_search_count", ordered.size()));
+    }
+    for (int i = 0; i < ordered.size(); i++) {
+      if (i > 0) Views.divider(card);
+      addTrackedAppRow(card, ordered.get(i), i == 0);
+    }
+  }
+
   private void addTrackedAppRow(LinearLayout parent, final String pkg, boolean first) {
-    boolean installed = AppCatalog.isInstalled(this, pkg);
-    final String label = installed ? AppCatalog.labelOf(this, pkg) : pkg;
+    TrackedRow snap = trackedRows == null ? null : trackedRows.get(pkg);
+    boolean installed = snap != null ? snap.installed : AppCatalog.isInstalled(this, pkg);
+    final String label =
+        snap != null ? snap.label : (installed ? AppCatalog.labelOf(this, pkg) : pkg);
 
     LinearLayout block = new LinearLayout(this);
     block.setOrientation(LinearLayout.VERTICAL);
@@ -1559,7 +1707,7 @@ public final class MainActivity extends Activity {
     GradientDrawable iconBg = Views.rounded(this, ink(R.color.op_surface_high), 12);
     iconBg.setStroke(dp(1), ink(R.color.op_outline));
     ImageView icon = new ImageView(this);
-    Drawable drawable = installed ? AppCatalog.iconOf(this, pkg) : null;
+    Drawable drawable = snap != null ? snap.icon : (installed ? AppCatalog.iconOf(this, pkg) : null);
     if (drawable != null) {
       icon.setImageDrawable(drawable);
       icon.setPadding(dp(5), dp(5), dp(5), dp(5));
@@ -1618,8 +1766,8 @@ public final class MainActivity extends Activity {
               R.color.op_text_secondary,
               R.color.op_surface_high));
     } else {
-      boolean exempt = AppStatus.batteryExempt(this, pkg);
-      int ns = AppStatus.notificationState(this, pkg);
+      boolean exempt = snap != null ? snap.exempt : AppStatus.batteryExempt(this, pkg);
+      int ns = snap != null ? snap.notifState : AppStatus.notificationState(this, pkg);
       // v0.0.4: per-app "all checks passed" badge when both readable checks pass.
       if (TrackerApps.allChecksPassed(exempt, ns)) {
         chips.addView(
@@ -2027,6 +2175,15 @@ public final class MainActivity extends Activity {
     List<String> installedPkgs = new ArrayList<>();
     List<String> exemptPkgs = new ArrayList<>();
     for (String pkg : tracked) {
+      // v0.0.7: reuse the per-render snapshot (one battery check per app, not a second round).
+      TrackedRow snap = trackedRows == null ? null : trackedRows.get(pkg);
+      if (snap != null) {
+        if (snap.installed) {
+          installedPkgs.add(pkg);
+          if (snap.exempt) exemptPkgs.add(pkg);
+        }
+        continue;
+      }
       if (!AppCatalog.isInstalled(this, pkg)) continue;
       installedPkgs.add(pkg);
       if (AppStatus.batteryExempt(this, pkg)) exemptPkgs.add(pkg);
@@ -2035,6 +2192,12 @@ public final class MainActivity extends Activity {
     List<String> exemptTracked = BatteryWhitelist.exemptTracked(tracked, installedPkgs, exemptPkgs);
     Views.divider(card);
     Views.subheading(card, Lang.t("notify_whitelist_title"));
+    // v0.0.7: count badge — installed tracked apps still needing an exemption vs already exempt.
+    pillRow(
+        card,
+        Lang.t("notify_whitelist_badge_label"),
+        Lang.f("notify_whitelist_badge_pill", need.size(), exemptTracked.size()),
+        need.isEmpty() ? Readiness.Level.OK : Readiness.Level.WARN);
     if (need.isEmpty() && exemptTracked.isEmpty()) {
       Views.caption(card, Lang.t("notify_whitelist_none"));
       return;
@@ -2134,7 +2297,7 @@ public final class MainActivity extends Activity {
         });
     AlertDialog dialog = new AlertDialog.Builder(this).setView(box).create();
     holder[0] = dialog;
-    dialog.show();
+    if (!presentDialog(dialog)) return;
     Window w = dialog.getWindow();
     if (w != null) {
       w.setBackgroundDrawable(new ColorDrawable(0x00000000));
@@ -2928,7 +3091,7 @@ public final class MainActivity extends Activity {
         });
     AlertDialog dialog = new AlertDialog.Builder(this).setView(box).create();
     holder[0] = dialog;
-    dialog.show();
+    if (!presentDialog(dialog)) return;
     Window w = dialog.getWindow();
     if (w != null) {
       w.setBackgroundDrawable(new ColorDrawable(0x00000000));
@@ -3179,7 +3342,7 @@ public final class MainActivity extends Activity {
     }
     AlertDialog dialog = new AlertDialog.Builder(this).setView(box).create();
     holder[0] = dialog;
-    dialog.show();
+    if (!presentDialog(dialog)) return;
     Window w = dialog.getWindow();
     if (w != null) {
       w.setBackgroundDrawable(new ColorDrawable(0x00000000));

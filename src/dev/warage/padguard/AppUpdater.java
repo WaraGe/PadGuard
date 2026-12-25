@@ -22,7 +22,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.0.6}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.0.7}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -43,7 +43,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.0.6";
+  public static final String USER_AGENT = "PadGuard/0.0.7";
   public static final int TIMEOUT_MS = 8000;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
   public static final long MAX_APK_BYTES = 64L * 1024L * 1024L;
@@ -285,24 +285,120 @@ public final class AppUpdater {
     }
   }
 
+  private static final byte[] RELEASE_TAG_MARKER =
+      "/releases/tag/".getBytes(StandardCharsets.US_ASCII);
+
   /**
    * v0.0.6: reads a 200-response HTML body in chunks and returns the first release tag found, so
    * a large page does not have to be buffered completely. Throws when the body exceeds {@code cap}
    * without containing a tag.
+   *
+   * <p>v0.0.7 audit: the scan is byte-level and incremental (the marker and tag characters are
+   * ASCII, which never occur inside a multi-byte UTF-8 sequence). A tag whose character run
+   * reaches the end of the data read so far is not accepted yet — the run may continue in the
+   * next chunk — so a read boundary inside {@code /releases/tag/v0.0.7} can no longer return a
+   * truncated tag such as {@code v0.0}. Each byte is scanned a bounded number of times instead
+   * of re-decoding and re-scanning the whole buffer on every chunk.
    */
   static String readHtmlTag(InputStream in, int cap) throws IOException {
-    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    byte[] data = new byte[16 * 1024];
+    int len = 0;
     byte[] buf = new byte[16 * 1024];
-    int n;
-    int total = 0;
-    while ((n = in.read(buf)) != -1) {
-      total += n;
-      if (total > cap) throw new IOException("response too large");
-      out.write(buf, 0, n);
-      String t = tagFromHtml(new String(out.toByteArray(), StandardCharsets.UTF_8));
-      if (t != null) return t;
+    int both = 0;
+    int[] resume = new int[] {0};
+    while (true) {
+      int n = in.read(buf);
+      if (n < 0) {
+        return scanHtmlTagBytes(data, len, resume, true);
+      }
+      if (n == 0) continue;
+      both += n;
+      if (both > cap) throw new IOException("response too large");
+      if (len + n > data.length) {
+        int size = data.length;
+        while (size < len + n) size = Math.min(size * 2, cap);
+        if (size < len + n) size = len + n;
+        data = java.util.Arrays.copyOf(data, size);
+      }
+      System.arraycopy(buf, 0, data, len, n);
+      len += n;
+      String tag = scanHtmlTagBytes(data, len, resume, false);
+      if (tag != null) return tag;
     }
-    return null;
+  }
+
+  /**
+   * v0.0.7: scans buffered bytes for a complete {@code /releases/tag/<tag>} candidate. Returns the
+   * tag only when its character run ends with a real delimiter (or end of stream); a run that
+   * touches the end of a partial buffer waits for the next chunk via {@code resume[0]}.
+   */
+  private static String scanHtmlTagBytes(byte[] data, int len, int[] resume, boolean eof) {
+    final int markerLen = RELEASE_TAG_MARKER.length;
+    int from = resume[0];
+    while (true) {
+      int at = indexOfMarker(data, len, from);
+      if (at < 0) {
+        // Keep the tail that could be the start of a marker split across two chunks.
+        resume[0] = Math.max(from, len - (markerLen - 1));
+        return null;
+      }
+      int start = at + markerLen;
+      int p = start;
+      while (p < len && isTagByte(data[p])) p++;
+      if (p == len && !eof) {
+        // The run reaches the end of what has been read: the tag may continue in the next chunk.
+        resume[0] = at;
+        return null;
+      }
+      if (p > start) {
+        boolean delimiter = p == len || isTagDelimiter(data[p]);
+        if (delimiter) {
+          return new String(data, start, p - start, StandardCharsets.US_ASCII);
+        }
+      }
+      from = start;
+    }
+  }
+
+  private static int indexOfMarker(byte[] data, int len, int from) {
+    int m = RELEASE_TAG_MARKER.length;
+    int last = len - m;
+    for (int i = Math.max(0, from); i <= last; i++) {
+      int k = 0;
+      while (k < m && data[i + k] == RELEASE_TAG_MARKER[k]) k++;
+      if (k == m) return i;
+    }
+    return -1;
+  }
+
+  private static boolean isTagByte(byte b) {
+    int c = b & 0xff;
+    return (c >= 'a' && c <= 'z')
+        || (c >= 'A' && c <= 'Z')
+        || (c >= '0' && c <= '9')
+        || c == '.'
+        || c == '_'
+        || c == '-'
+        || c == '+';
+  }
+
+  private static boolean isTagDelimiter(byte b) {
+    int c = b & 0xff;
+    return c == '"'
+        || c == '\''
+        || c == '<'
+        || c == '>'
+        || c == ')'
+        || c == '?'
+        || c == '#'
+        || c == '/'
+        || c == '&'
+        || c == ' '
+        || c == '\t'
+        || c == '\n'
+        || c == '\r'
+        || c == '\f'
+        || c == 0x0B;
   }
 
   /**

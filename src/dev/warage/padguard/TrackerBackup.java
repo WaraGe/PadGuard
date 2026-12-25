@@ -516,13 +516,23 @@ public final class TrackerBackup {
     List<String> out = new ArrayList<>();
     Set<String> seen = new LinkedHashSet<>();
     int ignored = 0;
-    for (String token : t.split("[,\\s;]+")) {
-      String p = token == null ? "" : token.trim();
+    StringBuilder token = new StringBuilder();
+    int n = t.length();
+    for (int i = 0; i <= n; i++) {
+      char c = i < n ? t.charAt(i) : '\0';
+      if (i < n && !isPlainSeparator(c)) {
+        token.append(c);
+        continue;
+      }
+      if (token.length() == 0) continue;
+      String raw = token.toString();
+      token.setLength(0);
+      String p = raw.trim();
       // v0.0.6 audit: "package: com.foo" (a space after the prefix) splits into a bare
       // "package:" token plus the name — the bare prefix is not a bad entry and must not be
       // counted as ignored.
       if (p.isEmpty() || "package:".equals(p)) continue;
-      if (hasControlChar(token)) {
+      if (hasControlChar(raw)) {
         ignored++;
         continue;
       }
@@ -537,5 +547,23 @@ public final class TrackerBackup {
       return Result.invalid(ignored > 0 ? REASON_NO_VALID_PACKAGES : REASON_EMPTY, ignored);
     }
     return Result.ok(out, ignored, "");
+  }
+
+  /**
+   * v0.0.7 audit (Unicode): plain package lists pasted from Korean/Chinese/Japanese pages or
+   * chat apps can be separated by Unicode whitespace (ideographic space U+3000, NBSP) or CJK
+   * list separators (、 U+3001, ， U+FF0C, ； U+FF1B) and carry zero-width spaces (U+200B).
+   * All of them count as separators instead of gluing two package names into one invalid token.
+   */
+  private static boolean isPlainSeparator(char c) {
+    return Character.isWhitespace(c)
+        || c == ','
+        || c == ';'
+        || c == '\u00A0'
+        || c == '\uFEFF'
+        || c == '\u200B'
+        || c == '\uFF0C'
+        || c == '\uFF1B'
+        || c == '\u3001';
   }
 }

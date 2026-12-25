@@ -2,16 +2,16 @@
 
 한국어 | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[최신 배포 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [변경 이력](CHANGELOG.md) · [v0.0.6 릴리스 노트](docs/releases/v0.0.6.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[최신 배포 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [변경 이력](CHANGELOG.md) · [v0.0.7 릴리스 노트](docs/releases/v0.0.7.md)
 
-> **`v0.0.6` 검색 · 심층 감사** — ① 배터리 최적화 제외 **되돌리기(-) 명령 토글·복사**(`BatteryWhitelist.exemptTracked`/`adbRestoreScript`), ② 진단 리포트 보강(Athena 상태·`boot_count`·`battery_exempt_needed`·`backup schema`), 그리고 감사 수정: `CACHE_EPOCH` 원자적 비교-쓰기(`CACHE_LOCK`/`setCachedMaxIfEpoch`), 대용량 200 HTML 폴백(`readHtmlTag`), 정확히 64자 SHA-256(`parseSha256File`), SemVer 프리릴리스 비교(`compareVersions`), 백업 손상 객체·제어문자 처리, WCAG 비텍스트 3:1 대비.
+> **`v0.0.7` UX 정돈 · 심층 감사** — ① 추적 앱 목록 **빠른 검색**(`TrackerApps.filterQuery`, `notify_list_search_hint`·`notify_list_search_none`·`notify_list_search_count`, `notifyListQuery` 상태 보존), ② 배터리 최적화 제외 **현황 배지**(`notify_whitelist_badge_label`·`notify_whitelist_badge_pill`)와 200개 앱 `TrackedRow` 스냅샷, 그리고 감사 수정: `readHtmlTag` 바이트 단위 증분 스캐너(청크 경계 태그 잘림·O(n²) 수정), `PhantomGuard.setRootStateIfEpoch`(음성 root 프로브 stale 캐시 삭제 방지, `CACHE_LOCK` 교착 없음), `PhantomTileService` application context·`updateTile` 가드, `MainActivity` `activeDialog`/`presentDialog` 중복 방지·`onDestroy` 정리, `AppCatalog` 동기화, `TrackerBackup` Unicode 구분자(`isPlainSeparator`), `TrackerApps.parse` 단독 CR.
 
-## v0.0.6 변경점
+## v0.0.7 변경점
 
-- **배터리 최적화 제외 되돌리기(-) 명령 (`BatteryWhitelist`)**: 이미 배터리 최적화에서 제외된 추적 앱이 있으면 같은 블록에 **[배터리 제외 되돌리기 명령 (-) 보기]** 토글이 나타나 `adb shell dumpsys deviceidle whitelist -<pkg>` 한 줄씩을 보여 주고 복사합니다(`exemptTracked`·`adbRestoreScript`). 추가 명령과 마찬가지로 **복사 전용**이며 실행하지 않고, 패키지 검증·중복 제거·줄바꿈 형식을 그대로 따르며 셸 메타문자·공백·제어문자는 어떤 줄에도 들어가지 않습니다(주입 회귀 테스트).
-- **진단 리포트 보강 (`Diagnostic`)**: [진단 복사]·[진단 공유] 텍스트에 `athena fast freeze`(enabled/disabled/unknown), `boot_count`(값/unknown), `tracked apps`의 `battery_exempt_needed`, `backup schema: 2`를 추가해 지원 문의 때 캐시 유효성과 백업 형식을 바로 확인할 수 있습니다. 못 읽은 값은 계속 `unknown`으로 적습니다.
-- **수정**: `CACHE_EPOCH` 확인과 캐시 쓰기 사이의 좁은 경합(확인 직후 토글이 쓰고 낡은 프로브가 덮는 TOCTOU) → `CACHE_LOCK` 안에서 비교-쓰기를 원자적으로(`setCachedMaxIfEpoch`); 512 KB 넘는 실제 GitHub 릴리스 페이지에서 200 HTML 폴백이 실패하던 문제 → 태그를 찾는 즉시 멈추는 `readHtmlTag`(2 MB 상한); `parseSha256File`이 65자 이상 16진수 실행을 앞 64자로 잘라 SHA-256으로 오인하던 문제와 `sha512:` 다이제스트 처리 → 정확히 64자만, `sha256:`만; `compareVersions` 프리릴리스 비교(`beta.2 < beta.10`, 빌드 메타데이터 무시); `TrackerBackup`이 잘린 `{`를 `no_packages`로 보고하던 것 → `bad_json`, 문자열 안 제어문자·역슬래시+줄바꿈·`exportedAt` 제어문자 거부, `merge`의 현재 목록 검증, `package: <pkg>` 공백 토큰을 건너뜀; `parseDumpsysMax`가 따옴표 친 키(`"max_phantom_processes": 64`)를 읽도록; WCAG 1.4.11 비텍스트 3:1 대비 — 슬라이더 트랙·입력/아이콘 선택 테두리 색 조정.
-- **검증**: `sh tests/run-tests.sh` ALL TESTS PASSED — 12,385체크 (문자열 354키). 릴리스 노트: [docs/releases/v0.0.6.md](docs/releases/v0.0.6.md)
+- **추적 앱 목록 빠른 검색 (`TrackerApps.filterQuery`, `MainActivity`)**: NOTIFICATION GUARD 카드의 전체 / 점검 필요만 필터 아래 검색 입력(`notify_list_search_hint`)으로 앱 이름·패키지명 부분 일치 행만 즉시 거릅니다(대소문자·앞뒤 공백 무시, 한국어/일본어 라벨 지원). 입력 중에는 전체 화면을 다시 그리지 않아 키보드·커서가 유지되고, `notify_list_search_count`(`N개 표시`) / `notify_list_search_none` 안내가 뜹니다. 검색어(`notifyListQuery`)는 화면 재생성에도 보존되며 점검 필요만 필터와 함께(AND) 적용됩니다.
+- **배터리 최적화 제외 현황 배지 (`MainActivity.buildWhitelistSection`)**: 설치된 추적 앱 기준 **제외 필요 N개 · 완료 M개**(`notify_whitelist_badge_label`·`notify_whitelist_badge_pill`) pill 배지를 추가했습니다(필요 없으면 초록 OK). 추적 앱마다 한 번 `TrackedRow` 스냅샷을 만들어 요약·검색 행·화이트리스트·백업이 재사용해 200개 목록과 검색 타이핑마다의 반복 binder 조회를 없앴습니다.
+- **수정 — 심층 감사**: `AppUpdater.readHtmlTag`가 16 KB 읽기 경계가 태그 중간에 걸리면 `v0.0` 같은 잘린 태그를 반환하던 문제 → 바이트 단위 증분 스캐너로 구분자(또는 EOF)까지 후보를 보류하고 마커 분할도 재조립(O(n²) 재디코딩 제거); `PhantomGuard` 음성 root 프로브가 토글의 새 캐시를 지우던 창 → `setRootStateIfEpoch(c, false, epochAtStart)`로 epoch 비교-쓰기를 `CACHE_LOCK` 한 잠금 안에서(같은 잠금 헬퍼만 재진입, su·2차 모니터 없음); `PhantomTileService`의 su 워커가 application context를 쓰고 `updateTile()`이 `getQsTile()`을 try 안에서 호출; `MainActivity`는 `activeDialog`/`presentDialog()`로 다이얼로그 중복을 막고 `onDestroy`에서 `main.removeCallbacksAndMessages(null)`·`activeDialog.dismiss()`·`worker.shutdown()`; `AppCatalog`의 `installed()`/`invalidate()`를 synchronized + unmodifiable 스냅샷으로; `TrackerBackup` plain 복원이 Unicode 구분자(`U+3000`·NBSP·`U+200B`·`、` `，` `；`, `isPlainSeparator`)를 처리; `TrackerApps.parse`가 단독 CR도 줄바꿈으로 인식.
+- **검증**: `sh tests/run-tests.sh` ALL TESTS PASSED — 14,789체크 (문자열 359키). 릴리스 노트: [docs/releases/v0.0.7.md](docs/releases/v0.0.7.md)
 
 ## 무엇을 해 주나요?
 
@@ -38,7 +38,7 @@ iDroid처럼 자식 프로세스를 수백 개 띄우는 앱을 쓸 때만 Andro
 
 ### 2) 중국롬 "알림 안 죽게 지키기" 원탭 점검기
 
-지켜 볼 앱만 모아 두고(설치된 기본 추천: 카카오톡 `com.kakao.talk`, 배달의민족 `com.sampleapp`, Gmail `com.google.android.gm`, PadCTS `dev.warage.padcts`, NextStop `dev.warage.nextstop`, PadLink `dev.warage.padlink`, iDroid 패널 `dev.idroid.panel`), **앱 이름·패키지로 검색해 아무 앱이나 추가**할 수 있습니다.
+지켜 볼 앱만 모아 두고(설치된 기본 추천: 카카오톡 `com.kakao.talk`, 배달의민족 `com.sampleapp`, Gmail `com.google.android.gm`, PadCTS `dev.warage.padcts`, NextStop `dev.warage.nextstop`, PadLink `dev.warage.padlink`, iDroid 패널 `dev.idroid.panel`), **앱 이름·패키지로 검색해 아무 앱이나 추가**할 수 있습니다. 쌓인 목록도 카드 안 검색 입력(`notify_list_search_hint`)으로 이름·패키지명 부분 일치 필터링하고, 배터리 최적화 제외 블록의 **제외 필요 / 완료** 배지(`notify_whitelist_badge_pill`)로 남은 일을 바로 봅니다.
 
 | 항목 | PadGuard가 하는 일 |
 |---|---|
@@ -74,7 +74,7 @@ iDroid처럼 자식 프로세스를 수백 개 띄우는 앱을 쓸 때만 Andro
 
 ## 설치하고 쓰는 방법
 
-1. [최신 릴리스](https://github.com/WaraGe/PadGuard/releases/latest)에서 `PadGuard-0.0.6.apk`를 받아 설치합니다. `.sha256`으로 무결성을 확인할 수 있습니다.
+1. [최신 릴리스](https://github.com/WaraGe/PadGuard/releases/latest)에서 `PadGuard-0.0.7.apk`를 받아 설치합니다. `.sha256`으로 무결성을 확인할 수 있습니다.
 2. 앱을 열고 **[보호 · 타일]** 탭에서 원하는 방법 하나를 고릅니다.
    - **ADB 권한 (루트 불필요, 1회)**
      ```bash
@@ -116,6 +116,7 @@ iDroid처럼 자식 프로세스를 수백 개 띄우는 앱을 쓸 때만 Andro
 
 - v0.0.5도 실기기에서는 아직 확인 전입니다: ColorOS 17이 `adb shell dumpsys deviceidle whitelist +<pkg>` 항목을 재부팅·앱 업데이트 후에도 유지하는지, 실제 DeviceConfig 재정의가 있을 때 ADB 전용/su 토글의 판정 검증, `CACHE_EPOCH`의 타일 프로브 vs 탭 경합, 360dp에서 새 배터리 화이트리스트 블록·상세 백업 사유 UI의 모양.
 - v0.0.6도 실기기에서는 아직 확인 전입니다: 되돌리기(-) 명령이 ColorOS 17의 Doze 화이트리스트에서 실제로 항목을 빼는지, 큰 200 HTML 폴백·`readHtmlTag`가 실제 프록시 환경에서 동작하는지, 새 비텍스트 3:1 색이 실기기 디스플레이에서 구분되는지, 360dp에서 되돌리기 토글·캡션의 줄바꿈.
+- v0.0.7도 실기기에서는 아직 확인 전입니다: 한글/일본어 IME 조합 중 검색 필터 갱신과 키보드 유지, 200개 목록 스크롤·타이핑 체감 성능, 제외 현황 배지의 360dp 줄바꿈, `presentDialog` 교체와 `onDestroy` 정리, 타일 해제 후 늦은 콜백·음성 root 프로브의 `setRootStateIfEpoch` 경합, Unicode 구분자(`U+3000`·`、` 등) 클립보드 복원.
 
 ## 빌드와 테스트
 
@@ -128,13 +129,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- 패키지 `dev.warage.padguard` · `versionName 0.0.6` · `versionCode 6` · minSdk 28 · targetSdk 35 · 순수 Java.
-- 테스트 구성: `PhantomProcessTest`(상태 파싱·판정·명령 생성·타임아웃/거부 처리·타일 매핑·동기화 모드·부팅 스탬프/`boot_count`·SDK별 확인 명령·`partialLiftOnly`·타일 게이트·Athena 읽기 전용 파싱·`cacheFresh`·타일 재프로브·dumpsys 비숫자 건너뜀·토글 판정·`CACHE_EPOCH`) · `TrackerTest`(추적 앱 CRUD·직렬화·ColorOS 인텐트 후보 폴백·`attentionFirst` 정렬과 삭제 인덱스 매핑·점검 필요 규칙·`TrackerBackup` JSON 백업/복원(schema/exportedAt·BOM·사유), `BatteryWhitelist` ADB 일괄 명령) · `LangTest`(6개 언어 354키 무결성·자리표시자 일치·소스 키 존재) · `UiModelTest`(탭·섹션 분리·`DIALOG_PERCENT=0`·중성 배경·라이트/다크 대비·`dock_glass_pct 0/35/100` 및 `card_glass_pct 0/20/100` 대비·5종 아이콘 일관성·터치 영역 48dp·5개 다이얼로그 불투명·7개 README 링크 일치·360/800dp 레이아웃 예산·`DeferredRecreate` 상태 기계) · `AppUpdaterTest`(403→302 폴백·SHA-256·매니페스트 권한 3개·손상 APK `InstallCheck.CORRUPT`·`upToDateVersion`·pending 왕복 순서·HTML 200 폴백 `tagFromHtml`·태그 검증) · `SliderTouchTest`(터치 상태 기계·6dp 트랙) · `RootRunnerTest`(실제 `sh` 타임아웃·손자 파이프·stdin 닫힘·20 MB stderr 폭주) — 합계 **12,385체크**.
+- 패키지 `dev.warage.padguard` · `versionName 0.0.7` · `versionCode 7` · minSdk 28 · targetSdk 35 · 순수 Java.
+- 테스트 구성: `PhantomProcessTest`(상태 파싱·판정·명령 생성·타임아웃/거부 처리·타일 매핑·동기화 모드·부팅 스탬프/`boot_count`·SDK별 확인 명령·`partialLiftOnly`·타일 게이트·Athena 읽기 전용 파싱·`cacheFresh`·타일 재프로브·dumpsys 비숫자 건너뜀·토글 판정·`CACHE_EPOCH`) · `TrackerTest`(추적 앱 CRUD·직렬화·ColorOS 인텐트 후보 폴백·`attentionFirst` 정렬과 삭제 인덱스 매핑·점검 필요 규칙·`TrackerBackup` JSON 백업/복원(schema/exportedAt·BOM·사유), `BatteryWhitelist` ADB 일괄 명령) · `LangTest`(6개 언어 359키 무결성·자리표시자 일치·소스 키 존재) · `UiModelTest`(탭·섹션 분리·`DIALOG_PERCENT=0`·중성 배경·라이트/다크 대비·`dock_glass_pct 0/35/100` 및 `card_glass_pct 0/20/100` 대비·5종 아이콘 일관성·터치 영역 48dp·5개 다이얼로그 불투명·7개 README 링크 일치·360/800dp 레이아웃 예산·`DeferredRecreate` 상태 기계) · `AppUpdaterTest`(403→302 폴백·SHA-256·매니페스트 권한 3개·손상 APK `InstallCheck.CORRUPT`·`upToDateVersion`·pending 왕복 순서·HTML 200 폴백 `tagFromHtml`·태그 검증) · `SliderTouchTest`(터치 상태 기계·6dp 트랙) · `RootRunnerTest`(실제 `sh` 타임아웃·손자 파이프·stdin 닫힘·20 MB stderr 폭주) — 합계 **14,789체크**.
 - 서명: APK Signature Scheme **v3-only** 전용 키(`/workspace/padguard-keystore`, 비공개).
 
 ## 파일
 
-- `docs/releases/v0.0.6.md` — 릴리스 노트 (크기·해시·서명 지문·검증 내역)
+- `docs/releases/v0.0.7.md` — 릴리스 노트 (크기·해시·서명 지문·검증 내역)
 - `CHANGELOG.md` — 버전별 변경 이력
 - `docs/icon.png` — 기본 아이콘 미리보기
 

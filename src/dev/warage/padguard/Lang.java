@@ -419,6 +419,12 @@ public final class Lang {
       {"notify_whitelist_restore_copy", "%1$d개 되돌리기 명령 복사", "Copy %1$d restore commands", "复制 %1$d 条撤销命令", "%1$d 件の戻すコマンドをコピー", "Копировать отмену (%1$d)", "คัดลอกคำสั่งย้อนกลับ %1$d รายการ"},
       {"notify_whitelist_restore_copied", "배터리 최적화 제외 되돌리기 ADB 명령 %1$d개를 복사했어요.", "Copied %1$d ADB commands to undo the battery exemption.", "已复制 %1$d 条撤销免除电池优化的 ADB 命令。", "バッテリー最適化除外を元に戻す ADB コマンド %1$d 件をコピーしました。", "Скопировано команд ADB для отмены исключения из оптимизации: %1$d.", "คัดลอกคำสั่ง ADB เพื่อยกเลิกการยกเว้นการปรับแต่งแบตเตอรี่ %1$d รายการแล้ว"},
       {"notify_whitelist_restore_hint", "PC에서 한 번 실행하면 Doze 화이트리스트에서 빠져 다시 배터리 최적화 대상이 돼요. 다시 넣으려면 -를 +로 바꿔 실행하세요.", "Run them once on a PC to take the apps off the Doze allowlist so battery optimization applies again. To add them back, change - to +.", "在电脑上运行一次即可将这些应用移出 Doze 白名单，重新受电池优化限制。要加回时把 - 改成 + 运行。", "PC で一度実行すると Doze ホワイトリストから外れ、再びバッテリー最適化の対象になります。戻すときは - を + に変えて実行します。", "Выполните один раз на ПК, чтобы убрать приложения из белого списка Doze — оптимизация батареи снова начнёт действовать. Чтобы вернуть, замените - на +.", "รันครั้งเดียวบนพีซีเพื่อนำแอปออกจากบัญชีอนุญาต Doze แล้วการปรับแต่งแบตเตอรี่จะมีผลอีกครั้ง หากต้องการเพิ่มกลับ ให้เปลี่ยน - เป็น + แล้วรัน"},
+      // ---- v0.0.7: tracked-list quick search + battery-exemption count badge ----
+      {"notify_list_search_hint", "목록에서 앱 이름·패키지 검색", "Search name or package in the list", "在列表中搜索应用名或包名", "一覧からアプリ名・パッケージを検索", "Поиск по названию или пакету в списке", "ค้นหาชื่อแอปหรือแพ็กเกจในรายการ"},
+      {"notify_list_search_count", "%1$d개 표시", "Showing %1$d", "显示 %1$d 个", "%1$d 件表示", "Показано: %1$d", "แสดง %1$d รายการ"},
+      {"notify_list_search_none", "검색 결과가 없어요. 다른 이름이나 패키지명으로 찾아보세요.", "No matches. Try another name or package.", "没有匹配的应用。请换一个名称或包名试试。", "該当するアプリがありません。別の名前やパッケージ名で試してください。", "Ничего не найдено. Попробуйте другое название или имя пакета.", "ไม่พบรายการที่ตรงกัน ลองค้นด้วยชื่อหรือแพ็กเกจอื่น"},
+      {"notify_whitelist_badge_label", "배터리 제외 현황", "Exemption status", "豁免状态", "除外の状況", "Исключения", "สถานะยกเว้น"},
+      {"notify_whitelist_badge_pill", "필요 %1$d · 완료 %2$d", "%1$d needed · %2$d done", "需 %1$d · 已完成 %2$d", "必要 %1$d · 完了 %2$d", "нужно %1$d · готово %2$d", "ต้อง %1$d · เสร็จ %2$d"},
   };
 
   private static final Map<String, String[]> ROWS_BY_KEY;

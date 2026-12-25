@@ -8,6 +8,8 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -69,12 +71,15 @@ public final class TrackerApps {
     return true;
   }
 
-  /** Parses the stored newline list: trims, drops invalid/blank entries and removes duplicates. */
+  /**
+   * Parses the stored newline list: trims, drops invalid/blank entries and removes duplicates.
+   * v0.0.7: LF, CRLF and a lone CR all count as line breaks.
+   */
   public static List<String> parse(String raw) {
     List<String> out = new ArrayList<>();
     if (raw == null || raw.isEmpty()) return out;
     Set<String> seen = new LinkedHashSet<>();
-    for (String line : raw.split("\\r?\\n")) {
+    for (String line : raw.split("\\r\\n|\\r|\\n")) {
       String pkg = line.trim();
       if (!isValidPackage(pkg)) continue;
       if (seen.add(pkg)) out.add(pkg);
@@ -189,6 +194,37 @@ public final class TrackerApps {
     for (String p : ordered) {
       if (p == null) continue;
       if (!onlyAttention || attention.contains(p)) out.add(p);
+    }
+    return out;
+  }
+
+  /**
+   * v0.0.7: case-insensitive substring match of a search query against a package name or its
+   * display label. A null/blank query matches everything (the list is not filtered).
+   */
+  public static boolean matchesQuery(String pkg, String label, String query) {
+    String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+    if (q.isEmpty()) return true;
+    if (pkg != null && pkg.toLowerCase(Locale.ROOT).contains(q)) return true;
+    return label != null && label.toLowerCase(Locale.ROOT).contains(q);
+  }
+
+  /**
+   * v0.0.7: quick-search filter for the tracked list. Keeps entries (in order, null skipped)
+   * whose package name or label contains {@code query}, case-insensitively. A null/blank query
+   * returns {@code ordered} unchanged. {@code labels} may be null or partial — then only the
+   * package name is searched.
+   */
+  public static List<String> filterQuery(
+      List<String> ordered, Map<String, String> labels, String query) {
+    List<String> out = new ArrayList<>();
+    if (ordered == null) return out;
+    String q = query == null ? "" : query.trim();
+    for (String p : ordered) {
+      if (p == null) continue;
+      if (q.isEmpty() || matchesQuery(p, labels == null ? null : labels.get(p), q)) {
+        out.add(p);
+      }
     }
     return out;
   }

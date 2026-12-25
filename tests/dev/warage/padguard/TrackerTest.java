@@ -10,7 +10,9 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 public final class TrackerTest {
   private static int checks = 0;
@@ -27,6 +29,7 @@ public final class TrackerTest {
     backup();
     backupAudit();
     batteryWhitelist();
+    v007Audit();
     jumpPlans();
     jumpComponents();
     sourceContracts();
@@ -969,6 +972,173 @@ public final class TrackerTest {
       }
     }
     return src.substring(j);
+  }
+
+  /**
+   * v0.0.7 audit: quick-search filter (TrackerApps.matchesQuery/filterQuery), lone-CR line breaks,
+   * Unicode separators in plain restores, 0/1/200-package round trips and the UI source
+   * contracts for the tracked-list search, the battery-exemption count badge and the per-render
+   * snapshot.
+   */
+  private static void v007Audit() {
+    // --- TrackerApps.matchesQuery / filterQuery ---
+    List<String> ordered = Arrays.asList(
+        "com.kakao.talk", "com.google.android.gm", "dev.warage.padcts", "com.gone.app", null);
+    Map<String, String> labels = new HashMap<>();
+    labels.put("com.kakao.talk", "카카오톡");
+    labels.put("com.google.android.gm", "Gmail");
+    labels.put("dev.warage.padcts", "PadCTS");
+    eq(Arrays.asList("com.kakao.talk", "com.google.android.gm", "dev.warage.padcts", "com.gone.app"),
+        TrackerApps.filterQuery(ordered, labels, ""), "blank query keeps every row in order (null skipped)");
+    eq(Arrays.asList("com.kakao.talk"), TrackerApps.filterQuery(ordered, labels, "카카오"),
+        "Korean app name substring matches");
+    eq(Arrays.asList("com.kakao.talk"), TrackerApps.filterQuery(ordered, labels, "  KAKAO  "),
+        "query is trimmed and case-insensitive");
+    eq(Arrays.asList("com.google.android.gm"), TrackerApps.filterQuery(ordered, labels, "gmail"),
+        "English label substring matches");
+    eq(Arrays.asList("dev.warage.padcts"), TrackerApps.filterQuery(ordered, labels, "padcts"),
+        "label substring matches case-insensitively");
+    eq(Arrays.asList("com.google.android.gm"), TrackerApps.filterQuery(ordered, labels, "android.gm"),
+        "package-name substring matches");
+    eq(Arrays.asList("com.gone.app"), TrackerApps.filterQuery(ordered, labels, "gone"),
+        "an uninstalled tracked row (label = package) is searchable by package");
+    eq(Collections.emptyList(), TrackerApps.filterQuery(ordered, labels, "zzz-no-such"),
+        "no match -> empty list");
+    eq(Arrays.asList("com.kakao.talk", "com.google.android.gm", "dev.warage.padcts", "com.gone.app"),
+        TrackerApps.filterQuery(ordered, null, ""),
+        "null labels + blank query still keeps the order (null entry skipped)");
+    eq(Arrays.asList("dev.warage.padcts"), TrackerApps.filterQuery(ordered, null, "padcts"),
+        "null labels still searches the package name");
+    eq(Collections.emptyList(), TrackerApps.filterQuery(null, labels, "x"), "null list -> empty");
+    check(TrackerApps.matchesQuery("com.a.b", null, null)
+            && TrackerApps.matchesQuery("com.a.b", null, "   "),
+        "null/blank query matches everything");
+    check(!TrackerApps.matchesQuery(null, null, "x"), "null pkg and label never match a real query");
+    check(TrackerApps.matchesQuery("jp.co.paypay", "ペイペイ", "ペイ"), "Japanese label substring");
+    check(TrackerApps.matchesQuery("com.a.b", "Café", "CAFÉ"), "Unicode case folding in labels");
+
+    // --- line breaks: LF, CRLF and a lone CR (v0.0.7) ---
+    eq(Arrays.asList("com.a.one", "com.b.two"), TrackerApps.parse("com.a.one\rcom.b.two"),
+        "TrackerApps.parse splits a lone CR line break");
+    eq(Arrays.asList("com.a.one", "com.b.two"), TrackerApps.parse("com.a.one\r\ncom.b.two"),
+        "CRLF still parses");
+    eq(Arrays.asList("com.a.one", "com.b.two"), TrackerApps.parse("\rcom.a.one\r\rcom.b.two\r"),
+        "blank CR lines and outer CRs are ignored");
+
+    // --- Unicode separators in plain restores (v0.0.7) ---
+    for (String sep : new String[] {"\u3000", "\u00A0", "\uFF0C", "\uFF1B", "\u3001", "\u200B"}) {
+      String name = "U+" + Integer.toHexString(sep.charAt(0)).toUpperCase(java.util.Locale.ROOT);
+      TrackerBackup.Result r = TrackerBackup.parse("com.a.one" + sep + "com.b.two");
+      check(r.valid && r.ignored == 0
+              && r.packages.equals(Arrays.asList("com.a.one", "com.b.two")),
+          "plain restore splits on Unicode separator " + name);
+    }
+    TrackerBackup.Result mixedUnicode = TrackerBackup.parse(
+        "package: com.a.one\u3000com.b.two、com.c.three，com.d.four；com.e.five\u00A0com.f.six");
+    check(mixedUnicode.valid && mixedUnicode.ignored == 0 && mixedUnicode.packages.size() == 6,
+        "mixed package: prefix + CJK/Unicode separators restore all six entries");
+    TrackerBackup.Result ctrlStillBad = TrackerBackup.parse("com.a.one\u0000,com.b.two");
+    check(ctrlStillBad.valid && ctrlStillBad.ignored == 1
+            && ctrlStillBad.packages.equals(Collections.singletonList("com.b.two")),
+        "a NUL-suffixed token is still skipped and counted (separator rewrite keeps the v0.0.6 rule)");
+    eq(0, TrackerBackup.parse("package: com.a.one").ignored,
+        "package: bare prefix is still not counted");
+
+    // --- 0 / 1 / 200 packages ---
+    check(TrackerBackup.REASON_EMPTY_LIST.equals(
+            TrackerBackup.parse(TrackerBackup.exportJson(Collections.<String>emptyList())).reason),
+        "0 packages: empty export round-trips to empty_list");
+    eq(Collections.singletonList("com.a.one"), TrackerBackup.parse("[\"com.a.one\"]").packages,
+        "1 package: JSON array restores");
+    eq("adb shell dumpsys deviceidle whitelist +com.a.one",
+        BatteryWhitelist.adbScript(BatteryWhitelist.needWhitelist(
+            Collections.singletonList("com.a.one"), Collections.singletonList("com.a.one"),
+            Collections.<String>emptyList())),
+        "1 package: one ADB line");
+    check(BatteryWhitelist.needWhitelist(Collections.<String>emptyList(),
+            Collections.<String>emptyList(), Collections.<String>emptyList()).isEmpty(),
+        "0 packages: nothing to whitelist");
+
+    List<String> big = new ArrayList<>();
+    for (int i = 0; i < 200; i++) big.add("com.example.app" + i);
+    TrackerBackup.Result bigRt = TrackerBackup.parse(TrackerBackup.exportJson(big));
+    check(bigRt.valid && bigRt.ignored == 0 && bigRt.packages.equals(big),
+        "200 packages: backup export/parse round-trips in order");
+    check(TrackerApps.parse(TrackerApps.serialize(big)).equals(big),
+        "200 packages: serialize/parse round-trips");
+    Map<String, String> bigLabels = new HashMap<>();
+    for (String p : big) bigLabels.put(p, "App " + p.substring(p.lastIndexOf('.') + 1));
+    eq(111, TrackerApps.filterQuery(big, bigLabels, "app1").size(),
+        "200 packages: search 'app1' matches app1, app10-19 and app100-199");
+    eq(200, TrackerApps.filterQuery(big, bigLabels, "App ").size(),
+        "200 packages: searching the label prefix matches every row");
+    List<String> oneExempt = Collections.singletonList(big.get(0));
+    List<String> need200 = BatteryWhitelist.needWhitelist(big, big, oneExempt);
+    List<String> exempt200 = BatteryWhitelist.exemptTracked(big, big, oneExempt);
+    eq(199, need200.size(), "200 tracked with 1 exempt -> 199 need an exemption");
+    eq(1, exempt200.size(), "200 tracked with 1 exempt -> 1 already exempt");
+    eq(199, BatteryWhitelist.adbScript(need200).split("\n", -1).length,
+        "199 needed packages -> 199 lines, no trailing newline");
+    eq("adb shell dumpsys deviceidle whitelist -com.example.app0",
+        BatteryWhitelist.adbRestoreScript(exempt200), "the exempt one has a restore line");
+    check(!BatteryWhitelist.adbScript(need200).contains("com.example.app0\n")
+            && !BatteryWhitelist.adbScript(need200).endsWith("com.example.app0"),
+        "the already-exempt package stays out of the add block");
+
+    // --- MainActivity source contracts (v0.0.7) ---
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    String trackedCard = methodBody(main, "private void buildTrackedListCard(LinearLayout page)");
+    for (String needle : new String[] {
+      "Map<String, TrackedRow> rows = new LinkedHashMap<>()",
+      "trackedRows = rows;",
+      "notify_list_search_hint",
+      "listSearch.setMinHeight(dp(50))",
+      "listSearch.addTextChangedListener(",
+      "populateTrackedList(listBox, listSearchInfo, baseOrdered, searchLabels, notifyListQuery)"
+    }) {
+      check(trackedCard.contains(needle), "tracked list card v0.0.7 has: " + needle);
+    }
+    check(main.contains("private String notifyListQuery = \"\";")
+            && main.contains("out.putString(\"notifyListQuery\", notifyListQuery);")
+            && main.contains("notifyListQuery = lq == null ? \"\" : lq;")
+            && main.contains("notifyListQuery = s == null ? \"\" : s.toString();"),
+        "tracked-list search text survives a recreate and follows typing");
+    String pop = methodBody(main, "private void populateTrackedList(");
+    check(pop.contains("List<String> ordered = TrackerApps.filterQuery(base, labels, query);")
+            && pop.contains("addTrackedAppRow(card, ordered.get(i), i == 0)")
+            && pop.contains("card.removeAllViews();")
+            && pop.contains("notify_list_search_none")
+            && pop.contains("notify_list_search_count"),
+        "search filters in place from the snapshot and redraws rows by package");
+    String row = methodBody(main, "private void addTrackedAppRow(LinearLayout parent, final String pkg, boolean first)");
+    check(row.contains("TrackedRow snap = trackedRows == null ? null : trackedRows.get(pkg);")
+            && row.contains("snap.installed") && row.contains("snap.exempt")
+            && row.contains("snap.notifState") && row.contains("snap.icon"),
+        "rows reuse the per-render snapshot instead of repeating live checks");
+    String whitelist = methodBody(main, "private void buildWhitelistSection(LinearLayout card)");
+    check(whitelist.contains("notify_whitelist_badge_label")
+            && whitelist.contains("notify_whitelist_badge_pill")
+            && whitelist.contains("Lang.f(\"notify_whitelist_badge_pill\", need.size(), exemptTracked.size())")
+            && whitelist.contains("pillRow(")
+            && whitelist.contains("trackedRows.get(pkg)"),
+        "battery-whitelist block shows the needed-vs-exempt badge and reuses the snapshot");
+    String manifest = readQuiet("AndroidManifest.xml");
+    check(manifest.contains("android:configChanges=\"uiMode|orientation|screenSize|"),
+        "MainActivity handles rotation itself so input/search/dialog state is kept");
+    for (String key : new String[] {"notify_list_search_hint", "notify_list_search_count",
+        "notify_list_search_none", "notify_whitelist_badge_label", "notify_whitelist_badge_pill"}) {
+      check(Lang.hasKey(key), "v0.0.7 Lang key exists: " + key);
+    }
+    check(Lang.format("ko", "notify_list_search_count", 3).contains("3"),
+        "search count label formats the number");
+    String badge = Lang.format("ko", "notify_whitelist_badge_pill", 2, 5);
+    check(badge.contains("2") && badge.contains("5"), "badge pill formats needed and done counts");
+    for (String code : Lang.CODES) {
+      check(Lang.format(code, "notify_list_search_count", 3).contains("3")
+              && Lang.format(code, "notify_whitelist_badge_pill", 2, 5).contains("2")
+              && Lang.format(code, "notify_whitelist_badge_pill", 2, 5).contains("5"),
+          code + " v0.0.7 labels keep their placeholders");
+    }
   }
 
   private static void sourceContracts() throws IOException {

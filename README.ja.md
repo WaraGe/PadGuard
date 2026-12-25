@@ -2,16 +2,16 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | 日本語 | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [変更履歴](CHANGELOG.md) · [v0.0.6 リリースノート](docs/releases/v0.0.6.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [変更履歴](CHANGELOG.md) · [v0.0.7 リリースノート](docs/releases/v0.0.7.md)
 
-> **`v0.0.6` 検索 · 深層監査** — ① バッテリー最適化除外の**元に戻す (-) コマンド切替とコピー**（`BatteryWhitelist.exemptTracked`/`adbRestoreScript`）、② 診断レポートの拡充（Athena 状態・`boot_count`・`battery_exempt_needed`・`backup schema`）、および監査修正: `CACHE_EPOCH` の原子的な比較と書き込み（`CACHE_LOCK`/`setCachedMaxIfEpoch`）、大きな 200 HTML フォールバック（`readHtmlTag`）、厳密 64 桁 SHA-256（`parseSha256File`）、SemVer プレリリース比較（`compareVersions`）、バックアップの破損オブジェクト・制御文字処理、WCAG 非テキスト 3:1 コントラスト。
+> **`v0.0.7` UX 整理 · 深層監査** — ① 追跡アプリ一覧の**クイック検索**（`TrackerApps.filterQuery`、`notify_list_search_hint`·`notify_list_search_none`·`notify_list_search_count`、`notifyListQuery` の状態保持）、② バッテリー最適化除外の**状況バッジ**（`notify_whitelist_badge_label`·`notify_whitelist_badge_pill`）と 200 アプリ向け `TrackedRow` スナップショット、および監査修正: `readHtmlTag` のバイト単位増分スキャナ（チャンク境界でのタグ切れと O(n²) を修正）、`PhantomGuard.setRootStateIfEpoch`（遅れて届く負の root プローブが切替直後の新キャッシュを消さない、`CACHE_LOCK` のデッドロックなし）、`PhantomTileService` の application context と `updateTile` ガード、`MainActivity` `activeDialog`/`presentDialog` の重複ダイアログ防止・`onDestroy` 後始末、`AppCatalog` の同期化、`TrackerBackup` の Unicode 区切り文字（`isPlainSeparator`）、`TrackerApps.parse` の単独 CR。
 
-## v0.0.6 の変更点
+## v0.0.7 の変更点
 
-- **バッテリー最適化除外を元に戻す (-) コマンド（`BatteryWhitelist`）**: すでに除外された追跡アプリがあると、同じブロックに **[元に戻す (-) コマンドを表示]** の切替が現れ、`adb shell dumpsys deviceidle whitelist -<pkg>` を 1 行ずつ表示してコピーします（`exemptTracked`、`adbRestoreScript`）。追加コマンドと同じく**コピーのみ**で実行はせず、同じパッケージ検証・重複除去・改行形式を守り、シェルのメタ文字・空白・制御文字はどの行にも入りません（インジェクション回帰テスト）。
-- **診断レポートの拡充（`Diagnostic`）**: [診断をコピー] / [診断を共有] のテキストに `athena fast freeze`（enabled/disabled/unknown）、`boot_count`（値/unknown）、追跡アプリ行の `battery_exempt_needed`、`backup schema: 2` を追加しました。読めない値は引き続き `unknown` と書きます。
-- **修正**: `CACHE_EPOCH` の確認とキャッシュ書き込みの間の狭い競合（確認直後に切替が書き、古いプローブが上書きする TOCTOU）→ `CACHE_LOCK` 内で比較と書き込みを原子的に（`setCachedMaxIfEpoch`）; 512 KB を超える実際の GitHub リリースページで 200 HTML フォールバックが失敗する問題 → タグを見つけた時点で止まる `readHtmlTag`（2 MB 上限）; `parseSha256File` が 65 桁以上の 16 進数を先頭 64 桁に切って SHA-256 と誤認する問題と `sha512:` ダイジェストの扱い → 厳密に 64 桁、`sha256:` のみ; `compareVersions` のプレリリース比較（`beta.2 < beta.10`、ビルドメタデータを無視）; `TrackerBackup` が途中で切れた `{` を `no_packages` と報告していた問題 → `bad_json`、文字列内の制御文字・バックスラッシュ+改行・`exportedAt` の制御文字を拒否、`merge` で現在の一覧も検証、`package: <pkg>` の空の `package:` トークンを飛ばす; `parseDumpsysMax` が引用符付きキー（`"max_phantom_processes": 64`）を読むように; WCAG 1.4.11 非テキスト 3:1 コントラスト — スライダーのトラックと入力・アイコン選択枠の色を調整。
-- **検証**: `sh tests/run-tests.sh` ALL TESTS PASSED — 12,385 チェック（文字列 354 キー）。リリースノート: [docs/releases/v0.0.6.md](docs/releases/v0.0.6.md)
+- **追跡アプリ一覧のクイック検索（`TrackerApps.filterQuery`、`MainActivity`）**: 全体 / 要確認 フィルターの下に検索欄（`notify_list_search_hint`）を追加し、アプリ名・パッケージ名の部分一致で行を即座に絞ります（大文字小文字・前後空白を無視、韓国語/日本語ラベル対応）。入力中は画面全体を再描画せず行だけを差し替えるため、キーボードとカーソルがそのまま残ります。`notify_list_search_count`（N 件表示）/ `notify_list_search_none` の案内も表示。検索語（`notifyListQuery`）は画面再生成でも保持され、要確認フィルターと AND で組み合わさります。
+- **バッテリー最適化除外の状況バッジ（`MainActivity.buildWhitelistSection`）**: 一括 ADB コマンドのブロックに、インストール済み追跡アプリ基準の **除外が必要 N · 完了 M** ピル（`notify_whitelist_badge_label`·`notify_whitelist_badge_pill`、不要なら緑の OK）を追加しました。描画ごとにアプリ1件ずつ `TrackedRow` スナップショットを読み、要約・検索行・ホワイトリスト・バックアップが再利用するため、200 件の一覧や検索入力ごとの binder 照会の繰り返しをなくしました。
+- **修正 — 深層監査**: `AppUpdater.readHtmlTag` が 16 KB の読み取り境界でタグの途中に当たると `v0.0` のような切れたタグを返していた問題 → バイト単位の増分スキャナにし、タグ文字がバッファ末尾に届いたら区切り文字（または EOF）まで候補を保留し、チャンクをまたぐマーカーも再構成（O(n²) の再デコードを解消）; `readState`/`probeAthena` の遅い負の root プローブが切替の新キャッシュを消し得た窓 → `setRootStateIfEpoch(c, false, epochAtStart)` で epoch の比較と書き込みを同じ `CACHE_LOCK` 内で実行（同じロックのヘルパーのみ再入、su 実行・2 つ目のモニタなし）; `PhantomTileService` の su ワーカーは application context を使い、`updateTile()` は `getQsTile()` を try 内で呼び出し; `MainActivity` は `activeDialog`/`presentDialog()` でダイアログを一つずつ表示し、`onDestroy` で `main.removeCallbacksAndMessages(null)`・`activeDialog.dismiss()`・`worker.shutdown()`; `AppCatalog.installed()`/`invalidate()` を synchronized にして不変スナップショットを公開; `TrackerBackup` のプレーン復元が Unicode 区切り文字（`U+3000`・NBSP・`U+200B`・`、` `，` `；`、`isPlainSeparator`）に対応; `TrackerApps.parse` が単独 CR も改行として扱う。
+- **検証**: `sh tests/run-tests.sh` ALL TESTS PASSED — 14,789 チェック（文字列 359 キー）。リリースノート: [docs/releases/v0.0.7.md](docs/releases/v0.0.7.md)
 
 ## できること
 
@@ -73,7 +73,7 @@ iDroid のように数百の子プロセスを生むアプリを使うときだ�
 
 ## インストールと使い方
 
-1. [最新リリース](https://github.com/WaraGe/PadGuard/releases/latest) から `PadGuard-0.0.6.apk` をダウンロードしてインストール（`.sha256` で検証可）。
+1. [最新リリース](https://github.com/WaraGe/PadGuard/releases/latest) から `PadGuard-0.0.7.apk` をダウンロードしてインストール（`.sha256` で検証可）。
 2. アプリを開き **[ガード · タイル]** で方法を選びます。
    - **ADB 権限（root 不要・一度だけ）**
      ```bash
@@ -115,6 +115,7 @@ iDroid のように数百の子プロセスを生むアプリを使うときだ�
 
 - v0.0.5 も実機では未検証です：ColorOS 17 が `adb shell dumpsys deviceidle whitelist +<pkg>` の項目を再起動・アプリ更新後に保つか、実際の DeviceConfig 上書きに対する ADB 専用/su トグルの判定検証、`CACHE_EPOCH` のタイルプローブ対タップ競合、360dp での新しいホワイトリスト欄・詳細バックアップ理由の表示。
 - v0.0.6 も実機では未検証です：元に戻す (-) コマンドが ColorOS 17 の Doze ホワイトリストから実際に項目を外すか、大きな 200 HTML フォールバック / `readHtmlTag` が実際のプロキシで動くか、新しい 3:1 の非テキスト色が実機ディスプレイで見分けられるか、360 dp での切替ボタンと説明文の折り返し。
+- v0.0.7 も実機では未検証です：韓国語/日本語 IME の変換中の検索フィルター更新とキーボード維持、200 件リストのスクロール・入力の体感、360dp でのバッジの折り返し、`presentDialog` の置き換えと `onDestroy` の後始末、タイル解除後に遅れて届くコールバックと負の root プローブの `setRootStateIfEpoch` 競合、Unicode 区切り文字（`U+3000`・`、` など）のクリップボード復元。
 
 ## ビルドとテスト
 
@@ -127,13 +128,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- パッケージ `dev.warage.padguard` · `versionName 0.0.6` · `versionCode 6` · minSdk 28 · targetSdk 35 · 純 Java。
-- テスト：`PhantomProcessTest`（状態解析・判定・コマンド生成・タイムアウト/拒否処理・タイル対応・同期モード・起動スタンプ/`boot_count`・SDK 別確認コマンド・`partialLiftOnly`・タイルゲート・Athena 読み取り専用解析・`cacheFresh`・タイル再プローブ・dumpsys 非数値スキップ・トグル判定・`CACHE_EPOCH`）· `TrackerTest`（追跡アプリ CRUD・シリアライズ・ColorOS インテント候補フォールバック・`attentionFirst` の並びと削除インデックス対応・要確認ルール・`TrackerBackup` JSON バックアップ/復元（schema/exportedAt・BOM・理由）、`BatteryWhitelist` ADB 一括コマンド）· `LangTest`（6 言語 354 キーの整合性・プレースホルダー一致・ソースキー存在）· `UiModelTest`（タブ・セクション分離・`DIALOG_PERCENT=0`・中性背景・ライト/ダークのコントラスト・`dock_glass_pct 0/35/100` と `card_glass_pct 0/20/100` のコントラスト・5 アイコン一致・48dp タッチ領域・5 ダイアログ不透明・7 README リンク一致・360/800dp レイアウト予算・`DeferredRecreate` 状態機械）· `AppUpdaterTest`（403→302 フォールバック・SHA-256・マニフェスト権限 3 つ・壊れた APK `InstallCheck.CORRUPT`・`upToDateVersion`・pending 往復順序・HTML 200 フォールバック `tagFromHtml`・タグ検証）· `SliderTouchTest`（タッチ状態機械・6dp トラック）· `RootRunnerTest`（実 `sh` タイムアウト・孫プロセスのパイプ・stdin クローズ・20 MB stderr 氾濫）— 合計 **12,385 チェック**。
+- パッケージ `dev.warage.padguard` · `versionName 0.0.7` · `versionCode 7` · minSdk 28 · targetSdk 35 · 純 Java。
+- テスト：`PhantomProcessTest`（状態解析・判定・コマンド生成・タイムアウト/拒否処理・タイル対応・同期モード・起動スタンプ/`boot_count`・SDK 別確認コマンド・`partialLiftOnly`・タイルゲート・Athena 読み取り専用解析・`cacheFresh`・タイル再プローブ・dumpsys 非数値スキップ・トグル判定・`CACHE_EPOCH`）· `TrackerTest`（追跡アプリ CRUD・シリアライズ・ColorOS インテント候補フォールバック・`attentionFirst` の並びと削除インデックス対応・要確認ルール・`TrackerBackup` JSON バックアップ/復元（schema/exportedAt・BOM・理由）、`BatteryWhitelist` ADB 一括コマンド）· `LangTest`（6 言語 359 キーの整合性・プレースホルダー一致・ソースキー存在）· `UiModelTest`（タブ・セクション分離・`DIALOG_PERCENT=0`・中性背景・ライト/ダークのコントラスト・`dock_glass_pct 0/35/100` と `card_glass_pct 0/20/100` のコントラスト・5 アイコン一致・48dp タッチ領域・5 ダイアログ不透明・7 README リンク一致・360/800dp レイアウト予算・`DeferredRecreate` 状態機械）· `AppUpdaterTest`（403→302 フォールバック・SHA-256・マニフェスト権限 3 つ・壊れた APK `InstallCheck.CORRUPT`・`upToDateVersion`・pending 往復順序・HTML 200 フォールバック `tagFromHtml`・タグ検証）· `SliderTouchTest`（タッチ状態機械・6dp トラック）· `RootRunnerTest`（実 `sh` タイムアウト・孫プロセスのパイプ・stdin クローズ・20 MB stderr 氾濫）— 合計 **14,789 チェック**。
 - 署名：APK Signature Scheme **v3-only** 専用キー（`/workspace/padguard-keystore`、非公開）。
 
 ## ファイル
 
-- `docs/releases/v0.0.6.md` — リリースノート（サイズ・ハッシュ・証明書指紋・検証）
+- `docs/releases/v0.0.7.md` — リリースノート（サイズ・ハッシュ・証明書指紋・検証）
 - `CHANGELOG.md` — バージョン履歴
 - `docs/icon.png` — 既定アイコンのプレビュー
 

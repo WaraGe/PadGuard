@@ -87,6 +87,7 @@ public final class LangTest {
     for (String key : keys) {
       check(seen.add(key), "unique key: " + key);
       Set<String> ph0 = null;
+      Integer nl0 = null;
       for (String code : Lang.CODES) {
         String v = Lang.raw(code, key);
         String where = code + ":" + key;
@@ -96,6 +97,10 @@ public final class LangTest {
         Set<String> ph = placeholders(v);
         if (ph0 == null) ph0 = ph;
         check(ph0.equals(ph), "placeholder parity " + where + " " + ph0 + " vs " + ph);
+        // v0.0.7: multi-line messages must keep the same number of line breaks in every language.
+        int nl = newlines(v);
+        if (nl0 == null) nl0 = nl;
+        check(nl0 == nl, "newline parity " + where + " " + nl0 + " vs " + nl);
       }
     }
     check(Lang.hasKey("tab_guard") && Lang.hasKey("tab_notify") && Lang.hasKey("tab_settings"),
@@ -206,6 +211,14 @@ public final class LangTest {
     }) {
       check(main.contains(call), "MainActivity page builder calls: " + call);
     }
+  }
+
+  private static int newlines(String text) {
+    int n = 0;
+    for (int i = 0; i < text.length(); i++) {
+      if (text.charAt(i) == '\n') n++;
+    }
+    return n;
   }
 
   private static Set<String> placeholders(String text) {
