@@ -1,0 +1,2537 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// PadGuard — UI built on the Ember-inspired design system (Views.java) with a Liquid Glass bottom
+// capsule navigation bar and three clearly separated tabs:
+//   보호 · 타일  — child-process ("phantom process") limit state + one-tap toggle + ADB/root
+//                 commands + Quick Settings tile guide
+//   알림 점검   — ColorOS notification guard: tracked apps with live battery/notification checks,
+//                 one-tap settings jumps, app search and ColorOS tips
+//   설정 · 가이드 — theme, Liquid Glass transparency (dock / card), language, five app icons,
+//                 in-app updates and the guide
+package dev.warage.padguard;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.content.res.Configuration;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.Editable;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.inputmethod.EditorInfo;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageButton;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.File;
+import java.io.IOException;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public final class MainActivity extends Activity {
+  /** Tab to open when the activity is started from the Quick Settings tile. */
+  public static final String EXTRA_TAB = "padguard_tab";
+  /** Show the permission guide dialog once after opening from a tile without permission. */
+  public static final String EXTRA_SHOW_PERMISSION_DIALOG = "padguard_show_permission";
+
+  // Update SharedPreferences (file "ui", alongside Lang / Theme / Icon / Glass keys).
+  private static final String P_UPDATE_AUTO = "update_auto";
+  private static final String P_UPDATE_POPUP = "update_popup";
+  private static final String P_UPDATE_LAST_MS = "update_last_ms";
+  private static final String P_UPDATE_MSG = "update_msg";
+  private static final String P_UPDATE_TAG = "update_tag";
+  private static final String P_UPDATE_NEWER = "update_newer";
+  private static final String P_UPDATE_PROMPTED = "update_prompted";
+  private static final String P_UPDATE_PENDING = "update_pending_apk";
+  private static final String P_UPDATE_ACTIVE = "update_active";
+  private static final long UPDATE_INTERVAL_MS = 24L * 60L * 60L * 1000L;
+
+  /** ColorOS Athena fast-freeze commands (only copied to the clipboard, never run by PadGuard). */
+  static final String ATHENA_DISABLE_CMD = "adb shell pm disable-user --user 0 com.oplus.athena";
+  static final String ATHENA_ENABLE_CMD = "adb shell pm enable com.oplus.athena";
+
+  private final ExecutorService worker = Executors.newSingleThreadExecutor();
+  private final Handler main = new Handler(Looper.getMainLooper());
+
+  // Process-wide update flights so a recreated screen adopts an in-flight check/download.
+  private static final SingleFlight<UpdateDelivery> UPDATE_DOWNLOAD = new SingleFlight<>();
+  private static final ExecutorService UPDATE_DOWNLOAD_WORKER = Executors.newSingleThreadExecutor();
+  private static final Handler UPDATE_MAIN = new Handler(Looper.getMainLooper());
+  private static final SingleFlight<CheckDelivery> UPDATE_CHECK = new SingleFlight<>();
+  private static final ExecutorService UPDATE_CHECK_WORKER = Executors.newSingleThreadExecutor();
+  private static final Handler UPDATE_CHECK_MAIN = new Handler(Looper.getMainLooper());
+  private static volatile boolean checkManual;
+  private static volatile boolean checkInstallAfter;
+
+  private interface CheckDelivery {
+    void onChecked(AppUpdater.Result res, String current);
+  }
+
+  private interface UpdateDelivery {
+    void onVerifying();
+
+    void onDownloaded(boolean ok, File apk, String message, boolean toast);
+  }
+
+  private FrameLayout frame;
+  private ScrollView scroll;
+  private int pendingScrollY;
+
+  // ---- Guard tab state ----
+  private PhantomProcess.State guardState;
+  private boolean guardLoading;
+  private boolean guardBusy;
+  private String guardNotice;
+  private String guardProblem;
+  private String guardError;
+
+  // ---- Notify tab state ----
+  private List<String> tracked = new ArrayList<>();
+  private String notifyQuery = "";
+
+  // ---- UI state ----
+  private String iconId = IconChoice.DEFAULT_ID;
+  private String iconError;
+  private String tab = Tabs.DEFAULT_ID;
+  private FrameLayout navBar;
+  private View navIndicator;
+  private final List<ImageView> navIcons = new ArrayList<>();
+  private final List<TextView> navLabels = new ArrayList<>();
+
+  // ---- In-app update ----
+  private boolean autoUpdate = true;
+  private boolean launchPopup = true;
+  private boolean updateChecking;
+  private boolean updateDownloading;
+  private String updateMessage = "";
+  private long lastUpdateCheckMs;
+  private String lastUpdateTag = "";
+  private boolean lastUpdateHadNewer;
+  private String promptedVersion = "";
+  private AppUpdater.Release pendingRelease;
+  private File pendingInstall;
+  private boolean lastRenderedDark = true;
+
+  // ---------------------------------------------------------------- lifecycle
+
+  @Override
+  protected void attachBaseContext(Context base) {
+    super.attachBaseContext(base);
+    if (!ThemePreference.followsSystem(base)) {
+      applyOverrideConfiguration(ThemePreference.override(base));
+    }
+  }
+
+  @Override
+  protected void onCreate(Bundle state) {
+    super.onCreate(state);
+    applyLanguage();
+    GlassLevel.migrate(langStore());
+    iconId = enabledIconFromPackage();
+    loadUpdateState();
+    adoptUpdateDownload();
+    adoptUpdateCheck();
+    tracked = TrackingStore.load(this);
+    if (Build.VERSION.SDK_INT >= 30) {
+      getWindow().setDecorFitsSystemWindows(false);
+    }
+    frame = new FrameLayout(this);
+    frame.setBackgroundColor(ink(R.color.op_background));
+    if (Build.VERSION.SDK_INT >= 30) {
+      frame.setOnApplyWindowInsetsListener(
+          (v, insets) -> {
+            android.graphics.Insets b =
+                insets.getInsets(
+                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            v.setPadding(b.left, b.top, b.right, b.bottom);
+            return insets;
+          });
+    }
+    setContentView(frame);
+
+    if (state != null) restoreState(state);
+    render();
+    refreshGuard();
+    maybeAutoCheckUpdate();
+    if (handleIntentExtras(getIntent())) render();
+  }
+
+  @Override
+  protected void onNewIntent(Intent intent) {
+    super.onNewIntent(intent);
+    setIntent(intent);
+    if (handleIntentExtras(intent)) render();
+    refreshGuardQuiet();
+  }
+
+  /** Applies tile-launch extras; returns true when the visible tab changed. */
+  private boolean handleIntentExtras(Intent intent) {
+    if (intent == null) return false;
+    boolean changed = false;
+    String wantTab = intent.getStringExtra(EXTRA_TAB);
+    if (Tabs.valid(wantTab) && !Tabs.normalize(wantTab).equals(tab)) {
+      tab = Tabs.normalize(wantTab);
+      changed = true;
+    }
+    if (intent.getBooleanExtra(EXTRA_SHOW_PERMISSION_DIALOG, false)) {
+      intent.removeExtra(EXTRA_SHOW_PERMISSION_DIALOG);
+      if (!PhantomGuard.capable(this)) {
+        frame.post(this::showPermissionDialog);
+      }
+    }
+    return changed;
+  }
+
+  @Override
+  protected void onSaveInstanceState(Bundle out) {
+    super.onSaveInstanceState(out);
+    out.putString("tab", tab);
+    out.putInt("scrollY", currentScrollY());
+    out.putString("iconError", iconError);
+    out.putString("guardNotice", guardNotice);
+    out.putString("guardProblem", guardProblem);
+    out.putString("notifyQuery", notifyQuery);
+  }
+
+  private void restoreState(Bundle state) {
+    tab = Tabs.normalize(state.getString("tab"));
+    pendingScrollY = state.getInt("scrollY", 0);
+    iconError = state.getString("iconError");
+    guardNotice = state.getString("guardNotice");
+    guardProblem = state.getString("guardProblem");
+    String q = state.getString("notifyQuery");
+    notifyQuery = q == null ? "" : q;
+  }
+
+  private void postUi(Runnable r) {
+    main.post(
+        () -> {
+          if (isDestroyed() || isFinishing()) return;
+          r.run();
+        });
+  }
+
+  @Override
+  protected void onResume() {
+    super.onResume();
+    boolean first = firstResume;
+    firstResume = false;
+    if (pendingInstall != null
+        && Build.VERSION.SDK_INT >= 26
+        && getPackageManager().canRequestPackageInstalls()) {
+      File apk = pendingInstall;
+      pendingInstall = null;
+      savePendingInstall(null);
+      if (apk.isFile()) {
+        beginInstall(apk);
+      } else {
+        updateMessage = Lang.t("update_cache_missing");
+        saveUpdateState();
+        if (Tabs.SETTINGS.equals(tab)) render();
+      }
+    }
+    reconcileUpdateState();
+    if (first) return;
+    // Returning from an ADB grant, a ColorOS settings shortcut or another app: re-read the live
+    // state so the permission pills and battery/notification checks reflect what changed.
+    AppCatalog.invalidate();
+    refreshGuardQuiet();
+    if (!guardBusy && Tabs.NOTIFY.equals(tab)) render();
+  }
+
+  private boolean firstResume = true;
+
+  @Override
+  protected void onDestroy() {
+    super.onDestroy();
+    worker.shutdown();
+  }
+
+  @Override
+  public void onConfigurationChanged(Configuration newConfig) {
+    super.onConfigurationChanged(newConfig);
+    if (ThemePreference.followsSystem(this)) {
+      boolean darkNow =
+          ThemeMode.isDark(ThemeMode.AUTO, newConfig.uiMode & ThemeMode.NIGHT_MASK);
+      if (darkNow != lastRenderedDark) {
+        recreate();
+        return;
+      }
+    }
+    applyLanguage();
+    render();
+  }
+
+  // ---------------------------------------------------------------- language
+
+  private Lang.Store langStore() {
+    final SharedPreferences prefs = getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE);
+    return new Lang.Store() {
+      @Override
+      public String read(String key, String fallback) {
+        try {
+          String v = prefs.getString(key, fallback);
+          return v == null ? fallback : v;
+        } catch (RuntimeException e) {
+          return fallback;
+        }
+      }
+
+      @Override
+      public void write(String key, String value) {
+        prefs.edit().putString(key, value).apply();
+      }
+    };
+  }
+
+  private String deviceLocaleTag() {
+    try {
+      Locale l = getResources().getConfiguration().getLocales().get(0);
+      if (l != null) return l.toLanguageTag();
+    } catch (RuntimeException ignored) {
+    }
+    Locale def = Locale.getDefault();
+    return def == null ? "" : def.toLanguageTag();
+  }
+
+  private void applyLanguage() {
+    Lang.setActive(Lang.resolveFrom(langStore(), deviceLocaleTag()));
+  }
+
+  private void chooseLanguage(String value) {
+    if (working()) return;
+    Lang.Store store = langStore();
+    if (Lang.selectedValue(store).equals(value)) return;
+    Lang.saveSelection(store, value);
+    applyLanguage();
+    recreate();
+  }
+
+  // ---------------------------------------------------------------- rendering
+
+  private int ink(int res) {
+    return getColor(res);
+  }
+
+  private int dp(int n) {
+    return Views.dp(this, n);
+  }
+
+  private void styleSystemBars() {
+    boolean dark = ThemePreference.dark(this);
+    Window w = getWindow();
+    if (Build.VERSION.SDK_INT >= 30) {
+      WindowInsetsController c = w.getInsetsController();
+      if (c != null) {
+        int mask =
+            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        c.setSystemBarsAppearance(dark ? 0 : mask, mask);
+      }
+    } else {
+      w.setStatusBarColor(ink(R.color.op_background));
+      w.setNavigationBarColor(ink(R.color.op_background));
+      View d = w.getDecorView();
+      int flags =
+          View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+      int cur = d.getSystemUiVisibility();
+      d.setSystemUiVisibility(dark ? (cur & ~flags) : (cur | flags));
+    }
+  }
+
+  private int currentScrollY() {
+    if (scroll != null && scroll.getHeight() > 0) return scroll.getScrollY();
+    return pendingScrollY;
+  }
+
+  private void render() {
+    int oldY = currentScrollY();
+    pendingScrollY = oldY;
+    lastRenderedDark = ThemePreference.dark(this);
+    styleSystemBars();
+    frame.setBackgroundColor(ink(R.color.op_background));
+    frame.removeAllViews();
+
+    // Pure neutral single-colour backdrop: #F5F6F8 (light) / #0E1014 (dark). No gradient, no orbs.
+    frame.addView(
+        new AmbientBackground(this, lastRenderedDark), new FrameLayout.LayoutParams(-1, -1));
+
+    LinearLayout shell = new LinearLayout(this);
+    shell.setOrientation(LinearLayout.VERTICAL);
+    shell.addView(topBar());
+
+    LinearLayout page = Views.page(this, 140);
+    buildPage(page);
+
+    scroll = (ScrollView) Views.scroll(page);
+    scroll.setBackgroundColor(0x00000000);
+    shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+    frame.addView(shell, new FrameLayout.LayoutParams(-1, -1));
+
+    frame.addView(GlassDock.wrap(scroll, buildNavBar(), 3), navLayoutParams());
+    final ScrollView target = scroll;
+    if (oldY > 0) {
+      target.addOnLayoutChangeListener(
+          new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(
+                View v,
+                int left,
+                int top,
+                int right,
+                int bottom,
+                int oldLeft,
+                int oldTop,
+                int oldRight,
+                int oldBottom) {
+              target.removeOnLayoutChangeListener(this);
+              if (target == scroll) target.scrollTo(0, oldY);
+            }
+          });
+    }
+  }
+
+  private void renderPageContent() {
+    if (scroll == null) {
+      render();
+      return;
+    }
+    LinearLayout page = Views.page(this, 140);
+    buildPage(page);
+    scroll.removeAllViews();
+    scroll.addView(page, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_HORIZONTAL));
+    scroll.scrollTo(0, 0);
+  }
+
+  private FrameLayout.LayoutParams navLayoutParams() {
+    int width = getResources().getDisplayMetrics().widthPixels - dp(32);
+    width = Math.min(width, dp(440));
+    FrameLayout.LayoutParams lp =
+        new FrameLayout.LayoutParams(Math.max(width, dp(240)), dp(74), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+    lp.setMargins(0, 0, 0, dp(16));
+    return lp;
+  }
+
+  private View buildNavBar() {
+    navIcons.clear();
+    navLabels.clear();
+    FrameLayout bar = new FrameLayout(this);
+    bar.setBackground(LiquidGlassDrawable.capsule(this));
+
+    navIndicator = new View(this);
+    navIndicator.setBackground(LiquidGlassDrawable.indicator(this));
+    bar.addView(navIndicator, new FrameLayout.LayoutParams(0, 0));
+
+    LinearLayout row = new LinearLayout(this);
+    row.setOrientation(LinearLayout.HORIZONTAL);
+    int pad = dp(5);
+    row.setPadding(pad, pad, pad, pad);
+    for (int i = 0; i < Tabs.TABS.length; i++) {
+      final Tabs.Tab t = Tabs.TABS[i];
+      final String label = Lang.t(t.labelKey);
+      LinearLayout cell = new LinearLayout(this);
+      cell.setOrientation(LinearLayout.VERTICAL);
+      cell.setGravity(Gravity.CENTER);
+      cell.setClickable(true);
+      cell.setFocusable(true);
+      cell.setContentDescription(label);
+      cell.setBackground(
+          new RippleDrawable(
+              ColorStateList.valueOf(0x33FFFFFF), null, Views.rounded(this, 0xFFFFFFFF, 999)));
+      cell.setOnClickListener(v -> selectTab(t.id));
+      ImageView icon = new ImageView(this);
+      icon.setImageResource(tabIconRes(t.id));
+      icon.setLayoutParams(new LinearLayout.LayoutParams(dp(22), dp(22)));
+      cell.addView(icon);
+      TextView text = new TextView(this);
+      text.setText(label);
+      text.setTextSize(11);
+      text.setGravity(Gravity.CENTER);
+      text.setSingleLine(true);
+      text.setEllipsize(TextUtils.TruncateAt.END);
+      text.setPadding(dp(2), dp(3), dp(2), 0);
+      cell.addView(text);
+      row.addView(cell, new LinearLayout.LayoutParams(0, -1, 1f));
+      navIcons.add(icon);
+      navLabels.add(text);
+    }
+    bar.addView(row, new FrameLayout.LayoutParams(-1, -1));
+    bar.addOnLayoutChangeListener(
+        new View.OnLayoutChangeListener() {
+          @Override
+          public void onLayoutChange(
+              View v,
+              int left,
+              int top,
+              int right,
+              int bottom,
+              int oldLeft,
+              int oldTop,
+              int oldRight,
+              int oldBottom) {
+            if (oldRight - oldLeft != right - left || oldBottom - oldTop != bottom - top) {
+              positionNavIndicator(false);
+            }
+          }
+        });
+    navBar = bar;
+    tintNavItems();
+    return bar;
+  }
+
+  private void positionNavIndicator(boolean animate) {
+    if (navBar == null || navIndicator == null) return;
+    int pad = dp(5);
+    int w = navBar.getWidth() - pad * 2;
+    int h = navBar.getHeight() - pad * 2;
+    if (w <= 0 || h <= 0) return;
+    int cellWidth = w / Tabs.TABS.length;
+    FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) navIndicator.getLayoutParams();
+    lp.width = cellWidth;
+    lp.height = h;
+    lp.leftMargin = pad;
+    lp.topMargin = pad;
+    navIndicator.setLayoutParams(lp);
+    float targetX = Tabs.indexOf(tab) * (float) cellWidth;
+    if (animate) {
+      navIndicator.animate().translationX(targetX).setDuration(200).start();
+    } else {
+      navIndicator.animate().cancel();
+      navIndicator.setTranslationX(targetX);
+    }
+  }
+
+  private void tintNavItems() {
+    int selectedIndex = Tabs.indexOf(tab);
+    for (int i = 0; i < navIcons.size() && i < navLabels.size(); i++) {
+      boolean selected = i == selectedIndex;
+      int color = ink(selected ? R.color.op_on_primary_container : R.color.op_text_secondary);
+      navIcons.get(i).setImageTintList(ColorStateList.valueOf(color));
+      TextView label = navLabels.get(i);
+      label.setTextColor(color);
+      label.setTypeface(selected ? Views.medium() : Typeface.create("sans-serif", Typeface.NORMAL));
+    }
+  }
+
+  private void selectTab(String id) {
+    String next = Tabs.normalize(id);
+    if (next.equals(tab)) return;
+    tab = next;
+    positionNavIndicator(true);
+    tintNavItems();
+    renderPageContent();
+    if (Tabs.GUARD.equals(tab) && guardState == null && !guardLoading) refreshGuard();
+  }
+
+  private static int tabIconRes(String id) {
+    switch (Tabs.normalize(id)) {
+      case Tabs.NOTIFY:
+        return R.drawable.op_ic_tab_notify;
+      case Tabs.SETTINGS:
+        return R.drawable.op_ic_tab_settings;
+      default:
+        return R.drawable.op_ic_tab_guard;
+    }
+  }
+
+  private View topBar() {
+    LinearLayout bar = new LinearLayout(this);
+    bar.setGravity(Gravity.CENTER_VERTICAL);
+    bar.setPadding(dp(18), dp(8), dp(6), dp(2));
+    ImageView logo = new ImageView(this);
+    logo.setImageResource(previewIconRes(iconId));
+    logo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+    logo.setBackground(Views.rounded(this, 0x00000000, 8));
+    logo.setClipToOutline(true);
+    logo.setContentDescription("PadGuard");
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(30), dp(30));
+    lp.setMargins(0, 0, dp(12), 0);
+    bar.addView(logo, lp);
+    TextView brand = new TextView(this);
+    brand.setText("PadGuard");
+    brand.setTextSize(Views.TITLE);
+    brand.setTypeface(Views.medium());
+    brand.setTextColor(ink(R.color.op_text));
+    bar.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
+    bar.addView(
+        Views.iconButton(
+            this, R.drawable.op_ic_refresh, Lang.t("refresh_desc"), this::onRefreshClick));
+    final boolean dark = ThemePreference.dark(this);
+    bar.addView(
+        Views.iconButton(
+            this,
+            dark ? R.drawable.op_ic_light_mode : R.drawable.op_ic_dark_mode,
+            dark ? Lang.t("theme_to_light") : Lang.t("theme_to_dark"),
+            () -> {
+              if (working()) return;
+              ThemePreference.setDark(this, !dark);
+              recreate();
+            }));
+    return bar;
+  }
+
+  private void buildPage(LinearLayout page) {
+    if (Tabs.NOTIFY.equals(tab)) {
+      buildNotifyPage(page);
+      return;
+    }
+    if (Tabs.SETTINGS.equals(tab)) {
+      buildSettingsPage(page);
+      return;
+    }
+    buildGuardPage(page);
+  }
+
+  private void footer(LinearLayout page) {
+    String ver = versionLabel();
+    Views.caption(
+        page, "PadGuard" + (ver.isEmpty() ? "" : " " + ver) + " · " + Lang.t("footer_credit"));
+  }
+
+  // ---------------------------------------------------------------- shared bits
+
+  private void busyRow(LinearLayout parent, String text) {
+    LinearLayout busyRow = new LinearLayout(this);
+    busyRow.setGravity(Gravity.CENTER_VERTICAL);
+    busyRow.setPadding(0, dp(8), 0, dp(4));
+    ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleSmall);
+    pb.setIndeterminateTintList(ColorStateList.valueOf(ink(R.color.op_primary)));
+    busyRow.addView(pb, new LinearLayout.LayoutParams(dp(24), dp(24)));
+    TextView bt = new TextView(this);
+    bt.setText(text);
+    bt.setTextSize(Views.BODY);
+    bt.setTypeface(Views.medium());
+    bt.setTextColor(ink(R.color.op_primary));
+    LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
+    bp.setMargins(dp(10), 0, 0, 0);
+    busyRow.addView(bt, bp);
+    parent.addView(busyRow);
+  }
+
+  /** Label on the left, coloured text pill on the right (status labels use levelPill directly). */
+  private LinearLayout pillRow(LinearLayout parent, String label, String pill, Readiness.Level level) {
+    LinearLayout row = new LinearLayout(this);
+    row.setOrientation(LinearLayout.HORIZONTAL);
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    row.setMinimumHeight(dp(44));
+    row.setPadding(0, dp(4), 0, dp(4));
+    TextView l = new TextView(this);
+    l.setText(label);
+    l.setTextSize(Views.BODY);
+    l.setTextColor(ink(R.color.op_text));
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+    lp.setMargins(0, 0, dp(10), 0);
+    row.addView(l, lp);
+    row.addView(Views.levelPill(this, level, pill));
+    parent.addView(row, new LinearLayout.LayoutParams(-1, -2));
+    return row;
+  }
+
+  private void copyText(String text, String toastMessage) {
+    try {
+      ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+      if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("PadGuard", text));
+    } catch (RuntimeException ignored) {
+    }
+    if (toastMessage != null) Toast.makeText(this, toastMessage, Toast.LENGTH_SHORT).show();
+  }
+
+  private void copyToClipboard(String text) {
+    copyText(text, null);
+  }
+
+  private static String message(Throwable t) {
+    return t.getMessage() == null ? t.toString() : t.getMessage();
+  }
+
+  // ---------------------------------------------------------------- GUARD tab
+
+  private void buildGuardPage(LinearLayout page) {
+    boolean running = guardLoading || guardBusy;
+    View refresh =
+        Views.tonalTextButton(
+            this, Lang.t("refresh"), R.drawable.op_ic_refresh, Lang.t("refresh_desc"), this::onRefreshClick);
+    refresh.setEnabled(!running);
+    refresh.setAlpha(running ? 0.5f : 1f);
+    Views.header(page, Lang.t("page_guard_title"), Lang.t("page_guard_summary"), refresh);
+
+    buildGuardStatusCard(page);
+    buildGuardToggleCard(page);
+    buildGuardPermissionCard(page);
+    buildGuardTileCard(page);
+    footer(page);
+  }
+
+  /** One label/value detail block (label above the value so long keys never clip on narrow screens). */
+  private void guardDetailBlock(
+      LinearLayout card, String label, String value, int valueColorRes, boolean monoKey) {
+    LinearLayout block = new LinearLayout(this);
+    block.setOrientation(LinearLayout.VERTICAL);
+    block.setPadding(0, dp(9), 0, dp(9));
+    TextView l = new TextView(this);
+    l.setText(label);
+    l.setTextSize(monoKey ? Views.LABEL - 1 : Views.CAPTION);
+    l.setTypeface(monoKey ? Typeface.MONOSPACE : Typeface.create("sans-serif", Typeface.NORMAL));
+    l.setTextColor(ink(R.color.op_text_muted));
+    l.setLineSpacing(0, 1.12f);
+    block.addView(l);
+    TextView v = new TextView(this);
+    v.setText(value);
+    v.setTextSize(Views.BODY);
+    v.setTypeface(Views.medium());
+    v.setTextColor(ink(valueColorRes));
+    v.setPadding(0, dp(3), 0, 0);
+    block.addView(v);
+    card.addView(block, new LinearLayout.LayoutParams(-1, -2));
+  }
+
+  private void buildGuardStatusCard(LinearLayout page) {
+    LinearLayout card = Views.card(page);
+    Views.cardHeader(
+        card, Lang.t("guard_overline"), Lang.t("guard_status_title"), Lang.t("guard_status_summary"));
+
+    PhantomProcess.State st = guardState;
+    boolean loading = st == null && guardLoading;
+    int verdict = st == null ? PhantomProcess.VERDICT_UNKNOWN : st.verdict;
+    Readiness.Level level =
+        verdict == PhantomProcess.VERDICT_LIFTED
+            ? Readiness.Level.OK
+            : verdict == PhantomProcess.VERDICT_RESTRICTED
+                ? Readiness.Level.INFO
+                : Readiness.Level.WARN;
+    LinearLayout pillWrap = new LinearLayout(this);
+    pillWrap.setOrientation(LinearLayout.HORIZONTAL);
+    pillWrap.addView(
+        Views.levelPill(
+            this,
+            level,
+            loading ? Lang.t("pill_unknown") : Lang.t(PhantomProcess.stateLabelKey(verdict))));
+    card.addView(pillWrap);
+
+    String desc;
+    if (loading) desc = Lang.t("status_loading");
+    else if (verdict == PhantomProcess.VERDICT_LIFTED) desc = Lang.t("guard_state_lifted_desc");
+    else if (verdict == PhantomProcess.VERDICT_RESTRICTED) desc = Lang.t("guard_state_restricted_desc");
+    else desc = Lang.t("guard_state_unknown_desc");
+    TextView d = new TextView(this);
+    d.setText(desc);
+    d.setTextSize(Views.BODY);
+    d.setTextColor(ink(R.color.op_text_secondary));
+    d.setLineSpacing(0, 1.22f);
+    d.setPadding(0, dp(12), 0, dp(2));
+    card.addView(d);
+
+    if (st != null) {
+      Views.divider(card);
+      String monVal;
+      int monColor;
+      if (st.monitor == 0) {
+        monVal = Lang.t("guard_val_off");
+        monColor = R.color.op_success;
+      } else if (st.monitor == 1) {
+        monVal = Lang.t("guard_val_on");
+        monColor = R.color.op_warning;
+      } else {
+        monVal = Lang.t("guard_val_unset");
+        monColor = R.color.op_text_secondary;
+      }
+      guardDetailBlock(
+          card, Lang.t("guard_detail_settings"), monVal, monColor, true);
+
+      String maxVal;
+      int maxColor;
+      if (st.maxPhantom < 0) {
+        maxVal = Lang.t("guard_val_max_unknown");
+        maxColor = R.color.op_text_secondary;
+      } else if (st.maxPhantom >= PhantomProcess.UNLIMITED_THRESHOLD) {
+        maxVal = Lang.f("guard_val_unlimited", st.maxPhantom);
+        maxColor = R.color.op_success;
+      } else if (st.maxPhantom == PhantomProcess.DEFAULT_MAX) {
+        maxVal = Lang.f("guard_val_limit", st.maxPhantom);
+        maxColor = R.color.op_warning;
+      } else if (st.maxPhantom > PhantomProcess.DEFAULT_MAX) {
+        maxVal = Lang.f("guard_val_max_custom", st.maxPhantom);
+        maxColor = R.color.op_primary;
+      } else {
+        maxVal = Lang.f("guard_val_limit", st.maxPhantom);
+        maxColor = R.color.op_warning;
+      }
+      guardDetailBlock(card, Lang.t("guard_detail_max"), maxVal, maxColor, true);
+
+      boolean adbOk = PhantomGuard.hasWritePermission(this);
+      boolean rootOk = PhantomGuard.rootCached(this);
+      String methodVal;
+      int methodColor;
+      if (adbOk && rootOk) {
+        methodVal = Lang.t("guard_method_adb") + " + su";
+        methodColor = R.color.op_success;
+      } else if (adbOk) {
+        methodVal = Lang.t("guard_method_adb");
+        methodColor = R.color.op_success;
+      } else if (rootOk) {
+        methodVal = Lang.t("guard_method_root");
+        methodColor = R.color.op_success;
+      } else {
+        methodVal = Lang.t("guard_method_none");
+        methodColor = R.color.op_text_secondary;
+      }
+      guardDetailBlock(card, Lang.t("guard_detail_method"), methodVal, methodColor, false);
+      Views.caption(card, Lang.t("guard_note_both"));
+    }
+    if (guardError != null) {
+      Views.callout(card, Views.Tone.DANGER, Lang.t("status_read_failed"), guardError);
+    }
+  }
+
+  private void buildGuardToggleCard(LinearLayout page) {
+    LinearLayout card = Views.card(page);
+    Views.cardHeader(
+        card, Lang.t("guard_toggle_overline"), Lang.t("guard_toggle_title"), Lang.t("guard_toggle_summary"));
+
+    int verdict = guardState == null ? PhantomProcess.VERDICT_UNKNOWN : guardState.verdict;
+    boolean lifted = verdict == PhantomProcess.VERDICT_LIFTED;
+    if (guardBusy) busyRow(card, Lang.t("guard_btn_working"));
+    if (guardNotice != null) {
+      Views.callout(card, Views.Tone.SUCCESS, Lang.t("done_title"), guardNotice);
+    }
+    if (guardProblem != null) {
+      Views.callout(card, Views.Tone.DANGER, Lang.t("problem_title"), guardProblem);
+    }
+
+    LinearLayout row = Views.actions(card);
+    Button toggleBtn =
+        Views.primaryButton(
+            row,
+            Lang.t(guardBusy ? "guard_btn_working" : (lifted ? "guard_btn_restrict" : "guard_btn_lift")),
+            this::onToggleClick);
+    boolean enabled = !guardBusy && guardState != null;
+    toggleBtn.setEnabled(enabled);
+    toggleBtn.setAlpha(enabled ? 1f : 0.45f);
+
+    if (!PhantomGuard.capable(this) && guardState != null && !guardLoading) {
+      Views.callout(
+          card,
+          Views.Tone.WARNING,
+          Lang.t("guard_dialog_perm_title"),
+          Lang.t("guard_perm_needed_short"));
+    }
+    Views.caption(card, Lang.t("guard_toggle_tip"));
+  }
+
+  private void buildGuardPermissionCard(LinearLayout page) {
+    LinearLayout card = Views.card(page);
+    Views.cardHeader(
+        card, Lang.t("guard_perm_overline"), Lang.t("guard_perm_title"), Lang.t("guard_perm_summary"));
+
+    boolean adbOk = PhantomGuard.hasWritePermission(this);
+    boolean rootOk = PhantomGuard.rootCached(this);
+    pillRow(
+        card,
+        Lang.t("guard_perm_adb"),
+        Lang.t(adbOk ? "pill_granted" : "pill_needed"),
+        adbOk ? Readiness.Level.OK : Readiness.Level.WARN);
+    pillRow(
+        card,
+        Lang.t("guard_perm_root"),
+        Lang.t(guardLoading ? "pill_unknown" : rootOk ? "pill_root_ok" : "pill_root_no"),
+        guardLoading ? Readiness.Level.INFO : rootOk ? Readiness.Level.OK : Readiness.Level.INFO);
+    Views.divider(card);
+
+    Views.subheading(card, Lang.t("guard_cmd_grant_label"));
+    Views.output(card, PhantomProcess.adbGrantCommand());
+    LinearLayout copyGrantRow = Views.actions(card);
+    Views.button(
+        copyGrantRow,
+        Lang.t("guard_cmd_copy"),
+        () -> copyText(PhantomProcess.adbGrantCommand(), Lang.t("guard_cmd_grant_copied")));
+
+    Views.subheading(card, Lang.t("guard_cmd_direct_title"));
+    Views.output(
+        card,
+        Lang.f(
+            "guard_cmd_direct_output",
+            PhantomProcess.adbToggleCommand(true),
+            PhantomProcess.adbToggleCommand(false)));
+    LinearLayout directRow = pairRow(card);
+    Views.button(
+        directRow,
+        Lang.t("guard_cmd_copy_lift"),
+        () -> copyText(PhantomProcess.adbToggleCommand(true), Lang.t("guard_cmd_copied")));
+    Views.button(
+        directRow,
+        Lang.t("guard_cmd_copy_restrict"),
+        () -> copyText(PhantomProcess.adbToggleCommand(false), Lang.t("guard_cmd_copied")));
+    Views.caption(card, Lang.t("guard_cmd_caption"));
+  }
+
+  private void buildGuardTileCard(LinearLayout page) {
+    LinearLayout card = Views.card(page);
+    Views.cardHeader(
+        card, Lang.t("tile_overline"), Lang.t("tile_guide_title"), Lang.t("tile_guide_summary"));
+    for (String key : new String[] {"tile_step1", "tile_step2", "tile_step3", "tile_step4"}) {
+      Views.body(card, Lang.t(key));
+    }
+    Views.caption(card, Lang.t("tile_note"));
+  }
+
+  private void onToggleClick() {
+    if (guardBusy) return;
+    if (guardState == null) {
+      refreshGuard();
+      return;
+    }
+    final boolean lift = PhantomProcess.targetLiftedForNextTap(guardState.verdict);
+    if (!PhantomGuard.capable(this)) {
+      showPermissionDialog();
+      return;
+    }
+    runToggle(lift);
+  }
+
+  private void runToggle(final boolean lift) {
+    if (guardBusy) return;
+    guardBusy = true;
+    guardNotice = null;
+    guardProblem = null;
+    render();
+    worker.submit(
+        () -> {
+          final PhantomGuard.ToggleResult r;
+          try {
+            r = PhantomGuard.toggle(MainActivity.this, lift);
+          } catch (Throwable t) {
+            final PhantomGuard.ToggleResult failed =
+                new PhantomGuard.ToggleResult(
+                    false, PhantomGuard.METHOD_ROOT, false, Lang.f("guard_err_failed", message(t)));
+            postUi(() -> finishToggle(failed, null, lift));
+            return;
+          }
+          PhantomProcess.State st = null;
+          try {
+            st = PhantomGuard.readState(MainActivity.this, true);
+          } catch (Throwable ignored) {
+          }
+          final PhantomProcess.State after = st;
+          postUi(() -> finishToggle(r, after, lift));
+        });
+  }
+
+  private void finishToggle(PhantomGuard.ToggleResult r, PhantomProcess.State after, boolean lift) {
+    guardBusy = false;
+    guardLoading = false;
+    if (after != null) guardState = after;
+    if (r.ok) {
+      guardNotice = Lang.t(lift ? "guard_notice_lifted" : "guard_notice_restricted");
+      guardProblem = null;
+    } else {
+      guardProblem = r.detail;
+      guardNotice = null;
+    }
+    PhantomGuard.refreshTile(this);
+    render();
+  }
+
+  private void refreshGuard() {
+    if (guardBusy) return;
+    guardLoading = true;
+    guardError = null;
+    render();
+    worker.submit(
+        () -> {
+          PhantomProcess.State st;
+          String err = null;
+          try {
+            st = PhantomGuard.readState(MainActivity.this, true);
+          } catch (Throwable t) {
+            st = null;
+            err = message(t);
+          }
+          final PhantomProcess.State fs = st;
+          final String fe = err;
+          postUi(
+              () -> {
+                guardLoading = false;
+                if (fs != null) guardState = fs;
+                guardError = fe;
+                PhantomGuard.refreshTile(MainActivity.this);
+                render();
+              });
+        });
+  }
+
+  private void refreshGuardQuiet() {
+    if (guardLoading || guardBusy) return;
+    worker.submit(
+        () -> {
+          PhantomProcess.State st;
+          try {
+            st = PhantomGuard.readState(MainActivity.this, true);
+          } catch (Throwable t) {
+            return;
+          }
+          final PhantomProcess.State fs = st;
+          postUi(
+              () -> {
+                guardState = fs;
+                guardError = null;
+                PhantomGuard.refreshTile(MainActivity.this);
+                render();
+              });
+        });
+  }
+
+  private void showPermissionDialog() {
+    if (isDestroyed() || isFinishing()) return;
+    LinearLayout box = new LinearLayout(this);
+    box.setOrientation(LinearLayout.VERTICAL);
+    box.setBackground(LiquidGlassDrawable.dialog(this));
+    int pad = dp(22);
+    box.setPadding(pad, pad, pad, dp(16));
+    Views.overline(box, Lang.t("guard_perm_overline"));
+    Views.title(box, Lang.t("guard_dialog_perm_title"));
+    TextView body = new TextView(this);
+    body.setText(Lang.t("guard_dialog_perm_intro"));
+    body.setTextSize(Views.CAPTION + 1);
+    body.setTextColor(ink(R.color.op_text_secondary));
+    body.setLineSpacing(0, 1.18f);
+    body.setPadding(0, dp(4), 0, dp(4));
+    box.addView(body);
+    Views.output(box, PhantomProcess.adbGrantCommand());
+    final AlertDialog[] holder = new AlertDialog[1];
+    LinearLayout buttons = Views.buttonColumn(box);
+    Views.primaryButton(
+        buttons,
+        Lang.t("guard_dialog_copy_grant"),
+        () -> copyText(PhantomProcess.adbGrantCommand(), Lang.t("guard_cmd_grant_copied")));
+    Views.button(
+        buttons,
+        Lang.t("guard_dialog_close"),
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+        });
+    AlertDialog dialog = new AlertDialog.Builder(this).setView(box).create();
+    holder[0] = dialog;
+    dialog.show();
+    Window w = dialog.getWindow();
+    if (w != null) {
+      w.setBackgroundDrawable(new ColorDrawable(0x00000000));
+      int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.9f);
+      w.setLayout(Math.min(width, dp(520)), ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+  }
+
+  // ---------------------------------------------------------------- NOTIFY tab
+
+  private void buildNotifyPage(LinearLayout page) {
+    Views.header(page, Lang.t("page_notify_title"), Lang.t("page_notify_summary"), null);
+    buildTrackedListCard(page);
+    buildAddAppCard(page);
+    buildColorOsTipsCard(page);
+    footer(page);
+  }
+
+  private void buildTrackedListCard(LinearLayout page) {
+    LinearLayout card = Views.card(page);
+    Views.cardHeader(
+        card, Lang.t("notify_overline"), Lang.t("notify_list_title"), Lang.t("notify_list_summary"));
+
+    if (tracked.isEmpty()) {
+      LinearLayout empty = new LinearLayout(this);
+      empty.setOrientation(LinearLayout.VERTICAL);
+      empty.setGravity(Gravity.CENTER_HORIZONTAL);
+      empty.setPadding(dp(12), dp(20), dp(12), dp(20));
+      ImageView icon = new ImageView(this);
+      icon.setImageResource(R.drawable.op_ic_tab_notify);
+      icon.setImageTintList(ColorStateList.valueOf(ink(R.color.op_text_muted)));
+      empty.addView(icon, new LinearLayout.LayoutParams(dp(36), dp(36)));
+      TextView t = new TextView(this);
+      t.setText(Lang.t("notify_empty_title"));
+      t.setTextSize(Views.HEADING - 1);
+      t.setTypeface(Views.medium());
+      t.setTextColor(ink(R.color.op_text));
+      t.setGravity(Gravity.CENTER);
+      t.setPadding(0, dp(12), 0, 0);
+      empty.addView(t);
+      TextView d = new TextView(this);
+      d.setText(Lang.t("notify_empty_text"));
+      d.setTextSize(Views.CAPTION + 1);
+      d.setTextColor(ink(R.color.op_text_secondary));
+      d.setGravity(Gravity.CENTER);
+      d.setLineSpacing(0, 1.2f);
+      d.setPadding(0, dp(6), 0, 0);
+      empty.addView(d);
+      card.addView(empty, new LinearLayout.LayoutParams(-1, -2));
+    } else {
+      for (int i = 0; i < tracked.size(); i++) {
+        if (i > 0) Views.divider(card);
+        addTrackedAppRow(card, tracked.get(i), i == 0);
+      }
+      Views.divider(card);
+      Views.caption(card, Lang.t("notify_tracked_caption"));
+    }
+
+    List<String> defaults = TrackerApps.defaultsFor(AppCatalog.installedPackages(this));
+    boolean hasNewDefaults = false;
+    for (String s : defaults) {
+      if (!tracked.contains(s)) {
+        hasNewDefaults = true;
+        break;
+      }
+    }
+    if (hasNewDefaults || tracked.isEmpty()) {
+      LinearLayout row = Views.actions(card);
+      Views.button(row, Lang.t("notify_btn_defaults"), this::addDefaultApps);
+    }
+    Views.callout(card, Views.Tone.INFO, Lang.t("notify_honest_title"), Lang.t("notify_footer_honest"));
+  }
+
+  private void addTrackedAppRow(LinearLayout parent, final String pkg, boolean first) {
+    boolean installed = AppCatalog.isInstalled(this, pkg);
+    final String label = installed ? AppCatalog.labelOf(this, pkg) : pkg;
+
+    LinearLayout block = new LinearLayout(this);
+    block.setOrientation(LinearLayout.VERTICAL);
+    block.setPadding(0, first ? dp(2) : dp(14), 0, dp(12));
+
+    LinearLayout top = new LinearLayout(this);
+    top.setOrientation(LinearLayout.HORIZONTAL);
+    top.setGravity(Gravity.CENTER_VERTICAL);
+
+    int iconSize = dp(42);
+    FrameLayout iconWrap = new FrameLayout(this);
+    GradientDrawable iconBg = Views.rounded(this, ink(R.color.op_surface_high), 12);
+    iconBg.setStroke(dp(1), ink(R.color.op_outline));
+    ImageView icon = new ImageView(this);
+    Drawable drawable = installed ? AppCatalog.iconOf(this, pkg) : null;
+    if (drawable != null) {
+      icon.setImageDrawable(drawable);
+      icon.setPadding(dp(5), dp(5), dp(5), dp(5));
+    } else {
+      icon.setImageResource(R.drawable.op_ic_tab_notify);
+      icon.setImageTintList(ColorStateList.valueOf(ink(R.color.op_text_muted)));
+      icon.setPadding(dp(10), dp(10), dp(10), dp(10));
+    }
+    icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+    icon.setBackground(iconBg);
+    icon.setClipToOutline(true);
+    iconWrap.addView(icon, new FrameLayout.LayoutParams(iconSize, iconSize));
+    LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(iconSize, iconSize);
+    ilp.setMargins(0, 0, dp(12), 0);
+    top.addView(iconWrap, ilp);
+
+    LinearLayout words = new LinearLayout(this);
+    words.setOrientation(LinearLayout.VERTICAL);
+    TextView name = new TextView(this);
+    name.setText(label);
+    name.setTextSize(Views.HEADING - 1);
+    name.setTypeface(Views.medium());
+    name.setTextColor(ink(R.color.op_text));
+    name.setSingleLine(true);
+    name.setEllipsize(TextUtils.TruncateAt.END);
+    words.addView(name);
+    TextView pk = new TextView(this);
+    pk.setText(pkg);
+    pk.setTextSize(Views.LABEL - 1);
+    pk.setTypeface(Typeface.MONOSPACE);
+    pk.setTextColor(ink(R.color.op_text_muted));
+    pk.setSingleLine(true);
+    pk.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+    pk.setPadding(0, dp(2), 0, 0);
+    words.addView(pk);
+    LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(0, -2, 1f);
+    wlp.setMargins(0, 0, dp(4), 0);
+    top.addView(words, wlp);
+
+    ImageButton remove =
+        Views.iconButton(
+            this,
+            R.drawable.op_ic_close,
+            Lang.f("notify_remove_desc", label),
+            () -> removeTracked(pkg, label));
+    top.addView(remove);
+    block.addView(top);
+
+    ViewGroup chips = Views.chipFlow(this);
+    chips.setPadding(0, dp(8), 0, 0);
+    if (!installed) {
+      chips.addView(
+          Views.chip(
+              this,
+              Lang.t("notify_not_installed"),
+              R.color.op_text_secondary,
+              R.color.op_surface_high));
+    } else {
+      boolean exempt = AppStatus.batteryExempt(this, pkg);
+      chips.addView(
+          Views.chip(
+              this,
+              Lang.t(exempt ? "notify_battery_exempt" : "notify_battery_limited"),
+              exempt ? R.color.op_success : R.color.op_warning,
+              exempt ? R.color.op_success_container : R.color.op_warning_container));
+      int ns = AppStatus.notificationState(this, pkg);
+      if (ns == AppStatus.NOTIF_ALLOWED) {
+        chips.addView(
+            Views.chip(
+                this, Lang.t("notify_notif_allowed"), R.color.op_success, R.color.op_success_container));
+      } else if (ns == AppStatus.NOTIF_BLOCKED) {
+        chips.addView(
+            Views.chip(
+                this, Lang.t("notify_notif_blocked"), R.color.op_danger, R.color.op_danger_container));
+      } else {
+        chips.addView(
+            Views.chip(
+                this, Lang.t("notify_notif_unknown"), R.color.op_warning, R.color.op_warning_container));
+      }
+    }
+    block.addView(chips);
+
+    if (installed) {
+      LinearLayout row1 = pairRow(block);
+      Views.button(row1, Lang.t("btn_battery"), () -> runJump(SettingsJumps.KIND_BATTERY, pkg, label));
+      Views.button(row1, Lang.t("btn_autostart"), () -> runJump(SettingsJumps.KIND_AUTOSTART, pkg, label));
+      LinearLayout row2 = pairRow(block);
+      Views.button(row2, Lang.t("btn_notif"), () -> runJump(SettingsJumps.KIND_NOTIFICATION, pkg, label));
+      Views.button(row2, Lang.t("btn_appinfo"), () -> runJump(SettingsJumps.KIND_APP_INFO, pkg, label));
+    }
+    parent.addView(block, new LinearLayout.LayoutParams(-1, -2));
+  }
+
+  private void removeTracked(String pkg, String label) {
+    tracked = TrackerApps.remove(tracked, pkg);
+    TrackingStore.save(this, tracked);
+    Toast.makeText(this, Lang.f("notify_remove_toast", label), Toast.LENGTH_SHORT).show();
+    render();
+  }
+
+  private void addTracked(String pkg, String label) {
+    if (tracked.contains(pkg)) return;
+    tracked = TrackerApps.add(tracked, pkg);
+    TrackingStore.save(this, tracked);
+    Toast.makeText(this, Lang.f("notify_added_toast", label), Toast.LENGTH_SHORT).show();
+    render();
+  }
+
+  private void addDefaultApps() {
+    List<String> merged = TrackerApps.mergeDefaults(tracked, AppCatalog.installedPackages(this));
+    if (merged.size() != tracked.size()) {
+      tracked = merged;
+      TrackingStore.save(this, tracked);
+    }
+    render();
+  }
+
+  private void runJump(String kind, String pkg, String label) {
+    List<SettingsJumps.JumpSpec> plan = SettingsJumps.plan(kind, pkg);
+    int uid = AppCatalog.uidOf(this, pkg);
+    boolean opened = false;
+    boolean fellBack = false;
+    for (int i = 0; i < plan.size(); i++) {
+      SettingsJumps.JumpSpec spec = plan.get(i);
+      Intent intent;
+      if (spec.explicitComponent()) {
+        intent = new Intent();
+        intent.setComponent(new ComponentName(spec.componentPackage, spec.componentClass));
+      } else {
+        intent = new Intent(spec.action);
+        if (spec.dataUri != null) intent.setData(Uri.parse(spec.dataUri));
+        if (SettingsJumps.ACTION_APP_NOTIFICATION_SETTINGS.equals(spec.action)) {
+          intent.putExtra(SettingsJumps.EXTRA_APP_PACKAGE, pkg);
+          intent.putExtra(SettingsJumps.EXTRA_LEGACY_PACKAGE, pkg);
+          if (uid > 0) intent.putExtra(SettingsJumps.EXTRA_LEGACY_UID, uid);
+          intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        }
+        if (spec.fallback) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+      }
+      try {
+        startActivity(intent);
+        opened = true;
+        fellBack = spec.fallback && i > 0;
+        break;
+      } catch (RuntimeException e) {
+        // ActivityNotFoundException, SecurityException (non-exported OEM screen): try the next.
+      }
+    }
+    if (!opened) {
+      Toast.makeText(this, Lang.t("notify_jump_failed"), Toast.LENGTH_LONG).show();
+    } else if (fellBack && SettingsJumps.KIND_AUTOSTART.equals(kind)) {
+      Toast.makeText(this, Lang.t("notify_jump_fallback"), Toast.LENGTH_LONG).show();
+    }
+  }
+
+  private void buildAddAppCard(LinearLayout page) {
+    LinearLayout card = Views.card(page);
+    Views.cardHeader(
+        card, Lang.t("notify_add_overline"), Lang.t("notify_add_title"), Lang.t("notify_add_summary"));
+
+    final EditText search = new EditText(this);
+    search.setHint(Lang.t("notify_search_hint"));
+    search.setTextSize(Views.BODY);
+    search.setTextColor(ink(R.color.op_text));
+    search.setHintTextColor(ink(R.color.op_text_muted));
+    search.setSingleLine(true);
+    search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+    search.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+    GradientDrawable bg = Views.rounded(this, ink(R.color.op_surface_high), 14);
+    bg.setStroke(dp(1), ink(R.color.op_outline));
+    search.setBackground(bg);
+    search.setPadding(dp(16), dp(13), dp(16), dp(13));
+    search.setMinHeight(dp(50));
+    search.setText(notifyQuery);
+    if (notifyQuery != null && !notifyQuery.isEmpty()) {
+      search.setSelection(notifyQuery.length());
+    }
+    LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
+    slp.setMargins(0, dp(6), 0, dp(6));
+    card.addView(search, slp);
+
+    final LinearLayout results = new LinearLayout(this);
+    results.setOrientation(LinearLayout.VERTICAL);
+    card.addView(results, new LinearLayout.LayoutParams(-1, -2));
+
+    populateSearchResults(results, notifyQuery);
+    search.addTextChangedListener(
+        new TextWatcher() {
+          @Override
+          public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+          @Override
+          public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+          @Override
+          public void afterTextChanged(Editable s) {
+            notifyQuery = s == null ? "" : s.toString();
+            populateSearchResults(results, notifyQuery);
+          }
+        });
+  }
+
+  private void populateSearchResults(LinearLayout results, String query) {
+    results.removeAllViews();
+    String q = query == null ? "" : query.trim();
+    if (q.isEmpty()) {
+      results.addView(searchCaption(Lang.t("notify_search_empty")));
+      return;
+    }
+    List<AppCatalog.App> apps = AppCatalog.installed(this);
+    List<AppCatalog.App> matches = new ArrayList<>();
+    for (AppCatalog.App a : apps) {
+      if (AppCatalog.matches(a, q)) matches.add(a);
+    }
+    if (matches.isEmpty()) {
+      results.addView(searchCaption(Lang.t("notify_search_none")));
+      return;
+    }
+    final int limit = 20;
+    int shown = Math.min(limit, matches.size());
+    for (int i = 0; i < shown; i++) {
+      AppCatalog.App a = matches.get(i);
+      if (i > 0) {
+        View line = new View(this);
+        line.setBackgroundColor(ink(R.color.op_outline));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1)));
+        lp.setMargins(0, dp(2), 0, dp(2));
+        results.addView(line, lp);
+      }
+      results.addView(searchResultRow(a, tracked.contains(a.pkg)));
+    }
+    if (matches.size() > shown) {
+      results.addView(searchCaption(Lang.f("notify_search_all_caption", apps.size())));
+    }
+  }
+
+  private TextView searchCaption(String text) {
+    TextView t = new TextView(this);
+    t.setText(text);
+    t.setTextSize(Views.CAPTION + 1);
+    t.setTextColor(ink(R.color.op_text_muted));
+    t.setLineSpacing(0, 1.18f);
+    t.setPadding(0, dp(10), 0, dp(8));
+    return t;
+  }
+
+  private View searchResultRow(final AppCatalog.App app, boolean added) {
+    LinearLayout row = new LinearLayout(this);
+    row.setOrientation(LinearLayout.HORIZONTAL);
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    row.setMinimumHeight(dp(56));
+    row.setPadding(0, dp(8), 0, dp(8));
+
+    int iconSize = dp(36);
+    ImageView icon = new ImageView(this);
+    GradientDrawable iconBg = Views.rounded(this, ink(R.color.op_surface_high), 10);
+    iconBg.setStroke(dp(1), ink(R.color.op_outline));
+    Drawable d = AppCatalog.iconOf(this, app.pkg);
+    if (d != null) {
+      icon.setImageDrawable(d);
+      icon.setPadding(dp(4), dp(4), dp(4), dp(4));
+    } else {
+      icon.setImageResource(R.drawable.op_ic_tab_notify);
+      icon.setImageTintList(ColorStateList.valueOf(ink(R.color.op_text_muted)));
+      icon.setPadding(dp(8), dp(8), dp(8), dp(8));
+    }
+    icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+    icon.setBackground(iconBg);
+    icon.setClipToOutline(true);
+    LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(iconSize, iconSize);
+    ilp.setMargins(0, 0, dp(12), 0);
+    row.addView(icon, ilp);
+
+    LinearLayout words = new LinearLayout(this);
+    words.setOrientation(LinearLayout.VERTICAL);
+    TextView name = new TextView(this);
+    name.setText(app.label);
+    name.setTextSize(Views.BODY);
+    name.setTypeface(Views.medium());
+    name.setTextColor(ink(R.color.op_text));
+    name.setSingleLine(true);
+    name.setEllipsize(TextUtils.TruncateAt.END);
+    words.addView(name);
+    TextView pk = new TextView(this);
+    pk.setText(app.pkg);
+    pk.setTextSize(Views.LABEL - 1);
+    pk.setTypeface(Typeface.MONOSPACE);
+    pk.setTextColor(ink(R.color.op_text_muted));
+    pk.setSingleLine(true);
+    pk.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+    pk.setPadding(0, dp(2), 0, 0);
+    words.addView(pk);
+    LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(0, -2, 1f);
+    wlp.setMargins(0, 0, dp(10), 0);
+    row.addView(words, wlp);
+
+    if (added) {
+      row.addView(
+          Views.chip(
+              this, Lang.t("notify_already_added"), R.color.op_text_secondary, R.color.op_surface_high));
+    } else {
+      View addBtn =
+          Views.tonalTextButton(
+              this,
+              Lang.t("notify_add_btn"),
+              R.drawable.op_ic_add,
+              Lang.f("notify_added_toast", app.label),
+              () -> addTracked(app.pkg, app.label));
+      row.addView(addBtn);
+    }
+    return row;
+  }
+
+  private void buildColorOsTipsCard(LinearLayout page) {
+    LinearLayout card = Views.card(page);
+    Views.cardHeader(
+        card, Lang.t("notify_tips_overline"), Lang.t("notify_tips_title"), Lang.t("notify_tips_summary"));
+
+    Views.subheading(card, Lang.t("tip_lock_title"));
+    Views.body(card, Lang.t("tip_lock_body"));
+    Views.subheading(card, Lang.t("tip_autostart_title"));
+    Views.body(card, Lang.t("tip_autostart_body"));
+    Views.subheading(card, Lang.t("tip_athena_title"));
+    Views.body(card, Lang.t("tip_athena_body"));
+    Views.output(
+        card, Lang.f("tip_athena_output", ATHENA_DISABLE_CMD, ATHENA_ENABLE_CMD));
+    Views.caption(card, Lang.t("tip_athena_su_note"));
+    LinearLayout copyRow = Views.actions(card);
+    Views.button(
+        copyRow,
+        Lang.t("tip_athena_copy"),
+        () ->
+            copyText(
+                Lang.f("tip_athena_output", ATHENA_DISABLE_CMD, ATHENA_ENABLE_CMD),
+                Lang.t("tip_athena_copied")));
+    Views.callout(card, Views.Tone.WARNING, Lang.t("notify_honest_title"), Lang.t("tip_athena_warn"));
+  }
+
+  // ---------------------------------------------------------------- SETTINGS tab
+
+  private void buildSettingsPage(LinearLayout page) {
+    Views.header(page, Lang.t("page_settings_title"), Lang.t("page_settings_summary"), null);
+
+    // ---- Section: THEME ----
+    LinearLayout themeCard = Views.card(page);
+    Views.cardHeader(
+        themeCard, Lang.t("theme_overline"), Lang.t("theme_title"), Lang.t("theme_summary"));
+    final String themeMode = ThemePreference.mode(this);
+    boolean locked = working();
+    LinearLayout themeAutoRow = pairRow(themeCard);
+    Button autoBtn =
+        ThemeMode.AUTO.equals(themeMode)
+            ? Views.primaryButton(
+                themeAutoRow, "✓ " + Lang.t("theme_auto"), () -> chooseTheme(ThemeMode.AUTO))
+            : Views.button(themeAutoRow, Lang.t("theme_auto"), () -> chooseTheme(ThemeMode.AUTO));
+    LinearLayout themeRow = pairRow(themeCard);
+    Button darkBtn =
+        ThemeMode.DARK.equals(themeMode)
+            ? Views.primaryButton(
+                themeRow, "✓ " + Lang.t("theme_dark"), () -> chooseTheme(ThemeMode.DARK))
+            : Views.button(themeRow, Lang.t("theme_dark"), () -> chooseTheme(ThemeMode.DARK));
+    Button lightBtn =
+        ThemeMode.LIGHT.equals(themeMode)
+            ? Views.primaryButton(
+                themeRow, "✓ " + Lang.t("theme_light"), () -> chooseTheme(ThemeMode.LIGHT))
+            : Views.button(themeRow, Lang.t("theme_light"), () -> chooseTheme(ThemeMode.LIGHT));
+    autoBtn.setEnabled(!locked);
+    darkBtn.setEnabled(!locked);
+    lightBtn.setEnabled(!locked);
+    autoBtn.setAlpha(locked ? 0.5f : 1f);
+    darkBtn.setAlpha(locked ? 0.5f : 1f);
+    lightBtn.setAlpha(locked ? 0.5f : 1f);
+    Views.caption(themeCard, Lang.t("theme_auto_hint"));
+
+    // ---- Section: LIQUID GLASS (two independent sliders: dock / card) ----
+    buildGlassSliderCard(page, true);
+    buildGlassSliderCard(page, false);
+
+    // ---- Section: LANGUAGE ----
+    buildLanguageCard(page);
+
+    // ---- Section: APP ICON (five selectable icons) ----
+    buildIconCard(page);
+
+    // ---- Section: UPDATE ----
+    buildUpdateCard(page);
+
+    // ---- Section: GUIDE ----
+    buildGuideCard(page);
+
+    footer(page);
+  }
+
+  private void buildGlassSliderCard(LinearLayout page, final boolean dock) {
+    final Lang.Store store = langStore();
+    final int startPercent =
+        dock ? GlassLevel.dockFromStore(store) : GlassLevel.cardFromStore(store);
+    LinearLayout card = Views.card(page);
+    Views.cardHeader(
+        card,
+        Lang.t(dock ? "glass_dock_overline" : "glass_card_overline"),
+        Lang.t(dock ? "glass_dock_title" : "glass_card_title"),
+        Lang.t(dock ? "glass_dock_summary" : "glass_card_summary"));
+
+    LinearLayout valueRow = new LinearLayout(this);
+    valueRow.setOrientation(LinearLayout.HORIZONTAL);
+    valueRow.setGravity(Gravity.CENTER_VERTICAL);
+    TextView scope = new TextView(this);
+    scope.setText(Lang.t(dock ? "glass_dock_scope" : "glass_card_scope"));
+    scope.setTextSize(Views.CAPTION + 1);
+    scope.setTextColor(ink(R.color.op_text_secondary));
+    scope.setMaxLines(2);
+    LinearLayout.LayoutParams scopeLp = new LinearLayout.LayoutParams(0, -2, 1f);
+    scopeLp.setMargins(0, 0, dp(10), 0);
+    valueRow.addView(scope, scopeLp);
+    final TextView value = new TextView(this);
+    value.setText(Lang.f("glass_value", startPercent));
+    value.setTextSize(Views.TITLE);
+    value.setTypeface(Views.medium());
+    value.setTextColor(ink(R.color.op_primary));
+    value.setGravity(Gravity.END);
+    value.setSingleLine(true);
+    value.setIncludeFontPadding(false);
+    value.setMinWidth(dp(64));
+    value.setContentDescription(Lang.t(dock ? "glass_dock_slider_desc" : "glass_card_slider_desc"));
+    valueRow.addView(value, new LinearLayout.LayoutParams(-2, -2));
+    card.addView(valueRow, new LinearLayout.LayoutParams(-1, -2));
+
+    final GlassSeekBar seek = new GlassSeekBar(this);
+    seek.setMax(GlassLevel.MAX_PERCENT);
+    seek.setProgress(startPercent);
+    seek.setContentDescription(Lang.t(dock ? "glass_dock_slider_desc" : "glass_card_slider_desc"));
+    seek.setColors(
+        ink(R.color.op_track),
+        ink(R.color.op_primary),
+        ink(R.color.op_surface),
+        ink(R.color.op_primary));
+    boolean locked = working();
+    seek.setEnabled(!locked);
+    seek.setAlpha(locked ? 0.5f : 1f);
+    LinearLayout.LayoutParams seekLp = new LinearLayout.LayoutParams(-1, -2);
+    seekLp.setMargins(0, dp(2), 0, 0);
+    card.addView(seek, seekLp);
+
+    LinearLayout ends = new LinearLayout(this);
+    ends.setOrientation(LinearLayout.HORIZONTAL);
+    ends.setGravity(Gravity.CENTER_VERTICAL);
+    TextView endMin = new TextView(this);
+    endMin.setText(Lang.t("glass_end_min"));
+    endMin.setTextSize(Views.CAPTION);
+    endMin.setTextColor(ink(R.color.op_text_muted));
+    ends.addView(endMin, new LinearLayout.LayoutParams(0, -2, 1f));
+    TextView endMax = new TextView(this);
+    endMax.setText(Lang.t("glass_end_max"));
+    endMax.setTextSize(Views.CAPTION);
+    endMax.setTextColor(ink(R.color.op_text_muted));
+    endMax.setGravity(Gravity.END);
+    ends.addView(endMax, new LinearLayout.LayoutParams(-2, -2));
+    card.addView(ends, new LinearLayout.LayoutParams(-1, -2));
+
+    seek.setOnChangeListener(
+        new GlassSeekBar.OnChangeListener() {
+          @Override
+          public void onProgressChanged(GlassSeekBar bar, int progress, boolean fromUser) {
+            int p = GlassLevel.clamp(progress);
+            value.setText(Lang.f("glass_value", p));
+            if (dock) {
+              if (GlassLevel.dockFromStore(store) != p) GlassLevel.saveDock(store, p);
+              applyDockPercentLive(p);
+            } else {
+              if (GlassLevel.cardFromStore(store) != p) GlassLevel.saveCard(store, p);
+              applyCardPercentLive(p);
+            }
+          }
+
+          @Override
+          public void onStartTrackingTouch(GlassSeekBar bar) {}
+
+          @Override
+          public void onStopTrackingTouch(GlassSeekBar bar) {
+            int p = GlassLevel.clamp(bar.getProgress());
+            value.setText(Lang.f("glass_value", p));
+            if (dock) {
+              GlassLevel.saveDock(store, p);
+              applyDockPercentLive(p);
+            } else {
+              GlassLevel.saveCard(store, p);
+              applyCardPercentLive(p);
+            }
+          }
+        });
+    Views.caption(card, Lang.t(dock ? "glass_dock_hint" : "glass_card_hint"));
+  }
+
+  private void chooseTheme(String mode) {
+    if (working()) return;
+    String next = ThemeMode.normalize(mode);
+    if (ThemePreference.mode(this).equals(next)) return;
+    ThemePreference.setMode(this, next);
+    recreate();
+  }
+
+  private void applyDockPercentLive(int percent) {
+    applyGlassPercent(frame, percent, true);
+    GlassDock.setDockPercent(frame, percent);
+  }
+
+  private void applyCardPercentLive(int percent) {
+    applyGlassPercent(frame, percent, false);
+  }
+
+  private static void applyGlassPercent(View v, int percent, boolean dockScope) {
+    if (v == null) return;
+    Drawable bg = v.getBackground();
+    if (bg instanceof LiquidGlassDrawable) {
+      LiquidGlassDrawable g = (LiquidGlassDrawable) bg;
+      if (g.followsTransparencySlider() && g.isDockSurface() == dockScope) {
+        g.setTransparencyPercent(percent);
+      }
+    }
+    if (v instanceof ViewGroup) {
+      ViewGroup group = (ViewGroup) v;
+      for (int i = 0; i < group.getChildCount(); i++) {
+        applyGlassPercent(group.getChildAt(i), percent, dockScope);
+      }
+    }
+  }
+
+  private void buildUpdateCard(LinearLayout page) {
+    LinearLayout upCard = Views.card(page);
+    Views.cardHeader(
+        upCard, Lang.t("update_overline"), Lang.t("update_title"), Lang.t("update_summary"));
+    Views.caption(upCard, Lang.f("update_current", versionLabel()));
+
+    Switch popupSwitch = new Switch(this);
+    popupSwitch.setText(Lang.t("update_launch_popup"));
+    popupSwitch.setTextSize(Views.BODY);
+    popupSwitch.setTextColor(ink(R.color.op_text));
+    popupSwitch.setChecked(launchPopup);
+    popupSwitch.setPadding(0, dp(10), 0, dp(4));
+    popupSwitch.setOnCheckedChangeListener(
+        (btn, checked) -> {
+          launchPopup = checked;
+          getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
+              .edit()
+              .putBoolean(P_UPDATE_POPUP, checked)
+              .apply();
+        });
+    upCard.addView(popupSwitch);
+    Views.caption(upCard, Lang.t("update_launch_popup_desc"));
+
+    Switch autoSwitch = new Switch(this);
+    autoSwitch.setText(Lang.t("update_auto"));
+    autoSwitch.setTextSize(Views.BODY);
+    autoSwitch.setTextColor(ink(R.color.op_text));
+    autoSwitch.setChecked(autoUpdate);
+    autoSwitch.setPadding(0, dp(10), 0, dp(8));
+    autoSwitch.setOnCheckedChangeListener(
+        (btn, checked) -> {
+          autoUpdate = checked;
+          getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
+              .edit()
+              .putBoolean(P_UPDATE_AUTO, checked)
+              .apply();
+        });
+    upCard.addView(autoSwitch);
+
+    LinearLayout upRow = Views.actions(upCard);
+    Button checkBtn = Views.button(upRow, Lang.t("update_check_now"), this::onCheckUpdateClick);
+    boolean running = updateChecking || updateDownloading;
+    checkBtn.setEnabled(!running);
+    checkBtn.setAlpha(running ? 0.5f : 1f);
+    if (lastUpdateHadNewer && !lastUpdateTag.isEmpty()) {
+      LinearLayout upInstallRow = Views.actions(upCard);
+      Button installBtn =
+          Views.primaryButton(
+              upInstallRow,
+              Lang.f("update_install_button", lastUpdateTag),
+              this::onInstallUpdateClick);
+      installBtn.setEnabled(!running);
+      installBtn.setAlpha(running ? 0.5f : 1f);
+    }
+
+    TextView stateView = new TextView(this);
+    stateView.setText(updateStatusText());
+    stateView.setTextSize(Views.CAPTION + 1);
+    stateView.setTextColor(ink(R.color.op_text_secondary));
+    stateView.setLineSpacing(0, 1.15f);
+    stateView.setPadding(0, dp(10), 0, 0);
+    upCard.addView(stateView);
+  }
+
+  private void buildLanguageCard(LinearLayout page) {
+    LinearLayout langCard = Views.card(page);
+    Views.cardHeader(
+        langCard, Lang.t("lang_overline"), Lang.t("lang_title"), Lang.t("lang_summary"));
+    final String stored = Lang.selectedValue(langStore());
+    final boolean locked = working();
+    LinearLayout autoRow = pairRow(langCard);
+    Button autoBtn =
+        Lang.AUTO.equals(stored)
+            ? Views.primaryButton(
+                autoRow, "✓ " + Lang.t("lang_auto"), () -> chooseLanguage(Lang.AUTO))
+            : Views.button(autoRow, Lang.t("lang_auto"), () -> chooseLanguage(Lang.AUTO));
+    autoBtn.setEnabled(!locked);
+    autoBtn.setAlpha(locked ? 0.5f : 1f);
+    for (int r = 0; r < 3; r++) {
+      LinearLayout row = pairRow(langCard);
+      for (int c = 0; c < 2; c++) {
+        int idx = r * 2 + c;
+        final String code = Lang.CODES[idx];
+        String name = Lang.NATIVE_NAMES[idx];
+        boolean selected = code.equals(stored);
+        Button b =
+            selected
+                ? Views.primaryButton(row, "✓ " + name, () -> chooseLanguage(code))
+                : Views.button(row, name, () -> chooseLanguage(code));
+        b.setEnabled(!locked);
+        b.setAlpha(locked ? 0.5f : 1f);
+      }
+    }
+  }
+
+  private LinearLayout pairRow(LinearLayout parent) {
+    LinearLayout row = new LinearLayout(this);
+    row.setOrientation(LinearLayout.HORIZONTAL);
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+    lp.setMargins(0, dp(4), 0, 0);
+    parent.addView(row, lp);
+    return row;
+  }
+
+  // ---------------------------------------------------------------- launcher icon
+
+  private void buildIconCard(LinearLayout page) {
+    LinearLayout iconCard = Views.card(page);
+    Views.cardHeader(
+        iconCard, Lang.t("icon_overline"), Lang.t("icon_title"), Lang.t("icon_summary"));
+    boolean locked = working();
+    final int columns = NarrowLayout.iconColumns(getResources().getConfiguration().screenWidthDp);
+    for (int start = 0; start < IconChoice.OPTIONS.length; start += columns) {
+      LinearLayout row = new LinearLayout(this);
+      row.setOrientation(LinearLayout.HORIZONTAL);
+      row.setPadding(0, dp(start == 0 ? 8 : 10), 0, 0);
+      int end = Math.min(start + columns, IconChoice.OPTIONS.length);
+      for (int i = start; i < end; i++) {
+        IconChoice.Option opt = IconChoice.OPTIONS[i];
+        boolean selected = opt.id.equals(iconId);
+        row.addView(iconOptionCell(opt, selected, locked), new LinearLayout.LayoutParams(0, -2, 1f));
+      }
+      for (int i = end - start; i < columns; i++) {
+        row.addView(new View(this), new LinearLayout.LayoutParams(0, -2, 1f));
+      }
+      iconCard.addView(row);
+    }
+    if (iconError != null) {
+      Views.callout(iconCard, Views.Tone.DANGER, Lang.t("icon_failed_title"), iconError);
+    }
+    Views.caption(iconCard, Lang.t("icon_launcher_delay"));
+  }
+
+  private View iconOptionCell(final IconChoice.Option opt, boolean selected, boolean locked) {
+    LinearLayout cell = new LinearLayout(this);
+    cell.setOrientation(LinearLayout.VERTICAL);
+    cell.setGravity(Gravity.CENTER_HORIZONTAL);
+    cell.setPadding(dp(4), dp(8), dp(4), dp(8));
+    cell.setMinimumHeight(dp(96));
+    cell.setClickable(true);
+    cell.setFocusable(true);
+    cell.setEnabled(!locked);
+    cell.setAlpha(locked ? 0.5f : 1f);
+    final String optLabel = IconChoice.labelFor(opt.id);
+    cell.setContentDescription(
+        optLabel + (selected ? Lang.t("icon_selected_suffix") : Lang.t("icon_choose_suffix")));
+    GradientDrawable cellBg = Views.rounded(this, selected ? ink(R.color.op_primary_container) : 0x00000000, 16);
+    cellBg.setStroke(dp(1), ink(selected ? R.color.op_primary : R.color.op_outline));
+    cell.setBackground(
+        new RippleDrawable(ColorStateList.valueOf(ink(R.color.op_outline)), cellBg, null));
+    cell.setOnClickListener(v -> selectIcon(opt.id));
+
+    int thumbSize = dp(52);
+    FrameLayout wrap = new FrameLayout(this);
+    GradientDrawable thumbBg = Views.rounded(this, 0x00000000, 14);
+    thumbBg.setStroke(
+        dp(selected ? 2 : 1), ink(selected ? R.color.op_primary : R.color.op_outline));
+    ImageView thumb = new ImageView(this);
+    thumb.setImageResource(previewIconRes(opt.id));
+    thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+    thumb.setBackground(thumbBg);
+    thumb.setClipToOutline(true);
+    thumb.setContentDescription(Lang.f("icon_label_suffix", optLabel));
+    wrap.addView(thumb, new FrameLayout.LayoutParams(thumbSize, thumbSize));
+    if (selected) {
+      ImageView badge = new ImageView(this);
+      badge.setImageResource(R.drawable.op_ic_check_circle);
+      badge.setImageTintList(ColorStateList.valueOf(ink(R.color.op_primary)));
+      badge.setBackground(Views.rounded(this, ink(R.color.op_surface), 999));
+      badge.setContentDescription(Lang.t("icon_selected_desc"));
+      FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(dp(18), dp(18));
+      bp.gravity = Gravity.TOP | Gravity.END;
+      wrap.addView(badge, bp);
+    }
+    cell.addView(wrap, new LinearLayout.LayoutParams(thumbSize, thumbSize));
+
+    TextView label = new TextView(this);
+    label.setText(optLabel);
+    label.setTextSize(Views.LABEL);
+    label.setTypeface(selected ? Views.medium() : Typeface.create("sans-serif", Typeface.NORMAL));
+    label.setTextColor(ink(selected ? R.color.op_primary : R.color.op_text_secondary));
+    label.setGravity(Gravity.CENTER);
+    label.setSingleLine(true);
+    label.setEllipsize(TextUtils.TruncateAt.END);
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+    lp.setMargins(0, dp(7), 0, 0);
+    cell.addView(label, lp);
+    return cell;
+  }
+
+  private static int inAppIconRes(String id) {
+    String name = IconChoice.inAppDrawableName(id);
+    switch (name) {
+      case "ic_padguard_icon_classic":
+        return R.drawable.ic_padguard_icon_classic;
+      case "ic_padguard_icon_mono":
+        return R.drawable.ic_padguard_icon_mono;
+      case "ic_padguard_icon_white":
+        return R.drawable.ic_padguard_icon_white;
+      case "ic_padguard_icon_tile":
+        return R.drawable.ic_padguard_icon_tile;
+      case "ic_padguard_icon_bell":
+        return R.drawable.ic_padguard_icon_bell;
+      default:
+        return R.drawable.ic_padguard_icon_classic;
+    }
+  }
+
+  private static int previewIconRes(String id) {
+    return inAppIconRes(id);
+  }
+
+  private String enabledIconFromPackage() {
+    PackageManager pm = getPackageManager();
+    String pkg = getPackageName();
+    for (IconChoice.Option o : IconChoice.OPTIONS) {
+      int state;
+      try {
+        state = pm.getComponentEnabledSetting(new ComponentName(pkg, pkg + "." + o.alias));
+      } catch (RuntimeException e) {
+        state = PackageManager.COMPONENT_ENABLED_STATE_DEFAULT;
+      }
+      boolean enabled =
+          state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+              || (state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+                  && IconChoice.DEFAULT_ID.equals(o.id));
+      if (enabled) return o.id;
+    }
+    String stored =
+        getSharedPreferences(IconChoice.PREFS, Context.MODE_PRIVATE)
+            .getString(IconChoice.KEY, IconChoice.DEFAULT_ID);
+    return IconChoice.normalize(stored);
+  }
+
+  private void selectIcon(final String id) {
+    if (working()) return;
+    final String target = IconChoice.normalize(id);
+    if (!IconChoice.needsSwitch(iconId, target)) return;
+    PackageManager pm = getPackageManager();
+    final String pkg = getPackageName();
+    try {
+      for (String alias : IconChoice.componentsToEnable(target)) {
+        pm.setComponentEnabledSetting(
+            new ComponentName(pkg, pkg + "." + alias),
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+            PackageManager.DONT_KILL_APP);
+      }
+      for (String alias : IconChoice.componentsToDisable(target)) {
+        pm.setComponentEnabledSetting(
+            new ComponentName(pkg, pkg + "." + alias),
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            PackageManager.DONT_KILL_APP);
+      }
+    } catch (RuntimeException e) {
+      iconError = message(e);
+      render();
+      return;
+    }
+    iconId = target;
+    iconError = null;
+    getSharedPreferences(IconChoice.PREFS, Context.MODE_PRIVATE)
+        .edit()
+        .putString(IconChoice.KEY, target)
+        .apply();
+    Toast.makeText(this, Lang.f("icon_switched_toast", IconChoice.labelFor(target)), Toast.LENGTH_SHORT)
+        .show();
+    render();
+  }
+
+  private String versionLabel() {
+    try {
+      String v =
+          Build.VERSION.SDK_INT >= 33
+              ? getPackageManager()
+                  .getPackageInfo(getPackageName(), PackageManager.PackageInfoFlags.of(0))
+                  .versionName
+              : getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+      return v == null || v.trim().isEmpty() ? "" : "v" + v.trim();
+    } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+      return "";
+    }
+  }
+
+  // ---------------------------------------------------------------- GUIDE card
+
+  private void buildGuideCard(LinearLayout page) {
+    LinearLayout guideCard = Views.card(page);
+    Views.cardHeader(
+        guideCard, Lang.t("guide_overline"), Lang.t("guide_title"), Lang.t("guide_summary"));
+
+    Views.subheading(guideCard, Lang.t("guide_steps_title"));
+    for (int i = 1; i <= 4; i++) {
+      Views.subheading(guideCard, Lang.t("guide_step" + i + "_title"));
+      Views.body(guideCard, Lang.t("guide_step" + i + "_body"));
+    }
+    Views.divider(guideCard);
+    Views.subheading(guideCard, Lang.t("guide_perm_title"));
+    Views.caption(guideCard, Lang.t("guide_perm_1"));
+    Views.caption(guideCard, Lang.t("guide_perm_2"));
+    Views.caption(guideCard, Lang.t("guide_perm_3"));
+    Views.caption(guideCard, Lang.t("guide_perm_queries"));
+    Views.callout(guideCard, Views.Tone.WARNING, Lang.t("guide_limit_title"), Lang.t("guide_limit_body"));
+
+    List<GuideLinks.Link> links = GuideLinks.links();
+    for (int i = 0; i < links.size(); i += 2) {
+      LinearLayout row = Views.actions(guideCard);
+      for (int j = i; j < Math.min(i + 2, links.size()); j++) {
+        final GuideLinks.Link link = links.get(j);
+        Button b = Views.button(row, Lang.t(link.labelKey) + " ↗", () -> openUrl(link.url));
+        b.setContentDescription(Lang.t(link.labelKey));
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- refresh / working
+
+  private boolean working() {
+    return guardBusy || updateDownloading;
+  }
+
+  private void onRefreshClick() {
+    if (guardBusy || guardLoading) return;
+    AppCatalog.invalidate();
+    refreshGuard();
+  }
+
+  // ---------------------------------------------------------------- in-app update
+
+  private void loadUpdateState() {
+    SharedPreferences p = getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE);
+    autoUpdate = p.getBoolean(P_UPDATE_AUTO, true);
+    launchPopup = p.getBoolean(P_UPDATE_POPUP, true);
+    lastUpdateCheckMs = p.getLong(P_UPDATE_LAST_MS, 0L);
+    updateMessage = p.getString(P_UPDATE_MSG, "");
+    lastUpdateTag = p.getString(P_UPDATE_TAG, "");
+    lastUpdateHadNewer = p.getBoolean(P_UPDATE_NEWER, false);
+    promptedVersion = p.getString(P_UPDATE_PROMPTED, "");
+    pendingInstall = null;
+    String pendingName = p.getString(P_UPDATE_PENDING, "");
+    if (pendingName != null && !pendingName.isEmpty()) {
+      File f = new File(new File(getCacheDir(), "updates"), pendingName);
+      if (f.isFile()) pendingInstall = f;
+    }
+    if (p.getBoolean(P_UPDATE_ACTIVE, false)) {
+      updateDownloading = false;
+      if (Lang.t("update_downloading").equals(updateMessage)
+          || Lang.t("update_verifying").equals(updateMessage)) {
+        updateMessage = "";
+      }
+      p.edit().putBoolean(P_UPDATE_ACTIVE, false).apply();
+    }
+  }
+
+  private void saveUpdateState() {
+    getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
+        .edit()
+        .putLong(P_UPDATE_LAST_MS, lastUpdateCheckMs)
+        .putString(P_UPDATE_MSG, updateMessage == null ? "" : updateMessage)
+        .putString(P_UPDATE_TAG, lastUpdateTag == null ? "" : lastUpdateTag)
+        .putBoolean(P_UPDATE_NEWER, lastUpdateHadNewer)
+        .putString(P_UPDATE_PROMPTED, promptedVersion == null ? "" : promptedVersion)
+        .putBoolean(P_UPDATE_ACTIVE, updateDownloading)
+        .apply();
+  }
+
+  private void savePendingInstall(File apk) {
+    getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
+        .edit()
+        .putString(P_UPDATE_PENDING, apk == null ? "" : apk.getName())
+        .apply();
+  }
+
+  private void reconcileUpdateState() {
+    if (!lastUpdateHadNewer || lastUpdateTag.isEmpty()) return;
+    if (AppUpdater.isNewer(versionLabel(), lastUpdateTag)) return;
+    lastUpdateHadNewer = false;
+    pendingInstall = null;
+    pendingRelease = null;
+    updateMessage = Lang.f("update_up_to_date", AppUpdater.normalizeVersion(lastUpdateTag));
+    saveUpdateState();
+    savePendingInstall(null);
+    AppUpdater.pruneUpdateDownloads(new File(getCacheDir(), "updates"), null);
+    if (Tabs.SETTINGS.equals(tab)) render();
+  }
+
+  private void maybeAutoCheckUpdate() {
+    long now = System.currentTimeMillis();
+    if (!AppUpdater.shouldCheckOnLaunch(
+        launchPopup, autoUpdate, lastUpdateCheckMs, now, UPDATE_INTERVAL_MS)) return;
+    checkForUpdate(false);
+  }
+
+  private void onCheckUpdateClick() {
+    if (updateChecking || updateDownloading) return;
+    checkForUpdate(true);
+  }
+
+  private void checkForUpdate(final boolean manual) {
+    startCheck(manual, false);
+  }
+
+  private void onInstallUpdateClick() {
+    if (updateChecking || updateDownloading) return;
+    AppUpdater.Release rel = pendingRelease;
+    if (rel != null && AppUpdater.isNewer(versionLabel(), rel.tagName)) {
+      startUpdate(rel);
+      return;
+    }
+    checkThenInstall();
+  }
+
+  private void checkThenInstall() {
+    startCheck(true, true);
+  }
+
+  private void startCheck(final boolean manual, final boolean installAfter) {
+    if (updateChecking || updateDownloading) return;
+    if (AppUpdater.checkShowsBusy(manual, installAfter)) {
+      updateChecking = true;
+      updateMessage = "";
+      if (Tabs.SETTINGS.equals(tab)) render();
+    }
+    checkManual = manual;
+    checkInstallAfter = installAfter;
+    final CheckDelivery delivery = checkDelivery(manual, installAfter);
+    if (!UPDATE_CHECK.begin(delivery)) {
+      UPDATE_CHECK.adopt(delivery);
+      return;
+    }
+    final String current = versionLabel();
+    UPDATE_CHECK_WORKER.execute(
+        () -> {
+          AppUpdater.Result res;
+          try {
+            res = AppUpdater.checkLatest(current);
+          } catch (Throwable t) {
+            res = AppUpdater.Result.failure(message(t));
+          }
+          UPDATE_CHECK.complete();
+          final AppUpdater.Result result = res;
+          UPDATE_CHECK_MAIN.post(
+              () -> {
+                CheckDelivery target = UPDATE_CHECK.take();
+                if (target != null) target.onChecked(result, current);
+              });
+        });
+  }
+
+  private void adoptUpdateCheck() {
+    if (!UPDATE_CHECK.isBusy()) return;
+    if (!checkManual && !checkInstallAfter) return;
+    updateChecking = true;
+    updateMessage = "";
+    UPDATE_CHECK.adopt(checkDelivery(checkManual, checkInstallAfter));
+  }
+
+  private CheckDelivery checkDelivery(final boolean manual, final boolean installAfter) {
+    return new CheckDelivery() {
+      @Override
+      public void onChecked(AppUpdater.Result res, String current) {
+        if (isDestroyed() || isFinishing()) return;
+        updateChecking = false;
+        if (!res.ok && AppUpdater.silentCheckFailure(manual, installAfter)) return;
+        lastUpdateCheckMs = System.currentTimeMillis();
+        if (installAfter) {
+          if (res.ok && res.updateAvailable) {
+            pendingRelease = res.release;
+            lastUpdateTag = res.release.displayTag();
+            lastUpdateHadNewer = true;
+            updateMessage = Lang.f("update_available_status", res.release.version);
+            saveUpdateState();
+            if (Tabs.SETTINGS.equals(tab)) render();
+            startUpdate(res.release);
+            return;
+          }
+          if (res.ok) {
+            pendingRelease = null;
+            lastUpdateTag = res.release.displayTag();
+            lastUpdateHadNewer = false;
+            updateMessage = Lang.f("update_up_to_date", res.release.version);
+          } else {
+            updateMessage = Lang.f("update_failed", res.error);
+          }
+          saveUpdateState();
+          if (Tabs.SETTINGS.equals(tab)) render();
+          return;
+        }
+        if (res.ok) {
+          lastUpdateTag = res.release.displayTag();
+          lastUpdateHadNewer = res.updateAvailable;
+          pendingRelease = res.updateAvailable ? res.release : null;
+          updateMessage =
+              res.updateAvailable
+                  ? Lang.f("update_available_status", res.release.version)
+                  : Lang.f("update_up_to_date", res.release.version);
+        } else {
+          updateMessage = Lang.f("update_failed", res.error);
+        }
+        saveUpdateState();
+        if (Tabs.SETTINGS.equals(tab)) render();
+        if (res.ok
+            && AppUpdater.shouldShowUpdateDialog(
+                res.updateAvailable,
+                res.release.version,
+                promptedVersion,
+                launchPopup,
+                manual)) {
+          if (!res.release.version.equals(promptedVersion)) {
+            promptedVersion = res.release.version;
+            saveUpdateState();
+          }
+          showUpdateDialog(res.release, current);
+        }
+      }
+    };
+  }
+
+  private void showUpdateDialog(final AppUpdater.Release rel, String currentVersion) {
+    LinearLayout box = new LinearLayout(this);
+    box.setOrientation(LinearLayout.VERTICAL);
+    box.setBackground(LiquidGlassDrawable.dialog(this));
+    int pad = dp(22);
+    box.setPadding(pad, pad, pad, dp(16));
+    Views.overline(box, Lang.t("update_overline"));
+    Views.title(box, Lang.f("update_dialog_title", rel.version));
+    TextView versions = new TextView(this);
+    versions.setText(
+        Lang.f("update_dialog_versions", AppUpdater.normalizeVersion(currentVersion), rel.version));
+    versions.setTextSize(Views.BODY);
+    versions.setTextColor(ink(R.color.op_text_secondary));
+    versions.setPadding(0, dp(2), 0, dp(6));
+    box.addView(versions);
+    Views.subheading(box, Lang.t("update_dialog_notes_title"));
+    String notes = rel.notes();
+    TextView notesView = new TextView(this);
+    notesView.setText(notes.isEmpty() ? Lang.t("update_dialog_notes_empty") : notes);
+    notesView.setTextSize(Views.CAPTION + 1);
+    notesView.setTextColor(ink(R.color.op_text_secondary));
+    notesView.setLineSpacing(0, 1.18f);
+    box.addView(notesView);
+    final AlertDialog[] holder = new AlertDialog[1];
+    LinearLayout buttons = pairRow(box);
+    Views.button(
+        buttons,
+        Lang.t("update_later"),
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+        });
+    Views.primaryButton(
+        buttons,
+        Lang.t("update_now"),
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+          startUpdate(rel);
+        });
+    AlertDialog dialog = new AlertDialog.Builder(this).setView(box).create();
+    holder[0] = dialog;
+    dialog.show();
+    Window w = dialog.getWindow();
+    if (w != null) {
+      w.setBackgroundDrawable(new ColorDrawable(0x00000000));
+      int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.9f);
+      w.setLayout(Math.min(width, dp(520)), ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+  }
+
+  private void startUpdate(final AppUpdater.Release rel) {
+    if (updateChecking || updateDownloading) return;
+    if (rel == null || rel.apkUrl == null || rel.apkName == null) {
+      updateMessage = Lang.t("update_no_asset");
+      saveUpdateState();
+      if (Tabs.SETTINGS.equals(tab)) render();
+      return;
+    }
+    if (!UPDATE_DOWNLOAD.begin(updateDelivery())) {
+      updateDownloading = true;
+      updateMessage = Lang.t("update_downloading");
+      saveUpdateState();
+      UPDATE_DOWNLOAD.adopt(updateDelivery());
+      if (Tabs.SETTINGS.equals(tab)) render();
+      return;
+    }
+    pendingRelease = rel;
+    final String digest = rel.digestSha256;
+    final String apkName = rel.apkName;
+    updateDownloading = true;
+    updateMessage = Lang.t("update_downloading");
+    saveUpdateState();
+    if (Tabs.SETTINGS.equals(tab)) render();
+    final Context app = getApplicationContext();
+    UPDATE_DOWNLOAD_WORKER.execute(
+        () -> {
+          final File dir = new File(app.getCacheDir(), "updates");
+          File apk = new File(dir, apkName);
+          boolean ok = false;
+          String msg;
+          boolean toast = false;
+          try {
+            if (!dir.isDirectory() && !dir.mkdirs()) {
+              throw new IOException("cache/updates mkdirs failed");
+            }
+            String assetSha = null;
+            if (rel.shaUrl != null) {
+              try {
+                String shaText =
+                    AppUpdater.httpGetString(rel.shaUrl, AppUpdater.TIMEOUT_MS, AppUpdater.TIMEOUT_MS);
+                assetSha = AppUpdater.parseSha256File(shaText);
+              } catch (IOException ignored) {
+              }
+            }
+            if (assetSha != null && digest != null && !assetSha.equals(digest)) {
+              throw new IOException("SHA-256 asset and API digest disagree");
+            }
+            String expected = assetSha != null ? assetSha : digest;
+            if (expected == null) throw new IOException(Lang.t("update_no_asset"));
+
+            AppUpdater.downloadToFile(rel.apkUrl, apk);
+            final UpdateDelivery running = UPDATE_DOWNLOAD.peek();
+            UPDATE_MAIN.post(
+                () -> {
+                  if (running != null) running.onVerifying();
+                });
+            if (!AppUpdater.verifySha256(apk, expected)) {
+              //noinspection ResultOfMethodCallIgnored
+              apk.delete();
+              apk = null;
+              msg = Lang.t("update_verify_failed");
+              toast = true;
+            } else {
+              AppUpdater.pruneUpdateDownloads(dir, apk.getName());
+              msg = Lang.t("update_install_ready");
+              ok = true;
+            }
+          } catch (Throwable t) {
+            msg = Lang.f("update_download_failed", message(t));
+            apk = null;
+            ok = false;
+          }
+          UPDATE_DOWNLOAD.complete();
+          final boolean fOk = ok;
+          final File fApk = apk;
+          final String fMessage = msg;
+          final boolean fToast = toast;
+          UPDATE_MAIN.post(
+              () -> {
+                UpdateDelivery target = UPDATE_DOWNLOAD.take();
+                if (target != null) target.onDownloaded(fOk, fApk, fMessage, fToast);
+              });
+        });
+  }
+
+  private void adoptUpdateDownload() {
+    if (!UPDATE_DOWNLOAD.isBusy()) return;
+    updateDownloading = true;
+    updateMessage = Lang.t("update_downloading");
+    saveUpdateState();
+    UPDATE_DOWNLOAD.adopt(updateDelivery());
+  }
+
+  private UpdateDelivery updateDelivery() {
+    return new UpdateDelivery() {
+      @Override
+      public void onVerifying() {
+        if (isDestroyed() || isFinishing()) return;
+        updateMessage = Lang.t("update_verifying");
+        if (Tabs.SETTINGS.equals(tab)) render();
+      }
+
+      @Override
+      public void onDownloaded(boolean ok, File apk, String message, boolean toast) {
+        if (isDestroyed() || isFinishing()) return;
+        updateDownloading = false;
+        updateMessage = message == null ? "" : message;
+        saveUpdateState();
+        if (Tabs.SETTINGS.equals(tab)) render();
+        if (ok && apk != null) {
+          beginInstall(apk);
+        } else if (toast && !updateMessage.isEmpty()) {
+          Toast.makeText(MainActivity.this, updateMessage, Toast.LENGTH_LONG).show();
+        }
+      }
+    };
+  }
+
+  private String installCompatibility(File apk) {
+    String mineSigners = "";
+    long mineCode = 0;
+    try {
+      android.content.pm.PackageInfo mine =
+          getPackageManager()
+              .getPackageInfo(getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
+      mineSigners = signerFingerprints(mine);
+      mineCode = mine.getLongVersionCode();
+    } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+    }
+    String archivePkg = null;
+    String archiveSigners = "";
+    long archiveCode = 0;
+    try {
+      android.content.pm.PackageInfo archive =
+          getPackageManager()
+              .getPackageArchiveInfo(apk.getAbsolutePath(), PackageManager.GET_SIGNING_CERTIFICATES);
+      if (archive != null) {
+        archivePkg = archive.packageName;
+        archiveSigners = signerFingerprints(archive);
+        archiveCode = archive.getLongVersionCode();
+      }
+    } catch (RuntimeException e) {
+    }
+    return InstallCheck.check(
+        getPackageName(), archivePkg, mineSigners, archiveSigners, mineCode, archiveCode);
+  }
+
+  private static String signerFingerprints(android.content.pm.PackageInfo info) {
+    android.content.pm.SigningInfo si = info == null ? null : info.signingInfo;
+    if (si == null) return "";
+    android.content.pm.Signature[] sigs =
+        si.hasMultipleSigners() ? si.getApkContentsSigners() : si.getSigningCertificateHistory();
+    if (sigs == null) return "";
+    String[] hex = new String[sigs.length];
+    for (int i = 0; i < sigs.length; i++) {
+      hex[i] = AppUpdater.sha256Hex(sigs[i].toByteArray());
+    }
+    return InstallCheck.normalizeFingerprints(hex);
+  }
+
+  private void beginInstall(File apk) {
+    if (apk == null || !apk.isFile()) {
+      updateMessage = Lang.t("update_cache_missing");
+      saveUpdateState();
+      if (Tabs.SETTINGS.equals(tab)) render();
+      return;
+    }
+    final String reason = installCompatibility(apk);
+    if (!InstallCheck.OK.equals(reason)) {
+      updateMessage = Lang.t(InstallCheck.statusKey(reason));
+      saveUpdateState();
+      if (Tabs.SETTINGS.equals(tab)) render();
+      showInstallBlockedDialog(reason);
+      return;
+    }
+    if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+      pendingInstall = apk;
+      savePendingInstall(apk);
+      Toast.makeText(this, Lang.t("update_need_install_permission"), Toast.LENGTH_LONG).show();
+      try {
+        Intent i =
+            new Intent(
+                android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:" + getPackageName()));
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(i);
+      } catch (RuntimeException e) {
+        updateMessage = Lang.f("update_install_open_failed", message(e));
+        saveUpdateState();
+        if (Tabs.SETTINGS.equals(tab)) render();
+      }
+      return;
+    }
+    launchInstaller(apk);
+  }
+
+  private void showInstallBlockedDialog(final String reason) {
+    LinearLayout box = new LinearLayout(this);
+    box.setOrientation(LinearLayout.VERTICAL);
+    box.setBackground(LiquidGlassDrawable.dialog(this));
+    int pad = dp(22);
+    box.setPadding(pad, pad, pad, dp(16));
+    Views.overline(box, Lang.t("update_overline"));
+    Views.title(box, Lang.t("update_blocked_title"));
+    TextView body = new TextView(this);
+    body.setText(Lang.t(InstallCheck.messageKey(reason)));
+    body.setTextSize(Views.CAPTION + 1);
+    body.setTextColor(ink(R.color.op_text_secondary));
+    body.setLineSpacing(0, 1.18f);
+    body.setPadding(0, dp(6), 0, dp(6));
+    box.addView(body);
+    final AlertDialog[] holder = new AlertDialog[1];
+    LinearLayout buttons = Views.buttonColumn(box);
+    Views.button(
+        buttons,
+        Lang.t("update_close"),
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+        });
+    final AppUpdater.Release rel = pendingRelease;
+    if (rel != null && rel.htmlUrl != null && !rel.htmlUrl.isEmpty()) {
+      Views.primaryButton(
+          buttons,
+          Lang.t("update_open_release_page"),
+          () -> {
+            if (holder[0] != null) holder[0].dismiss();
+            openUrl(rel.htmlUrl);
+          });
+    }
+    AlertDialog dialog = new AlertDialog.Builder(this).setView(box).create();
+    holder[0] = dialog;
+    dialog.show();
+    Window w = dialog.getWindow();
+    if (w != null) {
+      w.setBackgroundDrawable(new ColorDrawable(0x00000000));
+      int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.9f);
+      w.setLayout(Math.min(width, dp(520)), ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+  }
+
+  private void openUrl(String url) {
+    try {
+      Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+      view.addCategory(Intent.CATEGORY_BROWSABLE);
+      startActivity(view);
+    } catch (RuntimeException e) {
+      copyToClipboard(url);
+      Toast.makeText(this, Lang.t("guide_link_copied"), Toast.LENGTH_LONG).show();
+    }
+  }
+
+  private void launchInstaller(File apk) {
+    if (apk == null || !apk.isFile()) {
+      updateMessage = Lang.t("update_cache_missing");
+      saveUpdateState();
+      if (Tabs.SETTINGS.equals(tab)) render();
+      return;
+    }
+    try {
+      Uri uri = UpdateFileProvider.uriFor(apk.getName());
+      Intent i = new Intent(Intent.ACTION_VIEW);
+      i.setDataAndType(uri, UpdateFileProvider.MIME_APK);
+      i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+      i.setClipData(ClipData.newRawUri("apk", uri));
+      startActivity(i);
+    } catch (ActivityNotFoundException e) {
+      updateMessage = Lang.t("update_no_installer");
+      saveUpdateState();
+      if (Tabs.SETTINGS.equals(tab)) render();
+    } catch (RuntimeException e) {
+      updateMessage = Lang.f("update_install_open_failed", message(e));
+      saveUpdateState();
+      if (Tabs.SETTINGS.equals(tab)) render();
+    }
+  }
+
+  private String updateStatusText() {
+    if (updateChecking) return Lang.t("update_checking");
+    if (updateDownloading && !updateMessage.isEmpty()) return updateMessage;
+    StringBuilder sb = new StringBuilder();
+    if (!updateMessage.isEmpty()) {
+      sb.append(updateMessage);
+    } else if (lastUpdateCheckMs > 0) {
+      sb.append(Lang.f("update_up_to_date", AppUpdater.normalizeVersion(versionLabel())));
+    } else {
+      sb.append(Lang.t("update_never_checked"));
+    }
+    if (lastUpdateCheckMs > 0) {
+      if (sb.length() > 0) sb.append('\n');
+      sb.append(Lang.f("update_last_checked", formatCheckTime(lastUpdateCheckMs)));
+      if (!lastUpdateTag.isEmpty()) sb.append(" · ").append(lastUpdateTag);
+    }
+    return sb.toString();
+  }
+
+  private static String formatCheckTime(long ms) {
+    try {
+      return new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(new Date(ms));
+    } catch (RuntimeException e) {
+      return String.valueOf(ms);
+    }
+  }
+}

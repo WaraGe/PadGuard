@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- Light palette: pure neutral off-white page (#F5F6F8) and Ember's op_* semantic names. -->
+<resources>
+  <color name="op_background">#FFF5F6F8</color>
+  <color name="op_surface">#FFFFFFFF</color>
+  <color name="op_surface_high">#FFF4F4F4</color>
+  <color name="op_outline">#FFDAE0E7</color>
+  <color name="op_track">#FFB3BFCD</color>
+  <color name="op_text">#FF14202C</color>
+  <color name="op_text_secondary">#FF475565</color>
+  <color name="op_text_muted">#FF566270</color>
+  <color name="op_primary">#FF1B5FA8</color>
+  <color name="op_on_primary">#FFFFFFFF</color>
+  <color name="op_primary_container">#FFDCE8F7</color>
+  <color name="op_on_primary_container">#FF0D2E55</color>
+  <color name="op_success">#FF1D7A48</color>
+  <color name="op_success_container">#FFDDF3E6</color>
+  <color name="op_danger">#FFB3261E</color>
+  <color name="op_danger_container">#FFFBE3E1</color>
+  <color name="op_warning">#FF8A5A00</color>
+  <color name="op_warning_container">#FFFDF0D5</color>
+  <color name="op_scrim">#80000000</color>
+  <color name="op_choice_fill">#FFEBF0F6</color>
+  <color name="op_choice_stroke">#FF74879D</color>
+  <color name="op_slider_track">#FF8C9DB1</color>
+  <color name="op_slider_thumb_ring">#FFFFFFFF</color>
+  <!-- Launcher icon tile colors for the five activity-alias variants (adaptive icon background). -->
+  <color name="icon_bg_classic">#FF1C2027</color>
+  <color name="icon_bg_mono">#FF0E1014</color>
+  <color name="icon_bg_white">#FFF5F6F8</color>
+  <color name="icon_bg_tile">#FF1B5FA8</color>
+  <color name="icon_bg_bell">#FF8A5A00</color>
+</resources>

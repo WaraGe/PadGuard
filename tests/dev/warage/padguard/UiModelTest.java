@@ -1,0 +1,560 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// PadGuard — desktop JVM tests for the UI model and visual invariants:
+//  • three tabs with clear ownership of every card (section separation)
+//  • Liquid Glass dock/card transparency + strictly opaque dialogs (DIALOG_PERCENT = 0)
+//  • pure neutral solid white (#F5F6F8) / dark (#0E1014) backgrounds only
+//  • WCAG contrast in light and dark at dock_glass_pct 0/35/100 and card_glass_pct 0/20/100
+//  • five selectable icons consistent with the manifest aliases and the in-app header logo
+//  • touch targets >= 48dp
+package dev.warage.padguard;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+public final class UiModelTest {
+  private static int checks = 0;
+
+  public static void main(String[] args) throws Exception {
+    tabs();
+    glassLevel();
+    dialogsOpaque();
+    neutralBackground();
+    contrastLightAndDark();
+    contrastAcrossGlassSliders();
+    icons();
+    touchTargets();
+    sectionSeparation();
+    System.out.println("PASS: UiModel JVM tests (" + checks + " checks)");
+  }
+
+  // ---- 1. Tabs ----
+  private static void tabs() {
+    check(Tabs.TABS.length == 3, "three tabs");
+    eq(Tabs.GUARD, Tabs.TABS[0].id, "first tab is guard");
+    eq(Tabs.NOTIFY, Tabs.TABS[1].id, "second tab is notify");
+    eq(Tabs.SETTINGS, Tabs.TABS[2].id, "third tab is settings");
+    eq(Tabs.GUARD, Tabs.DEFAULT_ID, "guard is the default tab");
+    eq(Tabs.GUARD, Tabs.normalize(null), "null tab -> guard");
+    eq(Tabs.GUARD, Tabs.normalize("bogus"), "unknown tab -> guard");
+    eq(Tabs.NOTIFY, Tabs.normalize(Tabs.NOTIFY), "notify normalized");
+    eq(0, Tabs.indexOf(Tabs.GUARD), "guard index 0");
+    eq(1, Tabs.indexOf(Tabs.NOTIFY), "notify index 1");
+    eq(2, Tabs.indexOf(Tabs.SETTINGS), "settings index 2");
+    eq(0, Tabs.indexOf("bogus"), "unknown index falls back to 0");
+    check(Tabs.valid(Tabs.SETTINGS) && !Tabs.valid("nope"), "valid()");
+    Set<String> ids = new HashSet<>();
+    Set<String> labels = new HashSet<>();
+    Set<String> icons = new HashSet<>();
+    for (Tabs.Tab t : Tabs.TABS) {
+      check(ids.add(t.id), "unique tab id: " + t.id);
+      check(Lang.hasKey(t.labelKey), "tab label key exists: " + t.labelKey);
+      check(labels.add(t.labelKey), "unique tab label key: " + t.labelKey);
+      check(icons.add(t.iconName), "unique tab icon: " + t.iconName);
+      File f = new File("res/drawable/" + t.iconName + ".xml");
+      check(f.isFile() && f.length() > 100, "tab drawable exists: " + f.getPath());
+      String xml = readQuiet(f.getPath());
+      check(xml.contains("<vector") && xml.contains("pathData"), "tab drawable is a vector: " + t.iconName);
+      for (String code : Lang.CODES) {
+        String v = Lang.t(code, t.labelKey);
+        check(v != null && !v.trim().isEmpty() && !v.equals(t.labelKey),
+            code + " tab label non-empty: " + t.labelKey);
+      }
+    }
+    Lang.setActive("ko");
+    eq("보호 · 타일", Tabs.labelFor(Tabs.GUARD), "ko guard label");
+    eq("알림 점검", Tabs.labelFor(Tabs.NOTIFY), "ko notify label");
+    eq("설정 · 가이드", Tabs.labelFor(Tabs.SETTINGS), "ko settings label");
+    Lang.setActive("en");
+    eq("Guard · Tile", Tabs.labelFor(Tabs.GUARD), "en guard label");
+    Lang.setActive("ko");
+    eq("보호 · 타일", Tabs.labelFor("bogus"), "unknown tab label falls back to guard");
+  }
+
+  // ---- 2. GlassLevel ----
+  private static void glassLevel() {
+    eq(0, GlassLevel.MIN_PERCENT, "min percent");
+    eq(100, GlassLevel.MAX_PERCENT, "max percent");
+    eq(35, GlassLevel.DEFAULT_DOCK_PERCENT, "default dock 35%");
+    eq(20, GlassLevel.DEFAULT_CARD_PERCENT, "default card 20%");
+    eq("dock_glass_pct", GlassLevel.DOCK_KEY, "dock slider key");
+    eq("card_glass_pct", GlassLevel.CARD_KEY, "card slider key");
+    eq("glass", GlassLevel.KEY, "legacy single-slider key");
+    eq(0, GlassLevel.clamp(-5), "clamp low");
+    eq(100, GlassLevel.clamp(150), "clamp high");
+    eq(37, GlassLevel.clamp(37), "clamp inside");
+    eq(255, GlassLevel.surfaceAlpha(0), "0% opaque");
+    eq(0, GlassLevel.surfaceAlpha(100), "100% clear");
+    eq(128, GlassLevel.surfaceAlpha(50), "50% half");
+    eq(255, GlassLevel.alphaFor(GlassLevel.KIND_DOCK, 0), "dock opaque at 0");
+    eq(0, GlassLevel.alphaFor(GlassLevel.KIND_DOCK, 100), "dock clear at 100");
+    eq(255, GlassLevel.alphaFor(GlassLevel.KIND_CARD, 0), "card opaque at 0");
+    eq(0, GlassLevel.alphaFor(GlassLevel.KIND_CARD, 100), "card clear at 100");
+    eq(255, GlassLevel.alphaFor(GlassLevel.KIND_INDICATOR, 0), "indicator opaque at 0");
+    eq(0, GlassLevel.alphaFor(GlassLevel.KIND_INDICATOR, 100), "indicator clear at 100");
+    for (int kind : new int[] {GlassLevel.KIND_DOCK, GlassLevel.KIND_INDICATOR, GlassLevel.KIND_CARD}) {
+      int prev = 256;
+      for (int p = 0; p <= 100; p++) {
+        int a = GlassLevel.alphaFor(kind, p);
+        check(a >= 0 && a <= 255, "alpha range kind " + kind + " @" + p);
+        check(a <= prev, "alpha never increases kind " + kind + " @" + p);
+        prev = a;
+      }
+    }
+    check(GlassLevel.isDockKind(GlassLevel.KIND_DOCK) && GlassLevel.isDockKind(GlassLevel.KIND_INDICATOR),
+        "dock kinds");
+    check(!GlassLevel.isDockKind(GlassLevel.KIND_CARD) && !GlassLevel.isDockKind(GlassLevel.KIND_DIALOG),
+        "card/dialog not dock kinds");
+
+    MapStore store = new MapStore().put(GlassLevel.KEY, "60");
+    eq(60, GlassLevel.dockFromStore(store), "legacy single slider migrates to dock");
+    eq(20, GlassLevel.cardFromStore(store), "card does not inherit the legacy value");
+    MapStore split = new MapStore().put(GlassLevel.DOCK_KEY, "10").put(GlassLevel.CARD_KEY, "70")
+        .put(GlassLevel.KEY, "60");
+    eq(10, GlassLevel.dockFromStore(split), "dock key wins");
+    eq(70, GlassLevel.cardFromStore(split), "card key wins");
+    MapStore bad = new MapStore().put(GlassLevel.DOCK_KEY, "bogus").put(GlassLevel.CARD_KEY, "");
+    eq(35, GlassLevel.dockFromStore(bad), "invalid dock -> default");
+    eq(20, GlassLevel.cardFromStore(bad), "invalid card -> default");
+    MapStore clamped = new MapStore().put(GlassLevel.DOCK_KEY, "180").put(GlassLevel.CARD_KEY, "-3");
+    eq(100, GlassLevel.dockFromStore(clamped), "out-of-range dock clamped");
+    eq(0, GlassLevel.cardFromStore(clamped), "out-of-range card clamped");
+    check(GlassLevel.dockPercent(null, null) == 35 && GlassLevel.cardPercent(null) == 20,
+        "null stored -> defaults");
+    check(GlassLevel.dockFromStore(null) == 35 && GlassLevel.cardFromStore(null) == 20,
+        "null store -> defaults");
+    MapStore legacy = new MapStore().put(GlassLevel.KEY, "dense");
+    eq(GlassLevel.LEGACY_DENSE_PERCENT, GlassLevel.dockFromStore(legacy), "legacy preset migrated");
+
+    MapStore target = new MapStore();
+    GlassLevel.migrate(target);
+    eq("35", target.read(GlassLevel.DOCK_KEY, null), "migrate writes dock default");
+    eq("20", target.read(GlassLevel.CARD_KEY, null), "migrate writes card default");
+    GlassLevel.saveDock(target, 55);
+    GlassLevel.saveCard(target, 5);
+    eq("55", target.read(GlassLevel.DOCK_KEY, null), "saveDock");
+    eq("5", target.read(GlassLevel.CARD_KEY, null), "saveCard");
+
+    String glass = readQuiet("src/dev/warage/padguard/LiquidGlassDrawable.java");
+    for (String needle : new String[] {
+      "GlassLevel.DOCK_KEY", "GlassLevel.CARD_KEY", "setTransparencyPercent(int percent)",
+      "followsTransparencySlider()", "isDockSurface()", "clipOutPath(outerPath)",
+      "canvas.clipOutPath(outerPath)"
+    }) {
+      check(glass.contains(needle), "LiquidGlassDrawable source has: " + needle);
+    }
+  }
+
+  // ---- 3. Dialogs are strictly opaque ----
+  private static void dialogsOpaque() {
+    eq(0, GlassLevel.DIALOG_PERCENT, "DIALOG_PERCENT == 0 (fully opaque)");
+    eq(0, GlassLevel.DIALOG_FIXED_PERCENT, "DIALOG_FIXED_PERCENT == 0");
+    eq(GlassLevel.DIALOG_PERCENT, GlassLevel.DIALOG_FIXED_PERCENT, "both dialog constants agree");
+    eq(255, GlassLevel.alphaFor(GlassLevel.KIND_DIALOG, GlassLevel.DIALOG_PERCENT), "dialog alpha 255 at DIALOG_PERCENT");
+    String glass = readQuiet("src/dev/warage/padguard/LiquidGlassDrawable.java");
+    check(glass.contains("GlassLevel.DIALOG_FIXED_PERCENT"), "dialog drawable uses DIALOG_FIXED_PERCENT");
+    check(glass.contains("public static LiquidGlassDrawable dialog(Context c)"), "dialog factory exists");
+    check(glass.contains("if (kind == GlassLevel.KIND_DIALOG) return; // dialogs/popups are fixed opaque"),
+        "setTransparencyPercent ignores dialogs");
+    check(glass.contains("followsTransparencySlider() {\n    return kind != GlassLevel.KIND_DIALOG;"),
+        "dialogs excluded from the sliders");
+
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    eq(3, count(main, "new AlertDialog.Builder(this).setView(box).create()"), "three custom dialogs");
+    eq(3, count(main, "box.setBackground(LiquidGlassDrawable.dialog(this));"), "all dialogs use the fixed opaque dialog surface");
+    check(!main.contains("box.setBackground(LiquidGlassDrawable.card(this))"), "no dialog uses the card surface");
+    for (String method : new String[] {"showPermissionDialog()", "showUpdateDialog(", "showInstallBlockedDialog("}) {
+      int i = main.indexOf("private void " + method);
+      check(i > 0, "dialog method exists: " + method);
+      int end = main.indexOf("private ", i + 10);
+      String body = main.substring(i, end < 0 ? main.length() : end);
+      check(body.contains("LiquidGlassDrawable.dialog(this)"), method + " uses the opaque dialog surface");
+      check(body.contains("w.setBackgroundDrawable(new ColorDrawable(0x00000000))"),
+          method + " makes the dialog window transparent around the opaque box");
+    }
+  }
+
+  // ---- 4. Pure neutral solid background ----
+  private static void neutralBackground() {
+    String ambient = readQuiet("src/dev/warage/padguard/AmbientBackground.java");
+    String ambientCode = stripComments(ambient);
+    check(ambientCode.contains("static final int LIGHT_BG = 0xFFF5F6F8;"), "AmbientBackground light #F5F6F8");
+    check(ambientCode.contains("static final int DARK_BG = 0xFF0E1014;"), "AmbientBackground dark #0E1014");
+    check(neutral(0xFFF5F6F8), "light background is neutral (channel spread <= 4)");
+    check(neutral(0xFF0E1014), "dark background is neutral");
+    check(ambientCode.contains("canvas.drawRect(0, 0, w, h, paint)"), "draws one solid rect");
+    for (String banned : new String[] {"Gradient", "Shader", "drawCircle", "orb", "RadialGradient", "LinearGradient"}) {
+      check(!ambientCode.contains(banned), "AmbientBackground code has no " + banned);
+    }
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    check(main.contains("frame.setBackgroundColor(ink(R.color.op_background));"), "frame uses op_background");
+    check(main.contains("new AmbientBackground(this, lastRenderedDark)"), "render adds the solid AmbientBackground");
+    check(main.contains("scroll.setBackgroundColor(0x00000000)"), "scroll view is transparent over the backdrop");
+    check(!main.contains("LinearGradient") && !main.contains("RadialGradient"), "MainActivity draws no gradients");
+
+    Map<String, String> light = colors("res/values/colors.xml");
+    Map<String, String> dark = colors("res/values-night/colors.xml");
+    eq("#FFF5F6F8", light.get("op_background"), "light op_background #FFF5F6F8");
+    eq("#FF0E1014", dark.get("op_background"), "dark op_background #0E1014");
+    check(neutral(parseColor(light.get("op_background"))), "light op_background neutral");
+    check(neutral(parseColor(dark.get("op_background"))), "dark op_background neutral");
+  }
+
+  // ---- 5. Contrast in light and dark ----
+  private static void contrastLightAndDark() {
+    Map<String, String> light = colors("res/values/colors.xml");
+    Map<String, String> dark = colors("res/values-night/colors.xml");
+    for (Map.Entry<String, Map<String, String>> e : new LinkedHashMap<String, Map<String, String>>() {{
+      put("light", light);
+      put("dark", dark);
+    }}.entrySet()) {
+      String mode = e.getKey();
+      Map<String, String> c = e.getValue();
+      int bg = parseColor(c.get("op_background"));
+      int surface = parseColor(c.get("op_surface"));
+      int surfaceHigh = parseColor(c.get("op_surface_high"));
+      check(ratio(c.get("op_text"), bg) >= 7.0, mode + " body text on background >= 7:1 (" + f(ratio(c.get("op_text"), bg)) + ")");
+      check(ratio(c.get("op_text_secondary"), bg) >= 4.5, mode + " secondary text on background >= 4.5:1 (" + f(ratio(c.get("op_text_secondary"), bg)) + ")");
+      check(ratio(c.get("op_text_muted"), bg) >= 4.5, mode + " muted text on background >= 4.5:1 (" + f(ratio(c.get("op_text_muted"), bg)) + ")");
+      check(ratio(c.get("op_primary"), bg) >= 4.5, mode + " primary on background >= 4.5:1 (" + f(ratio(c.get("op_primary"), bg)) + ")");
+      check(ratio(c.get("op_text"), surface) >= 7.0, mode + " body text on surface >= 7:1");
+      check(ratio(c.get("op_text_secondary"), surface) >= 4.5, mode + " secondary on surface >= 4.5:1");
+      check(ratio(c.get("op_text_muted"), surfaceHigh) >= 4.5, mode + " muted on surface_high >= 4.5:1 (" + f(ratio(c.get("op_text_muted"), surfaceHigh)) + ")");
+      check(ratio(c.get("op_on_primary"), c.get("op_primary")) >= 4.5, mode + " on_primary on primary >= 4.5:1");
+      check(ratio(c.get("op_on_primary_container"), c.get("op_primary_container")) >= 4.5,
+          mode + " on_primary_container on primary_container >= 4.5:1");
+      check(ratio(c.get("op_success"), c.get("op_success_container")) >= 4.5, mode + " success pill >= 4.5:1 (" + f(ratio(c.get("op_success"), c.get("op_success_container"))) + ")");
+      check(ratio(c.get("op_warning"), c.get("op_warning_container")) >= 4.5, mode + " warning pill >= 4.5:1 (" + f(ratio(c.get("op_warning"), c.get("op_warning_container"))) + ")");
+      check(ratio(c.get("op_danger"), c.get("op_danger_container")) >= 4.5, mode + " danger pill >= 4.5:1 (" + f(ratio(c.get("op_danger"), c.get("op_danger_container"))) + ")");
+      check(ratio(c.get("op_primary"), c.get("op_primary_container")) >= 4.5, mode + " info pill >= 4.5:1 (" + f(ratio(c.get("op_primary"), c.get("op_primary_container"))) + ")");
+    }
+  }
+
+  // ---- 6. Contrast at dock_glass_pct 0/35/100 and card_glass_pct 0/20/100 ----
+  private static void contrastAcrossGlassSliders() {
+    Map<String, String> light = colors("res/values/colors.xml");
+    Map<String, String> dark = colors("res/values-night/colors.xml");
+    for (Map.Entry<String, Map<String, String>> e : new LinkedHashMap<String, Map<String, String>>() {{
+      put("light", light);
+      put("dark", dark);
+    }}.entrySet()) {
+      String mode = e.getKey();
+      Map<String, String> c = e.getValue();
+      int bg = parseColor(c.get("op_background"));
+      for (int p : new int[] {0, 20, 100}) {
+        int card = blend(parseColor(c.get("op_surface")), GlassLevel.alphaFor(GlassLevel.KIND_CARD, p), bg);
+        check(ratio(c.get("op_text"), card) >= 7.0, mode + " card@" + p + "% body text >= 7:1 (" + f(ratio(c.get("op_text"), card)) + ")");
+        check(ratio(c.get("op_text_secondary"), card) >= 4.5, mode + " card@" + p + "% secondary >= 4.5:1");
+        check(ratio(c.get("op_text_muted"), card) >= 4.5, mode + " card@" + p + "% muted >= 4.5:1 (" + f(ratio(c.get("op_text_muted"), card)) + ")");
+        check(ratio(c.get("op_primary"), card) >= 4.5, mode + " card@" + p + "% primary >= 4.5:1");
+      }
+      for (int p : new int[] {0, 35, 100}) {
+        int dock = blend(parseColor(c.get("op_surface")), GlassLevel.alphaFor(GlassLevel.KIND_DOCK, p), bg);
+        int indicator = blend(parseColor(c.get("op_primary_container")), GlassLevel.alphaFor(GlassLevel.KIND_INDICATOR, p), dock);
+        check(ratio(c.get("op_on_primary_container"), indicator) >= 4.5,
+            mode + " dock@" + p + "% selected tab label >= 4.5:1 (" + f(ratio(c.get("op_on_primary_container"), indicator)) + ")");
+        check(ratio(c.get("op_text_secondary"), dock) >= 4.5,
+            mode + " dock@" + p + "% unselected tab label >= 4.5:1 (" + f(ratio(c.get("op_text_secondary"), dock)) + ")");
+      }
+    }
+    // 100% glass is truly clear: fill alpha 0 leaves only the rim + outside shadow.
+    eq(0, GlassLevel.alphaFor(GlassLevel.KIND_CARD, 100), "card 100% has zero fill alpha");
+    eq(0, GlassLevel.alphaFor(GlassLevel.KIND_DOCK, 100), "dock 100% has zero fill alpha");
+    eq(0, GlassLevel.alphaFor(GlassLevel.KIND_INDICATOR, 100), "indicator 100% has zero fill alpha");
+  }
+
+  // ---- 7. Five selectable icons ----
+  private static void icons() {
+    eq(5, IconChoice.OPTIONS.length, "five icon variants");
+    String[] ids = {"classic", "mono", "white", "tile", "bell"};
+    String[] aliases = {"LauncherClassic", "LauncherMono", "LauncherWhite", "LauncherTile", "LauncherBell"};
+    Set<String> aliasSet = new HashSet<>();
+    String manifest = readQuiet("AndroidManifest.xml");
+    String colorsLight = readQuiet("res/values/colors.xml");
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    for (int i = 0; i < ids.length; i++) {
+      IconChoice.Option o = IconChoice.OPTIONS[i];
+      eq(ids[i], o.id, "icon id #" + i);
+      eq("icon_" + ids[i], o.labelKey, "icon label key #" + i);
+      eq(aliases[i], o.alias, "icon alias #" + i);
+      eq("ic_launcher_" + ids[i], o.iconName, "icon resource base #" + i);
+      eq("ic_padguard_icon_" + ids[i], IconChoice.inAppDrawableName(ids[i]), "in-app drawable name #" + i);
+      check(aliasSet.add(o.alias), "unique alias " + o.alias);
+      check(Lang.hasKey(o.labelKey), "label key exists: " + o.labelKey);
+      for (String code : Lang.CODES) {
+        String label = Lang.t(code, o.labelKey);
+        check(label != null && !label.isEmpty() && !label.equals(o.labelKey),
+            code + " icon label non-empty: " + o.labelKey);
+      }
+      check(manifest.contains("android:name=\".Launcher" + Character.toUpperCase(o.id.charAt(0))
+          + o.id.substring(1) + "\""), "manifest declares alias ." + o.alias);
+      check(manifest.contains("android:icon=\"@mipmap/" + o.iconName + "\""), "manifest alias icon " + o.iconName);
+      check(manifest.contains("android:roundIcon=\"@mipmap/" + o.iconName + "_round\""),
+          "manifest alias round icon " + o.iconName);
+      check(new File("res/mipmap-anydpi-v26/" + o.iconName + ".xml").isFile(), "adaptive icon xml " + o.iconName);
+      check(new File("res/mipmap-anydpi-v26/" + o.iconName + "_round.xml").isFile(), "adaptive round xml " + o.iconName);
+      File preview = new File("res/drawable-xxhdpi/ic_padguard_icon_" + o.id + ".webp");
+      check(preview.isFile() && preview.length() > 200, "in-app preview exists: " + preview.getPath());
+      check(colorsLight.contains("<color name=\"icon_bg_" + o.id + "\">"), "icon_bg_" + o.id + " color");
+      check(main.contains("case \"ic_padguard_icon_" + o.id + "\":"), "MainActivity preview switch handles " + o.id);
+      for (String dpi : new String[] {"mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"}) {
+        check(new File("res/mipmap-" + dpi + "/ic_launcher_" + o.id + ".webp").isFile(),
+            "legacy icon " + dpi + " " + o.id);
+        check(new File("res/mipmap-" + dpi + "/ic_launcher_" + o.id + "_foreground.webp").isFile(),
+            "foreground icon " + dpi + " " + o.id);
+        check(new File("res/mipmap-" + dpi + "/ic_launcher_" + o.id + "_monochrome.webp").isFile(),
+            "monochrome icon " + dpi + " " + o.id);
+      }
+    }
+    check(IconChoice.valid("classic") && !IconChoice.valid("amber") && !IconChoice.valid(null),
+        "valid() only accepts the five new ids");
+    eq("classic", IconChoice.normalize("amber"), "unknown/legacy id -> classic");
+    eq("classic", IconChoice.normalize(null), "null -> classic");
+    eq("ic_padguard_icon_classic", IconChoice.inAppDrawableName("bogus"), "unknown preview -> classic");
+    eq(0, IconChoice.indexOf("classic"), "classic index 0");
+    eq(-1, IconChoice.indexOf("amber"), "old id index -1");
+    eq("LauncherMono", IconChoice.aliasFor("mono"), "aliasFor");
+    check(IconChoice.aliasFor("bogus") == null, "aliasFor unknown -> null");
+
+    // exactly one alias is enabled in the manifest: classic (the default).
+    Pattern aliasBlock = Pattern.compile(
+        "<activity-alias[^>]*android:name=\"\\.(Launcher\\w+)\"[^>]*android:enabled=\"(true|false)\"");
+    Matcher m = aliasBlock.matcher(manifest);
+    Map<String, String> enabled = new HashMap<>();
+    while (m.find()) enabled.put(m.group(1), m.group(2));
+    eq(5, enabled.size(), "five launcher aliases parsed from manifest");
+    eq("true", enabled.get("LauncherClassic"), "classic alias enabled by default");
+    for (String a : aliases) {
+      if (!a.equals("LauncherClassic")) eq("false", enabled.get(a), a + " disabled by default");
+    }
+
+    // switching rules: enable chosen first, disable the other four (partition, no gaps)
+    for (String id : ids) {
+      String[] en = IconChoice.componentsToEnable(id);
+      String[] dis = IconChoice.componentsToDisable(id);
+      eq(1, en.length, "enable list size for " + id);
+      eq(4, dis.length, "disable list size for " + id);
+      eq(IconChoice.aliasFor(id), en[0], "enable list holds chosen alias for " + id);
+      Set<String> all = new HashSet<>(Arrays.asList(IconChoice.allAliases()));
+      Set<String> union = new HashSet<>(Arrays.asList(en));
+      union.addAll(Arrays.asList(dis));
+      eq(all, union, "enable + disable partition all aliases for " + id);
+      check(!Arrays.asList(dis).contains(en[0]), "disable list excludes chosen for " + id);
+    }
+    check(IconChoice.needsSwitch("classic", "mono"), "needsSwitch classic->mono");
+    check(!IconChoice.needsSwitch("mono", "mono"), "needsSwitch same -> false");
+    check(IconChoice.needsSwitch("bogus", "classic") == false, "unknown normalizes to classic -> no switch");
+
+    // In-app header logo syncs immediately after a pick.
+    check(main.contains("logo.setImageResource(previewIconRes(iconId))"), "header logo uses the chosen icon");
+    check(main.contains("previewIconRes(opt.id)"), "icon cells use the same preview asset");
+    int setIdx = main.indexOf("iconId = target;");
+    int renderIdx = main.indexOf("render();", setIdx);
+    check(setIdx > 0 && renderIdx > setIdx, "selectIcon sets iconId before render() so the header logo updates at once");
+    check(main.contains("ComponentName(pkg, pkg + \".\" + alias)"), "alias components use pkg + \".\" + alias");
+    check(count(main, "PackageManager.DONT_KILL_APP") == 2, "icon switch uses DONT_KILL_APP for enable and disable");
+    check(main.indexOf("componentsToEnable(target)") < main.indexOf("componentsToDisable(target)"),
+        "chosen alias is enabled before the other four are disabled");
+    check(main.contains("enabledIconFromPackage()"), "real alias state is read back from PackageManager");
+  }
+
+  // ---- 8. Touch targets ----
+  private static void touchTargets() {
+    String views = readQuiet("src/dev/warage/padguard/Views.java");
+    check(views.contains("b.setMinHeight(dp(c, 50));") && views.contains("b.setMinimumHeight(dp(c, 50));"),
+        "buttons are at least 50dp tall");
+    check(views.contains("b.setMinimumHeight(dp(c, 48));"), "tonal pill buttons are at least 48dp tall");
+    check(views.contains("new LinearLayout.LayoutParams(dp(c, 48), dp(c, 48))"), "icon buttons are 48dp square");
+    check(views.contains("row.setMinimumHeight(dp(c, 60));"), "check rows keep a large target");
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    check(main.contains("search.setMinHeight(dp(50));"), "search field is 50dp tall");
+    check(main.contains("row.setMinimumHeight(dp(56));"), "search result rows are 56dp tall");
+  }
+
+  // ---- 9. Section separation ----
+  private static void sectionSeparation() {
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    String guard = methodBody(main, "private void buildGuardPage(LinearLayout page)");
+    String notify = methodBody(main, "private void buildNotifyPage(LinearLayout page)");
+    String settings = methodBody(main, "private void buildSettingsPage(LinearLayout page)");
+    check(guard.contains("buildGuardStatusCard(page)") && guard.contains("buildGuardToggleCard(page)")
+            && guard.contains("buildGuardPermissionCard(page)") && guard.contains("buildGuardTileCard(page)"),
+        "guard tab owns its four cards");
+    check(!guard.contains("buildTrackedListCard") && !guard.contains("buildGlassSliderCard")
+            && !guard.contains("buildIconCard") && !guard.contains("buildUpdateCard"),
+        "guard tab mixes in no notify/settings cards");
+    check(notify.contains("buildTrackedListCard(page)") && notify.contains("buildAddAppCard(page)")
+            && notify.contains("buildColorOsTipsCard(page)"),
+        "notify tab owns its three cards");
+    check(!notify.contains("buildGuardStatusCard") && !notify.contains("buildGlassSliderCard")
+            && !notify.contains("buildUpdateCard") && !notify.contains("buildIconCard"),
+        "notify tab mixes in no guard/settings cards");
+    check(settings.contains("buildGlassSliderCard(page, true)") && settings.contains("buildGlassSliderCard(page, false)")
+            && settings.contains("buildLanguageCard(page)") && settings.contains("buildIconCard(page)")
+            && settings.contains("buildUpdateCard(page)") && settings.contains("buildGuideCard(page)"),
+        "settings tab owns theme/glass/language/icon/update/guide");
+    check(!settings.contains("buildGuard") && !settings.contains("buildTrackedListCard"),
+        "settings tab mixes in no guard/notify cards");
+
+    // Each card has its own overline so sections are labelled at a glance.
+    String status = methodBody(main, "private void buildGuardStatusCard(LinearLayout page)");
+    check(status.contains("Lang.t(\"guard_overline\")"), "status card overline PHANTOM PROCESS");
+    String toggle = methodBody(main, "private void buildGuardToggleCard(LinearLayout page)");
+    check(toggle.contains("Lang.t(\"guard_toggle_overline\")"), "toggle card overline ONE-TAP");
+    String perm = methodBody(main, "private void buildGuardPermissionCard(LinearLayout page)");
+    check(perm.contains("Lang.t(\"guard_perm_overline\")"), "permission card overline ADB / ROOT");
+    String tileCard = methodBody(main, "private void buildGuardTileCard(LinearLayout page)");
+    check(tileCard.contains("Lang.t(\"tile_overline\")"), "tile card overline QUICK SETTINGS");
+    String trackedCard = methodBody(main, "private void buildTrackedListCard(LinearLayout page)");
+    check(trackedCard.contains("Lang.t(\"notify_overline\")"), "tracked list overline NOTIFICATION GUARD");
+    String addCard = methodBody(main, "private void buildAddAppCard(LinearLayout page)");
+    check(addCard.contains("Lang.t(\"notify_add_overline\")"), "add app card overline ADD APP");
+    String tipsCard = methodBody(main, "private void buildColorOsTipsCard(LinearLayout page)");
+    check(tipsCard.contains("Lang.t(\"notify_tips_overline\")"), "tips card overline COLOROS TIPS");
+    check(settings.contains("Lang.t(\"theme_overline\")"), "theme card overline THEME");
+    check(methodBody(main, "private void buildGlassSliderCard(LinearLayout page, final boolean dock)")
+            .contains("glass_dock_overline"), "glass cards have their own dock/card overline");
+    check(methodBody(main, "private void buildIconCard(LinearLayout page)").contains("Lang.t(\"icon_overline\")"),
+        "icon card overline APP ICON");
+    // Every card is created through Views.card (18dp bottom gap between sections):
+    // guard 4 + notify 3 + settings (theme, dock glass, card glass, language, icon, update,
+    // guide) 7 = 13.
+    check(count(main, "Views.card(page)") == 13, "thirteen cards across the three tabs (got " + count(main, "Views.card(page)") + ")");
+  }
+
+  // ---------------------------------------------------------------- helpers
+
+  private static String methodBody(String src, String signature) {
+    int i = src.indexOf(signature);
+    check(i >= 0, "method found: " + signature);
+    int depth = 0;
+    int j = src.indexOf('{', i);
+    for (int k = j; k < src.length(); k++) {
+      char ch = src.charAt(k);
+      if (ch == '{') depth++;
+      else if (ch == '}') {
+        depth--;
+        if (depth == 0) return src.substring(j, k + 1);
+      }
+    }
+    return src.substring(j);
+  }
+
+  private static String stripComments(String src) {
+    return src.replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("(?m)//.*$", "");
+  }
+
+  private static Map<String, String> colors(String path) {
+    String xml = readQuiet(path);
+    Map<String, String> out = new HashMap<>();
+    Matcher m = Pattern.compile("<color name=\"([a-z0-9_]+)\">(#[0-9A-Fa-f]+)</color>").matcher(xml);
+    while (m.find()) out.put(m.group(1), m.group(2).toUpperCase());
+    return out;
+  }
+
+  private static int parseColor(String s) {
+    if (s == null || !s.startsWith("#")) return 0;
+    return (int) Long.parseLong(s.substring(1), 16);
+  }
+
+  private static boolean neutral(int argb) {
+    int r = (argb >> 16) & 0xFF, g = (argb >> 8) & 0xFF, b = argb & 0xFF;
+    return Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b)) <= 8;
+  }
+
+  private static int blend(int fg, int alpha, int bg) {
+    int r = (((fg >> 16) & 0xFF) * alpha + ((bg >> 16) & 0xFF) * (255 - alpha)) / 255;
+    int g = (((fg >> 8) & 0xFF) * alpha + ((bg >> 8) & 0xFF) * (255 - alpha)) / 255;
+    int b = ((fg & 0xFF) * alpha + (bg & 0xFF) * (255 - alpha)) / 255;
+    return 0xFF000000 | (r << 16) | (g << 8) | b;
+  }
+
+  private static double ratio(String fg, int bg) {
+    return ratio(parseColor(fg), bg);
+  }
+
+  private static double ratio(String fg, String bg) {
+    return ratio(parseColor(fg), parseColor(bg));
+  }
+
+  private static double ratio(int fg, int bg) {
+    double l1 = lum(fg), l2 = lum(bg);
+    double hi = Math.max(l1, l2), lo = Math.min(l1, l2);
+    return (hi + 0.05) / (lo + 0.05);
+  }
+
+  private static double lum(int argb) {
+    double r = lin((argb >> 16) & 0xFF), g = lin((argb >> 8) & 0xFF), b = lin(argb & 0xFF);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+
+  private static double lin(int c) {
+    double s = c / 255.0;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  }
+
+  private static String f(double v) {
+    return String.format(java.util.Locale.ROOT, "%.2f", v);
+  }
+
+  private static int count(String haystack, String needle) {
+    int n = 0, i = 0;
+    while ((i = haystack.indexOf(needle, i)) >= 0) {
+      n++;
+      i += needle.length();
+    }
+    return n;
+  }
+
+  private static String readQuiet(String path) {
+    try {
+      return read(path);
+    } catch (IOException e) {
+      throw new AssertionError("cannot read " + path);
+    }
+  }
+
+  private static String read(String path) throws IOException {
+    return new String(Files.readAllBytes(new File(path).toPath()), StandardCharsets.UTF_8);
+  }
+
+  private static void eq(Object want, Object got, String label) {
+    check(want == null ? got == null : want.equals(got),
+        label + " (want " + want + ", got " + got + ")");
+  }
+
+  private static void check(boolean ok, String label) {
+    checks++;
+    if (!ok) throw new AssertionError("FAILED: " + label);
+  }
+
+  private static final class MapStore implements Lang.Store {
+    private final Map<String, String> data = new HashMap<>();
+
+    MapStore put(String k, String v) {
+      data.put(k, v);
+      return this;
+    }
+
+    @Override
+    public String read(String key, String fallback) {
+      String v = data.get(key);
+      return v == null ? fallback : v;
+    }
+
+    @Override
+    public void write(String key, String value) {
+      data.put(key, value);
+    }
+  }
+}

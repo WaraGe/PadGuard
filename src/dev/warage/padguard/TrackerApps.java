@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// PadGuard — pure-Java model of the tracked-app list for the ColorOS notification guard.
+package dev.warage.padguard;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * The apps the user wants to keep alive on a China ColorOS ROM. The list is stored as one
+ * newline-separated string in {@code SharedPreferences("ui")} under {@link #KEY}; every rule
+ * (package validation, de-duplication, order-preserving add/remove, first-run suggestions) lives
+ * here in pure Java so the desktop JVM tests cover the same code the screen runs.
+ */
+public final class TrackerApps {
+  private TrackerApps() {}
+
+  public static final String PREFS = "ui";
+  public static final String KEY = "tracked_apps";
+  public static final String SEPARATOR = "\n";
+
+  /**
+   * Smart default suggestions (only the ones actually installed are seeded on first run):
+   * KakaoTalk, Baemin ({@code com.sampleapp}), Gmail, PadCTS, NextStop, PadLink and the iDroid
+   * panel package.
+   */
+  public static final String[] SUGGESTIONS = {
+    "com.kakao.talk",
+    "com.sampleapp",
+    "com.google.android.gm",
+    "dev.warage.padcts",
+    "dev.warage.nextstop",
+    "dev.warage.padlink",
+    "dev.idroid.panel"
+  };
+
+  public static List<String> suggestions() {
+    return Collections.unmodifiableList(java.util.Arrays.asList(SUGGESTIONS));
+  }
+
+  /** Android package name: at least two dot-separated segments, letters/digits/underscore. */
+  public static boolean isValidPackage(String pkg) {
+    if (pkg == null) return false;
+    String s = pkg.trim();
+    if (s.isEmpty() || s.length() > 255 || !s.equals(pkg)) return false;
+    if (s.startsWith(".") || s.endsWith(".") || s.contains("..")) return false;
+    String[] parts = s.split("\\.");
+    if (parts.length < 2) return false;
+    for (String p : parts) {
+      if (p.isEmpty()) return false;
+      char first = p.charAt(0);
+      if (!((first >= 'A' && first <= 'Z') || (first >= 'a' && first <= 'z') || first == '_')) {
+        return false;
+      }
+      for (int i = 1; i < p.length(); i++) {
+        char ch = p.charAt(i);
+        boolean ok =
+            (ch >= 'A' && ch <= 'Z')
+                || (ch >= 'a' && ch <= 'z')
+                || (ch >= '0' && ch <= '9')
+                || ch == '_';
+        if (!ok) return false;
+      }
+    }
+    return true;
+  }
+
+  /** Parses the stored newline list: trims, drops invalid/blank entries and removes duplicates. */
+  public static List<String> parse(String raw) {
+    List<String> out = new ArrayList<>();
+    if (raw == null || raw.isEmpty()) return out;
+    Set<String> seen = new LinkedHashSet<>();
+    for (String line : raw.split("\\r?\\n")) {
+      String pkg = line.trim();
+      if (!isValidPackage(pkg)) continue;
+      if (seen.add(pkg)) out.add(pkg);
+    }
+    return out;
+  }
+
+  /** Serializes in order: valid, de-duplicated, newline-joined (no trailing newline). */
+  public static String serialize(List<String> pkgs) {
+    if (pkgs == null || pkgs.isEmpty()) return "";
+    Set<String> seen = new LinkedHashSet<>();
+    for (String p : pkgs) {
+      if (isValidPackage(p)) seen.add(p);
+    }
+    return join(new ArrayList<>(seen));
+  }
+
+  private static String join(List<String> pkgs) {
+    StringBuilder sb = new StringBuilder();
+    for (int i = 0; i < pkgs.size(); i++) {
+      if (i > 0) sb.append(SEPARATOR);
+      sb.append(pkgs.get(i));
+    }
+    return sb.toString();
+  }
+
+  public static boolean contains(List<String> list, String pkg) {
+    return list != null && pkg != null && list.contains(pkg);
+  }
+
+  /** Returns a new list with {@code pkg} appended (no-op for invalid or already present). */
+  public static List<String> add(List<String> list, String pkg) {
+    List<String> out = list == null ? new ArrayList<>() : new ArrayList<>(list);
+    if (!isValidPackage(pkg) || out.contains(pkg)) return out;
+    out.add(pkg);
+    return out;
+  }
+
+  /** Returns a new list without {@code pkg}. */
+  public static List<String> remove(List<String> list, String pkg) {
+    List<String> out = list == null ? new ArrayList<>() : new ArrayList<>(list);
+    if (pkg != null) out.remove(pkg);
+    return out;
+  }
+
+  /** Suggestions that are actually installed, in suggestion order. */
+  public static List<String> defaultsFor(Collection<String> installedPackages) {
+    List<String> out = new ArrayList<>();
+    if (installedPackages == null) return out;
+    for (String s : SUGGESTIONS) {
+      if (installedPackages.contains(s)) out.add(s);
+    }
+    return out;
+  }
+
+  /** Adds every installed suggestion that is not tracked yet (order: existing, then suggestions). */
+  public static List<String> mergeDefaults(List<String> current, Collection<String> installed) {
+    List<String> out = current == null ? new ArrayList<>() : new ArrayList<>(current);
+    for (String s : defaultsFor(installed)) {
+      if (!out.contains(s)) out.add(s);
+    }
+    return out;
+  }
+
+  /** True when {@code pkg} is one of the built-in suggestions. */
+  public static boolean isSuggestion(String pkg) {
+    if (pkg == null) return false;
+    for (String s : SUGGESTIONS) {
+      if (s.equals(pkg)) return true;
+    }
+    return false;
+  }
+}

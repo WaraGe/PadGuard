@@ -1,0 +1,25 @@
+{
+  "url": "https://api.github.com/repos/WaraGe/PadGuard/releases/500000000",
+  "html_url": "https://github.com/WaraGe/PadGuard/releases/tag/v1.0.1",
+  "id": 500000000,
+  "tag_name": "v1.0.1",
+  "name": "PadGuard v1.0.1 — Liquid Glass patch",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-25T00:00:00Z",
+  "body": "# PadGuard v1.0.1\n\n## Fixes\n\n- Fix a small update dialog layout glitch on narrow screens\n- Keep the bottom capsule bar padding on Android 14\n\n```\nnot part of the summary\n```\n\n> Note: OPD2515 · ColorOS 17 verified\n\n- Third bullet with a fairly long line that should still be shown as one changelog line in the popup\n- Fourth bullet\n- Fifth bullet\n- Sixth bullet\n- Seventh bullet should be cut off by the six-line summary\n",
+  "assets": [
+    {
+      "name": "PadGuard-1.0.1.apk",
+      "size": 479000,
+      "browser_download_url": "https://github.com/WaraGe/PadGuard/releases/download/v1.0.1/PadGuard-1.0.1.apk",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "name": "PadGuard-1.0.1.apk.sha256",
+      "size": 84,
+      "browser_download_url": "https://github.com/WaraGe/PadGuard/releases/download/v1.0.1/PadGuard-1.0.1.apk.sha256",
+      "digest": null
+    }
+  ]
+}

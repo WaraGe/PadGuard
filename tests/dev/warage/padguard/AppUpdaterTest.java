@@ -1,0 +1,721 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package dev.warage.padguard;
+
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Desktop JVM tests for PadGuard v1.1.1's updater core (AppUpdater), pre-install compatibility
+ * rules (InstallCheck) and the manifest permission contract: semver comparison, GitHub
+ * latest-release JSON parsing (fixture), the 403 rate-limit fallback to the github.com release
+ * redirect, SHA-256 parsing and verification, 6-line release-note summary, signing-key
+ * mismatch/downgrade detection, and the "exactly two permissions" rule.
+ */
+public final class AppUpdaterTest {
+  private static int checks = 0;
+
+  public static void main(String[] args) throws Exception {
+    // ---- 1. API constants ----
+    check("WaraGe/PadGuard".equals(AppUpdater.REPO), "repo is WaraGe/PadGuard");
+    check(
+        "https://api.github.com/repos/WaraGe/PadGuard/releases/latest"
+            .equals(AppUpdater.RELEASES_LATEST_API),
+        "latest release API URL");
+    check("PadGuard/0.0.1".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.0.1");
+    // v1.1.9: only a manual check / check-then-install shows the busy state (busy line +
+    // disabled update buttons); the silent daily auto check must not touch the UI state.
+    check(!AppUpdater.checkShowsBusy(false, false),
+        "silent daily auto check (manual=false, installAfter=false) does not show the busy state");
+    check(AppUpdater.checkShowsBusy(true, false), "manual [check now] shows the busy state");
+    check(AppUpdater.checkShowsBusy(true, true), "check-then-install shows the busy state");
+    check(AppUpdater.checkShowsBusy(false, true), "install-after shows the busy state");
+    // v1.2: launch popup toggle + same-version snooze + silent automatic failure rules.
+    final long dayMs = 24L * 60L * 60L * 1000L;
+    final long t0 = 1_800_000_000_000L;
+    check(AppUpdater.shouldCheckOnLaunch(true, false, t0 - 1000L, t0, dayMs),
+        "launch popup ON checks on every launch (no 24h gate)");
+    check(AppUpdater.shouldCheckOnLaunch(true, true, t0, t0, dayMs),
+        "launch popup ON ignores the daily interval");
+    check(!AppUpdater.shouldCheckOnLaunch(false, false, 0L, t0, dayMs),
+        "launch popup OFF and daily auto OFF never checks");
+    check(!AppUpdater.shouldCheckOnLaunch(false, true, t0 - 1000L, t0, dayMs)
+            && AppUpdater.shouldCheckOnLaunch(false, true, t0 - dayMs, t0, dayMs)
+            && AppUpdater.shouldCheckOnLaunch(false, true, 0L, t0, dayMs)
+            && AppUpdater.shouldCheckOnLaunch(false, true, t0 + 1L, t0, dayMs),
+        "launch popup OFF keeps the daily auto check (first run / 24h / clock rollback)");
+    check(AppUpdater.shouldShowUpdateDialog(true, "1.2", "", true, false)
+            && !AppUpdater.shouldShowUpdateDialog(true, "1.2", "1.2", true, false)
+            && AppUpdater.shouldShowUpdateDialog(true, "1.2", "1.1.9", true, false),
+        "launch popup ON: unseen version pops, same-version 'Later' snooze suppresses repeats, a newer release pops again");
+    check(!AppUpdater.shouldShowUpdateDialog(true, "1.2", "", false, false)
+            && !AppUpdater.shouldShowUpdateDialog(false, "1.2", "", true, false),
+        "launch popup OFF or no update available -> no automatic popup");
+    check(AppUpdater.shouldShowUpdateDialog(true, "1.2", "1.2", false, true)
+            && AppUpdater.shouldShowUpdateDialog(true, "1.2", "", false, true),
+        "manual check always reopens the dialog for an available update");
+    check(!AppUpdater.shouldShowUpdateDialog(true, " ", "", true, false)
+            && !AppUpdater.shouldShowUpdateDialog(true, null, "", true, false),
+        "blank latest version never pops automatically");
+    check(AppUpdater.silentCheckFailure(false, false)
+            && !AppUpdater.silentCheckFailure(true, false)
+            && !AppUpdater.silentCheckFailure(true, true)
+            && !AppUpdater.silentCheckFailure(false, true),
+        "only automatic checks ignore a failure silently (403/offline)");
+    check(
+        "https://github.com/WaraGe/PadGuard/releases/latest".equals(AppUpdater.RELEASES_LATEST_WEB),
+        "web latest-release fallback URL");
+    check(
+        "https://github.com/WaraGe/PadGuard/releases/download/".equals(AppUpdater.RELEASES_DOWNLOAD_BASE),
+        "download base URL");
+    check(
+        "v1.1.1".equals(AppUpdater.tagFromReleaseLocation("https://github.com/WaraGe/PadGuard/releases/tag/v1.1.1")),
+        "tag from absolute release location");
+    check(
+        "v1.1.1".equals(AppUpdater.tagFromReleaseLocation("/WaraGe/PadGuard/releases/tag/v1.1.1?x=1#top")),
+        "tag from relative location ignores query and fragment");
+    check(
+        "v2.0.0-beta.1".equals(
+            AppUpdater.tagFromReleaseLocation("https://github.com/WaraGe/PadGuard/releases/tag/v2.0.0-beta.1/")),
+        "tag allows +/dot/hyphen and trailing slash");
+    check(AppUpdater.tagFromReleaseLocation("https://github.com/WaraGe/PadGuard") == null,
+        "non-tag location -> null");
+    check(AppUpdater.tagFromReleaseLocation("https://github.com/WaraGe/PadGuard/releases/tag/") == null,
+        "empty tag -> null");
+    check(AppUpdater.tagFromReleaseLocation("https://x/releases/tag/v1%20bad") == null,
+        "invalid characters rejected");
+    check(AppUpdater.tagFromReleaseLocation(null) == null, "null location -> null");
+    check(AppUpdater.TIMEOUT_MS == 8000, "check timeout is 8 seconds");
+    check(AppUpdater.MAX_NOTES_LINES == 6, "popup shows at most 6 changelog lines");
+    check(AppUpdater.RELEASES_LATEST_API.startsWith("https://"), "API URL is https");
+
+    // ---- 2. Version normalization + semver comparison ----
+    check("1.0.0".equals(AppUpdater.normalizeVersion("v1.0.0")), "strip lowercase v");
+    check("1.0.0".equals(AppUpdater.normalizeVersion("V1.0.0")), "strip uppercase V");
+    check("1.0.0".equals(AppUpdater.normalizeVersion(" 1.0.0 ")), "trim version");
+    check(("v" + AppUpdater.normalizeVersion("v1.0.0")).equals("v1.0.0"),
+        "normalized version formats with v");
+    check(AppUpdater.compareVersions("v1.0.0", "1.0.0") == 0, "v1.0.0 == 1.0.0");
+    check(AppUpdater.compareVersions("v1.0.1", "1.0.0") > 0, "1.0.1 > 1.0.0");
+    check(AppUpdater.compareVersions("1.0.0", "v1.0.1") < 0, "1.0.0 < 1.0.1");
+    check(AppUpdater.compareVersions("v0.2.10", "v0.2.9") > 0, "numeric compare: 0.2.10 > 0.2.9");
+    check(AppUpdater.compareVersions("v1.0.0", "v0.9.9") > 0, "1.0.0 > 0.9.9");
+    check(AppUpdater.compareVersions("v2.0", "v1.9.9") > 0, "2.0 > 1.9.9");
+    check(AppUpdater.compareVersions("v1.0.0", "v1.0") == 0, "missing part counts as 0");
+    check(AppUpdater.compareVersions("v1.1", "v1.0") > 0, "1.1 > 1.0");
+    check(AppUpdater.compareVersions("v1.1", "v1.0.0") > 0, "1.1 > 1.0.0");
+    check(AppUpdater.compareVersions("v1.1", "1.1") == 0, "v1.1 == 1.1");
+    check(!AppUpdater.isNewer("1.1", "v1.1"), "v1.1 is not newer than installed 1.1");
+    check(!AppUpdater.isNewer("1.1", "v1.0"), "installed 1.1 does not offer older v1.0");
+    check(AppUpdater.isNewer("1.1", "v1.2"), "v1.2 is newer than installed 1.1");
+    check(AppUpdater.compareVersions("v1.0.0-beta.1", "v1.0.0") < 0, "prerelease < release");
+    check(AppUpdater.compareVersions("v1.0.0", "v1.0.0-beta.1") > 0, "release > prerelease");
+    check(AppUpdater.compareVersions("v1.0.0-beta.2", "v1.0.0-beta.1") > 0, "beta.2 > beta.1");
+    check(AppUpdater.compareVersions(null, "1.0.0") < 0, "null version is oldest");
+    check(AppUpdater.compareVersions("1.0.0", null) > 0, "anything > null version");
+    check(AppUpdater.isNewer("v1.0.0", "v1.0.1"), "isNewer(1.0.0, v1.0.1)");
+    check(!AppUpdater.isNewer("v1.0.0", "v1.0.0"), "not newer when equal");
+    check(!AppUpdater.isNewer("1.0.0", "v1.0.0"), "not newer with/without v");
+    check(!AppUpdater.isNewer("v1.0.0", "v0.9.9"), "not newer when older");
+
+    // ---- 3. SHA-256 parsing + verification ----
+    String abcSha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    check(abcSha.equals(AppUpdater.sha256Hex("abc".getBytes(StandardCharsets.UTF_8))),
+        "sha256Hex(abc) known vector");
+    check(
+        abcSha.equals(AppUpdater.parseSha256File(abcSha + "  PadGuard-1.0.0.apk\n")),
+        "parseSha256File: hash + two spaces + filename");
+    check(
+        abcSha.equals(AppUpdater.parseSha256File(abcSha.toUpperCase() + "\n")),
+        "parseSha256File lower-cases hex");
+    check(AppUpdater.parseSha256File("sha256:" + abcSha) != null, "digest prefix ignored");
+    check(AppUpdater.parseSha256File("not a hash") == null, "garbage -> null");
+    check(AppUpdater.parseSha256File(abcSha.substring(0, 63)) == null, "63 hex chars -> null");
+    check(AppUpdater.parseSha256File(null) == null, "null -> null");
+    check(AppUpdater.parseSha256File("") == null, "empty -> null");
+
+    File tmp = File.createTempFile("padguard-updater-test", ".apk");
+    try {
+      try (FileOutputStream out = new FileOutputStream(tmp)) {
+        out.write("abc".getBytes(StandardCharsets.UTF_8));
+      }
+      check(AppUpdater.verifySha256(tmp, abcSha), "verifySha256 accepts matching file");
+      check(
+          AppUpdater.verifySha256(tmp, abcSha.toUpperCase() + "  PadGuard-1.0.0.apk"),
+          "verifySha256 accepts uppercase hash + filename");
+      check(
+          !AppUpdater.verifySha256(
+              tmp, "0000000000000000000000000000000000000000000000000000000000000000"),
+          "verifySha256 rejects mismatching hash");
+      check(!AppUpdater.verifySha256(tmp, "short"), "verifySha256 rejects malformed hash");
+      check(!AppUpdater.verifySha256(tmp, null), "verifySha256 rejects null hash");
+      check(
+          !AppUpdater.verifySha256(new File(tmp.getAbsolutePath() + ".missing"), abcSha),
+          "verifySha256 rejects missing file");
+    } finally {
+      //noinspection ResultOfMethodCallIgnored
+      tmp.delete();
+    }
+
+    // ---- 4. Changelog summary ----
+    String body =
+        "# Title\n\n## Fixes\n- One fix\n\n```\ncode fence\n```\n\n"
+            + "- Two fix " + repeat('x', 200) + "\n- Three\n- Four\n- Five\n- Six\n- Seven\n";
+    String notes = AppUpdater.summarizeNotes(body, 6);
+    String[] lines = notes.split("\n");
+    check(lines.length == 6, "summary limited to 6 lines (got " + lines.length + ")");
+    check(!notes.contains("#"), "heading markers stripped");
+    check(!notes.contains("```"), "code fences skipped");
+    check(!notes.contains("code fence"), "code block content skipped");
+    check(lines[0].equals("Title") && lines[1].equals("Fixes"), "headings kept without # markers");
+    check(lines[2].contains("One fix"), "first changelog bullet kept");
+    check(lines[3].endsWith("…"), "very long line shortened with ellipsis");
+    check(!notes.contains("Seven"), "7th line is cut off");
+    check(AppUpdater.summarizeNotes(null, 6).isEmpty(), "null body -> empty summary");
+    check(AppUpdater.summarizeNotes("x", 0).isEmpty(), "maxLines 0 -> empty summary");
+
+    // ---- 5. GitHub latest-release JSON parsing (fixture) ----
+    String json =
+        new String(
+            Files.readAllBytes(
+                new File("tests/fixtures/github/padguard-v1.0.0-latest.json").toPath()),
+            StandardCharsets.UTF_8);
+    AppUpdater.Release rel = AppUpdater.parseLatestRelease(json);
+    check("v1.0.1".equals(rel.tagName), "fixture tag v1.0.1");
+    check("1.0.1".equals(rel.version), "fixture version 1.0.1");
+    check("v1.0.1".equals(rel.displayTag()), "displayTag prefixes v");
+    check("PadGuard v1.0.1 — Liquid Glass patch".equals(rel.name), "unicode in name parsed");
+    check("https://github.com/WaraGe/PadGuard/releases/tag/v1.0.1".equals(rel.htmlUrl), "html_url");
+    check(!rel.prerelease && !rel.draft, "stable release flags");
+    check("PadGuard-1.0.1.apk".equals(rel.apkName), "apk asset picked");
+    check(
+        "https://github.com/WaraGe/PadGuard/releases/download/v1.0.1/PadGuard-1.0.1.apk"
+            .equals(rel.apkUrl),
+        "apk download URL");
+    check(rel.apkSize == 479000L, "apk size parsed from numeric field");
+    check("PadGuard-1.0.1.apk.sha256".equals(rel.shaName), "sha256 asset picked");
+    check(rel.shaUrl != null && rel.shaUrl.endsWith("PadGuard-1.0.1.apk.sha256"), "sha256 URL");
+    check(
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".equals(rel.digestSha256),
+        "API asset digest sha256:<hex> parsed");
+    String rn = rel.notes();
+    check(rn.split("\n").length <= 6 && rn.contains("Fix a small update dialog"), "release notes");
+    check(!rn.contains("not part of the summary"), "fenced code skipped in release notes");
+
+    // Escapes, compact whitespace and asset selection when the version match is missing.
+    String compact =
+        "{\"tag_name\":\"v2.0.0\",\"name\":\"N\",\"body\":\"line1\\nline2\\u0021\","
+            + "\"draft\":false,\"prerelease\":true,\"assets\":["
+            + "{\"name\":\"PadGuard-9.9.9.apk.sha256\",\"size\":84,\"browser_download_url\":\"https://x/y.sha256\"},"
+            + "{\"name\":\"PadGuard-9.9.9.apk\",\"size\":100,\"browser_download_url\":\"https://x/y.apk\",\"digest\":\"sha256:" + abcSha + "\"}"
+            + "]}";
+    AppUpdater.Release c = AppUpdater.parseLatestRelease(compact);
+    check("2.0.0".equals(c.version), "compact JSON version");
+    check("line1\nline2!".equals(c.body), "escaped newline and \\u unicode parsed");
+    check(c.prerelease, "prerelease flag parsed");
+    check("PadGuard-9.9.9.apk".equals(c.apkName), "falls back to first PadGuard-*.apk asset");
+    check(abcSha.equals(c.digestSha256), "digest parsed without sha asset");
+    check("PadGuard-9.9.9.apk.sha256".equals(c.shaName)
+            && "https://x/y.sha256".equals(c.shaUrl),
+        "sha asset matched to the chosen apk");
+
+    String noAssets = "{\"tag_name\":\"v3.0.0\",\"assets\":[]}";
+    AppUpdater.Release na = AppUpdater.parseLatestRelease(noAssets);
+    check(na.apkName == null && na.apkUrl == null, "release without APK asset tolerated");
+    check(na.notes().isEmpty(), "missing body -> empty notes");
+
+    boolean threw = false;
+    try {
+      AppUpdater.parseLatestRelease("not json");
+    } catch (IOException expected) {
+      threw = true;
+    }
+    check(threw, "malformed JSON throws IOException");
+    threw = false;
+    try {
+      AppUpdater.parseLatestRelease("{\"assets\":[]}");
+    } catch (IOException expected) {
+      threw = true;
+    }
+    check(threw, "missing tag_name throws IOException");
+    threw = false;
+    try {
+      AppUpdater.parseLatestRelease("[1,2,3]");
+    } catch (IOException expected) {
+      threw = true;
+    }
+    check(threw, "non-object JSON throws IOException");
+
+    // Result factories
+    AppUpdater.Result ok = AppUpdater.Result.available(rel);
+    check(ok.ok && ok.updateAvailable && ok.release == rel && ok.error == null, "Result.available");
+    AppUpdater.Result latest = AppUpdater.Result.upToDate(rel);
+    check(latest.ok && !latest.updateAvailable && latest.release == rel, "Result.upToDate");
+    AppUpdater.Result fail = AppUpdater.Result.failure("HTTP 403");
+    check(!fail.ok && !fail.updateAvailable && "HTTP 403".equals(fail.error), "Result.failure");
+    check("".equals(AppUpdater.Result.failure(null).error), "failure(null) sanitized");
+
+    // ---- 6. Static source checks: timeouts, User-Agent, no cleartext ----
+    String updaterSrc = read("src/dev/warage/padguard/AppUpdater.java");
+    for (String needle : new String[] {
+      "https://api.github.com/repos/", "PadGuard/0.0.1", "setConnectTimeout(connectTimeoutMs)",
+      "setReadTimeout(readTimeoutMs)", "MessageDigest.getInstance(\"SHA-256\")",
+      "setRequestProperty(\"User-Agent\", USER_AGENT)", "MAX_NOTES_LINES = 6", "TIMEOUT_MS = 8000"
+    }) {
+      check(updaterSrc.contains(needle), "AppUpdater source has: " + needle);
+    }
+    check(!updaterSrc.contains("http://"), "AppUpdater has no cleartext http:// URL");
+    for (String needle : new String[] {
+      "RELEASES_LATEST_WEB",
+      "fetchLatestTag(",
+      "fallbackRelease(",
+      "tagFromReleaseLocation(",
+      "checkLatestFromUrls(",
+      "setInstanceFollowRedirects(false)",
+      "getHeaderField(\"Location\")"
+    }) {
+      check(updaterSrc.contains(needle), "AppUpdater fallback source has: " + needle);
+    }
+
+    // ---- 6a. Fallback release built from just a tag (asset naming rule) ----
+    AppUpdater.Release fb = AppUpdater.fallbackRelease("v1.2.0");
+    check("v1.2.0".equals(fb.tagName) && "1.2.0".equals(fb.version), "fallback tag/version");
+    check("PadGuard-1.2.0.apk".equals(fb.apkName), "fallback apk asset name");
+    check(
+        "https://github.com/WaraGe/PadGuard/releases/download/v1.2.0/PadGuard-1.2.0.apk".equals(fb.apkUrl),
+        "fallback apk download URL");
+    check("PadGuard-1.2.0.apk.sha256".equals(fb.shaName) && fb.shaUrl != null, "fallback sha asset");
+    check(
+        "https://github.com/WaraGe/PadGuard/releases/tag/v1.2.0".equals(fb.htmlUrl),
+        "fallback html_url");
+    check(fb.digestSha256 == null && fb.notes().isEmpty(), "fallback has no digest/notes");
+    boolean fbThrew = false;
+    try {
+      AppUpdater.fallbackRelease("  ");
+    } catch (IOException expected) {
+      fbThrew = true;
+    }
+    check(fbThrew, "fallbackRelease rejects blank tag");
+
+    // ---- 6c. API failure (403 rate limit) -> github.com redirect fallback (local HTTP server) ----
+    try (ServerSocket ss = new ServerSocket(0)) {
+      final int port = ss.getLocalPort();
+      final String base = "http://127.0.0.1:" + port;
+      Thread server = new Thread(() -> {
+        for (int i = 0; i < 8; i++) {
+          try (Socket sock = ss.accept()) {
+            InputStream in = sock.getInputStream();
+            byte[] buf = new byte[1024];
+            int n;
+            StringBuilder req = new StringBuilder();
+            while ((n = in.read(buf)) != -1) {
+              req.append(new String(buf, 0, n, StandardCharsets.ISO_8859_1));
+              if (req.indexOf("\r\n\r\n") >= 0) break;
+            }
+            OutputStream out = sock.getOutputStream();
+            String r = req.toString();
+            if (r.startsWith("GET /api403 ")) {
+              out.write("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                  .getBytes(StandardCharsets.ISO_8859_1));
+            } else if (r.startsWith("GET /redirect ")) {
+              out.write(("HTTP/1.1 302 Found\r\nLocation: https://github.com/WaraGe/PadGuard/releases/tag/v1.2.0\r\n"
+                  + "Content-Length: 0\r\nConnection: close\r\n\r\n")
+                  .getBytes(StandardCharsets.ISO_8859_1));
+            } else if (r.startsWith("GET /noredirect ")) {
+              out.write("HTTP/1.1 500 Oops\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                  .getBytes(StandardCharsets.ISO_8859_1));
+            } else {
+              out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                  .getBytes(StandardCharsets.ISO_8859_1));
+            }
+            out.flush();
+          } catch (IOException ignored) {
+          }
+        }
+      });
+      server.setDaemon(true);
+      server.start();
+      AppUpdater.Result res =
+          AppUpdater.checkLatestFromUrls("v1.1.1", base + "/api403", base + "/redirect");
+      check(res.ok && res.updateAvailable, "403 on the API falls back to the latest-tag redirect");
+      check("v1.2.0".equals(res.release.tagName), "fallback reports the redirected tag");
+      check("PadGuard-1.2.0.apk".equals(res.release.apkName), "fallback builds the asset name");
+      AppUpdater.Result same =
+          AppUpdater.checkLatestFromUrls("1.2.0", base + "/api403", base + "/redirect");
+      check(same.ok && !same.updateAvailable, "fallback also decides up-to-date");
+      AppUpdater.Result bothFail =
+          AppUpdater.checkLatestFromUrls("v1.1.1", base + "/api403", base + "/noredirect");
+      check(!bothFail.ok && bothFail.error.contains("403") && bothFail.error.contains("500"),
+          "failure reports both the API and the fallback error");
+    }
+
+    // ---- 6d. Pre-install compatibility rules (InstallCheck) ----
+    check("1.1.1".equals(AppUpdater.normalizeVersion("v1.1.1")), "1.1.1 version format");
+    check(AppUpdater.isNewer("1.1.1", "v1.2") && !AppUpdater.isNewer("1.1.1", "v1.1.1"),
+        "1.1.1 compares correctly with newer and equal tags");
+    String fpA = abcSha;
+    String fpB = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
+    check(InstallCheck.OK.equals(InstallCheck.check("dev.warage.padguard", "dev.warage.padguard", fpA, fpA, 24, 25)),
+        "same key + higher code -> OK");
+    check(InstallCheck.SIGNER_MISMATCH.equals(
+            InstallCheck.check("dev.warage.padguard", "dev.warage.padguard", fpA, fpB, 24, 25)),
+        "different key -> SIGNER_MISMATCH (mis-signed v1.0 case)");
+    check(InstallCheck.DOWNGRADE.equals(
+            InstallCheck.check("dev.warage.padguard", "dev.warage.padguard", fpA, fpA, 25, 24)),
+        "lower versionCode -> DOWNGRADE");
+    check(InstallCheck.PACKAGE_MISMATCH.equals(
+            InstallCheck.check("dev.warage.padguard", "dev.warage.other", fpA, fpA, 24, 25)),
+        "other package -> PACKAGE_MISMATCH");
+    check(InstallCheck.OK.equals(InstallCheck.check("dev.warage.padguard", null, fpA, "", 24, 0)),
+        "unknown archive info never blocks");
+    check(InstallCheck.OK.equals(InstallCheck.check("dev.warage.padguard", "dev.warage.padguard", "", "", 0, 0)),
+        "missing fingerprints never block");
+    check(!InstallCheck.sameSigners(null, fpA) && !InstallCheck.sameSigners("", fpA),
+        "blank fingerprints are not equal");
+    check(InstallCheck.sameSigners(fpA.toUpperCase(), fpA), "fingerprint compare ignores case");
+    String multi = InstallCheck.normalizeFingerprints(new String[] {fpB, " " + fpA + " ", fpA});
+    check((fpA + "," + fpB).equals(multi), "normalizeFingerprints sorts and de-duplicates");
+    check(InstallCheck.sameSigners(multi, fpA + "," + fpB), "signer set order does not matter");
+    // v1.1.3: signing-key rotation — the archive's signing history still names the key that
+    // signed the installed app, so the installed fingerprints are a subset of the archive's.
+    check(InstallCheck.signersCoverInstalled(fpA, fpA + "," + fpB),
+        "rotated archive (new key + previous key in its history) covers the installed signer");
+    check(InstallCheck.signersCoverInstalled(fpA.toUpperCase(), fpA + ", " + fpB),
+        "coverage ignores case and surrounding blanks");
+    check(InstallCheck.signersCoverInstalled(fpA, fpA)
+            && InstallCheck.signersCoverInstalled(fpA + "," + fpB, fpA + "," + fpB),
+        "identical signer sets also count as covered");
+    check(!InstallCheck.signersCoverInstalled(fpB, fpA),
+        "an unrelated key is not covered (mis-signed v1.0 case stays blocked)");
+    check(!InstallCheck.signersCoverInstalled(fpA + "," + fpB, fpA),
+        "installed signers missing from the archive are not covered");
+    check(!InstallCheck.signersCoverInstalled(fpA, "") && !InstallCheck.signersCoverInstalled(null, fpA)
+            && !InstallCheck.signersCoverInstalled(", ,", fpA) && !InstallCheck.signersCoverInstalled(fpA, ","),
+        "blank fingerprints are never covered");
+    check(InstallCheck.OK.equals(
+            InstallCheck.check("dev.warage.padguard", "dev.warage.padguard", fpA, fpA + "," + fpB, 26, 27)),
+        "rotated archive + higher code -> OK instead of a false SIGNER_MISMATCH");
+    check(InstallCheck.SIGNER_MISMATCH.equals(
+            InstallCheck.check("dev.warage.padguard", "dev.warage.padguard", fpA, fpB, 26, 27)),
+        "unrelated key is still SIGNER_MISMATCH after the rotation fix");
+    check("update_sig_mismatch_text".equals(InstallCheck.messageKey(InstallCheck.SIGNER_MISMATCH))
+            && "update_sig_mismatch_status".equals(InstallCheck.statusKey(InstallCheck.SIGNER_MISMATCH)),
+        "signer mismatch has a dialog + status string");
+    check("update_downgrade_text".equals(InstallCheck.messageKey(InstallCheck.DOWNGRADE))
+            && "update_package_mismatch_text".equals(InstallCheck.messageKey(InstallCheck.PACKAGE_MISMATCH)),
+        "downgrade / package mismatch strings");
+    check("".equals(InstallCheck.messageKey(InstallCheck.OK)), "OK has no blocking message");
+    for (String reason :
+        new String[] {InstallCheck.SIGNER_MISMATCH, InstallCheck.DOWNGRADE, InstallCheck.PACKAGE_MISMATCH}) {
+      check(Lang.hasKey(InstallCheck.messageKey(reason)) && Lang.hasKey(InstallCheck.statusKey(reason)),
+          "Lang has keys for " + reason);
+    }
+
+    // ---- 6b. Real HTTP GET + downloadToFile + SHA-256 verification against a local server ----
+    File dl = new File(System.getProperty("java.io.tmpdir"), "padguard-dl-test-" + System.nanoTime() + ".apk");
+    try (ServerSocket ss = new ServerSocket(0)) {
+      final int port = ss.getLocalPort();
+      Thread server = new Thread(() -> {
+        for (int i = 0; i < 3; i++) {
+          try (Socket sock = ss.accept()) {
+            InputStream in = sock.getInputStream();
+            byte[] buf = new byte[1024];
+            int n;
+            StringBuilder req = new StringBuilder();
+            while ((n = in.read(buf)) != -1) {
+              req.append(new String(buf, 0, n, StandardCharsets.ISO_8859_1));
+              if (req.indexOf("\r\n\r\n") >= 0) break;
+            }
+            OutputStream out = sock.getOutputStream();
+            if (req.toString().startsWith("GET /missing ")) {
+              out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                  .getBytes(StandardCharsets.ISO_8859_1));
+            } else if (req.toString().startsWith("GET /apk ")) {
+              out.write(("HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\n")
+                  .getBytes(StandardCharsets.ISO_8859_1));
+              out.write("abc".getBytes(StandardCharsets.UTF_8));
+            } else {
+              out.write(("HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\n")
+                  .getBytes(StandardCharsets.ISO_8859_1));
+              out.write("abc".getBytes(StandardCharsets.UTF_8));
+            }
+            out.flush();
+          } catch (IOException ignored) {
+          }
+        }
+      });
+      server.setDaemon(true);
+      server.start();
+      String httpBody = AppUpdater.httpGetString("http://127.0.0.1:" + port + "/hello", 3000, 3000);
+      check("abc".equals(httpBody), "httpGetString reads an HTTP 200 body");
+      long bytes = AppUpdater.downloadToFile("http://127.0.0.1:" + port + "/apk", dl);
+      check(bytes == 3 && dl.isFile() && dl.length() == 3, "downloadToFile writes the APK atomically");
+      check(AppUpdater.verifySha256(dl, abcSha), "downloaded file passes SHA-256 verification");
+      check(!dl.getName().endsWith(".part") && !new File(dl.getAbsolutePath() + ".part").exists(),
+          "download leaves no .part file behind");
+      boolean http404 = false;
+      try {
+        AppUpdater.httpGetString("http://127.0.0.1:" + port + "/missing", 3000, 3000);
+      } catch (IOException e) {
+        http404 = e.getMessage() != null && e.getMessage().contains("404");
+      }
+      check(http404, "httpGetString throws on HTTP 404");
+    } finally {
+      //noinspection ResultOfMethodCallIgnored
+      dl.delete();
+      //noinspection ResultOfMethodCallIgnored
+      new File(dl.getAbsolutePath() + ".part").delete();
+    }
+    // ---- 6c. v1.1.5: download cleanup on RuntimeException, atomic replace, cache pruning ----
+    File cacheDir = new File(System.getProperty("java.io.tmpdir"), "padguard-cache-test-" + System.nanoTime());
+    check(cacheDir.mkdirs() || cacheDir.isDirectory(), "temp cache dir");
+    File keep = new File(cacheDir, "PadGuard-1.1.5.apk");
+    File prev = new File(cacheDir, "PadGuard-1.1.4.apk");
+    File older = new File(cacheDir, "PadGuard-1.1.3.apk");
+    File stalePart = new File(cacheDir, "PadGuard-1.1.2.apk.part");
+    File unrelated = new File(cacheDir, "notes.txt");
+    writeText(keep, "NEW-VERIFIED");
+    writeText(prev, "PREV-VERIFIED");
+    writeText(older, "OLDER");
+    writeText(stalePart, "PART");
+    writeText(unrelated, "KEEP-ME");
+    int pruned = AppUpdater.pruneUpdateDownloads(cacheDir, keep.getName());
+    check(pruned == 3 && keep.isFile() && !prev.exists() && !older.exists() && !stalePart.exists()
+            && unrelated.isFile(),
+        "pruneUpdateDownloads keeps the verified APK and unrelated files, drops older PadGuard-*.apk/.part");
+    check(AppUpdater.pruneUpdateDownloads(cacheDir, null) == 1 && !keep.isFile() && unrelated.isFile(),
+        "pruneUpdateDownloads(dir, null) clears the whole download cache after the update is installed");
+    check(AppUpdater.pruneUpdateDownloads(null, null) == 0
+            && AppUpdater.pruneUpdateDownloads(new File(cacheDir, "missing"), null) == 0,
+        "pruneUpdateDownloads tolerates null/missing dir");
+
+    // Existing verified APK in place: a download failure (even a RuntimeException) must keep it
+    // and leave no .part; a success replaces it atomically via rename.
+    File dst = new File(cacheDir, "PadGuard-1.1.5.apk");
+    File dstPart = new File(dst.getAbsolutePath() + ".part");
+    writeText(dst, "OLD-VERIFIED");
+    InputStream exploding = new InputStream() {
+      boolean first = true;
+      @Override public int read() throws IOException {
+        if (first) {
+          first = false;
+          return 'a';
+        }
+        throw new RuntimeException("simulated RuntimeException mid-download");
+      }
+    };
+    boolean rte = false;
+    try {
+      AppUpdater.downloadToFile(new FakeHttp(200, exploding), dst);
+    } catch (RuntimeException e) {
+      rte = true;
+    }
+    check(rte, "downloadToFile rethrows a RuntimeException from the stream");
+    check("OLD-VERIFIED".equals(readText(dst)) && !dstPart.exists(),
+        "a RuntimeException leaves no .part file and keeps the previously verified APK (v1.1.5)");
+    boolean httpFailed = false;
+    try {
+      AppUpdater.downloadToFile(new FakeHttp(500, null), dst);
+    } catch (IOException e) {
+      httpFailed = e.getMessage() != null && e.getMessage().contains("500");
+    }
+    check(httpFailed && "OLD-VERIFIED".equals(readText(dst)) && !dstPart.exists(),
+        "an HTTP error keeps the existing APK and leaves no .part file");
+    long replaced = AppUpdater.downloadToFile(
+        new FakeHttp(200, new ByteArrayInputStream("NEW-APK".getBytes(StandardCharsets.UTF_8))), dst);
+    check(replaced == 7 && "NEW-APK".equals(readText(dst)) && !dstPart.exists(),
+        "a successful download replaces the existing APK in one rename and leaves no .part file");
+    File oversized = new File(cacheDir, "PadGuard-2.0.0.apk");
+    boolean tooBig = false;
+    try {
+      AppUpdater.downloadToFile(new FakeHttp(200, new InputStream() {
+        @Override public int read() {
+          return 'x';
+        }
+        @Override public int read(byte[] b, int off, int len) {
+          java.util.Arrays.fill(b, off, off + len, (byte) 'x');
+          return len;
+        }
+      }), oversized);
+    } catch (IOException e) {
+      tooBig = e.getMessage() != null && e.getMessage().contains("64 MB");
+    }
+    check(tooBig && !oversized.exists() && !new File(oversized.getAbsolutePath() + ".part").exists(),
+        "the 64 MB limit aborts the download and removes the .part file");
+
+    // v1.1.5: UpdateFileProvider projection sanitizing + source contract.
+    String[] defaults = {AppUpdater.COLUMN_DISPLAY_NAME, AppUpdater.COLUMN_SIZE};
+    check(Arrays.equals(defaults, AppUpdater.sanitizeProjection(null))
+            && "_display_name".equals(AppUpdater.COLUMN_DISPLAY_NAME)
+            && "_size".equals(AppUpdater.COLUMN_SIZE),
+        "sanitizeProjection defaults to OpenableColumns _display_name + _size");
+    check(Arrays.equals(new String[] {"_display_name", "_data", "custom"},
+            AppUpdater.sanitizeProjection(new String[] {"_display_name", "_data", "custom"})),
+        "sanitizeProjection keeps unknown columns so they read back as null");
+    check(Arrays.equals(new String[] {"_size"},
+            AppUpdater.sanitizeProjection(new String[] {null, "", "  ", "_size"})),
+        "sanitizeProjection drops null/blank column names (no null MatrixCursor column)");
+    check(Arrays.equals(defaults, AppUpdater.sanitizeProjection(new String[] {null, ""})),
+        "sanitizeProjection falls back to defaults when nothing usable remains");
+    for (File f : new File[] {dst, cacheDir}) {
+      if (f != null) {
+        File[] kids = f.isDirectory() ? f.listFiles() : null;
+        if (kids != null) for (File k : kids) k.delete();
+        f.delete();
+      }
+    }
+
+    // ---- 7. AndroidManifest.xml: exactly three permissions (INTERNET, install, WRITE_SECURE_SETTINGS) ----
+    String manifest = read("AndroidManifest.xml").replaceAll("(?s)<!--.*?-->", "");
+    List<String> perms = new ArrayList<>();
+    Matcher pm = Pattern.compile("<uses-permission\\s+android:name=\"([^\"]+)\"").matcher(manifest);
+    while (pm.find()) perms.add(pm.group(1));
+    check(perms.size() == 3, "manifest declares exactly 3 permissions (got " + perms + ")");
+    Set<String> permSet = new LinkedHashSet<>(perms);
+    check(
+        permSet.equals(
+            new HashSet<>(
+                Arrays.asList(
+                    "android.permission.INTERNET",
+                    "android.permission.REQUEST_INSTALL_PACKAGES",
+                    "android.permission.WRITE_SECURE_SETTINGS"))),
+        "permissions are exactly INTERNET + REQUEST_INSTALL_PACKAGES + WRITE_SECURE_SETTINGS");
+    check(!manifest.contains("WRITE_EXTERNAL_STORAGE") && !manifest.contains("READ_EXTERNAL_STORAGE"),
+        "no storage permissions");
+    check(!manifest.contains("POST_NOTIFICATIONS") && !manifest.contains("FOREGROUND_SERVICE"),
+        "no notification/foreground-service permissions");
+    check(!manifest.contains("QUERY_ALL_PACKAGES"), "no QUERY_ALL_PACKAGES (narrow <queries> only)");
+    check(!manifest.contains("REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"),
+        "no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission");
+    check(!manifest.contains("READ_LOGS") && !manifest.contains("BIND_ACCESSIBILITY_SERVICE"),
+        "no log or accessibility permissions");
+    check(manifest.contains("android:versionName=\"0.0.1\""), "manifest versionName 0.0.1");
+    check(manifest.contains("android:versionCode=\"1\""), "manifest versionCode 1");
+    check(manifest.contains("android:name=\".UpdateFileProvider\""), "UpdateFileProvider declared");
+    check(manifest.contains("android:authorities=\"dev.warage.padguard.updates\""),
+        "UpdateFileProvider authority");
+    check(manifest.contains("android:exported=\"false\""), "UpdateFileProvider not exported");
+    check(manifest.contains("android:grantUriPermissions=\"true\""),
+        "UpdateFileProvider grants temporary read URI permission");
+
+    // ---- 8. UpdateFileProvider safety rules in source ----
+    String providerSrc = read("src/dev/warage/padguard/UpdateFileProvider.java");
+    for (String needle : new String[] {
+      "extends ContentProvider", "dev.warage.padguard.updates", "\"updates\"", "safeApkName",
+      "endsWith(\".apk\")", "getCanonicalPath()", "MODE_READ_ONLY", "read-only provider",
+      "application/vnd.android.package-archive", "getCacheDir()"
+    }) {
+      check(providerSrc.contains(needle), "UpdateFileProvider source has: " + needle);
+    }
+    check(providerSrc.contains("uri.getLastPathSegment()"), "provider takes only the last path segment");
+    check(!providerSrc.contains("getExternal"), "provider never exposes external storage");
+    // v1.1.5: query() answers DISPLAY_NAME/SIZE with a sanitized MatrixCursor instead of null.
+    for (String needle : new String[] {
+      "String[] cols = AppUpdater.sanitizeProjection(projection);",
+      "MatrixCursor cursor = new MatrixCursor(cols, 1);",
+      "OpenableColumns.DISPLAY_NAME.equals(col)",
+      "OpenableColumns.SIZE.equals(col)",
+      "else row[i] = null;",
+      "if (file == null) return null;"
+    }) {
+      check(providerSrc.contains(needle), "UpdateFileProvider query source has: " + needle);
+    }
+    String mainSrc = read("src/dev/warage/padguard/MainActivity.java");
+    check(mainSrc.contains("AppUpdater.pruneUpdateDownloads(dir, apk.getName());")
+            && mainSrc.contains("AppUpdater.pruneUpdateDownloads(new File(getCacheDir(), \"updates\"), null);")
+            && mainSrc.indexOf("AppUpdater.verifySha256(apk, expected)")
+                < mainSrc.indexOf("AppUpdater.pruneUpdateDownloads(dir, apk.getName());")
+            && mainSrc.indexOf("AppUpdater.pruneUpdateDownloads(dir, apk.getName());")
+                < mainSrc.indexOf("beginInstall(apk);", mainSrc.indexOf("AppUpdater.verifySha256(apk, expected)")),
+        "MainActivity prunes older downloads only after the new APK verified and on install completion");
+
+    System.out.println("PASS: AppUpdater + manifest JVM tests (" + checks + " checks)");
+  }
+
+  private static String repeat(char ch, int n) {
+    StringBuilder sb = new StringBuilder(n);
+    for (int i = 0; i < n; i++) sb.append(ch);
+    return sb.toString();
+  }
+
+  private static void writeText(File f, String text) throws IOException {
+    try (FileOutputStream out = new FileOutputStream(f)) {
+      out.write(text.getBytes(StandardCharsets.UTF_8));
+    }
+  }
+
+  private static String readText(File f) throws IOException {
+    return new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+  }
+
+  /** Minimal HttpURLConnection stand-in for download failure / replace tests (JVM only). */
+  private static final class FakeHttp extends HttpURLConnection {
+    private final int code;
+    private final InputStream body;
+
+    FakeHttp(int code, InputStream body) throws IOException {
+      super(new URL("http://127.0.0.1/fake"));
+      this.code = code;
+      this.body = body;
+    }
+
+    @Override public void disconnect() {}
+
+    @Override public boolean usingProxy() {
+      return false;
+    }
+
+    @Override public void connect() throws IOException {}
+
+    @Override public int getResponseCode() throws IOException {
+      return code;
+    }
+
+    @Override public InputStream getInputStream() throws IOException {
+      return body;
+    }
+  }
+
+  private static String read(String path) throws IOException {
+    return new String(Files.readAllBytes(new File(path).toPath()), StandardCharsets.UTF_8);
+  }
+
+  private static void check(boolean ok, String label) {
+    checks++;
+    if (!ok) throw new AssertionError("FAILED: " + label);
+  }
+
+  private static final class MapStore implements Lang.Store {
+    private final Map<String, String> data = new HashMap<>();
+
+    @Override
+    public String read(String key, String fallback) {
+      String v = data.get(key);
+      return v == null ? fallback : v;
+    }
+
+    @Override
+    public void write(String key, String value) {
+      data.put(key, value);
+    }
+  }
+}

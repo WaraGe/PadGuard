@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// PadGuard — pure-Java pre-install compatibility check for the in-app update.
+// Android's package installer only says "App not installed" when the downloaded APK was signed
+// with a different key (for example the mis-signed v1.0 from 2026-12-25 01:05 KST, key
+// 1fe61230…18ae81, against the original key 408e290b…fd239d), when its versionCode is lower than
+// the installed one, or when the package name differs. This class decides that up front so the
+// app can show a clear explanation instead of letting the installer fail silently.
+package dev.warage.padguard;
+
+import java.util.Locale;
+import java.util.Set;
+import java.util.TreeSet;
+
+/** Pure-Java install compatibility rules (no Android imports, JVM-testable). */
+public final class InstallCheck {
+  /** The downloaded APK may be installed over the running app. */
+  public static final String OK = "ok";
+  /** Installed app and downloaded APK are signed by different keys. */
+  public static final String SIGNER_MISMATCH = "signer_mismatch";
+  /** Downloaded APK has a lower versionCode than the installed app. */
+  public static final String DOWNGRADE = "downgrade";
+  /** Downloaded APK is a different package. */
+  public static final String PACKAGE_MISMATCH = "package_mismatch";
+
+  private InstallCheck() {}
+
+  /**
+   * Turns a set of certificate fingerprints (lower/upper-case SHA-256 hex) into one canonical
+   * comma-joined value: trimmed, lower-cased, de-duplicated and sorted so signer order does not
+   * matter. Returns "" when nothing usable was supplied.
+   */
+  public static String normalizeFingerprints(String[] sha256Hexes) {
+    if (sha256Hexes == null) return "";
+    TreeSet<String> set = new TreeSet<>();
+    for (String h : sha256Hexes) {
+      if (h == null) continue;
+      String t = h.trim().toLowerCase(Locale.ROOT);
+      if (!t.isEmpty()) set.add(t);
+    }
+    StringBuilder sb = new StringBuilder();
+    for (String h : set) {
+      if (sb.length() > 0) sb.append(',');
+      sb.append(h);
+    }
+    return sb.toString();
+  }
+
+  /** True when both canonical signer sets are known and identical. */
+  public static boolean sameSigners(String installedSigners, String archiveSigners) {
+    if (installedSigners == null || archiveSigners == null) return false;
+    String a = installedSigners.trim().toLowerCase(Locale.ROOT);
+    String b = archiveSigners.trim().toLowerCase(Locale.ROOT);
+    if (a.isEmpty() || b.isEmpty()) return false;
+    return a.equals(b);
+  }
+
+  /**
+   * True when every signer fingerprint of the installed app also appears in the archive's signer
+   * list (v1.1.3). An ordinary re-sign gives two equal sets, which {@link #sameSigners} already
+   * accepts. With Android's APK Signature Scheme v3 key rotation the new APK's signing history
+   * ({@code getSigningCertificateHistory()}) lists its new key first and the previous key that
+   * signed the installed app after it, so the installed set is a strict subset while Android
+   * still accepts the update through the lineage proof. Requiring equality raised a false
+   * "different signing key" block — PadGuard would tell the user to uninstall before updating a
+   * perfectly valid rotated release. Parity with PadCTS's AppUpdater.signerSetCoveredBy.
+   */
+  public static boolean signersCoverInstalled(String installedSigners, String archiveSigners) {
+    if (installedSigners == null || archiveSigners == null) return false;
+    String a = installedSigners.trim().toLowerCase(Locale.ROOT);
+    String b = archiveSigners.trim().toLowerCase(Locale.ROOT);
+    if (a.isEmpty() || b.isEmpty()) return false;
+    Set<String> archive = new TreeSet<>();
+    for (String s : b.split(",")) {
+      String t = s.trim();
+      if (!t.isEmpty()) archive.add(t);
+    }
+    if (archive.isEmpty()) return false;
+    int count = 0;
+    for (String s : a.split(",")) {
+      String t = s.trim();
+      if (t.isEmpty()) continue;
+      count++;
+      if (!archive.contains(t)) return false;
+    }
+    return count > 0;
+  }
+
+  /** True when the archive would be refused with INSTALL_FAILED_VERSION_DOWNGRADE. */
+  public static boolean isDowngrade(long installedVersionCode, long archiveVersionCode) {
+    return installedVersionCode > 0
+        && archiveVersionCode > 0
+        && archiveVersionCode < installedVersionCode;
+  }
+
+  /**
+   * Returns one of {@link #OK}, {@link #PACKAGE_MISMATCH}, {@link #SIGNER_MISMATCH} or
+   * {@link #DOWNGRADE}. Unknown archive values (null/blank signers, versionCode 0) never block
+   * the install: the system installer stays the final authority.
+   */
+  public static String check(
+      String installedPackage,
+      String archivePackage,
+      String installedSigners,
+      String archiveSigners,
+      long installedVersionCode,
+      long archiveVersionCode) {
+    if (installedPackage != null
+        && archivePackage != null
+        && !archivePackage.trim().isEmpty()
+        && !installedPackage.equals(archivePackage.trim())) {
+      return PACKAGE_MISMATCH;
+    }
+    if (archiveSigners != null
+        && !archiveSigners.trim().isEmpty()
+        && installedSigners != null
+        && !installedSigners.trim().isEmpty()
+        && !sameSigners(installedSigners, archiveSigners)
+        && !signersCoverInstalled(installedSigners, archiveSigners)) {
+      return SIGNER_MISMATCH;
+    }
+    if (isDowngrade(installedVersionCode, archiveVersionCode)) return DOWNGRADE;
+    return OK;
+  }
+
+  /** Lang key of the dialog body explaining {@code reason} (the blocking reasons only). */
+  public static String messageKey(String reason) {
+    if (SIGNER_MISMATCH.equals(reason)) return "update_sig_mismatch_text";
+    if (DOWNGRADE.equals(reason)) return "update_downgrade_text";
+    if (PACKAGE_MISMATCH.equals(reason)) return "update_package_mismatch_text";
+    return "";
+  }
+
+  /** Lang key of the short one-line status shown in the update card for {@code reason}. */
+  public static String statusKey(String reason) {
+    if (SIGNER_MISMATCH.equals(reason)) return "update_sig_mismatch_status";
+    if (DOWNGRADE.equals(reason)) return "update_downgrade_status";
+    if (PACKAGE_MISMATCH.equals(reason)) return "update_package_mismatch_status";
+    return "";
+  }
+}

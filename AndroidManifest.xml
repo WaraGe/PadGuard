@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.warage.padguard"
+    android:versionCode="1"
+    android:versionName="0.0.1">
+  <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
+
+  <!-- Exactly three permissions:
+       1) INTERNET — in-app update check/download from the official GitHub releases only.
+       2) REQUEST_INSTALL_PACKAGES — opens the system installer for the downloaded update APK.
+       3) WRITE_SECURE_SETTINGS — optional, granted once via ADB (`adb shell pm grant
+          dev.warage.padguard android.permission.WRITE_SECURE_SETTINGS`); lets PadGuard toggle
+          settings_enable_monitor_phantom_procs without root. Without it the same toggle works via
+          su (temporary root). No foreground service, no POST_NOTIFICATIONS, no READ_LOGS, no
+          QUERY_ALL_PACKAGES, no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, no accessibility. -->
+  <uses-permission android:name="android.permission.INTERNET"/>
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+  <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"/>
+
+  <!-- Android 11+ package visibility without QUERY_ALL_PACKAGES:
+       - launchable apps (MAIN/LAUNCHER) fill the notification guard's app picker;
+       - the suggested packages and the ColorOS/OPlus auto-start screens are queried by name. -->
+  <queries>
+    <intent>
+      <action android:name="android.intent.action.MAIN"/>
+      <category android:name="android.intent.category.LAUNCHER"/>
+    </intent>
+    <package android:name="com.kakao.talk"/>
+    <package android:name="com.sampleapp"/>
+    <package android:name="com.google.android.gm"/>
+    <package android:name="dev.warage.padcts"/>
+    <package android:name="dev.warage.nextstop"/>
+    <package android:name="dev.warage.padlink"/>
+    <package android:name="dev.idroid.panel"/>
+    <package android:name="com.oplus.battery"/>
+    <package android:name="com.oplus.safecenter"/>
+    <package android:name="com.coloros.safecenter"/>
+    <package android:name="com.oppo.safe"/>
+    <package android:name="com.oneplus.security"/>
+    <package android:name="com.coloros.oppoguardelf"/>
+  </queries>
+
+  <application
+      android:label="@string/app_name"
+      android:icon="@mipmap/ic_launcher_classic"
+      android:roundIcon="@mipmap/ic_launcher_classic_round"
+      android:allowBackup="false"
+      android:supportsRtl="true"
+      android:theme="@style/AppTheme">
+    <!-- MainActivity has no launcher filter of its own: the five activity-aliases below are the
+         only MAIN/LAUNCHER entry points, so the launcher shows exactly one PadGuard icon at a
+         time. IconChoice + selectIcon() toggle these aliases with
+         PackageManager.setComponentEnabledSetting (DONT_KILL_APP), and the in-app header logo
+         follows the saved choice immediately. -->
+    <activity
+        android:name=".MainActivity"
+        android:exported="true"
+        android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|fontScale|density|locale|layoutDirection">
+    </activity>
+
+    <activity-alias
+        android:name=".LauncherClassic"
+        android:targetActivity=".MainActivity"
+        android:enabled="true"
+        android:exported="true"
+        android:icon="@mipmap/ic_launcher_classic"
+        android:roundIcon="@mipmap/ic_launcher_classic_round"
+        android:label="@string/app_name">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity-alias>
+    <activity-alias
+        android:name=".LauncherMono"
+        android:targetActivity=".MainActivity"
+        android:enabled="false"
+        android:exported="true"
+        android:icon="@mipmap/ic_launcher_mono"
+        android:roundIcon="@mipmap/ic_launcher_mono_round"
+        android:label="@string/app_name">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity-alias>
+    <activity-alias
+        android:name=".LauncherWhite"
+        android:targetActivity=".MainActivity"
+        android:enabled="false"
+        android:exported="true"
+        android:icon="@mipmap/ic_launcher_white"
+        android:roundIcon="@mipmap/ic_launcher_white_round"
+        android:label="@string/app_name">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity-alias>
+    <activity-alias
+        android:name=".LauncherTile"
+        android:targetActivity=".MainActivity"
+        android:enabled="false"
+        android:exported="true"
+        android:icon="@mipmap/ic_launcher_tile"
+        android:roundIcon="@mipmap/ic_launcher_tile_round"
+        android:label="@string/app_name">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity-alias>
+    <activity-alias
+        android:name=".LauncherBell"
+        android:targetActivity=".MainActivity"
+        android:enabled="false"
+        android:exported="true"
+        android:icon="@mipmap/ic_launcher_bell"
+        android:roundIcon="@mipmap/ic_launcher_bell_round"
+        android:label="@string/app_name">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity-alias>
+
+    <!-- Quick Settings tile: toggles the Android child-process ("phantom process") limit.
+         Shows the live state: 제한 해제됨 (active) / 제한 켜짐 (inactive) / 권한 필요 (unavailable). -->
+    <service
+        android:name=".PhantomTileService"
+        android:exported="true"
+        android:icon="@drawable/ic_tile_guard"
+        android:label="@string/tile_label"
+        android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+      <intent-filter>
+        <action android:name="android.service.quicksettings.action.QS_TILE"/>
+      </intent-filter>
+    </service>
+
+    <!-- App-private, non-exported provider that serves only cache/updates/PadGuard-*.apk to the
+         system install screen via a temporary read grant. -->
+    <provider
+        android:name=".UpdateFileProvider"
+        android:authorities="dev.warage.padguard.updates"
+        android:exported="false"
+        android:grantUriPermissions="true"/>
+  </application>
+</manifest>

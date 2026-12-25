@@ -1,0 +1,306 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// PadGuard — desktop JVM tests for the notification guard's tracked-app model (TrackerApps) and
+// the safe ColorOS settings-jump fallback catalogue (SettingsJumps).
+package dev.warage.padguard;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+public final class TrackerTest {
+  private static int checks = 0;
+
+  public static void main(String[] args) throws Exception {
+    suggestions();
+    packageValidation();
+    parseAndSerialize();
+    crud();
+    defaults();
+    jumpPlans();
+    jumpComponents();
+    sourceContracts();
+    System.out.println("PASS: Tracker + SettingsJumps JVM tests (" + checks + " checks)");
+  }
+
+  private static void suggestions() {
+    String[] want = {"com.kakao.talk", "com.sampleapp", "com.google.android.gm",
+        "dev.warage.padcts", "dev.warage.nextstop", "dev.warage.padlink", "dev.idroid.panel"};
+    eq(7, TrackerApps.SUGGESTIONS.length, "seven suggested packages");
+    for (int i = 0; i < want.length; i++) {
+      eq(want[i], TrackerApps.SUGGESTIONS[i], "suggestion #" + i);
+      check(TrackerApps.isValidPackage(want[i]), "suggestion is a valid package: " + want[i]);
+      check(TrackerApps.isSuggestion(want[i]), "isSuggestion: " + want[i]);
+    }
+    check(!TrackerApps.isSuggestion("com.example.other"), "unknown is not a suggestion");
+    check(!TrackerApps.isSuggestion(null), "null is not a suggestion");
+    eq("ui", TrackerApps.PREFS, "prefs file");
+    eq("tracked_apps", TrackerApps.KEY, "prefs key");
+    eq("\n", TrackerApps.SEPARATOR, "newline separator");
+    check(Lang.hasKey("notify_not_installed"), "not installed label key exists");
+  }
+
+  private static void packageValidation() {
+    check(TrackerApps.isValidPackage("com.kakao.talk"), "kakao");
+    check(TrackerApps.isValidPackage("com.sampleapp"), "sampleapp");
+    check(TrackerApps.isValidPackage("a.b"), "short two-segment package");
+    check(TrackerApps.isValidPackage("com.foo_bar.baz2"), "underscore + digit segments");
+    check(!TrackerApps.isValidPackage(null), "null");
+    check(!TrackerApps.isValidPackage(""), "empty");
+    check(!TrackerApps.isValidPackage("com"), "one segment");
+    check(!TrackerApps.isValidPackage(".com.foo"), "leading dot");
+    check(!TrackerApps.isValidPackage("com.foo."), "trailing dot");
+    check(!TrackerApps.isValidPackage("com..foo"), "empty segment");
+    check(!TrackerApps.isValidPackage("com.foo bar"), "space");
+    check(!TrackerApps.isValidPackage("com.foo-bar"), "hyphen");
+    check(!TrackerApps.isValidPackage("1com.foo"), "segment starting with digit");
+    check(!TrackerApps.isValidPackage(" com.foo"), "leading space");
+    check(!TrackerApps.isValidPackage("com.foo\n"), "trailing newline");
+    check(!TrackerApps.isValidPackage("com/" + "foo"), "slash");
+  }
+
+  private static void parseAndSerialize() {
+    check(TrackerApps.parse(null).isEmpty(), "parse null -> empty");
+    check(TrackerApps.parse("").isEmpty(), "parse empty -> empty");
+    List<String> p = TrackerApps.parse("com.kakao.talk\ncom.sampleapp");
+    eq(2, p.size(), "two packages parsed");
+    eq("com.kakao.talk", p.get(0), "order preserved 1");
+    eq("com.sampleapp", p.get(1), "order preserved 2");
+
+    p = TrackerApps.parse("  com.kakao.talk  \r\n\ncom.sampleapp\ncom.kakao.talk\nbad\ncom.sampleapp\n");
+    eq(2, p.size(), "trims, drops blanks/invalid, dedupes");
+    eq("com.kakao.talk", p.get(0), "first stays first");
+    eq("com.sampleapp", p.get(1), "second stays second");
+
+    eq("", TrackerApps.serialize(null), "serialize null -> empty");
+    eq("", TrackerApps.serialize(Collections.<String>emptyList()), "serialize empty");
+    eq("com.kakao.talk\ncom.sampleapp",
+        TrackerApps.serialize(Arrays.asList("com.kakao.talk", "com.sampleapp", "com.kakao.talk", "bad")),
+        "serialize dedupes and keeps order");
+    List<String> round = TrackerApps.parse(TrackerApps.serialize(Arrays.asList("com.a.b", "com.c.d")));
+    eq(Arrays.asList("com.a.b", "com.c.d"), round, "serialize/parse round trip");
+  }
+
+  private static void crud() {
+    List<String> base = new ArrayList<>(Arrays.asList("com.kakao.talk"));
+    List<String> added = TrackerApps.add(base, "com.sampleapp");
+    eq(1, base.size(), "add does not mutate the original list");
+    eq(2, added.size(), "add appends");
+    eq("com.sampleapp", added.get(1), "appended package");
+
+    List<String> dup = TrackerApps.add(added, "com.kakao.talk");
+    eq(2, dup.size(), "add dedupes");
+    List<String> invalid = TrackerApps.add(added, "not a package");
+    eq(2, invalid.size(), "add ignores invalid");
+    List<String> fromNull = TrackerApps.add(null, "com.a.b");
+    eq(1, fromNull.size(), "add to null list");
+
+    List<String> removed = TrackerApps.remove(added, "com.kakao.talk");
+    eq(1, removed.size(), "remove drops the package");
+    eq("com.sampleapp", removed.get(0), "remaining package");
+    eq(2, added.size(), "remove does not mutate the original");
+    eq(2, TrackerApps.remove(added, "com.not.there").size(), "remove missing is a no-op");
+    eq(0, TrackerApps.remove(null, "com.a.b").size(), "remove from null list");
+
+    check(TrackerApps.contains(added, "com.sampleapp"), "contains true");
+    check(!TrackerApps.contains(added, "com.other.app"), "contains false");
+    check(!TrackerApps.contains(null, "com.sampleapp"), "contains null list");
+  }
+
+  private static void defaults() {
+    List<String> installed = Arrays.asList("com.sampleapp", "dev.warage.padcts", "com.example.other",
+        "com.kakao.talk");
+    List<String> defaults = TrackerApps.defaultsFor(installed);
+    eq(3, defaults.size(), "only installed suggestions seeded");
+    eq("com.kakao.talk", defaults.get(0), "suggestion order 1");
+    eq("com.sampleapp", defaults.get(1), "suggestion order 2");
+    eq("dev.warage.padcts", defaults.get(2), "suggestion order 3");
+    check(TrackerApps.defaultsFor(null).isEmpty(), "null installed -> empty");
+    check(TrackerApps.defaultsFor(Collections.<String>emptyList()).isEmpty(), "empty installed -> empty");
+
+    List<String> merged = TrackerApps.mergeDefaults(Arrays.asList("com.kakao.talk"), installed);
+    eq(3, merged.size(), "mergeDefaults adds missing installed suggestions once");
+    eq("com.kakao.talk", merged.get(0), "existing tracked apps stay first");
+    eq("com.sampleapp", merged.get(1), "missing suggestion appended");
+    eq("dev.warage.padcts", merged.get(2), "next missing suggestion appended");
+    List<String> mergedAgain = TrackerApps.mergeDefaults(merged, installed);
+    eq(3, mergedAgain.size(), "mergeDefaults is idempotent");
+    eq(3, TrackerApps.mergeDefaults(null, installed).size(), "mergeDefaults from null");
+  }
+
+  private static void jumpPlans() {
+    final String pkg = "com.kakao.talk";
+
+    List<SettingsJumps.JumpSpec> info = SettingsJumps.plan(SettingsJumps.KIND_APP_INFO, pkg);
+    eq(1, info.size(), "app info plan has one entry");
+    check(info.get(0).fallback, "app info is the fallback entry");
+    eq(SettingsJumps.ACTION_APP_DETAILS, info.get(0).action, "app details action");
+    eq("package:" + pkg, info.get(0).dataUri, "app details data uri");
+
+    List<SettingsJumps.JumpSpec> battery = SettingsJumps.plan(SettingsJumps.KIND_BATTERY, pkg);
+    eq(2, battery.size(), "battery plan = list + fallback");
+    eq(SettingsJumps.ACTION_BATTERY_OPTIMIZATION, battery.get(0).action, "battery list first");
+    check(!battery.get(0).fallback, "battery list is not the fallback");
+    check(battery.get(1).fallback && SettingsJumps.ACTION_APP_DETAILS.equals(battery.get(1).action),
+        "battery plan ends on app info");
+    check(SettingsJumps.endsWithAppInfoFallback(battery), "endsWithAppInfoFallback(battery)");
+
+    List<SettingsJumps.JumpSpec> notif = SettingsJumps.plan(SettingsJumps.KIND_NOTIFICATION, pkg);
+    eq(2, notif.size(), "notification plan = screen + fallback");
+    eq(SettingsJumps.ACTION_APP_NOTIFICATION_SETTINGS, notif.get(0).action, "notification screen first");
+    check(SettingsJumps.endsWithAppInfoFallback(notif), "endsWithAppInfoFallback(notification)");
+
+    List<SettingsJumps.JumpSpec> auto = SettingsJumps.plan(SettingsJumps.KIND_AUTOSTART, pkg);
+    eq(SettingsJumps.autostartCandidates().size() + 1, auto.size(),
+        "autostart plan = every candidate + app info fallback");
+    for (int i = 0; i < auto.size() - 1; i++) {
+      SettingsJumps.JumpSpec s = auto.get(i);
+      check(s.explicitComponent(), "autostart candidate #" + i + " is an explicit component");
+      check(SettingsJumps.validComponent(s.componentPackage, s.componentClass),
+          "autostart candidate #" + i + " is well-formed");
+      check(!s.fallback, "candidate is not the fallback");
+    }
+    SettingsJumps.JumpSpec last = auto.get(auto.size() - 1);
+    check(last.fallback && SettingsJumps.ACTION_APP_DETAILS.equals(last.action),
+        "autostart plan falls back to app info");
+    eq("package:" + pkg, last.dataUri, "autostart fallback keeps the package uri");
+    check(SettingsJumps.endsWithAppInfoFallback(auto), "endsWithAppInfoFallback(autostart)");
+
+    // No plan ever uses the permission-needing per-app battery dialog.
+    for (String kind : new String[] {SettingsJumps.KIND_APP_INFO, SettingsJumps.KIND_BATTERY,
+        SettingsJumps.KIND_NOTIFICATION, SettingsJumps.KIND_AUTOSTART, null, "bogus"}) {
+      for (SettingsJumps.JumpSpec s : SettingsJumps.plan(kind, pkg)) {
+        check(!SettingsJumps.needsBatteryDialogPermission(s.action),
+            "plan never uses REQUEST_IGNORE_BATTERY_OPTIMIZATIONS: kind " + kind);
+        if (!s.explicitComponent()) {
+          check(s.action != null && !s.action.isEmpty(), "non-component spec has an action");
+        }
+      }
+      check(SettingsJumps.endsWithAppInfoFallback(SettingsJumps.plan(kind, pkg)),
+          "every plan ends on app info: kind " + kind);
+    }
+    check(SettingsJumps.plan(null, pkg).size() == 1, "null kind -> app info only");
+    check(SettingsJumps.needsBatteryDialogPermission(SettingsJumps.ACTION_REQUEST_IGNORE_BATTERY),
+        "REQUEST_IGNORE_BATTERY needs the permission");
+    check(!SettingsJumps.needsBatteryDialogPermission(SettingsJumps.ACTION_BATTERY_OPTIMIZATION),
+        "the battery optimization list is permission-free");
+    eq(SettingsJumps.ACTION_BATTERY_OPTIMIZATION,
+        "android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS", "battery action constant");
+    eq(SettingsJumps.ACTION_APP_NOTIFICATION_SETTINGS, "android.settings.APP_NOTIFICATION_SETTINGS",
+        "notification action constant");
+    eq(SettingsJumps.ACTION_APP_DETAILS, "android.settings.APPLICATION_DETAILS_SETTINGS",
+        "app details action constant");
+  }
+
+  private static void jumpComponents() {
+    List<String[]> candidates = SettingsJumps.autostartCandidates();
+    eq(10, candidates.size(), "ten auto-start candidates");
+    for (String[] pair : candidates) {
+      check(SettingsJumps.validComponent(pair[0], pair[1]), "candidate valid: " + pair[0] + "/" + pair[1]);
+    }
+    List<String> pkgs = SettingsJumps.candidatePackages();
+    check(pkgs.contains("com.oplus.battery") && pkgs.contains("com.oplus.safecenter")
+            && pkgs.contains("com.coloros.safecenter") && pkgs.contains("com.oppo.safe"),
+        "candidate packages include OPlus, OPlus safecenter, ColorOS safecenter and oppo.safe");
+    eq("com.oplus.battery", pkgs.get(0), "newest OPlus package is tried first");
+    check(pkgs.indexOf("com.oplus.safecenter") < pkgs.indexOf("com.coloros.safecenter"),
+        "OPlus safecenter before older ColorOS safecenter");
+    check(!SettingsJumps.validComponent("com.foo", ".Bar"), "leading-dot class invalid");
+    check(!SettingsJumps.validComponent("com.foo bar", "com.foo.Bar"), "space invalid");
+    check(!SettingsJumps.validComponent(null, "com.foo.Bar"), "null invalid");
+    eq("package:com.kakao.talk", SettingsJumps.packageUri("com.kakao.talk"), "packageUri");
+    eq("android.provider.extra.APP_PACKAGE", SettingsJumps.EXTRA_APP_PACKAGE, "APP_PACKAGE extra");
+    eq("app_package", SettingsJumps.EXTRA_LEGACY_PACKAGE, "legacy package extra");
+    eq("app_uid", SettingsJumps.EXTRA_LEGACY_UID, "legacy uid extra");
+
+    String manifest = readQuiet("AndroidManifest.xml");
+    for (String p : pkgs) {
+      check(manifest.contains("<package android:name=\"" + p + "\"/>"),
+          "manifest <queries> declares auto-start package: " + p);
+    }
+    for (String s : TrackerApps.SUGGESTIONS) {
+      check(manifest.contains("<package android:name=\"" + s + "\"/>"),
+          "manifest <queries> declares suggested package: " + s);
+    }
+  }
+
+  private static void sourceContracts() throws IOException {
+    String main = read("src/dev/warage/padguard/MainActivity.java");
+    for (String needle : new String[] {
+      "List<SettingsJumps.JumpSpec> plan = SettingsJumps.plan(kind, pkg);",
+      "if (spec.explicitComponent())",
+      "intent.setComponent(new ComponentName(spec.componentPackage, spec.componentClass))",
+      "SettingsJumps.ACTION_APP_NOTIFICATION_SETTINGS.equals(spec.action)",
+      "intent.putExtra(SettingsJumps.EXTRA_APP_PACKAGE, pkg)",
+      "intent.putExtra(SettingsJumps.EXTRA_LEGACY_PACKAGE, pkg)",
+      "intent.putExtra(SettingsJumps.EXTRA_LEGACY_UID, uid)",
+      "startActivity(intent);",
+      "catch (RuntimeException e)",
+      "notify_jump_fallback", "notify_jump_failed",
+      "AppStatus.batteryExempt(this, pkg)", "AppStatus.notificationState(this, pkg)",
+      "TrackerApps.remove(tracked, pkg)", "TrackerApps.add(tracked, pkg)",
+      "TrackingStore.save(this, tracked)", "TrackingStore.load(this)",
+      "TrackerApps.mergeDefaults(tracked, AppCatalog.installedPackages(this))",
+      "AppCatalog.matches(a, q)", "notify_footer_honest", "buildTrackedListCard(page)",
+      "buildAddAppCard(page)", "buildColorOsTipsCard(page)", "notify_search_hint"
+    }) {
+      check(main.contains(needle), "MainActivity notify source has: " + needle);
+    }
+    int planIdx = main.indexOf("List<SettingsJumps.JumpSpec> plan = SettingsJumps.plan(kind, pkg);");
+    int tryIdx = main.indexOf("startActivity(intent);", planIdx);
+    int catchIdx = main.indexOf("catch (RuntimeException e)", tryIdx);
+    check(planIdx > 0 && tryIdx > planIdx && catchIdx > tryIdx,
+        "plan -> startActivity inside try -> catch continues to the next candidate");
+    check(!main.contains("REQUEST_IGNORE_BATTERY_OPTIMIZATIONS\""),
+        "MainActivity never requests the permission-needing battery dialog");
+
+    String status = read("src/dev/warage/padguard/AppStatus.java");
+    check(status.contains("isIgnoringBatteryOptimizations(pkg)"), "real battery-exemption check");
+    check(status.contains("checkOpNoThrow(\"android:post_notification\", uid, pkg)"),
+        "notification check via post_notification app-op");
+    check(status.contains("MODE_ALLOWED") && status.contains("MODE_IGNORED")
+            && status.contains("MODE_ERRORED"), "all app-op modes handled");
+    check(status.contains("NOTIF_UNKNOWN"), "unknown state is explicit, not guessed");
+    check(!status.toLowerCase().contains("autostart(") && !status.contains("athena"),
+        "ColorOS-private flags are never read in AppStatus");
+
+    String store = read("src/dev/warage/padguard/TrackingStore.java");
+    check(store.contains("p.contains(TrackerApps.KEY)"), "first run is detected by the missing key");
+    check(store.contains("TrackerApps.defaultsFor(AppCatalog.installedPackages(c))"),
+        "first run seeds only installed suggestions");
+    check(store.contains("TrackerApps.serialize(list)"), "saves through TrackerApps.serialize");
+
+    String catalog = read("src/dev/warage/padguard/AppCatalog.java");
+    check(catalog.contains("Intent.ACTION_MAIN") && catalog.contains("Intent.CATEGORY_LAUNCHER"),
+        "app list is the launchable apps (no QUERY_ALL_PACKAGES)");
+    check(catalog.contains("pkg.equals(self)"), "PadGuard excludes itself from the picker");
+    check(catalog.contains("Collator.getInstance()"), "labels sorted by localized collation");
+    check(catalog.contains("matches(App app, String query)"), "search matcher exists");
+  }
+
+  private static String readQuiet(String path) {
+    try {
+      return read(path);
+    } catch (IOException e) {
+      throw new AssertionError("cannot read " + path);
+    }
+  }
+
+  private static String read(String path) throws IOException {
+    return new String(Files.readAllBytes(new File(path).toPath()), StandardCharsets.UTF_8);
+  }
+
+  private static void eq(Object want, Object got, String label) {
+    check(want == null ? got == null : want.equals(got),
+        label + " (want " + want + ", got " + got + ")");
+  }
+
+  private static void check(boolean ok, String label) {
+    checks++;
+    if (!ok) throw new AssertionError("FAILED: " + label);
+  }
+}
