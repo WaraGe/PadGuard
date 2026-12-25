@@ -148,6 +148,51 @@ public final class TrackerApps {
     return false;
   }
 
+  // ------------------------------------- notification check rules (v0.0.4)
+
+  /** Notification states — the same numeric contract as {@code AppStatus} and {@code Diagnostic}. */
+  public static final int NOTIF_UNKNOWN = -1;
+  public static final int NOTIF_BLOCKED = 0;
+  public static final int NOTIF_ALLOWED = 1;
+
+  /**
+   * v0.0.4: an app passes every readable notification check when battery optimization is off for
+   * it AND its notification op is allowed. Auto-start (ColorOS-internal) is never included
+   * because Android does not expose it.
+   */
+  public static boolean allChecksPassed(boolean batteryExempt, int notifState) {
+    return batteryExempt && notifState == NOTIF_ALLOWED;
+  }
+
+  /**
+   * v0.0.4: "needs attention" is the exact negation of {@link #allChecksPassed}: battery
+   * optimization still on, notifications blocked, or notifications unreadable (확인 필요). The
+   * summary pill, the 점검 필요만 filter, the per-app 완료 badge and the diagnostic tally all use
+   * this one rule, so they can never disagree — previously an app whose notification state could
+   * not be read showed a warning chip yet counted as "all set".
+   */
+  public static boolean needsAttention(boolean batteryExempt, int notifState) {
+    return !allChecksPassed(batteryExempt, notifState);
+  }
+
+  /**
+   * v0.0.4: display list for the tracked-app filter. {@code onlyAttention == false} returns the
+   * ordered list unchanged (전체); true keeps only entries in {@code needsAttention} (점검 필요만),
+   * in the same order.
+   */
+  public static List<String> filterAttention(
+      List<String> ordered, Collection<String> needsAttention, boolean onlyAttention) {
+    List<String> out = new ArrayList<>();
+    if (ordered == null) return out;
+    Set<String> attention = new HashSet<>();
+    if (needsAttention != null) attention.addAll(needsAttention);
+    for (String p : ordered) {
+      if (p == null) continue;
+      if (!onlyAttention || attention.contains(p)) out.add(p);
+    }
+    return out;
+  }
+
   /**
    * v0.0.2 display order: apps that need attention (battery optimized or notifications blocked)
    * first, then the rest. Stable inside each group — the saved order is the original one, this is

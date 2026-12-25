@@ -132,6 +132,13 @@ public final class MainActivity extends Activity {
   private String notifyQuery = "";
   /** v0.0.3: "전부 재점검" in flight — the header button and a spinner row show it. */
   private boolean notifyLoading;
+  /** v0.0.4: tracked-list quick filter — false = 전체, true = 점검 필요만. */
+  private boolean notifyOnlyAttention;
+  /** v0.0.4: pasted JSON backup text (kept across re-renders until restored). */
+  private String backupInput = "";
+  /** v0.0.4: read-only ColorOS Athena fast-freeze status (활성 / 비활성화됨 / 미확인). */
+  private int athenaStatus = PhantomProcess.ATHENA_UNKNOWN;
+  private boolean athenaLoading;
 
   // ---- UI state ----
   private String iconId = IconChoice.DEFAULT_ID;
@@ -198,6 +205,7 @@ public final class MainActivity extends Activity {
     refreshGuard();
     maybeAutoCheckUpdate();
     if (handleIntentExtras(getIntent())) render();
+    if (Tabs.NOTIFY.equals(tab)) refreshAthena(false);
   }
 
   @Override
@@ -206,6 +214,7 @@ public final class MainActivity extends Activity {
     setIntent(intent);
     if (handleIntentExtras(intent)) render();
     refreshGuardQuiet();
+    if (Tabs.NOTIFY.equals(tab)) refreshAthena(false);
   }
 
   /** Applies tile-launch extras; returns true when the visible tab changed. */
@@ -235,6 +244,8 @@ public final class MainActivity extends Activity {
     out.putString("guardNotice", guardNotice);
     out.putString("guardProblem", guardProblem);
     out.putString("notifyQuery", notifyQuery);
+    out.putBoolean("notifyOnlyAttention", notifyOnlyAttention);
+    out.putString("backupInput", backupInput);
   }
 
   private void restoreState(Bundle state) {
@@ -245,6 +256,9 @@ public final class MainActivity extends Activity {
     guardProblem = state.getString("guardProblem");
     String q = state.getString("notifyQuery");
     notifyQuery = q == null ? "" : q;
+    notifyOnlyAttention = state.getBoolean("notifyOnlyAttention", false);
+    String b = state.getString("backupInput");
+    backupInput = b == null ? "" : b;
   }
 
   private void postUi(Runnable r) {
@@ -260,6 +274,10 @@ public final class MainActivity extends Activity {
     super.onResume();
     boolean first = firstResume;
     firstResume = false;
+    // v0.0.4: reconcile first. If the app has already been updated past the pending release
+    // (for example a manual install while the REQUEST_INSTALL_PACKAGES flow was waiting), the
+    // stale pending APK is dropped before the pending-install check could reopen the installer.
+    reconcileUpdateState();
     if (pendingInstall != null
         && Build.VERSION.SDK_INT >= 26
         && getPackageManager().canRequestPackageInstalls()) {
@@ -274,7 +292,6 @@ public final class MainActivity extends Activity {
         if (Tabs.SETTINGS.equals(tab)) render();
       }
     }
-    reconcileUpdateState();
     if (first) return;
     // Returning from an ADB grant, a ColorOS settings shortcut or another app: re-read the live
     // state so the permission pills and battery/notification checks reflect what changed.
@@ -282,7 +299,10 @@ public final class MainActivity extends Activity {
     if (Tabs.NOTIFY.equals(tab)) {
       // v0.0.3: battery/notification states are quick binder calls; re-read them here without
       // launching su (the guard probe only runs on the Guard tab or before the first state).
-      if (!guardBusy && !notifyLoading) render();
+      if (!guardBusy && !notifyLoading) {
+        refreshAthena(false);
+        render();
+      }
     } else if (Tabs.GUARD.equals(tab) || guardState == null) {
       refreshGuardQuiet();
     }
@@ -592,6 +612,7 @@ public final class MainActivity extends Activity {
     tintNavItems();
     renderPageContent();
     if (Tabs.GUARD.equals(tab) && guardState == null && !guardLoading) refreshGuard();
+    if (Tabs.NOTIFY.equals(tab)) refreshAthena(false);
   }
 
   private static int tabIconRes(String id) {
@@ -1380,9 +1401,21 @@ public final class MainActivity extends Activity {
             AppCatalog.installedPackages(MainActivity.this);
           } catch (Throwable ignored) {
           }
+          // v0.0.4: also re-read the read-only ColorOS Athena status through su when root exists.
+          int athena = PhantomProcess.ATHENA_UNKNOWN;
+          boolean root = PhantomGuard.rootCached(MainActivity.this);
+          if (root) {
+            try {
+              athena = PhantomGuard.probeAthena(MainActivity.this);
+            } catch (Throwable ignored) {
+            }
+          }
+          final int fa = athena;
+          final boolean froot = root;
           postUi(
               () -> {
                 notifyLoading = false;
+                if (froot) athenaStatus = fa;
                 render();
               });
         });
@@ -1424,29 +1457,64 @@ public final class MainActivity extends Activity {
     } else {
       // v0.0.2: at-a-glance summary + attention-first order (battery limited / notifications
       // blocked on top). The saved list keeps the user's order; only the drawing is re-ordered.
+      // v0.0.4: the summary total counts installed apps only (the same set the needs count looks
+      // at), "needs attention" is the exact negation of "all checks passed" (limited, blocked, or
+      // unreadable), and the 전체 / 점검 필요만 filter narrows the drawn rows.
       Set<String> attention = new HashSet<>();
+      int installedCount = 0;
       for (String pkg : tracked) {
         if (!AppCatalog.isInstalled(this, pkg)) continue;
+        installedCount++;
         boolean exempt = AppStatus.batteryExempt(this, pkg);
         int ns = AppStatus.notificationState(this, pkg);
-        if (!exempt || ns == AppStatus.NOTIF_BLOCKED) attention.add(pkg);
+        if (TrackerApps.needsAttention(exempt, ns)) attention.add(pkg);
       }
       int needs = attention.size();
       pillRow(
           card,
           Lang.t(needs > 0 ? "notify_summary_attention_label" : "notify_summary_ok_label"),
           needs > 0
-              ? Lang.f("notify_summary_attention_pill", needs, tracked.size())
-              : Lang.f("notify_summary_ok_pill", tracked.size()),
+              ? Lang.f("notify_summary_attention_pill", needs, installedCount)
+              : Lang.f("notify_summary_ok_pill", installedCount),
           needs > 0 ? Readiness.Level.WARN : Readiness.Level.OK);
+      LinearLayout filterRow = pairRow(card);
+      Button allBtn =
+          notifyOnlyAttention
+              ? Views.button(
+                  filterRow, Lang.f("notify_filter_all", tracked.size()), () -> setNotifyFilter(false))
+              : Views.primaryButton(
+                  filterRow,
+                  "✓ " + Lang.f("notify_filter_all", tracked.size()),
+                  () -> setNotifyFilter(false));
+      allBtn.setContentDescription(Lang.t("notify_filter_all_desc"));
+      Button attnBtn =
+          notifyOnlyAttention
+              ? Views.primaryButton(
+                  filterRow,
+                  "✓ " + Lang.f("notify_filter_attention", needs),
+                  () -> setNotifyFilter(true))
+              : Views.button(
+                  filterRow, Lang.f("notify_filter_attention", needs), () -> setNotifyFilter(true));
+      attnBtn.setContentDescription(Lang.t("notify_filter_attention_desc"));
       List<String> ordered = TrackerApps.attentionFirst(tracked, attention);
-      for (int i = 0; i < ordered.size(); i++) {
-        if (i > 0) Views.divider(card);
-        addTrackedAppRow(card, ordered.get(i), i == 0);
+      ordered = TrackerApps.filterAttention(ordered, attention, notifyOnlyAttention);
+      if (ordered.isEmpty()) {
+        Views.callout(
+            card,
+            Views.Tone.SUCCESS,
+            Lang.t("notify_summary_ok_label"),
+            Lang.t("notify_filter_empty"));
+      } else {
+        for (int i = 0; i < ordered.size(); i++) {
+          if (i > 0) Views.divider(card);
+          addTrackedAppRow(card, ordered.get(i), i == 0);
+        }
       }
       if (tracked.size() > 1) Views.caption(card, Lang.t("notify_sort_caption"));
       Views.divider(card);
       Views.caption(card, Lang.t("notify_tracked_caption"));
+      // v0.0.4: JSON backup / restore of the tracked list (copy & paste).
+      buildBackupSection(card);
     }
 
     List<String> defaults = TrackerApps.defaultsFor(AppCatalog.installedPackages(this));
@@ -1541,13 +1609,22 @@ public final class MainActivity extends Activity {
               R.color.op_surface_high));
     } else {
       boolean exempt = AppStatus.batteryExempt(this, pkg);
+      int ns = AppStatus.notificationState(this, pkg);
+      // v0.0.4: per-app "all checks passed" badge when both readable checks pass.
+      if (TrackerApps.allChecksPassed(exempt, ns)) {
+        chips.addView(
+            Views.chip(
+                this,
+                "✓ " + Lang.t("notify_all_checks_done"),
+                R.color.op_success,
+                R.color.op_success_container));
+      }
       chips.addView(
           Views.chip(
               this,
               Lang.t(exempt ? "notify_battery_exempt" : "notify_battery_limited"),
               exempt ? R.color.op_success : R.color.op_warning,
               exempt ? R.color.op_success_container : R.color.op_warning_container));
-      int ns = AppStatus.notificationState(this, pkg);
       if (ns == AppStatus.NOTIF_ALLOWED) {
         chips.addView(
             Views.chip(
@@ -1806,6 +1883,22 @@ public final class MainActivity extends Activity {
     Views.body(card, Lang.t("tip_autostart_body"));
     Views.subheading(card, Lang.t("tip_athena_title"));
     Views.body(card, Lang.t("tip_athena_body"));
+    // v0.0.4: read-only Athena status pill (su probe). 활성 / 비활성화됨 / 미확인 — never auto-changed.
+    String athenaPill =
+        athenaLoading && athenaStatus == PhantomProcess.ATHENA_UNKNOWN
+            ? "tip_athena_status_checking"
+            : PhantomProcess.athenaLabelKey(athenaStatus);
+    Readiness.Level athenaLevel =
+        athenaStatus == PhantomProcess.ATHENA_ENABLED
+            ? Readiness.Level.WARN
+            : athenaStatus == PhantomProcess.ATHENA_DISABLED
+                ? Readiness.Level.OK
+                : Readiness.Level.INFO;
+    pillRow(card, Lang.t("tip_athena_status_label"), Lang.t(athenaPill), athenaLevel);
+    Views.caption(card, Lang.t("tip_athena_status_caption"));
+    if (!PhantomGuard.rootCached(this) && !guardLoading) {
+      Views.caption(card, Lang.t("tip_athena_need_root"));
+    }
     Views.output(
         card, Lang.f("tip_athena_output", ATHENA_DISABLE_CMD, ATHENA_ENABLE_CMD));
     Views.caption(card, Lang.t("tip_athena_su_note"));
@@ -1818,6 +1911,173 @@ public final class MainActivity extends Activity {
                 Lang.f("tip_athena_output", ATHENA_DISABLE_CMD, ATHENA_ENABLE_CMD),
                 Lang.t("tip_athena_copied")));
     Views.callout(card, Views.Tone.WARNING, Lang.t("notify_honest_title"), Lang.t("tip_athena_warn"));
+  }
+
+  // ---------------------------------------------------------------- tracked list backup (v0.0.4)
+
+  private void setNotifyFilter(boolean onlyAttention) {
+    if (notifyOnlyAttention == onlyAttention) return;
+    notifyOnlyAttention = onlyAttention;
+    render();
+  }
+
+  /**
+   * v0.0.4: read-only ColorOS Athena (com.oplus.athena) status pill. Probing only happens while
+   * the cached su grant is valid; the probe only reads `pm list packages` and never changes it.
+   */
+  private void refreshAthena(boolean force) {
+    if (athenaLoading) return;
+    if (!PhantomGuard.rootCached(this)) {
+      athenaStatus = PhantomProcess.ATHENA_UNKNOWN;
+      return;
+    }
+    if (!force && PhantomGuard.athenaCacheFresh(this, PhantomGuard.ATHENA_CACHE_MS)) {
+      athenaStatus = PhantomGuard.cachedAthena(this);
+      return;
+    }
+    athenaLoading = true;
+    worker.submit(
+        () -> {
+          int st;
+          try {
+            st = PhantomGuard.probeAthena(MainActivity.this);
+          } catch (Throwable t) {
+            st = PhantomProcess.ATHENA_UNKNOWN;
+          }
+          final int fs = st;
+          postUi(
+              () -> {
+                athenaLoading = false;
+                athenaStatus = fs;
+                if (Tabs.NOTIFY.equals(tab)) render();
+              });
+        });
+  }
+
+  /** JSON copy & paste backup/restore of the tracked list (v0.0.4). */
+  private void buildBackupSection(LinearLayout card) {
+    Views.divider(card);
+    Views.subheading(card, Lang.t("backup_sub_title"));
+    Views.caption(card, Lang.t("backup_caption"));
+    LinearLayout copyRow = Views.actions(card);
+    Views.button(copyRow, Lang.t("backup_copy_btn"), this::copyTrackerBackup);
+    final EditText input = new EditText(this);
+    input.setHint(Lang.t("backup_hint"));
+    input.setTextSize(Views.CAPTION + 1);
+    input.setTextColor(ink(R.color.op_text));
+    input.setHintTextColor(ink(R.color.op_text_muted));
+    input.setInputType(
+        android.text.InputType.TYPE_CLASS_TEXT
+            | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+    input.setSingleLine(false);
+    input.setMinLines(2);
+    input.setMaxLines(5);
+    input.setGravity(Gravity.TOP | Gravity.START);
+    GradientDrawable bg = Views.rounded(this, ink(R.color.op_surface_high), 14);
+    bg.setStroke(dp(1), ink(R.color.op_outline));
+    input.setBackground(bg);
+    input.setPadding(dp(14), dp(11), dp(14), dp(11));
+    input.setText(backupInput);
+    if (backupInput != null && !backupInput.isEmpty()) {
+      input.setSelection(backupInput.length());
+    }
+    input.addTextChangedListener(
+        new TextWatcher() {
+          @Override
+          public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+          @Override
+          public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+          @Override
+          public void afterTextChanged(Editable s) {
+            backupInput = s == null ? "" : s.toString();
+          }
+        });
+    LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(-1, -2);
+    ilp.setMargins(0, dp(8), 0, dp(4));
+    card.addView(input, ilp);
+    LinearLayout restoreRow = Views.actions(card);
+    Views.button(restoreRow, Lang.t("backup_restore_btn"), () -> onRestoreBackupClick(backupInput));
+  }
+
+  private void copyTrackerBackup() {
+    copyText(TrackerBackup.exportJson(tracked), Lang.t("backup_copied"));
+  }
+
+  private void onRestoreBackupClick(String text) {
+    TrackerBackup.Result result = TrackerBackup.parse(text);
+    if (!result.valid || result.packages.isEmpty()) {
+      Toast.makeText(this, Lang.t("backup_invalid"), Toast.LENGTH_LONG).show();
+      return;
+    }
+    showRestoreConfirmDialog(result);
+  }
+
+  private void showRestoreConfirmDialog(final TrackerBackup.Result result) {
+    LinearLayout box = new LinearLayout(this);
+    box.setOrientation(LinearLayout.VERTICAL);
+    box.setBackground(LiquidGlassDrawable.dialog(this));
+    int pad = dp(22);
+    box.setPadding(pad, pad, pad, dp(16));
+    Views.overline(box, Lang.t("notify_overline"));
+    Views.title(box, Lang.t("backup_dialog_title"));
+    TextView body = new TextView(this);
+    body.setText(
+        Lang.f("backup_dialog_body", result.packages.size(), result.ignored, tracked.size()));
+    body.setTextSize(Views.CAPTION + 1);
+    body.setTextColor(ink(R.color.op_text_secondary));
+    body.setLineSpacing(0, 1.18f);
+    body.setPadding(0, dp(4), 0, dp(4));
+    box.addView(body);
+    final AlertDialog[] holder = new AlertDialog[1];
+    LinearLayout buttons = Views.buttonColumn(box);
+    Views.primaryButton(
+        buttons,
+        Lang.t("backup_merge_btn"),
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+          restoreBackup(result.packages, false);
+        });
+    Views.button(
+        buttons,
+        Lang.t("backup_replace_btn"),
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+          restoreBackup(result.packages, true);
+        });
+    Views.button(
+        buttons,
+        Lang.t("update_close"),
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+        });
+    AlertDialog dialog = new AlertDialog.Builder(this).setView(box).create();
+    holder[0] = dialog;
+    dialog.show();
+    Window w = dialog.getWindow();
+    if (w != null) {
+      w.setBackgroundDrawable(new ColorDrawable(0x00000000));
+      int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.9f);
+      w.setLayout(Math.min(width, dp(520)), ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+  }
+
+  private void restoreBackup(List<String> packages, boolean replace) {
+    if (replace) {
+      tracked = TrackerBackup.merge(null, packages);
+      Toast.makeText(this, Lang.f("backup_restored_replace", tracked.size()), Toast.LENGTH_SHORT)
+          .show();
+    } else {
+      List<String> merged = TrackerBackup.merge(tracked, packages);
+      int added = merged.size() - tracked.size();
+      tracked = merged;
+      Toast.makeText(this, Lang.f("backup_restored_merge", added), Toast.LENGTH_SHORT).show();
+    }
+    TrackingStore.save(this, tracked);
+    backupInput = "";
+    render();
   }
 
   // ---------------------------------------------------------------- SETTINGS tab
@@ -2192,7 +2452,11 @@ public final class MainActivity extends Activity {
     label.setTypeface(selected ? Views.medium() : Typeface.create("sans-serif", Typeface.NORMAL));
     label.setTextColor(ink(selected ? R.color.op_primary : R.color.op_text_secondary));
     label.setGravity(Gravity.CENTER);
-    label.setSingleLine(true);
+    // v0.0.4: in the narrow 3-column grid the label may wrap to a second line instead of being
+    // cut off (Russian / Thai labels are wider than one ~89 dp cell at 360 dp).
+    boolean wrapLabel = NarrowLayout.iconLabelWraps(getResources().getConfiguration().screenWidthDp);
+    label.setSingleLine(!wrapLabel);
+    label.setMaxLines(wrapLabel ? 2 : 1);
     label.setEllipsize(TextUtils.TruncateAt.END);
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
     lp.setMargins(0, dp(7), 0, 0);
@@ -2352,6 +2616,7 @@ public final class MainActivity extends Activity {
     if (pendingName != null && !pendingName.isEmpty()) {
       File f = new File(new File(getCacheDir(), "updates"), pendingName);
       if (f.isFile()) pendingInstall = f;
+      else savePendingInstall(null); // v0.0.4: stale pending name whose cache file is gone
     }
     if (p.getBoolean(P_UPDATE_ACTIVE, false)) {
       updateDownloading = false;
@@ -2388,11 +2653,21 @@ public final class MainActivity extends Activity {
     lastUpdateHadNewer = false;
     pendingInstall = null;
     pendingRelease = null;
-    updateMessage = Lang.f("update_up_to_date", AppUpdater.normalizeVersion(lastUpdateTag));
+    // v0.0.4: name the newer of installed and latest release (never call an older tag "the latest
+    // version you use" when the installed build is already past it).
+    updateMessage = Lang.f("update_up_to_date", AppUpdater.upToDateVersion(versionLabel(), lastUpdateTag));
     saveUpdateState();
     savePendingInstall(null);
     AppUpdater.pruneUpdateDownloads(new File(getCacheDir(), "updates"), null);
     if (Tabs.SETTINGS.equals(tab)) render();
+  }
+
+  /** v0.0.4: drops a pending downloaded update and its cache file once it is no longer needed. */
+  private void clearPendingInstall() {
+    boolean had = pendingInstall != null;
+    pendingInstall = null;
+    savePendingInstall(null);
+    if (had) AppUpdater.pruneUpdateDownloads(new File(getCacheDir(), "updates"), null);
   }
 
   private void maybeAutoCheckUpdate() {
@@ -2489,7 +2764,11 @@ public final class MainActivity extends Activity {
             pendingRelease = null;
             lastUpdateTag = res.release.displayTag();
             lastUpdateHadNewer = false;
-            updateMessage = Lang.f("update_up_to_date", res.release.version);
+            clearPendingInstall();
+            updateMessage =
+                Lang.f(
+                    "update_up_to_date",
+                    AppUpdater.upToDateVersion(current, res.release.displayTag()));
           } else {
             updateMessage = Lang.f("update_failed", res.error);
           }
@@ -2501,10 +2780,13 @@ public final class MainActivity extends Activity {
           lastUpdateTag = res.release.displayTag();
           lastUpdateHadNewer = res.updateAvailable;
           pendingRelease = res.updateAvailable ? res.release : null;
+          if (!res.updateAvailable) clearPendingInstall();
           updateMessage =
               res.updateAvailable
                   ? Lang.f("update_available_status", res.release.version)
-                  : Lang.f("update_up_to_date", res.release.version);
+                  : Lang.f(
+                      "update_up_to_date",
+                      AppUpdater.upToDateVersion(current, res.release.displayTag()));
         } else {
           updateMessage = Lang.f("update_failed", res.error);
         }
@@ -2709,19 +2991,23 @@ public final class MainActivity extends Activity {
     String archivePkg = null;
     String archiveSigners = "";
     long archiveCode = 0;
+    boolean parsed = false;
     try {
       android.content.pm.PackageInfo archive =
           getPackageManager()
               .getPackageArchiveInfo(apk.getAbsolutePath(), PackageManager.GET_SIGNING_CERTIFICATES);
       if (archive != null) {
+        parsed = true;
         archivePkg = archive.packageName;
         archiveSigners = signerFingerprints(archive);
         archiveCode = archive.getLongVersionCode();
       }
     } catch (RuntimeException e) {
     }
-    return InstallCheck.check(
-        getPackageName(), archivePkg, mineSigners, archiveSigners, mineCode, archiveCode);
+    // v0.0.4: an APK Android cannot parse at all (truncated / corrupt download) is reported as
+    // CORRUPT instead of passing as "unknown archive info".
+    return InstallCheck.checkParsed(
+        parsed, getPackageName(), archivePkg, mineSigners, archiveSigners, mineCode, archiveCode);
   }
 
   private static String signerFingerprints(android.content.pm.PackageInfo info) {
@@ -2746,6 +3032,12 @@ public final class MainActivity extends Activity {
     }
     final String reason = installCompatibility(apk);
     if (!InstallCheck.OK.equals(reason)) {
+      // v0.0.4: a corrupt/unreadable archive (or an APK that cannot be installed over this app)
+      // is deleted instead of being retried from the cache or the pending slot.
+      //noinspection ResultOfMethodCallIgnored
+      apk.delete();
+      pendingInstall = null;
+      savePendingInstall(null);
       updateMessage = Lang.t(InstallCheck.statusKey(reason));
       saveUpdateState();
       if (Tabs.SETTINGS.equals(tab)) render();

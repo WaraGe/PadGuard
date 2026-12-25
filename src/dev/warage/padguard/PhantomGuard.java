@@ -51,6 +51,12 @@ final class PhantomGuard {
   static final String KEY_MAX_BOOT_COUNT = "guard_max_boot_count";
   /** True while PadGuard itself set DeviceConfig sync to persistent (restored on "limit on"). */
   static final String KEY_SYNC_SET_BY_APP = "guard_sync_set_by_app";
+  /** v0.0.4: last read-only ColorOS Athena (com.oplus.athena) status + its probe stamp. */
+  static final String KEY_ATHENA_STATUS = "guard_athena_status";
+  static final String KEY_ATHENA_ELAPSED = "guard_athena_elapsed";
+  static final String KEY_ATHENA_BOOT_COUNT = "guard_athena_boot_count";
+  /** The Athena status is re-probed through su at most this often when the tab is revisited. */
+  static final long ATHENA_CACHE_MS = 10_000L;
   /** A cached DeviceConfig value is trusted for the tile display for at most 24 h. */
   static final long MAX_CACHE_TTL_MS = 24L * 60L * 60L * 1000L;
 
@@ -151,12 +157,14 @@ final class PhantomGuard {
   private static void setCachedMax(Context c, long max) {
     try {
       SharedPreferences.Editor e = prefs(c).edit();
+      // v0.0.4: always stamp the probe time (even when the value is unknown) so the tile's
+      // staleness check can tell a fresh probe from none; only the value is dropped when unknown.
+      e.putLong(KEY_MAX_ELAPSED, SystemClock.elapsedRealtime())
+          .putInt(KEY_MAX_BOOT_COUNT, bootCount(c));
       if (max >= 0) {
-        e.putLong(KEY_MAX_CACHE, max)
-            .putLong(KEY_MAX_ELAPSED, SystemClock.elapsedRealtime())
-            .putInt(KEY_MAX_BOOT_COUNT, bootCount(c));
+        e.putLong(KEY_MAX_CACHE, max);
       } else {
-        e.remove(KEY_MAX_CACHE).remove(KEY_MAX_ELAPSED).remove(KEY_MAX_BOOT_COUNT);
+        e.remove(KEY_MAX_CACHE);
       }
       e.apply();
     } catch (RuntimeException ignored) {
@@ -171,15 +179,115 @@ final class PhantomGuard {
     try {
       if (!rootCached(c)) return -1;
       SharedPreferences p = prefs(c);
-      long now = SystemClock.elapsedRealtime();
-      long at = p.getLong(KEY_MAX_ELAPSED, -1L);
-      if (!PhantomProcess.sameBoot(
-          at, p.getInt(KEY_MAX_BOOT_COUNT, -1), now, bootCount(c))) return -1;
-      if (now - at > MAX_CACHE_TTL_MS) return -1;
+      if (!PhantomProcess.cacheFresh(
+          p.getLong(KEY_MAX_ELAPSED, -1L),
+          p.getInt(KEY_MAX_BOOT_COUNT, -1),
+          SystemClock.elapsedRealtime(),
+          bootCount(c),
+          MAX_CACHE_TTL_MS)) return -1;
       return p.getLong(KEY_MAX_CACHE, -1L);
     } catch (RuntimeException e) {
       return -1;
     }
+  }
+
+  /**
+   * v0.0.4: true when the last su DeviceConfig probe (which also stamped the cache) belongs to
+   * this boot and is younger than {@code maxAgeMs}. The Quick Settings tile uses this to know
+   * when to re-probe su after an external change (device_config put/delete done with ADB while
+   * the screen was off) instead of trusting the cached value for up to 24 h.
+   */
+  static boolean maxCacheFresh(Context c, long maxAgeMs) {
+    try {
+      SharedPreferences p = prefs(c);
+      return PhantomProcess.cacheFresh(
+          p.getLong(KEY_MAX_ELAPSED, -1L),
+          p.getInt(KEY_MAX_BOOT_COUNT, -1),
+          SystemClock.elapsedRealtime(),
+          bootCount(c),
+          maxAgeMs);
+    } catch (RuntimeException e) {
+      return false;
+    }
+  }
+
+  // ------------------------------------- ColorOS Athena fast freeze (read-only, v0.0.4)
+
+  private static void setCachedAthena(Context c, int status) {
+    try {
+      prefs(c)
+          .edit()
+          .putInt(KEY_ATHENA_STATUS, status)
+          .putLong(KEY_ATHENA_ELAPSED, SystemClock.elapsedRealtime())
+          .putInt(KEY_ATHENA_BOOT_COUNT, bootCount(c))
+          .apply();
+    } catch (RuntimeException ignored) {
+    }
+  }
+
+  /** True when the cached Athena status is from this boot and younger than {@code maxAgeMs}. */
+  static boolean athenaCacheFresh(Context c, long maxAgeMs) {
+    try {
+      SharedPreferences p = prefs(c);
+      return PhantomProcess.cacheFresh(
+          p.getLong(KEY_ATHENA_ELAPSED, -1L),
+          p.getInt(KEY_ATHENA_BOOT_COUNT, -1),
+          SystemClock.elapsedRealtime(),
+          bootCount(c),
+          maxAgeMs);
+    } catch (RuntimeException e) {
+      return false;
+    }
+  }
+
+  /** Cached Athena status while it is fresh ({@link #ATHENA_CACHE_MS}), else unknown. */
+  static int cachedAthena(Context c) {
+    try {
+      if (!athenaCacheFresh(c, ATHENA_CACHE_MS)) return PhantomProcess.ATHENA_UNKNOWN;
+      int s = prefs(c).getInt(KEY_ATHENA_STATUS, PhantomProcess.ATHENA_UNKNOWN);
+      return s == PhantomProcess.ATHENA_ENABLED || s == PhantomProcess.ATHENA_DISABLED
+          ? s
+          : PhantomProcess.ATHENA_UNKNOWN;
+    } catch (RuntimeException e) {
+      return PhantomProcess.ATHENA_UNKNOWN;
+    }
+  }
+
+  /**
+   * v0.0.4: read-only probe of ColorOS Athena fast freeze ({@code com.oplus.athena}) through su:
+   * {@code pm list packages -d} and {@code -e} only. PadGuard NEVER enables or disables Athena —
+   * the disable/enable commands stay a manual clipboard copy. Unknown when su refuses, times out,
+   * or the package is not listed at all (for example on a non-ColorOS device). Run off the main
+   * thread (su has an 8-second timeout per command).
+   */
+  static int probeAthena(Context c) {
+    RootRunner root = new RootRunner();
+    RootRunner.Result d = root.su(PhantomProcess.athenaDisabledCommand(), PhantomProcess.TIMEOUT_SEC);
+    if (!d.ok()) {
+      PhantomProcess.Outcome oc = classify(d);
+      if (oc.status == PhantomProcess.OUT_DENIED
+          || oc.status == PhantomProcess.OUT_LAUNCH_FAILED) {
+        setRootState(c, false);
+      }
+      setCachedAthena(c, PhantomProcess.ATHENA_UNKNOWN);
+      return PhantomProcess.ATHENA_UNKNOWN;
+    }
+    if (PhantomProcess.athenaListContains(d.stdout, PhantomProcess.ATHENA_PKG)) {
+      setCachedAthena(c, PhantomProcess.ATHENA_DISABLED);
+      return PhantomProcess.ATHENA_DISABLED;
+    }
+    RootRunner.Result e = root.su(PhantomProcess.athenaEnabledCommand(), PhantomProcess.TIMEOUT_SEC);
+    if (!e.ok()) {
+      PhantomProcess.Outcome oe = classify(e);
+      if (oe.status == PhantomProcess.OUT_DENIED || oe.status == PhantomProcess.OUT_LAUNCH_FAILED) {
+        setRootState(c, false);
+      }
+      setCachedAthena(c, PhantomProcess.ATHENA_UNKNOWN);
+      return PhantomProcess.ATHENA_UNKNOWN;
+    }
+    int status = PhantomProcess.parseAthenaStatus(d.stdout, e.stdout);
+    setCachedAthena(c, status);
+    return status;
   }
 
   static boolean syncSetByApp(Context c) {

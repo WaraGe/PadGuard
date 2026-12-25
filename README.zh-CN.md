@@ -2,17 +2,17 @@
 
 [한국어](README.md) | [English](README.en.md) | 简体中文 | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [更新日志](CHANGELOG.md) · [v0.0.3 发布说明](docs/releases/v0.0.3.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [更新日志](CHANGELOG.md) · [v0.0.4 发布说明](docs/releases/v0.0.4.md)
 
-> **`v0.0.3` 精确审计（索引）** — 从 Android 15/16 · ColorOS 15–17 基准测试中选出的**2 项低风险改进**以及精确审计发现的**问题修复**：① 按设备 Android 版本适配的**当前值检查 ADB 命令**（`get_sync_disabled_for_tests` 与 `is_sync_disabled_for_tests`，并用 `dumpsys activity settings` 查看实际生效值），② 通知检查 **[全部重新检查]** 按钮与进度指示，并去掉不必要的 su 探测。修复了基于 `boot_count` 的开机判定、ADB 路径下残留的 DeviceConfig 同步屏蔽、诊断统计与分享回退、`attentionFirst` 重复项保留等问题。
+> **`v0.0.4` 实用性打磨 · 审计** — ① 只读的 ColorOS **快速冻结（`com.oplus.athena`）状态标签**（仅在有 su 时读取 `pm list packages -d/-e` → **已启用 / 已停用 / 未确认**，绝不自动更改），② 追踪列表 **JSON 备份与恢复**（`TrackerBackup`，复制粘贴，合并 / 覆盖），③ 每个应用的 **“通知检查全部完成”徽章** 与 **全部 / 需要检查** 筛选，以及审计修复：损坏 APK 的 `InstallCheck.CORRUPT` 清理、`REQUEST_INSTALL_PACKAGES` 往返顺序、磁贴感知外部 ADB 更改（`refreshFromSuIfStale`）、360dp 图标名称换行、统一的“需要检查”规则与仅统计已安装应用的总数。
 
-## v0.0.3 变更
+## v0.0.4 变更
 
-- **按 Android 版本适配的检查命令**: [ADB / ROOT] 卡片新增一键复制 4 行检查命令（`settings get`、`device_config get`、Android 13+ 的 `get_sync_disabled_for_tests` 或 Android 12 的 `is_sync_disabled_for_tests`、`dumpsys activity settings | grep max_phantom_processes`），即使 ROM 的 `device_config` 返回 `null`，最后一行也会显示实际生效的 `max_phantom_processes`。su 同步读取在 Android 12 上只使用布尔命令。
-- **通知检查 [全部重新检查] + 进度指示**: 通知检查标签页标题栏按钮与进度指示（`检查中…`）；应用目录在工作线程刷新，返回后以最新电池/通知状态重绘。`onResume` 在通知检查标签页不再发起 su 探测。
-- **如实说明部分解除**: 当 `settings_enable_monitor_phantom_procs = 1` 而只有 DeviceConfig 上限被提高时，显示“仅解除超过 32 个的限制，过度 CPU 使用终止检查仍对后台应用生效”的说明。
-- **修复**: 开机后 `0` 或开机初期记录的 `elapsedRealtime` 时间戳在重启后被误判为同一次开机 → 用 `Settings.Global` 的 `boot_count` 判断（`0` 时间戳仅在时钟为 0 时信任）；通过 ADB 权限路径重新开启限制时，PadGuard 自己设置的 DeviceConfig 同步屏蔽（`persistent`）会残留 → `restoreOwnSyncIfNeeded` 一并恢复为 `none`；固定同步命令 exit 0 但验证失败时未记录；诊断报告追踪应用统计包含未安装应用（`Diagnostic.tally`）；无分享处理程序时弹出空选择器 → 用 `resolveActivity` 判断后复制到剪贴板（`<queries>` 增加 `ACTION_SEND` `text/plain`，权限仍为 3 个）；去除诊断报告中的时区偏移；`parseDumpsysMax` 支持空格、冒号并忽略子串；`attentionFirst` 保留重复项。
-- **验证**: `sh tests/run-tests.sh` ALL TESTS PASSED — 10,356 项检查。发布说明: [docs/releases/v0.0.3.md](docs/releases/v0.0.3.md)
+- **只读的快速冻结（`com.oplus.athena`）状态标签**：`COLOROS TIPS` 卡片仅在有 su（临时 root）时读取 `pm list packages -d com.oplus.athena` / `pm list packages -e com.oplus.athena`，显示**已启用** / **已停用** / **未确认**。PadGuard 绝不自动启用或停用 Athena，关闭/恢复命令仍只提供复制按钮；没有 su 时显示**未确认**和说明。
+- **追踪应用列表 JSON 备份与恢复（`TrackerBackup`）**：[复制列表备份] 复制 `{"app":"PadGuard","type":"tracked_apps","version":1,"packages":[...]}`；粘贴到输入框并点按 [恢复粘贴的列表]，在不透明确认对话框中选择 [合并] 或 [覆盖]。支持 JSON 数组、换行/逗号列表和 `pm list packages` 输出；无效项会被跳过并计数。
+- **完成徽章 + 快速筛选**：同时满足电池优化豁免与通知允许的应用显示 `✓ 通知检查全部完成` 徽章；摘要标签下的 **[全部 N] / [需要检查 M]** 切换只显示仍需检查的应用。“需要检查”统一使用一条规则（`TrackerApps.needsAttention`：受限、被屏蔽或需确认），摘要总数只统计已安装的追踪应用。
+- **修复**：Android 无法解析的 APK（`getPackageArchiveInfo == null`）以前被当作“未知”直接交给安装器 → 现在为 `InstallCheck.CORRUPT`（删除文件、清空 pending 槽位并弹出说明）；`onResume` 先协调更新状态再检查 pending 安装；“最新版本”文案改用已安装版本与最新标签中较高者（`AppUpdater.upToDateVersion`）；熄屏时用 ADB 修改 `device_config` 后磁贴仍显示旧缓存 → 打开面板且缓存过期时进行只读 su 重新探测（`PhantomTileService.refreshFromSuIfStale`）；360dp 下俄语/泰语图标名称被截断 → 在窄 3 列网格中换成两行（`NarrowLayout.iconLabelWraps`）。
+- **验证**: `sh tests/run-tests.sh` ALL TESTS PASSED — 11,333 项检查。发布说明: [docs/releases/v0.0.4.md](docs/releases/v0.0.4.md)
 
 ## 功能
 
@@ -49,9 +49,11 @@
 | 自动启动 | 从最新包开始尝试 10 个 ColorOS/OPlus 内部页面候选；都打不开则回退到应用信息并提示 |
 | 通知设置 | `APP_NOTIFICATION_SETTINGS`（包名 + UID extras），失败则回退到应用信息 |
 | 应用信息 | `APPLICATION_DETAILS_SETTINGS`（`package:` URI） |
-| 最近任务锁定 · 快速冻结 | 无法读取 → 只作为**手动检查提示** |
+| 最近任务锁定 | 无法读取 → 只作为**手动检查提示** |
+| 快速冻结（`com.oplus.athena`） | 有 su 时只读 `pm list packages -d/-e` → **已启用 / 已停用 / 未确认**（命令仍手动复制） |
 
-- **绝不编造。** ColorOS 的自动启动、最近任务锁定、快速冻结状态普通应用读不到，所以只标注“快捷入口 / 手动确认”。
+- **绝不编造。** ColorOS 的自动启动、最近任务锁定状态普通应用读不到，所以只标注“快捷入口 / 手动确认”。快速冻结仅在有 su 时读取软件包列表，显示已启用/已停用。
+- **快速冻结状态（只读）**：`COLOROS TIPS` 卡片仅在有 su 时读取 `pm list packages -d/-e com.oplus.athena`，显示**已启用 / 已停用 / 未确认**；不会自动更改状态，关闭/恢复命令仍只提供复制按钮。
 - 提供可复制的 ColorOS **最近任务锁定（锁）**步骤和**快速冻结（`com.oplus.athena`）**关闭/恢复命令。PadGuard **不会自动执行**这些命令。
 
 ### 3) 与 PadFont / PadCTS 相同的应用框架
@@ -72,7 +74,7 @@
 
 ## 安装与使用
 
-1. 从 [最新发布](https://github.com/WaraGe/PadGuard/releases/latest) 下载 `PadGuard-0.0.3.apk` 并安装（可用 `.sha256` 校验）。
+1. 从 [最新发布](https://github.com/WaraGe/PadGuard/releases/latest) 下载 `PadGuard-0.0.4.apk` 并安装（可用 `.sha256` 校验）。
 2. 打开应用 → **[守护 · 磁贴]**，选择一种方式：
    - **ADB 授权（无需 root，一次）**
      ```bash
@@ -107,8 +109,9 @@
 - **尚未在 OPD2515 · ColorOS 17 真机上验证。** 本次构建环境既没有加速模拟器（KVM），也没有连接的平板，所以实时 UI、磁贴显示和真实的 `su`/ADB 切换都未实测。
 - ColorOS 17 的**快捷设置磁贴渲染**（标题/副标题/激活状态）以及磁贴内的 `su` 切换仍需真机确认。
 - **ColorOS 自动启动页面候选**沿用 PadCTS v1.2 的同一模式；OPD2515 上哪个候选能实际打开需真机确认（都打不开则回退到应用信息）。
-- 自动启动、最近任务锁定、快速冻结的**状态无法读取**（仅显示“快捷入口 / 手动确认”）。
+- 自动启动、最近任务锁定的**状态无法读取**（仅显示“快捷入口 / 手动确认”）；快速冻结仅在有 su 时通过 `pm list packages` 读取。
 - 通知状态通过 `post_notification` app-op 读取，读不到的模式显示“需要确认”。
+- ColorOS 17 上 `pm list packages -d/-e com.oplus.athena` 的实际输出、打开面板时磁贴的 su 重新探测（`refreshFromSuIfStale`）、360dp 两行图标名称与新的筛选/备份界面、损坏 APK 与 `REQUEST_INSTALL_PACKAGES` 往返仍待真机确认。
 - `boot_count` 在 ColorOS 17 上是否每次重启递增、`device_config get_sync_disabled_for_tests` / `is_sync_disabled_for_tests` 的实际输出与 `set_sync_disabled_for_tests persistent` 重启后是否保持、`dumpsys activity settings | grep max_phantom_processes` 在 ColorOS 17 的输出格式、[全部重新检查] 进度与 `onResume` 行为、磁贴 `onTileAdded`·双击闸门、自动主题切换中的 recreate 延后仍需实机确认。
 
 ## 构建与测试
@@ -122,13 +125,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- 包名 `dev.warage.padguard` · `versionName 0.0.3` · `versionCode 3` · minSdk 28 · targetSdk 35 · 纯 Java。
-- 测试：`PhantomProcessTest`（解析、判定、命令生成、超时/拒绝处理、磁贴映射、同步模式、开机时间戳/`boot_count`、按 SDK 的检查命令、`partialLiftOnly`、磁贴闸门）· `TrackerTest`（追踪应用 CRUD、序列化、ColorOS 意图候选回退、`attentionFirst` 排序与删除索引映射）· `LangTest`（6 种语言 306 键完整性、占位符一致、源键存在）· `UiModelTest`（标签、分区、`DIALOG_PERCENT=0`、中性背景、明暗对比、`dock_glass_pct 0/35/100` 与 `card_glass_pct 0/20/100` 对比、5 种图标一致、48dp 触控区域、4 个不透明对话框、7 个 README 链接一致）· `AppUpdaterTest`（403→302 回退、SHA-256、清单 3 个权限）· `SliderTouchTest`（触控状态机、6dp 轨道）· `RootRunnerTest`（真实 `sh` 超时、孙进程管道、stdin 关闭）— 合计 **10,356 项检查**。
+- 包名 `dev.warage.padguard` · `versionName 0.0.4` · `versionCode 4` · minSdk 28 · targetSdk 35 · 纯 Java。
+- 测试：`PhantomProcessTest`（解析、判定、命令生成、超时/拒绝处理、磁贴映射、同步模式、开机时间戳/`boot_count`、按 SDK 的检查命令、`partialLiftOnly`、磁贴闸门、Athena 只读解析、`cacheFresh`、磁贴重新探测）· `TrackerTest`（追踪应用 CRUD、序列化、ColorOS 意图候选回退、`attentionFirst` 排序与删除索引映射、需要检查规则、`TrackerBackup` JSON 备份/恢复）· `LangTest`（6 种语言 334 键完整性、占位符一致、源键存在）· `UiModelTest`（标签、分区、`DIALOG_PERCENT=0`、中性背景、明暗对比、`dock_glass_pct 0/35/100` 与 `card_glass_pct 0/20/100` 对比、5 种图标一致、48dp 触控区域、5 个不透明对话框、7 个 README 链接一致、360/800dp 布局预算、`DeferredRecreate` 状态机）· `AppUpdaterTest`（403→302 回退、SHA-256、清单 3 个权限、损坏 APK `InstallCheck.CORRUPT`、`upToDateVersion`、pending 往返顺序）· `SliderTouchTest`（触控状态机、6dp 轨道）· `RootRunnerTest`（真实 `sh` 超时、孙进程管道、stdin 关闭）— 合计 **11,333 项检查**。
 - 签名：APK Signature Scheme **v3-only** 专用密钥（`/workspace/padguard-keystore`，非公开）。
 
 ## 文件
 
-- `docs/releases/v0.0.3.md` — 发布说明（大小、哈希、证书指纹、验证）
+- `docs/releases/v0.0.4.md` — 发布说明（大小、哈希、证书指纹、验证）
 - `CHANGELOG.md` — 版本变更历史
 - `docs/icon.png` — 默认图标预览
 

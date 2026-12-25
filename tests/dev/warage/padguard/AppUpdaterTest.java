@@ -41,7 +41,7 @@ public final class AppUpdaterTest {
         "https://api.github.com/repos/WaraGe/PadGuard/releases/latest"
             .equals(AppUpdater.RELEASES_LATEST_API),
         "latest release API URL");
-    check("PadGuard/0.0.3".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.0.3");
+    check("PadGuard/0.0.4".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.0.4");
     // v1.1.9: only a manual check / check-then-install shows the busy state (busy line +
     // disabled update buttons); the silent daily auto check must not touch the UI state.
     check(!AppUpdater.checkShowsBusy(false, false),
@@ -277,7 +277,7 @@ public final class AppUpdaterTest {
     // ---- 6. Static source checks: timeouts, User-Agent, no cleartext ----
     String updaterSrc = read("src/dev/warage/padguard/AppUpdater.java");
     for (String needle : new String[] {
-      "https://api.github.com/repos/", "PadGuard/0.0.3", "setConnectTimeout(connectTimeoutMs)",
+      "https://api.github.com/repos/", "PadGuard/0.0.4", "setConnectTimeout(connectTimeoutMs)",
       "setReadTimeout(readTimeoutMs)", "MessageDigest.getInstance(\"SHA-256\")",
       "setRequestProperty(\"User-Agent\", USER_AGENT)", "MAX_NOTES_LINES = 6", "TIMEOUT_MS = 8000"
     }) {
@@ -608,8 +608,8 @@ public final class AppUpdaterTest {
         "no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission");
     check(!manifest.contains("READ_LOGS") && !manifest.contains("BIND_ACCESSIBILITY_SERVICE"),
         "no log or accessibility permissions");
-    check(manifest.contains("android:versionName=\"0.0.3\""), "manifest versionName 0.0.3");
-    check(manifest.contains("android:versionCode=\"3\""), "manifest versionCode 3");
+    check(manifest.contains("android:versionName=\"0.0.4\""), "manifest versionName 0.0.4");
+    check(manifest.contains("android:versionCode=\"4\""), "manifest versionCode 4");
     check(manifest.contains("android:name=\".UpdateFileProvider\""), "UpdateFileProvider declared");
     check(manifest.contains("android:authorities=\"dev.warage.padguard.updates\""),
         "UpdateFileProvider authority");
@@ -648,7 +648,91 @@ public final class AppUpdaterTest {
                 < mainSrc.indexOf("beginInstall(apk);", mainSrc.indexOf("AppUpdater.verifySha256(apk, expected)")),
         "MainActivity prunes older downloads only after the new APK verified and on install completion");
 
+    // ---- 6e. v0.0.4 audit: up-to-date version naming, corrupt archive, pending-install order ----
+    check("0.0.4".equals(AppUpdater.upToDateVersion("v0.0.4", "v0.0.4")),
+        "upToDateVersion names the equal latest release");
+    check("0.0.5".equals(AppUpdater.upToDateVersion("v0.0.4", "v0.0.5")),
+        "upToDateVersion names the newer latest release");
+    check("0.0.4".equals(AppUpdater.upToDateVersion("v0.0.4", "v0.0.3")),
+        "installed app newer than GitHub latest (pulled release) names the installed version");
+    check("1.2".equals(AppUpdater.upToDateVersion("1.2", "")), "blank latest tag falls back to current");
+    check("1.2".equals(AppUpdater.upToDateVersion("", "v1.2")), "blank current falls back to latest");
+    check(InstallCheck.CORRUPT.equals(
+            InstallCheck.checkParsed(false, "dev.warage.padguard", null, fpA, "", 4, 0)),
+        "unparseable archive -> CORRUPT (truncated / corrupt APK)");
+    check(InstallCheck.OK.equals(
+            InstallCheck.checkParsed(true, "dev.warage.padguard", "dev.warage.padguard", fpA, fpA, 4, 5)),
+        "parsed archive falls through to the normal compatibility check");
+    check(InstallCheck.SIGNER_MISMATCH.equals(
+            InstallCheck.checkParsed(true, "dev.warage.padguard", "dev.warage.padguard", fpA, fpB, 4, 5)),
+        "parsed archive with another signer is still SIGNER_MISMATCH");
+    check("update_corrupt_text".equals(InstallCheck.messageKey(InstallCheck.CORRUPT))
+            && "update_corrupt_status".equals(InstallCheck.statusKey(InstallCheck.CORRUPT)),
+        "corrupt archive has a dialog + status string");
+    check(Lang.hasKey("update_corrupt_text") && Lang.hasKey("update_corrupt_status"),
+        "Lang has the corrupt-archive keys");
+    for (String code : Lang.CODES) {
+      check(!Lang.raw(code, "update_corrupt_text").equals("update_corrupt_text")
+              && !Lang.raw(code, "update_corrupt_status").equals("update_corrupt_status"),
+          code + " translates the corrupt-archive strings");
+    }
+    check(mainSrc.contains("InstallCheck.checkParsed(") && mainSrc.contains("boolean parsed = false;"),
+        "MainActivity reports an unparseable archive through InstallCheck.checkParsed");
+    int blocked = mainSrc.indexOf("if (!InstallCheck.OK.equals(reason))");
+    int delete = mainSrc.indexOf("apk.delete();", blocked);
+    int blockedDialog = mainSrc.indexOf("showInstallBlockedDialog(reason);", blocked);
+    check(blocked > 0 && delete > blocked && blockedDialog > delete,
+        "a blocked/corrupt APK is deleted from cache before the blocked dialog is shown (v0.0.4)");
+    check(mainSrc.contains("pendingInstall = null;\n      savePendingInstall(null);\n      updateMessage = Lang.t(InstallCheck.statusKey(reason));"),
+        "a blocked APK also clears the pending-install slot");
+    check(mainSrc.indexOf("AppUpdater.upToDateVersion(current, res.release.displayTag())") > 0,
+        "update status messages name the right version when installed is newer than GitHub latest");
+    check(mainSrc.contains("AppUpdater.upToDateVersion(versionLabel(), lastUpdateTag)"),
+        "reconcileUpdateState also uses upToDateVersion");
+    check(mainSrc.contains("else savePendingInstall(null); // v0.0.4: stale pending name whose cache file is gone"),
+        "a stale pending-install name whose cache file vanished is cleared on load");
+    String onResume = methodBody(mainSrc, "protected void onResume()");
+    int reconcile = onResume.indexOf("reconcileUpdateState();");
+    int pending = onResume.indexOf("if (pendingInstall != null");
+    check(reconcile > 0 && pending > reconcile,
+        "onResume reconciles the update state before the pending-install round-trip (v0.0.4)");
+    check(onResume.contains("pendingInstall = null;\n      savePendingInstall(null);\n      if (apk.isFile()) {"),
+        "onResume clears the pending slot before launching the installer (no repeat installer loop)");
+    check(mainSrc.contains("pendingInstall = apk;\n      savePendingInstall(apk);"),
+        "missing REQUEST_INSTALL_PACKAGES permission parks the APK in the pending slot");
+    check(mainSrc.contains("private void clearPendingInstall()")
+            && count(mainSrc, "clearPendingInstall();") >= 2,
+        "up-to-date check results clear a stale pending download");
+    check(mainSrc.contains("private void refreshAthena(boolean force)")
+            && mainSrc.contains("PhantomGuard.probeAthena(MainActivity.this)"),
+        "MainActivity drives the read-only Athena probe");
+
     System.out.println("PASS: AppUpdater + manifest JVM tests (" + checks + " checks)");
+  }
+
+  private static String methodBody(String src, String signature) {
+    int i = src.indexOf(signature);
+    check(i >= 0, "method found: " + signature);
+    int depth = 0;
+    int j = src.indexOf('{', i);
+    for (int k = j; k < src.length(); k++) {
+      char ch = src.charAt(k);
+      if (ch == '{') depth++;
+      else if (ch == '}') {
+        depth--;
+        if (depth == 0) return src.substring(j, k + 1);
+      }
+    }
+    return src.substring(j);
+  }
+
+  private static int count(String haystack, String needle) {
+    int n = 0, i = 0;
+    while ((i = haystack.indexOf(needle, i)) >= 0) {
+      n++;
+      i += needle.length();
+    }
+    return n;
   }
 
   private static String repeat(char ch, int n) {

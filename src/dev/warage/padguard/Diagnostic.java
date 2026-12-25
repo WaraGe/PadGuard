@@ -33,8 +33,10 @@ public final class Diagnostic {
    * Fills the report's tracked-app counters from the tracked list. v0.0.3: the total counts the
    * apps that are actually installed (the same apps the other three counters look at), so a
    * tracked package that was later uninstalled can no longer make the report read like
-   * {@code total=8 battery_exempt=5} with an unexplained gap. Needs-attention is the same rule
-   * the Notify tab uses: not battery-exempt, or notifications blocked.
+   * {@code total=8 battery_exempt=5} with an unexplained gap. v0.0.4: needs-attention uses the one
+   * shared rule {@link TrackerApps#needsAttention(boolean, int)} (battery optimization still on,
+   * notifications blocked, or notifications unreadable) — the same rule as the Notify tab summary,
+   * the 완료 badge and the 점검 필요만 filter.
    */
   public static void tally(Report r, java.util.List<String> tracked, AppCheck check) {
     if (r == null || tracked == null || check == null) return;
@@ -49,7 +51,7 @@ public final class Diagnostic {
       int ns = check.notificationState(pkg);
       if (isExempt) exempt++;
       if (ns == NOTIF_ALLOWED) allowed++;
-      if (!isExempt || ns == NOTIF_BLOCKED) attention++;
+      if (TrackerApps.needsAttention(isExempt, ns)) attention++;
     }
     r.trackedTotal = total;
     r.trackedBatteryExempt = exempt;

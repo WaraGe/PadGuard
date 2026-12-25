@@ -53,6 +53,22 @@ public final class NarrowLayout {
     return screenWidthDp >= ICON_FIVE_MIN_DP ? ICON_FIVE_COLUMNS : ICON_THREE_COLUMNS;
   }
 
+  /**
+   * v0.0.4: in the narrow 3-column grid the 12 sp icon label may wrap onto a second line instead
+   * of being cut with an ellipsis. At 360 dp one cell is only ~97 dp wide (minus 2×4 dp cell
+   * padding = ~89 dp of text), while Russian "Страж уведомлений" (~110 dp) and Thai
+   * "การ์ดแจ้งเตือน" overflow a single line. On the wide 5-column grid every label stays on one
+   * line.
+   */
+  public static boolean iconLabelWraps(int screenWidthDp) {
+    return iconColumns(screenWidthDp) == ICON_THREE_COLUMNS;
+  }
+
+  /** Horizontal text budget of one icon cell label (cell width minus the 4 dp side padding). */
+  public static float iconLabelBudgetDp(int screenWidthDp) {
+    return iconCellWidthDp(screenWidthDp, iconColumns(screenWidthDp)) - 8f;
+  }
+
   /** True when a readiness row should put its state pill under the label (narrow window). */
   public static boolean stackCheckPill(int screenWidthDp) {
     return screenWidthDp < STACK_PILL_BELOW_DP;

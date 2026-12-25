@@ -2,17 +2,17 @@
 
 [한국어](README.md) | English | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[Latest APK](https://github.com/WaraGe/PadGuard/releases/latest) · [Changelog](CHANGELOG.md) · [v0.0.3 release notes](docs/releases/v0.0.3.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[Latest APK](https://github.com/WaraGe/PadGuard/releases/latest) · [Changelog](CHANGELOG.md) · [v0.0.4 release notes](docs/releases/v0.0.4.md)
 
-> **`v0.0.3` precision audit (index)** — two low-risk improvements picked from an Android 15/16 · ColorOS 15–17 benchmark plus fixes from the precision audit: (1) **current-value ADB check commands matched to the device's Android version** (`get_sync_disabled_for_tests` vs `is_sync_disabled_for_tests`, and `dumpsys activity settings` for the value actually enforced), (2) an alerts **[Re-check all]** button with a spinner and no unnecessary su probe. Fixed the `boot_count`-based boot check, the DeviceConfig sync block left behind on the ADB path, the diagnostic tally/share fallback, and `attentionFirst` duplicate preservation.
+> **`v0.0.4` practical polish · audit** — (1) a read-only ColorOS **fast-freeze (`com.oplus.athena`) status pill** (only `pm list packages -d/-e` through su → **Active / Disabled / Unconfirmed**, never auto-changed), (2) tracked-list **JSON backup & restore** (`TrackerBackup`, copy & paste, merge / replace), (3) a per-app **"All checks passed" badge** and an **All / Needs check** filter, plus audit fixes: corrupt APK `InstallCheck.CORRUPT` cleanup, `REQUEST_INSTALL_PACKAGES` round-trip order, tile detection of external ADB changes (`refreshFromSuIfStale`), 360 dp icon-label wrapping, and one shared needs-attention rule with an installed-only summary total.
 
-## What changed in v0.0.3
+## What changed in v0.0.4
 
-- **Android-version-aware check commands**: the [ADB / ROOT] card now has a copy button for the 4-line check block matched to the device SDK (`settings get`, `device_config get`, `get_sync_disabled_for_tests` on Android 13+ or `is_sync_disabled_for_tests` on Android 12, and `dumpsys activity settings | grep max_phantom_processes`), which shows the `max_phantom_processes` actually enforced even on ROMs where `device_config` returns `null`. The su sync probe on Android 12 now asks only the boolean command.
-- **Alerts [Re-check all] + spinner**: a header button and progress spinner (`Checking…`) on the Alerts tab; the app catalogue is refreshed on the worker thread and the rows redraw with fresh battery/notification values afterwards. `onResume` no longer fires an su probe from the Alerts tab.
-- **Honest partial-lift note**: when `settings_enable_monitor_phantom_procs = 1` but only the DeviceConfig cap was raised, a caption says the excessive-CPU kill check is still on for backgrounded apps.
-- **Fixes**: an `elapsedRealtime` stamp taken at `0` or early in a boot no longer looks like the same boot after a reboot → judged by `Settings.Global` `boot_count` (a `0` stamp is trusted only while the clock is 0); turning the limit back on through the ADB-permission path now also restores PadGuard's own DeviceConfig sync block (`restoreOwnSyncIfNeeded`); a persist command that exited 0 is remembered even if verification failed; the diagnostic tracked-app tally no longer counts uninstalled apps (`Diagnostic.tally`); sharing with no handler copies the report to the clipboard instead of opening an empty chooser (`ACTION_SEND` `text/plain` added to `<queries>`, still 3 permissions); the diagnostic time no longer carries the timezone offset; `parseDumpsysMax` handles blanks/colons and whole-token keys; `attentionFirst` preserves duplicates.
-- **Verification**: `sh tests/run-tests.sh` ALL TESTS PASSED — 10,356 checks. Release notes: [docs/releases/v0.0.3.md](docs/releases/v0.0.3.md)
+- **Read-only fast-freeze (`com.oplus.athena`) status pill**: the `COLOROS TIPS` card reads `pm list packages -d com.oplus.athena` / `pm list packages -e com.oplus.athena` through su (temporary root) only and shows **Active** / **Disabled** / **Unconfirmed**. PadGuard never enables or disables Athena — the disable/re-enable commands stay a manual copy button. Without su the pill is **Unconfirmed** with a caption.
+- **Tracked-app list JSON backup & restore (`TrackerBackup`)**: [Copy list backup] copies `{"app":"PadGuard","type":"tracked_apps","version":1,"packages":[...]}`; paste it into the field and tap [Restore the pasted list] to pick [Merge] or [Replace] in an opaque confirm dialog. JSON arrays, newline/comma lists and `pm list packages` output are accepted; invalid entries are skipped and counted.
+- **Done badge + quick filter**: apps with both battery exemption and notifications allowed get a `✓ All checks passed` chip, and the **[All N] / [Needs check M]** toggle under the summary pill shows only apps that still need a check. "Needs check" is now one rule (`TrackerApps.needsAttention`: limited, blocked or check-needed), and the summary total counts installed tracked apps only.
+- **Fixes**: an APK Android cannot parse (`getPackageArchiveInfo == null`) used to pass as "unknown" into the installer → now `InstallCheck.CORRUPT` (file deleted, pending slot cleared, explanation dialog); `onResume` reconciles the update state before the pending-install check; "latest version" messages name the higher of the installed version and the latest tag (`AppUpdater.upToDateVersion`); the tile kept showing a stale cache after `device_config` was changed with ADB while the screen was off → a read-only su re-probe when the panel opens and the cache is stale (`PhantomTileService.refreshFromSuIfStale`); Russian/Thai icon labels were cut at 360 dp → they wrap to two lines in the narrow 3-column grid (`NarrowLayout.iconLabelWraps`).
+- **Verification**: `sh tests/run-tests.sh` ALL TESTS PASSED — 11,333 checks. Release notes: [docs/releases/v0.0.4.md](docs/releases/v0.0.4.md)
 
 ## What it does
 
@@ -49,9 +49,11 @@ Track only the apps you care about (installed suggestions: KakaoTalk `com.kakao.
 | Auto-start | Tries 10 ColorOS/OPlus internal screen candidates, newest package first; if none opens, falls back to App info with a toast |
 | Notification settings | `APP_NOTIFICATION_SETTINGS` (package + UID extras), falls back to App info |
 | App info | `APPLICATION_DETAILS_SETTINGS` (`package:` URI) |
-| Recents lock · fast freeze | Cannot be read → shown as **manual-check tips only** |
+| Recents lock | Cannot be read → **manual-check tips only** |
+| Fast freeze (`com.oplus.athena`) | Read-only via su: `pm list packages -d/-e` → **Active / Disabled / Unconfirmed** (commands stay manual) |
 
-- **Nothing is invented.** ColorOS auto-start, recents-lock and fast-freeze states are not readable by normal apps, so PadGuard labels them "shortcut / manual check".
+- **Nothing is invented.** ColorOS auto-start and recents-lock states are not readable by normal apps, so PadGuard labels them "shortcut / manual check". Fast freeze is shown active/disabled only as far as the su package list allows.
+- **Fast-freeze status (read-only)**: the `COLOROS TIPS` card reads `pm list packages -d/-e com.oplus.athena` through su only and shows **Active / Disabled / Unconfirmed**; it never changes the state on its own and keeps the disable/re-enable commands as a copy button.
 - Includes copyable ColorOS **recents lock (padlock)** steps and **fast freeze (`com.oplus.athena`)** disable/re-enable commands. PadGuard **never runs them automatically**.
 
 ### 3) Same app frame as PadFont / PadCTS
@@ -72,7 +74,7 @@ Track only the apps you care about (installed suggestions: KakaoTalk `com.kakao.
 
 ## Install and use
 
-1. Download `PadGuard-0.0.3.apk` from [Latest release](https://github.com/WaraGe/PadGuard/releases/latest) and install it (check the `.sha256` if you like).
+1. Download `PadGuard-0.0.4.apk` from [Latest release](https://github.com/WaraGe/PadGuard/releases/latest) and install it (check the `.sha256` if you like).
 2. Open the app → **[Guard · Tile]** tab and pick one path:
    - **ADB permission (no root, once)**
      ```bash
@@ -107,8 +109,9 @@ Track only the apps you care about (installed suggestions: KakaoTalk `com.kakao.
 - **Not yet verified on a physical OPD2515 · ColorOS 17.** This build environment had neither an accelerated emulator (KVM) nor a connected tablet, so live UI, tile rendering and the real `su`/ADB toggle have not been checked.
 - ColorOS 17 **Quick Settings tile rendering** (label/subtitle/active state) and the tile's `su` toggle remain to be verified on device.
 - **ColorOS auto-start screen candidates** follow the same pattern as PadCTS v1.2; which candidate actually opens on OPD2515 needs an on-device check (falls back to App info when none opens).
-- Auto-start, recents-lock and fast-freeze **states cannot be read** (shown as shortcuts / manual checks only).
+- Auto-start and recents-lock **states cannot be read** (shown as shortcuts / manual checks only); fast freeze is read through `pm list packages` only while su is available.
 - Notification state is read from the `post_notification` app-op; unreadable modes show "check needed".
+- On ColorOS 17 the real output of `pm list packages -d/-e com.oplus.athena`, the tile's su re-probe when the panel opens (`refreshFromSuIfStale`), the 360 dp two-line icon labels and the new filter/backup UI, and the corrupt-APK / `REQUEST_INSTALL_PACKAGES` round-trip still need an on-device check.
 - Whether `boot_count` really increments on every ColorOS 17 reboot, the real output of `device_config get_sync_disabled_for_tests` / `is_sync_disabled_for_tests` and persistence of `set_sync_disabled_for_tests persistent`, the ColorOS 17 format of `dumpsys activity settings | grep max_phantom_processes`, the [Re-check all] spinner / `onResume` behaviour, the tile `onTileAdded`/double-tap gate and the deferred auto-theme recreate still need an on-device check.
 
 ## Build and tests
@@ -122,13 +125,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- Package `dev.warage.padguard` · `versionName 0.0.3` · `versionCode 3` · minSdk 28 · targetSdk 35 · pure Java.
-- Test suites: `PhantomProcessTest` (parsing, verdicts, command generation, timeout/denial handling, tile mapping, sync mode, boot stamp/`boot_count`, SDK check commands, `partialLiftOnly`, tile gate) · `TrackerTest` (tracked-app CRUD, serialization, ColorOS intent candidate fallback, `attentionFirst` order and delete-index mapping) · `LangTest` (6-language 306-key integrity, placeholder parity, source keys exist) · `UiModelTest` (tabs, section separation, `DIALOG_PERCENT=0`, neutral background, light/dark contrast, `dock_glass_pct 0/35/100` and `card_glass_pct 0/20/100` contrast, five-icon consistency, 48dp touch targets, four opaque dialogs, seven README links) · `AppUpdaterTest` (403→302 fallback, SHA-256, manifest's 3 permissions) · `SliderTouchTest` (touch state machine, 6dp track) · `RootRunnerTest` (real `sh` timeout, grandchild pipe, closed stdin) — **10,356 checks** total.
+- Package `dev.warage.padguard` · `versionName 0.0.4` · `versionCode 4` · minSdk 28 · targetSdk 35 · pure Java.
+- Test suites: `PhantomProcessTest` (parsing, verdicts, command generation, timeout/denial handling, tile mapping, sync mode, boot stamp/`boot_count`, SDK check commands, `partialLiftOnly`, tile gate, read-only Athena parsing, `cacheFresh`, tile re-probe) · `TrackerTest` (tracked-app CRUD, serialization, ColorOS intent candidate fallback, `attentionFirst` order and delete-index mapping, needs-attention rule, `TrackerBackup` JSON backup/restore) · `LangTest` (6-language 334-key integrity, placeholder parity, source keys exist) · `UiModelTest` (tabs, section separation, `DIALOG_PERCENT=0`, neutral background, light/dark contrast, `dock_glass_pct 0/35/100` and `card_glass_pct 0/20/100` contrast, five-icon consistency, 48dp touch targets, five opaque dialogs, seven README links, 360/800 dp layout budgets, `DeferredRecreate` state machine) · `AppUpdaterTest` (403→302 fallback, SHA-256, manifest's 3 permissions, corrupt APK `InstallCheck.CORRUPT`, `upToDateVersion`, pending round-trip order) · `SliderTouchTest` (touch state machine, 6dp track) · `RootRunnerTest` (real `sh` timeout, grandchild pipe, closed stdin) — **11,333 checks** total.
 - Signing: APK Signature Scheme **v3-only** dedicated key (`/workspace/padguard-keystore`, private).
 
 ## Files
 
-- `docs/releases/v0.0.3.md` — release notes (size, hash, certificate fingerprint, verification)
+- `docs/releases/v0.0.4.md` — release notes (size, hash, certificate fingerprint, verification)
 - `CHANGELOG.md` — version history
 - `docs/icon.png` — default icon preview
 

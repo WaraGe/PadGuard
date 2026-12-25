@@ -2,17 +2,17 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | 日本語 | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [変更履歴](CHANGELOG.md) · [v0.0.3 リリースノート](docs/releases/v0.0.3.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [変更履歴](CHANGELOG.md) · [v0.0.4 リリースノート](docs/releases/v0.0.4.md)
 
-> **`v0.0.3` 精密監査（インデックス）** — Android 15/16・ColorOS 15–17 ベンチマークから選んだ**低リスクの改善 2 つ**と精密監査で見つけた**不具合修正**です。① 端末の Android バージョンに合わせた**現在値確認の ADB コマンド**（`get_sync_disabled_for_tests` と `is_sync_disabled_for_tests`、`dumpsys activity settings` で実際に適用中の値も確認）、② 通知チェックの **[すべて再確認]** ボタンとスピナー、不要な su プローブの削減。`boot_count` による起動判定、ADB 経路で残っていた DeviceConfig 同期ブロック、診断集計・共有フォールバック、`attentionFirst` の重複保持を直しました。
+> **`v0.0.4` 実用性の仕上げ · 監査** — ① 読み取り専用の ColorOS **クイック凍結（`com.oplus.athena`）状態ピル**（su があるときだけ `pm list packages -d/-e` を読んで **有効 / 無効 / 未確認**、自動変更は一切なし）、② 追跡アプリ一覧の **JSON バックアップ · 復元**（`TrackerBackup`、コピー＆貼り付け、追加 / 上書き）、③ アプリごとの **「通知チェックすべて完了」バッジ** と **すべて / 要確認** フィルター、さらに監査で見つけた **不具合修正**（壊れた APK の `InstallCheck.CORRUPT` 削除・拒否、`REQUEST_INSTALL_PACKAGES` 往復の順序、タイルの外部 ADB 変更検知 `refreshFromSuIfStale`、360dp のアイコン名折り返し、要確認ルールの統一と合計の修正）。
 
-## v0.0.3 の変更点
+## v0.0.4 の変更点
 
-- **Android バージョン対応の確認コマンド**: [ADB / ROOT] カードに、端末の SDK に合わせた確認コマンド 4 行（`settings get`、`device_config get`、Android 13+ は `get_sync_disabled_for_tests`／Android 12 は `is_sync_disabled_for_tests`、`dumpsys activity settings | grep max_phantom_processes`）のコピーボタンを追加しました。最後の `dumpsys` 行は `device_config` が `null` を返す ROM でも実際に適用中の `max_phantom_processes` を示します。su の同期読み取りも Android 12 では真偽値コマンドだけを使います。
-- **通知チェック [すべて再確認] + スピナー**: 通知チェックタブのヘッダーボタンと進行スピナー（`確認中…`）。アプリカタログの更新はワーカースレッドで行い、戻ったあとに最新のバッテリー・通知状態で再描画します。`onResume` は通知チェックタブから su プローブを起動しません。
-- **正直な部分解除の案内**: `settings_enable_monitor_phantom_procs = 1` のまま DeviceConfig の上限だけを上げた状態では、「32 個超えの制限だけが解除され、過剰な CPU 使用による終了チェックはバックグラウンドのアプリに対して有効のまま」という注記を表示します。
-- **修正**: 起動直後の `0`／起動初期に記録した `elapsedRealtime` スタンプが再起動後も同じ起動と誤判定される問題 → `Settings.Global` の `boot_count` で判定（`0` スタンプは時計が 0 のときだけ信頼）、ADB 権限経路で制限を戻すときに PadGuard が遮断した DeviceConfig 同期（`persistent`）が残る問題 → `restoreOwnSyncIfNeeded` で一緒に `none` へ復元、同期固定コマンドが exit 0 でも検証失敗時に記録が残らない問題、診断レポートの追跡アプリ集計が未インストールアプリを含む問題（`Diagnostic.tally`）、共有ハンドラーがないときに空の選択画面が開く問題 → `resolveActivity` 確認後にクリップボードへコピー（`<queries>` に `ACTION_SEND` `text/plain` を追加、権限は 3 つのまま）、診断レポートのタイムゾーンオフセット除去、`parseDumpsysMax` の空白・コロン・部分文字列の精密化、`attentionFirst` の重複保持。
-- **検証**: `sh tests/run-tests.sh` ALL TESTS PASSED — 10,356 チェック。リリースノート: [docs/releases/v0.0.3.md](docs/releases/v0.0.3.md)
+- **読み取り専用のクイック凍結（`com.oplus.athena`）状態ピル**: `COLOROS TIPS` カードが su（一時 root）があるときだけ `pm list packages -d com.oplus.athena` / `pm list packages -e com.oplus.athena` を**読むだけ**で **有効** / **無効** / **未確認** を表示します。PadGuard が Athena を有効／無効にすることは決してなく、オフ／戻しコマンドは従来どおりコピーボタンのみです。su がなければ **未確認** と案内キャプションになります。
+- **追跡アプリ一覧の JSON バックアップ · 復元（`TrackerBackup`）**: [一覧のバックアップをコピー] が `{"app":"PadGuard","type":"tracked_apps","version":1,"packages":[...]}` をコピーし、貼り付け欄に貼って [貼り付けた一覧を復元] を押すと、不透明な確認ダイアログで [追加する] / [上書き] を選べます。JSON 配列・改行/カンマ区切り・`pm list packages` の出力まで取り込み、無効な項目は飛ばして件数を表示します。
+- **完了バッジ + クイックフィルター**: バッテリー最適化除外と通知許可の両方が確認できたアプリに `✓ 通知チェックすべて完了` チップを付け、要約ピルの下の **[すべて N] / [要確認 M]** で要確認のアプリだけを表示できます。「要確認」は制限・ブロック・確認必要を含む一つのルール（`TrackerApps.needsAttention`）になり、要約の合計はインストール済みの追跡アプリだけを数えます。
+- **修正**: Android が解析できない APK（`getPackageArchiveInfo == null`）が「不明」のままインストーラーへ渡っていた問題 → `InstallCheck.CORRUPT` としてファイル削除・pending スロット整理・説明ダイアログ、`onResume` で `reconcileUpdateState()` を pending インストール確認より先に実行、インストール済み版が GitHub 最新タグより高いとき「最新バージョン」文言が低いタグを指す問題（`AppUpdater.upToDateVersion`）、画面オフ中に PC ADB で `device_config` を変えるとタイルが古いキャッシュを表示する問題 → パネルを開いたときに古いキャッシュなら読み取り専用 su プローブ（`PhantomTileService.refreshFromSuIfStale`）で更新、360dp の狭い画面でロシア語・タイ語のアイコン名が切れる問題 → 狭い 3 列グリッドのみ 2 行折り返し（`NarrowLayout.iconLabelWraps`）。
+- **検証**: `sh tests/run-tests.sh` ALL TESTS PASSED — 11,333 チェック。リリースノート: [docs/releases/v0.0.4.md](docs/releases/v0.0.4.md)
 
 ## できること
 
@@ -49,9 +49,11 @@ iDroid のように数百の子プロセスを生むアプリを使うときだ�
 | 自動起動 | ColorOS/OPlus の内部画面候補 10 個を新しいパッケージから順に試す。全滅時はトースト付きでアプリ情報へ |
 | 通知設定 | `APP_NOTIFICATION_SETTINGS`（パッケージ・UID extras）。失敗時はアプリ情報 |
 | アプリ情報 | `APPLICATION_DETAILS_SETTINGS`（`package:` URI） |
-| 最近アプリのロック・クイック凍結 | 読み取れない → **手動確認のヒント**のみ |
+| 最近アプリのロック | 読み取れない → **手動確認のヒント**のみ |
+| クイック凍結（`com.oplus.athena`） | su があるとき `pm list packages -d/-e` を読み取り専用で確認 → **有効 / 無効 / 未確認**（コマンドは手動コピー） |
 
-- **でっち上げません。** ColorOS の自動起動・最近アプリのロック・クイック凍結の状態は一般アプリから読めないため、「ショートカット / 手動確認」とだけ表示します。
+- **でっち上げません。** ColorOS の自動起動・最近アプリのロックの状態は一般アプリから読めないため、「ショートカット / 手動確認」とだけ表示します。クイック凍結は su があるときパッケージ一覧を読める範囲だけ有効／無効を表示します。
+- **クイック凍結の状態（読み取り専用）**: `COLOROS TIPS` カードが su があるときだけ `pm list packages -d/-e com.oplus.athena` を読み、**有効 / 無効 / 未確認** を表示します。状態を自動で変えることはなく、オフ／戻しコマンドはコピーボタンのままです。
 - ColorOS の**最近アプリのロック（鍵）**手順と**クイック凍結（`com.oplus.athena`）**のオフ／戻しコマンドをコピー用に用意しています。PadGuard はこれらのコマンドを**自動で実行しません**。
 
 ### 3) PadFont / PadCTS と同じアプリ枠
@@ -72,7 +74,7 @@ iDroid のように数百の子プロセスを生むアプリを使うときだ�
 
 ## インストールと使い方
 
-1. [最新リリース](https://github.com/WaraGe/PadGuard/releases/latest) から `PadGuard-0.0.3.apk` をダウンロードしてインストール（`.sha256` で検証可）。
+1. [最新リリース](https://github.com/WaraGe/PadGuard/releases/latest) から `PadGuard-0.0.4.apk` をダウンロードしてインストール（`.sha256` で検証可）。
 2. アプリを開き **[ガード · タイル]** で方法を選びます。
    - **ADB 権限（root 不要・一度だけ）**
      ```bash
@@ -107,8 +109,9 @@ iDroid のように数百の子プロセスを生むアプリを使うときだ�
 - **OPD2515 · ColorOS 17 の実機検証はまだです。** 今回のビルド環境にはアクセラレーション付きエミュレータ（KVM）も接続タブレットもなく、実 UI・タイル表示・実際の `su`/ADB 切替を確認できていません。
 - ColorOS 17 の**クイック設定タイル描画**（ラベル／サブタイトル／アクティブ状態）とタイルからの `su` 切替は実機確認が残ります。
 - **ColorOS 自動起動画面の候補**は PadCTS v1.2 と同じパターンです。OPD2515 で実際に開く候補は実機確認が必要です（開けなければアプリ情報へフォールバック）。
-- 自動起動・最近アプリのロック・クイック凍結の**状態は読み取れません**（ショートカット／手動確認のみ）。
+- 自動起動・最近アプリのロックの**状態は読み取れません**（ショートカット／手動確認のみ）。クイック凍結は su があるときだけ `pm list packages` で無効かどうかを読みます。
 - 通知状態は `post_notification` app-op で読み、読めないモードは「要確認」と表示します。
+- ColorOS 17 での `pm list packages -d/-e com.oplus.athena` の実際の出力、パネルを開いたときのタイルの su 再プローブ（`refreshFromSuIfStale`）、360dp 狭いウィンドウの 2 行アイコン名・新しいフィルター／バックアップ UI、壊れた APK と `REQUEST_INSTALL_PACKAGES` 往復の実機動作はまだ確認前です。
 - `boot_count` が ColorOS 17 で再起動ごとに増えるか、`device_config get_sync_disabled_for_tests` / `is_sync_disabled_for_tests` の実際の出力と `set_sync_disabled_for_tests persistent` の再起動後の維持、`dumpsys activity settings | grep max_phantom_processes` の ColorOS 17 での出力形式、[すべて再確認] のスピナーと `onResume` の挙動、タイル `onTileAdded`・ダブルタップゲート、自動テーマ切替中の recreate 遅延は実機確認が残っています。
 
 ## ビルドとテスト
@@ -122,13 +125,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- パッケージ `dev.warage.padguard` · `versionName 0.0.3` · `versionCode 3` · minSdk 28 · targetSdk 35 · 純 Java。
-- テスト：`PhantomProcessTest`（状態解析・判定・コマンド生成・タイムアウト/拒否処理・タイル対応・同期モード・起動スタンプ/`boot_count`・SDK 別確認コマンド・`partialLiftOnly`・タイルゲート）· `TrackerTest`（追跡アプリ CRUD・シリアライズ・ColorOS インテント候補フォールバック・`attentionFirst` の並びと削除インデックス対応）· `LangTest`（6 言語 306 キーの整合性・プレースホルダー一致・ソースキー存在）· `UiModelTest`（タブ・セクション分離・`DIALOG_PERCENT=0`・中性背景・ライト/ダークのコントラスト・`dock_glass_pct 0/35/100` と `card_glass_pct 0/20/100` のコントラスト・5 アイコン一致・48dp タッチ領域・4 ダイアログ不透明・7 README リンク一致）· `AppUpdaterTest`（403→302 フォールバック・SHA-256・マニフェスト権限 3 つ）· `SliderTouchTest`（タッチ状態機械・6dp トラック）· `RootRunnerTest`（実 `sh` タイムアウト・孫プロセスのパイプ・stdin クローズ）— 合計 **10,356 チェック**。
+- パッケージ `dev.warage.padguard` · `versionName 0.0.4` · `versionCode 4` · minSdk 28 · targetSdk 35 · 純 Java。
+- テスト：`PhantomProcessTest`（状態解析・判定・コマンド生成・タイムアウト/拒否処理・タイル対応・同期モード・起動スタンプ/`boot_count`・SDK 別確認コマンド・`partialLiftOnly`・タイルゲート・Athena 読み取り専用解析・`cacheFresh`・タイル再プローブ）· `TrackerTest`（追跡アプリ CRUD・シリアライズ・ColorOS インテント候補フォールバック・`attentionFirst` の並びと削除インデックス対応・要確認ルール・`TrackerBackup` JSON バックアップ/復元）· `LangTest`（6 言語 334 キーの整合性・プレースホルダー一致・ソースキー存在）· `UiModelTest`（タブ・セクション分離・`DIALOG_PERCENT=0`・中性背景・ライト/ダークのコントラスト・`dock_glass_pct 0/35/100` と `card_glass_pct 0/20/100` のコントラスト・5 アイコン一致・48dp タッチ領域・5 ダイアログ不透明・7 README リンク一致・360/800dp レイアウト予算・`DeferredRecreate` 状態機械）· `AppUpdaterTest`（403→302 フォールバック・SHA-256・マニフェスト権限 3 つ・壊れた APK `InstallCheck.CORRUPT`・`upToDateVersion`・pending 往復順序）· `SliderTouchTest`（タッチ状態機械・6dp トラック）· `RootRunnerTest`（実 `sh` タイムアウト・孫プロセスのパイプ・stdin クローズ）— 合計 **11,333 チェック**。
 - 署名：APK Signature Scheme **v3-only** 専用キー（`/workspace/padguard-keystore`、非公開）。
 
 ## ファイル
 
-- `docs/releases/v0.0.3.md` — リリースノート（サイズ・ハッシュ・証明書指紋・検証）
+- `docs/releases/v0.0.4.md` — リリースノート（サイズ・ハッシュ・証明書指紋・検証）
 - `CHANGELOG.md` — バージョン履歴
 - `docs/icon.png` — 既定アイコンのプレビュー
 

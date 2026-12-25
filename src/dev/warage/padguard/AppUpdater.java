@@ -22,7 +22,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.0.3}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.0.4}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -43,7 +43,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.0.3";
+  public static final String USER_AGENT = "PadGuard/0.0.4";
   public static final int TIMEOUT_MS = 8000;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
   public static final long MAX_APK_BYTES = 64L * 1024L * 1024L;
@@ -638,6 +638,20 @@ public final class AppUpdater {
   /** True when {@code latestTag} (e.g. "v1.0.1") is newer than {@code currentVersion} ("1.0.0"). */
   public static boolean isNewer(String currentVersion, String latestTag) {
     return compareVersions(latestTag, currentVersion) > 0;
+  }
+
+  /**
+   * v0.0.4: the version to name in an "up to date" message. Normally the latest release tag, but
+   * when the installed app is already newer than GitHub's latest release (a release was pulled
+   * back, or a newer build was sideloaded) naming the older tag as "the latest version you use"
+   * would be wrong — the installed version is named instead.
+   */
+  public static String upToDateVersion(String currentVersion, String latestTag) {
+    String cur = normalizeVersion(currentVersion);
+    String latest = normalizeVersion(latestTag);
+    if (latest.isEmpty()) return cur;
+    if (cur.isEmpty()) return latest;
+    return compareVersions(cur, latest) > 0 ? cur : latest;
   }
 
   // ---------------------------------------------------------------- SHA-256

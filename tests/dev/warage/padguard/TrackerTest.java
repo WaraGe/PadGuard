@@ -23,6 +23,8 @@ public final class TrackerTest {
     defaults();
     attentionOrder();
     attentionRemoveMapping();
+    notificationRules();
+    backup();
     jumpPlans();
     jumpComponents();
     sourceContracts();
@@ -334,6 +336,206 @@ public final class TrackerTest {
       check(manifest.contains("<package android:name=\"" + s + "\"/>"),
           "manifest <queries> declares suggested package: " + s);
     }
+  }
+
+  /** v0.0.4: the one shared notification-check rule + the 전체 / 점검 필요만 filter. */
+  private static void notificationRules() {
+    eq(-1, TrackerApps.NOTIF_UNKNOWN, "notif unknown sentinel matches AppStatus");
+    eq(0, TrackerApps.NOTIF_BLOCKED, "notif blocked sentinel");
+    eq(1, TrackerApps.NOTIF_ALLOWED, "notif allowed sentinel");
+    check(TrackerApps.allChecksPassed(true, TrackerApps.NOTIF_ALLOWED),
+        "exempt + allowed -> all checks passed");
+    check(!TrackerApps.allChecksPassed(false, TrackerApps.NOTIF_ALLOWED),
+        "battery optimization on -> not complete");
+    check(!TrackerApps.allChecksPassed(true, TrackerApps.NOTIF_BLOCKED),
+        "notifications blocked -> not complete");
+    check(!TrackerApps.allChecksPassed(true, TrackerApps.NOTIF_UNKNOWN),
+        "notifications unreadable (확인 필요) -> not complete (v0.0.4; used to count as all set)");
+    check(!TrackerApps.allChecksPassed(false, TrackerApps.NOTIF_UNKNOWN), "limited + unknown -> not complete");
+    check(!TrackerApps.allChecksPassed(false, TrackerApps.NOTIF_BLOCKED), "limited + blocked -> not complete");
+    check(TrackerApps.needsAttention(true, TrackerApps.NOTIF_UNKNOWN),
+        "needsAttention is the exact negation: unknown counts as needing a check");
+    check(TrackerApps.needsAttention(false, TrackerApps.NOTIF_ALLOWED), "limited needs attention");
+    check(!TrackerApps.needsAttention(true, TrackerApps.NOTIF_ALLOWED), "complete app never needs attention");
+    check(TrackerApps.needsAttention(true, 99), "bogus notification state counts as needing a check");
+
+    List<String> ordered = Arrays.asList("com.a.one", "com.b.two", "com.c.three", "com.d.four");
+    List<String> attention = Arrays.asList("com.b.two", "com.d.four");
+    eq(ordered, TrackerApps.filterAttention(ordered, attention, false), "전체 filter keeps every row in order");
+    eq(Arrays.asList("com.b.two", "com.d.four"), TrackerApps.filterAttention(ordered, attention, true),
+        "점검 필요만 filter keeps only flagged rows in display order");
+    eq(Collections.emptyList(), TrackerApps.filterAttention(ordered, Collections.emptyList(), true),
+        "점검 필요만 with nothing flagged -> empty");
+    eq(ordered, TrackerApps.filterAttention(ordered, null, false), "null attention set + 전체 -> all rows");
+    eq(Collections.emptyList(), TrackerApps.filterAttention(null, attention, true), "null list -> empty");
+
+    // Source contracts: summary, filter, badge and Diagnostic all share the one rule.
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    String trackedCard = methodBody(main, "private void buildTrackedListCard(LinearLayout page)");
+    check(trackedCard.contains("TrackerApps.needsAttention(exempt, ns)"),
+        "summary/filter attention set uses the shared needsAttention rule");
+    check(!trackedCard.contains("ns == AppStatus.NOTIF_BLOCKED"),
+        "the old blocked-only rule is gone from the tracked list card");
+    check(trackedCard.contains("int installedCount = 0;") && trackedCard.contains("installedCount++;"),
+        "the summary counts installed apps (a tracked uninstalled app no longer inflates the total)");
+    check(trackedCard.contains("Lang.f(\"notify_summary_attention_pill\", needs, installedCount)")
+            && trackedCard.contains("Lang.f(\"notify_summary_ok_pill\", installedCount)"),
+        "summary pills use the installed total");
+    check(!trackedCard.contains("notify_summary_attention_pill\", needs, tracked.size())"),
+        "the old tracked.size() total is gone (v0.0.4 bug fix)");
+    check(trackedCard.contains("TrackerApps.filterAttention(ordered, attention, notifyOnlyAttention)"),
+        "the drawn rows go through TrackerApps.filterAttention");
+    check(trackedCard.contains("notify_filter_all") && trackedCard.contains("notify_filter_attention")
+            && trackedCard.contains("notify_filter_empty") && trackedCard.contains("notify_filter_all_desc")
+            && trackedCard.contains("notify_filter_attention_desc"),
+        "전체 / 점검 필요만 filter toggle has labels, descriptions and an empty state");
+    check(main.contains("private boolean notifyOnlyAttention;") && main.contains("private void setNotifyFilter(boolean onlyAttention)")
+            && main.contains("out.putBoolean(\"notifyOnlyAttention\", notifyOnlyAttention);")
+            && main.contains("notifyOnlyAttention = state.getBoolean(\"notifyOnlyAttention\", false);"),
+        "filter state survives a recreate and a rebuild");
+    String row = methodBody(main, "private void addTrackedAppRow(LinearLayout parent, final String pkg, boolean first)");
+    check(row.contains("TrackerApps.allChecksPassed(exempt, ns)") && row.contains("notify_all_checks_done"),
+        "per-app 완료 badge appears only when both readable checks pass");
+    String diag = readQuiet("src/dev/warage/padguard/Diagnostic.java");
+    check(diag.contains("TrackerApps.needsAttention(isExempt, ns)")
+            && !diag.contains("ns == NOTIF_BLOCKED) attention++"),
+        "Diagnostic.tally uses the same needsAttention rule");
+    for (String key : new String[] {"notify_filter_all", "notify_filter_attention", "notify_filter_all_desc",
+        "notify_filter_attention_desc", "notify_all_checks_done", "notify_filter_empty"}) {
+      check(Lang.hasKey(key), "filter/badge Lang key exists: " + key);
+    }
+    eq("전체 8", Lang.format("ko", "notify_filter_all", 8), "ko 전체 filter label");
+    eq("점검 필요 2", Lang.format("ko", "notify_filter_attention", 2), "ko 점검 필요 filter label");
+    eq("전체 알림 체크 완료", Lang.t("ko", "notify_all_checks_done"), "ko all-checks badge text");
+  }
+
+  private static String order(List<String> list) {
+    List<String> sorted = new ArrayList<>(list);
+    Collections.sort(sorted);
+    return sorted.toString();
+  }
+
+
+  /** v0.0.4: JSON backup / restore of the tracked-app list (TrackerBackup, pure Java). */
+  private static void backup() {
+    List<String> list = Arrays.asList("com.kakao.talk", "com.google.android.gm", "dev.warage.padcts");
+    String json = TrackerBackup.exportJson(list);
+    eq("{\"app\":\"PadGuard\",\"type\":\"tracked_apps\",\"version\":1,\"packages\":"
+            + "[\"com.kakao.talk\",\"com.google.android.gm\",\"dev.warage.padcts\"]}",
+        json, "exportJson exact compact shape");
+    TrackerBackup.Result rt = TrackerBackup.parse(json);
+    check(rt.valid && rt.ignored == 0, "round-trip parse is valid with nothing ignored");
+    eq(list, rt.packages, "round-trip keeps order and packages");
+    eq("{\"app\":\"PadGuard\",\"type\":\"tracked_apps\",\"version\":1,\"packages\":[]}",
+        TrackerBackup.exportJson(Collections.emptyList()), "empty list exports an empty packages array");
+    eq("{\"app\":\"PadGuard\",\"type\":\"tracked_apps\",\"version\":1,\"packages\":[]}",
+        TrackerBackup.exportJson(null), "null list exports an empty packages array");
+    eq("{\"app\":\"PadGuard\",\"type\":\"tracked_apps\",\"version\":1,\"packages\":[\"com.kakao.talk\"]}",
+        TrackerBackup.exportJson(Arrays.asList("com.kakao.talk", "not a pkg", "com.kakao.talk")),
+        "exportJson drops invalid entries and duplicates");
+
+    // Tolerant import shapes
+    TrackerBackup.Result pretty = TrackerBackup.parse(
+        "{\n  \"app\": \"PadGuard\",\n  \"packages\": [\n    \"com.kakao.talk\",\n    \"com.sampleapp\"\n  ]\n}");
+    check(pretty.valid, "pretty-printed JSON object parses");
+    eq(Arrays.asList("com.kakao.talk", "com.sampleapp"), pretty.packages, "pretty JSON packages");
+    TrackerBackup.Result arr = TrackerBackup.parse("[\"com.kakao.talk\", \"com.sampleapp\"]");
+    check(arr.valid && arr.packages.size() == 2, "plain JSON string array imports");
+    TrackerBackup.Result lines = TrackerBackup.parse("com.kakao.talk\ncom.sampleapp\r\n\ncom.kakao.talk\n");
+    check(lines.valid && lines.ignored == 0, "newline list imports");
+    eq(Arrays.asList("com.kakao.talk", "com.sampleapp"), lines.packages,
+        "newline list de-duplicates in order");
+    TrackerBackup.Result pm = TrackerBackup.parse("package:com.kakao.talk\npackage:com.sampleapp\n");
+    check(pm.valid && pm.ignored == 0, "pm list packages output imports");
+    eq(Arrays.asList("com.kakao.talk", "com.sampleapp"), pm.packages, "package: prefix stripped");
+    TrackerBackup.Result commas = TrackerBackup.parse("com.kakao.talk, com.sampleapp; dev.warage.padcts");
+    check(commas.valid && commas.packages.size() == 3, "comma/semicolon separated list imports");
+    TrackerBackup.Result mixed = TrackerBackup.parse("[\"com.kakao.talk\", 12, \"bad pkg\", null, \"com.sampleapp\"]");
+    check(mixed.valid, "array with non-string entries is still valid");
+    eq(Arrays.asList("com.kakao.talk", "com.sampleapp"), mixed.packages, "valid entries survive mixed array");
+    eq(3, mixed.ignored, "non-string items and invalid packages are counted as ignored");
+    TrackerBackup.Result escaped = TrackerBackup.parse("[\"com.a.one\"]");
+    check(escaped.valid && escaped.packages.equals(Collections.singletonList("com.a.one")), "single entry array");
+
+    // Rejections
+    check(!TrackerBackup.parse(null).valid, "null -> invalid");
+    check(!TrackerBackup.parse("   ").valid, "blank -> invalid");
+    check(!TrackerBackup.parse("not a package list").valid, "plain garbage -> invalid");
+    check(!TrackerBackup.parse("{\"app\":\"PadGuard\"}").valid, "JSON object without packages -> invalid");
+    check(!TrackerBackup.parse("{\"packages\": \"com.kakao.talk\"}").valid, "packages not an array -> invalid");
+    check(!TrackerBackup.parse("[\"com.kakao.talk\"").valid, "unterminated array -> invalid");
+    check(!TrackerBackup.parse("[\"com.kakao.talk]").valid, "unterminated string -> invalid");
+    check(TrackerBackup.parse("{\"packages\":[\"com.a.b\"]} trailing").valid,
+        "trailing bytes after a closed object are tolerated (only the array matters)");
+    TrackerBackup.Result emptyArr = TrackerBackup.parse("[]");
+    check(emptyArr.valid && emptyArr.packages.isEmpty(), "empty JSON array is valid but has nothing to restore");
+    TrackerBackup.Result onlyBad = TrackerBackup.parse("bad, worse");
+    check(!onlyBad.valid && onlyBad.ignored == 2, "plain list with no valid package -> invalid with ignored count");
+
+    // Merge vs replace
+    List<String> current = Arrays.asList("com.kakao.talk", "com.sampleapp");
+    List<String> incoming = Arrays.asList("com.sampleapp", "com.google.android.gm");
+    eq(Arrays.asList("com.kakao.talk", "com.sampleapp", "com.google.android.gm"),
+        TrackerBackup.merge(current, incoming), "merge keeps current order and appends only new packages");
+    eq(current, TrackerBackup.merge(current, Collections.emptyList()), "merge with nothing new is unchanged");
+    eq(incoming, TrackerBackup.merge(null, incoming), "replace (merge with null) yields the restored list");
+    eq(Collections.emptyList(), TrackerBackup.merge(null, null), "null + null -> empty");
+
+    // Source contracts: the Notification Guard card wires the JSON backup/restore UI.
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    String trackedCard = methodBody(main, "private void buildTrackedListCard(LinearLayout page)");
+    check(trackedCard.contains("buildBackupSection(card);"),
+        "backup section lives inside the NOTIFICATION GUARD card");
+    String section = methodBody(main, "private void buildBackupSection(LinearLayout card)");
+    for (String needle : new String[] {"backup_sub_title", "backup_caption", "backup_copy_btn", "backup_hint",
+        "backup_restore_btn", "copyTrackerBackup", "onRestoreBackupClick(backupInput)", "TYPE_TEXT_FLAG_MULTI_LINE",
+        "backupInput = s == null", "input.setText(backupInput)"}) {
+      check(section.contains(needle), "backup section has: " + needle);
+    }
+    check(main.contains("copyText(TrackerBackup.exportJson(tracked), Lang.t(\"backup_copied\"))"),
+        "backup copies TrackerBackup.exportJson(tracked) to the clipboard");
+    String click = methodBody(main, "private void onRestoreBackupClick(String text)");
+    check(click.indexOf("TrackerBackup.parse(text)") > 0 && click.contains("showRestoreConfirmDialog(result)")
+            && click.contains("backup_invalid"),
+        "restore parses the pasted text, rejects invalid input and asks before applying");
+    String dialog = methodBody(main, "private void showRestoreConfirmDialog(final TrackerBackup.Result result)");
+    check(dialog.contains("LiquidGlassDrawable.dialog(this)") && dialog.contains("backup_dialog_body")
+            && dialog.contains("backup_merge_btn") && dialog.contains("backup_replace_btn"),
+        "restore confirm dialog is opaque and offers merge / replace");
+    check(dialog.indexOf("restoreBackup(result.packages, false)") > 0
+            && dialog.indexOf("restoreBackup(result.packages, true)") > 0,
+        "merge and replace both call restoreBackup with the parsed packages");
+    String restore = methodBody(main, "private void restoreBackup(List<String> packages, boolean replace)");
+    check(restore.contains("TrackerBackup.merge(tracked, packages)") && restore.contains("TrackerBackup.merge(null, packages)")
+            && restore.contains("TrackingStore.save(this, tracked)") && restore.contains("backupInput = \"\";")
+            && restore.indexOf("TrackingStore.save(this, tracked)") < restore.indexOf("render();"),
+        "restore merges or replaces, saves through TrackingStore, clears the paste field and redraws");
+    check(main.contains("out.putString(\"backupInput\", backupInput);")
+            && main.contains("backupInput = b == null ? \"\" : b;"),
+        "the pasted backup text survives a recreate");
+    String backup = readQuiet("src/dev/warage/padguard/TrackerBackup.java");
+    check(!backup.contains("import android."), "TrackerBackup is pure Java");
+    for (String key : new String[] {"backup_sub_title", "backup_caption", "backup_copy_btn", "backup_copied",
+        "backup_hint", "backup_restore_btn", "backup_invalid", "backup_dialog_title", "backup_dialog_body",
+        "backup_merge_btn", "backup_replace_btn", "backup_restored_merge", "backup_restored_replace"}) {
+      check(Lang.hasKey(key), "backup Lang key exists: " + key);
+    }
+  }
+
+  private static String methodBody(String src, String signature) {
+    int i = src.indexOf(signature);
+    check(i >= 0, "method found: " + signature);
+    int depth = 0;
+    int j = src.indexOf('{', i);
+    for (int k = j; k < src.length(); k++) {
+      char ch = src.charAt(k);
+      if (ch == '{') depth++;
+      else if (ch == '}') {
+        depth--;
+        if (depth == 0) return src.substring(j, k + 1);
+      }
+    }
+    return src.substring(j);
   }
 
   private static void sourceContracts() throws IOException {

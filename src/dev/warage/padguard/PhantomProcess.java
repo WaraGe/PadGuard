@@ -515,6 +515,76 @@ public final class PhantomProcess {
         && st.monitor == 1;
   }
 
+  // ------------------------------------- ColorOS Athena fast freeze (read-only, v0.0.4)
+
+  /**
+   * ColorOS Athena fast-freeze package. PadGuard only READS whether it is disabled (through su)
+   * to show an honest status pill — it never enables or disables it (the ADB commands stay a
+   * manual clipboard copy).
+   */
+  public static final String ATHENA_PKG = "com.oplus.athena";
+
+  /** Athena fast-freeze state: could not read / active (enabled) / disabled for the user. */
+  public static final int ATHENA_UNKNOWN = 0;
+  public static final int ATHENA_ENABLED = 1;
+  public static final int ATHENA_DISABLED = 2;
+
+  /** Read-only list command: prints {@code package:com.oplus.athena} when the package is disabled. */
+  public static String athenaDisabledCommand() {
+    return "pm list packages -d " + ATHENA_PKG;
+  }
+
+  /** Read-only list command: prints {@code package:com.oplus.athena} when the package is enabled. */
+  public static String athenaEnabledCommand() {
+    return "pm list packages -e " + ATHENA_PKG;
+  }
+
+  /**
+   * True when a {@code pm list packages} output lists exactly {@code pkg} on a {@code package:}
+   * line (CRLF and surrounding blanks tolerated). A longer package name that merely starts with
+   * {@code pkg} never matches.
+   */
+  public static boolean athenaListContains(String output, String pkg) {
+    if (output == null || pkg == null || pkg.isEmpty()) return false;
+    String want = "package:" + pkg;
+    for (String line : output.split("\\r?\\n")) {
+      if (line.trim().equals(want)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Classifies the two read-only outputs of {@link #athenaDisabledCommand()} and
+   * {@link #athenaEnabledCommand()}: listed as disabled → {@link #ATHENA_DISABLED}; listed as
+   * enabled → {@link #ATHENA_ENABLED}; neither lists it (not installed, non-ColorOS, unreadable)
+   * → honest {@link #ATHENA_UNKNOWN}.
+   */
+  public static int parseAthenaStatus(String disabledOutput, String enabledOutput) {
+    if (athenaListContains(disabledOutput, ATHENA_PKG)) return ATHENA_DISABLED;
+    if (athenaListContains(enabledOutput, ATHENA_PKG)) return ATHENA_ENABLED;
+    return ATHENA_UNKNOWN;
+  }
+
+  /** Lang key of the Athena status pill (활성 / 비활성화됨 / 미확인). */
+  public static String athenaLabelKey(int status) {
+    if (status == ATHENA_ENABLED) return "tip_athena_status_enabled";
+    if (status == ATHENA_DISABLED) return "tip_athena_status_disabled";
+    return "tip_athena_status_unknown";
+  }
+
+  /**
+   * v0.0.4: true when a cached value stamped at {@code atElapsedMs} / {@code atBootCount} belongs
+   * to the current boot and is younger than {@code maxAgeMs}. Used for the tile's DeviceConfig
+   * cache (fresh check before re-probing su) and the Athena status cache. A missing stamp (-1) is
+   * never fresh.
+   */
+  public static boolean cacheFresh(
+      long atElapsedMs, int atBootCount, long nowElapsedMs, int nowBootCount, long maxAgeMs) {
+    if (atElapsedMs < 0 || nowElapsedMs < 0 || maxAgeMs < 0) return false;
+    if (!sameBoot(atElapsedMs, atBootCount, nowElapsedMs, nowBootCount)) return false;
+    return nowElapsedMs - atElapsedMs < maxAgeMs;
+  }
+
   // ---------------------------------------------------------------- outcome handling
 
   /**

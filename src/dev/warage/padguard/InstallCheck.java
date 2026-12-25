@@ -21,6 +21,13 @@ public final class InstallCheck {
   public static final String DOWNGRADE = "downgrade";
   /** Downloaded APK is a different package. */
   public static final String PACKAGE_MISMATCH = "package_mismatch";
+  /**
+   * v0.0.4: the downloaded file cannot be parsed as a package archive at all — a truncated or
+   * corrupt APK (for example a file damaged in cache, or a stale pending install whose bytes were
+   * corrupted). Android would only say "App not installed", so PadGuard names it as corrupt,
+   * deletes the file and asks for a fresh download.
+   */
+  public static final String CORRUPT = "corrupt";
 
   private InstallCheck() {}
 
@@ -122,11 +129,34 @@ public final class InstallCheck {
     return OK;
   }
 
+  /**
+   * v0.0.4: same rules as {@link #check} once the file has been parsed by Android. When even the
+   * package archive is unreadable ({@code archiveParsed == false}) the reason is {@link #CORRUPT}.
+   */
+  public static String checkParsed(
+      boolean archiveParsed,
+      String installedPackage,
+      String archivePackage,
+      String installedSigners,
+      String archiveSigners,
+      long installedVersionCode,
+      long archiveVersionCode) {
+    if (!archiveParsed) return CORRUPT;
+    return check(
+        installedPackage,
+        archivePackage,
+        installedSigners,
+        archiveSigners,
+        installedVersionCode,
+        archiveVersionCode);
+  }
+
   /** Lang key of the dialog body explaining {@code reason} (the blocking reasons only). */
   public static String messageKey(String reason) {
     if (SIGNER_MISMATCH.equals(reason)) return "update_sig_mismatch_text";
     if (DOWNGRADE.equals(reason)) return "update_downgrade_text";
     if (PACKAGE_MISMATCH.equals(reason)) return "update_package_mismatch_text";
+    if (CORRUPT.equals(reason)) return "update_corrupt_text";
     return "";
   }
 
@@ -135,6 +165,7 @@ public final class InstallCheck {
     if (SIGNER_MISMATCH.equals(reason)) return "update_sig_mismatch_status";
     if (DOWNGRADE.equals(reason)) return "update_downgrade_status";
     if (PACKAGE_MISMATCH.equals(reason)) return "update_package_mismatch_status";
+    if (CORRUPT.equals(reason)) return "update_corrupt_status";
     return "";
   }
 }

@@ -36,6 +36,8 @@ public final class UiModelTest {
     touchTargets();
     sectionSeparation();
     readmeLinks();
+    narrowLayout();
+    deferredRecreate();
     System.out.println("PASS: UiModel JVM tests (" + checks + " checks)");
   }
 
@@ -171,11 +173,11 @@ public final class UiModelTest {
         "dialogs excluded from the sliders");
 
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
-    eq(4, count(main, "new AlertDialog.Builder(this).setView(box).create()"), "four custom dialogs");
-    eq(4, count(main, "box.setBackground(LiquidGlassDrawable.dialog(this));"), "all dialogs use the fixed opaque dialog surface");
+    eq(5, count(main, "new AlertDialog.Builder(this).setView(box).create()"), "five custom dialogs");
+    eq(5, count(main, "box.setBackground(LiquidGlassDrawable.dialog(this));"), "all dialogs use the fixed opaque dialog surface");
     check(!main.contains("box.setBackground(LiquidGlassDrawable.card(this))"), "no dialog uses the card surface");
     for (String method : new String[] {"showPermissionDialog()", "showUpdateDialog(",
-        "showInstallBlockedDialog(", "showSyncConfirmDialog("}) {
+        "showInstallBlockedDialog(", "showSyncConfirmDialog(", "showRestoreConfirmDialog("}) {
       int i = main.indexOf("private void " + method);
       check(i > 0, "dialog method exists: " + method);
       int end = main.indexOf("private ", i + 10);
@@ -434,7 +436,7 @@ public final class UiModelTest {
     check(count(main, "Views.card(page)") == 13, "thirteen cards across the three tabs (got " + count(main, "Views.card(page)") + ")");
   }
 
-  // ---- 10. Six-language README set stays linked in sync (v0.0.3) ----
+  // ---- 10. Six-language README set stays linked in sync (v0.0.4) ----
   private static void readmeLinks() {
     String[] files = {
       "README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md",
@@ -448,42 +450,104 @@ public final class UiModelTest {
         if (other.equals(f)) continue;
         check(text.contains("(" + other + ")"), f + " links to " + other);
       }
-      check(text.contains("PadGuard-0.0.3.apk"), f + " names the v0.0.3 APK");
-      check(text.contains("docs/releases/v0.0.3.md"), f + " links the v0.0.3 release notes");
-      check(text.contains("versionName 0.0.3"), f + " states versionName 0.0.3");
-      check(text.contains("versionCode 3"), f + " states versionCode 3");
-      check(text.contains("sync_disabled_for_tests"), f + " documents the DeviceConfig sync row");
-      check(text.contains("dumpsys activity settings"), f + " documents the effective-value check command");
-      check(text.contains("boot_count"), f + " documents the boot-count stamp");
-      check(text.contains("10,356"), f + " states the v0.0.3 test count");
-      check(!text.contains("9,946"), f + " has no stale v0.0.2 test count");
-      check(!text.contains("PadGuard-0.0.2.apk"), f + " no stale v0.0.2 download name");
-      check(!text.contains("docs/releases/v0.0.2.md"), f + " no stale v0.0.2 release-notes link");
-      check(!text.contains("versionName 0.0.2"), f + " no stale versionName 0.0.2");
-      check(!text.contains("versionCode 2 "), f + " no stale versionCode 2");
+      check(text.contains("PadGuard-0.0.4.apk"), f + " names the v0.0.4 APK");
+      check(text.contains("docs/releases/v0.0.4.md"), f + " links the v0.0.4 release notes");
+      check(text.contains("versionName 0.0.4"), f + " states versionName 0.0.4");
+      check(text.contains("versionCode 4"), f + " states versionCode 4");
+      check(text.contains("com.oplus.athena") && text.contains("pm list packages"),
+          f + " documents the read-only Athena status pill");
+      check(text.contains("TrackerBackup") && text.contains("JSON"),
+          f + " documents the tracked-list JSON backup/restore");
+      check(text.contains("InstallCheck.CORRUPT"), f + " documents the corrupt-APK fix");
+      check(text.contains("refreshFromSuIfStale"), f + " documents the tile stale-cache su re-probe");
+      check(text.contains("NarrowLayout.iconLabelWraps"), f + " documents the 360 dp icon-label wrapping fix");
+      check(text.contains("11,333") && text.contains("334"), f + " states the v0.0.4 test count and key count");
+      check(!text.contains("9,946") && !text.contains("10,356"), f + " has no stale test count");
+      check(!text.contains("PadGuard-0.0.2.apk") && !text.contains("PadGuard-0.0.3.apk"),
+          f + " has no stale APK download name");
+      check(!text.contains("docs/releases/v0.0.2.md") && !text.contains("docs/releases/v0.0.3.md"),
+          f + " has no stale release-notes link");
+      check(!text.contains("versionName 0.0.2") && !text.contains("versionName 0.0.3"),
+          f + " has no stale versionName");
+      check(!text.contains("versionCode 2 ") && !text.contains("versionCode 3 "),
+          f + " has no stale versionCode");
     }
-    File notes = new File("docs/releases/v0.0.3.md");
-    check(notes.isFile() && notes.length() > 500, "v0.0.3 release notes exist");
-    String notesText = readQuiet("docs/releases/v0.0.3.md");
-    check(notesText.contains("405,403"), "v0.0.3 notes state the APK size");
-    check(notesText.contains("0fea2497cfc2fef77759cf945167ffc536cfb2af18ccf020ed3bc758dd975b10"),
-        "v0.0.3 notes state the APK SHA-256");
+    File notes = new File("docs/releases/v0.0.4.md");
+    check(notes.isFile() && notes.length() > 500, "v0.0.4 release notes exist");
+    String notesText = readQuiet("docs/releases/v0.0.4.md");
+    check(notesText.contains("413,595"), "v0.0.4 notes state the APK size");
+    check(notesText.contains("9d8ac7d761a389c19404582417d6cac6e53e26720b45407d79def36489b87e34"),
+        "v0.0.4 notes state the APK SHA-256");
     check(notesText.contains("612dfbf9940eda967db27381fa92ec0fecb3b7c78b55696bd0da731e0f32948c"),
-        "v0.0.3 notes state the signer certificate fingerprint");
-    check(notesText.contains("10,356") && notesText.contains("ALL TESTS PASSED"),
-        "v0.0.3 notes state the test result");
-    check(notesText.contains("boot_count") && notesText.contains("restoreOwnSyncIfNeeded"),
-        "v0.0.3 notes describe the audit fixes");
+        "v0.0.4 notes state the signer certificate fingerprint");
+    check(notesText.contains("11,333") && notesText.contains("ALL TESTS PASSED"),
+        "v0.0.4 notes state the test result");
+    check(notesText.contains("com.oplus.athena") && notesText.contains("TrackerBackup")
+            && notesText.contains("InstallCheck.CORRUPT") && notesText.contains("refreshFromSuIfStale")
+            && notesText.contains("NarrowLayout.iconLabelWraps"),
+        "v0.0.4 notes describe the new features and audit fixes");
     String changelog = readQuiet("CHANGELOG.md");
-    check(changelog.contains("## v0.0.3"), "CHANGELOG has the v0.0.3 section");
+    check(changelog.contains("## v0.0.4"), "CHANGELOG has the v0.0.4 section");
+    check(changelog.indexOf("## v0.0.4") < changelog.indexOf("## v0.0.3"),
+        "v0.0.4 is the newest CHANGELOG entry");
     check(changelog.indexOf("## v0.0.3") < changelog.indexOf("## v0.0.2"),
-        "v0.0.3 is the newest CHANGELOG entry");
-    check(changelog.indexOf("## v0.0.2") < changelog.indexOf("## v0.0.1"),
-        "v0.0.2 entry stays below v0.0.3");
-    String v3 = changelog.substring(changelog.indexOf("## v0.0.3"), changelog.indexOf("## v0.0.2"));
-    check(v3.contains("10,356") && v3.contains("0fea2497cfc2fef77759cf945167ffc536cfb2af18ccf020ed3bc758dd975b10")
-            && v3.contains("405,403"),
-        "CHANGELOG v0.0.3 states the final test count, APK size and hash");
+        "v0.0.3 entry stays below v0.0.4");
+    check(changelog.indexOf("## v0.1.0") < 0, "no invented later entry");
+    String v4 = changelog.substring(changelog.indexOf("## v0.0.4"), changelog.indexOf("## v0.0.3"));
+    check(v4.contains("11,333") && v4.contains("9d8ac7d761a389c19404582417d6cac6e53e26720b45407d79def36489b87e34")
+            && v4.contains("413,595"),
+        "CHANGELOG v0.0.4 states the final test count, APK size and hash");
+  }
+
+  // ---- 11. Narrow (360 dp) vs tablet (800 dp+) layout budgets (v0.0.4) ----
+  private static void narrowLayout() {
+    eq(3, NarrowLayout.iconColumns(360), "360 dp uses 3 icon columns");
+    eq(3, NarrowLayout.iconColumns(559), "below 560 dp uses 3 columns");
+    eq(5, NarrowLayout.iconColumns(560), "560 dp uses 5 columns");
+    eq(5, NarrowLayout.iconColumns(800), "800 dp tablet uses 5 columns");
+    check(NarrowLayout.iconLabelWraps(360) && NarrowLayout.iconLabelWraps(480),
+        "narrow grid wraps the icon label onto a second line");
+    check(!NarrowLayout.iconLabelWraps(800), "tablet grid keeps the icon label on one line");
+    check(NarrowLayout.iconLabelBudgetDp(360) > 80f && NarrowLayout.iconLabelBudgetDp(360) < 95f,
+        "360 dp icon label budget ~89 dp (" + f(NarrowLayout.iconLabelBudgetDp(360)) + ")");
+    check(NarrowLayout.iconLabelBudgetDp(800) > 130f, "800 dp icon label budget is wide (" + f(NarrowLayout.iconLabelBudgetDp(800)) + ")");
+    eq(292f, NarrowLayout.cardContentWidthDp(360), "360 dp card content width 292 dp");
+    check(NarrowLayout.cardContentWidthDp(800) > NarrowLayout.cardContentWidthDp(360),
+        "tablet card content is wider than phone");
+    check(NarrowLayout.stackCheckPill(360) && !NarrowLayout.stackCheckPill(800),
+        "narrow readiness rows stack the pill under the label");
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    String cell = methodBody(main, "private View iconOptionCell(final IconChoice.Option opt, boolean selected, boolean locked)");
+    check(cell.contains("NarrowLayout.iconLabelWraps(getResources().getConfiguration().screenWidthDp)"),
+        "icon cell asks NarrowLayout whether the label may wrap");
+    check(cell.contains("label.setSingleLine(!wrapLabel);") && cell.contains("label.setMaxLines(wrapLabel ? 2 : 1);"),
+        "narrow icon labels wrap to 2 lines instead of being cut (v0.0.4)");
+  }
+
+  // ---- 12. DeferredRecreate state machine (v0.0.4 behaviour audit) ----
+  private static void deferredRecreate() {
+    DeferredRecreate d = new DeferredRecreate();
+    check(!d.pending(), "fresh gate has nothing pending");
+    check(!d.onWorkFinished(), "nothing pending -> no recreate after work");
+    check(d.onSystemThemeFlip(false), "idle flip recreates immediately");
+    check(!d.pending() && !d.onWorkFinished(), "immediate recreate leaves nothing pending");
+    check(!d.onSystemThemeFlip(true), "flip while working is deferred");
+    check(d.pending(), "flip while working is remembered");
+    check(!d.onSystemThemeFlip(true) && d.pending(), "a second flip while still working stays pending");
+    check(d.onWorkFinished(), "first work-finished call runs the deferred recreate once");
+    check(!d.pending() && !d.onWorkFinished(), "deferred recreate runs only once");
+    check(!d.onSystemThemeFlip(true), "deferred again while working");
+    d.clear();
+    check(!d.pending() && !d.onWorkFinished(), "flip back before work ends clears the pending recreate");
+    check(d.onSystemThemeFlip(false), "after a cleared flip an idle flip recreates again");
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    check(main.contains("if (themeRecreate.onSystemThemeFlip(working())) {")
+            && main.contains("if (!themeRecreate.onWorkFinished()) return false;"),
+        "MainActivity defers on a flip while working and runs the recreate when work ends");
+    check(main.contains("private boolean working() {\n    return guardBusy || syncBusy || updateDownloading;") ,
+        "working() covers toggle, sync change and update download");
+    eq(3, count(methodBody(main, "private boolean applyDeferredThemeRecreate()"), "return"),
+        "applyDeferredThemeRecreate has the guard, the work-finished check and the recreate");
   }
 
   // ---------------------------------------------------------------- helpers

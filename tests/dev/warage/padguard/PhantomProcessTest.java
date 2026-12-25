@@ -28,6 +28,7 @@ public final class PhantomProcessTest {
     tileGate();
     sourceContracts();
     v003Audit();
+    v004Audit();
     diagnosticReport();
     System.out.println("PASS: PhantomProcess JVM tests (" + checks + " checks)");
   }
@@ -298,11 +299,12 @@ public final class PhantomProcessTest {
     }) {
       check(tile.contains(needle), "PhantomTileService source has: " + needle);
     }
-    check(tile.indexOf("if (!TOGGLE.begin(SENTINEL))") < tile.indexOf("new Thread("),
+    String onClickBody = methodBody(tile, "public void onClick()");
+    check(onClickBody.indexOf("if (!TOGGLE.begin(SENTINEL))") < onClickBody.indexOf("new Thread("),
         "the in-flight gate is checked before a su worker thread is started");
-    check(tile.indexOf("TOGGLE.take()") < tile.indexOf("updateTile();", tile.indexOf("TOGGLE.take()")),
+    check(onClickBody.indexOf("TOGGLE.take()") < onClickBody.indexOf("updateTile();", onClickBody.indexOf("TOGGLE.take()")),
         "the gate is released before the tile refresh");
-    check(tile.indexOf("new Thread(") > 0 && tile.indexOf("new Thread(") < tile.lastIndexOf("openApp()"),
+    check(onClickBody.contains("new Thread(") && onClickBody.indexOf("new Thread(") < onClickBody.lastIndexOf("openApp()"),
         "su toggle runs on a worker thread before the openApp fallback");
 
     String runner = read("src/dev/warage/padguard/RootRunner.java");
@@ -567,6 +569,152 @@ public final class PhantomProcessTest {
         "AppStatus declares the same -1/0/1 notification states");
   }
 
+  /**
+   * v0.0.4: read-only ColorOS Athena probe (com.oplus.athena), cache freshness, and the tile's
+   * stale-cache su re-probe when device_config was changed externally with ADB.
+   */
+  private static void v004Audit() throws IOException {
+    // --- Athena read-only status: commands, list parsing, verdict ---
+    eq("com.oplus.athena", PhantomProcess.ATHENA_PKG, "Athena package name");
+    eq(0, PhantomProcess.ATHENA_UNKNOWN, "Athena unknown sentinel");
+    eq(1, PhantomProcess.ATHENA_ENABLED, "Athena enabled sentinel");
+    eq(2, PhantomProcess.ATHENA_DISABLED, "Athena disabled sentinel");
+    eq("pm list packages -d com.oplus.athena", PhantomProcess.athenaDisabledCommand(),
+        "read-only disabled list command");
+    eq("pm list packages -e com.oplus.athena", PhantomProcess.athenaEnabledCommand(),
+        "read-only enabled list command");
+    check(PhantomProcess.athenaListContains("package:com.oplus.athena\n", "com.oplus.athena"),
+        "package: line matches");
+    check(PhantomProcess.athenaListContains("package:other.pkg\r\npackage:com.oplus.athena\r\n", "com.oplus.athena"),
+        "CRLF multi-line output matches");
+    check(!PhantomProcess.athenaListContains("package:com.oplus.athena.extra\n", "com.oplus.athena"),
+        "a longer package name never matches");
+    check(!PhantomProcess.athenaListContains("package:com.oplus.athenax\n", "com.oplus.athena"),
+        "a suffix-extended name never matches");
+    check(!PhantomProcess.athenaListContains("com.oplus.athena\n", "com.oplus.athena"),
+        "missing package: prefix does not match");
+    check(!PhantomProcess.athenaListContains(null, "com.oplus.athena")
+            && !PhantomProcess.athenaListContains("", "com.oplus.athena"),
+        "null/empty output -> no match");
+    eq(PhantomProcess.ATHENA_DISABLED,
+        PhantomProcess.parseAthenaStatus("package:com.oplus.athena\n", "package:com.oplus.athena\n"),
+        "disabled wins when both lists mention it");
+    eq(PhantomProcess.ATHENA_DISABLED,
+        PhantomProcess.parseAthenaStatus("package:com.oplus.athena\n", ""), "disabled only");
+    eq(PhantomProcess.ATHENA_ENABLED,
+        PhantomProcess.parseAthenaStatus("", "package:com.oplus.athena\n"), "enabled only");
+    eq(PhantomProcess.ATHENA_UNKNOWN, PhantomProcess.parseAthenaStatus("", ""),
+        "neither list (non-ColorOS / not installed) -> unknown");
+    eq(PhantomProcess.ATHENA_UNKNOWN, PhantomProcess.parseAthenaStatus(null, null),
+        "null outputs -> unknown");
+    eq("tip_athena_status_enabled", PhantomProcess.athenaLabelKey(PhantomProcess.ATHENA_ENABLED),
+        "enabled label key");
+    eq("tip_athena_status_disabled", PhantomProcess.athenaLabelKey(PhantomProcess.ATHENA_DISABLED),
+        "disabled label key");
+    eq("tip_athena_status_unknown", PhantomProcess.athenaLabelKey(PhantomProcess.ATHENA_UNKNOWN),
+        "unknown label key");
+    eq("tip_athena_status_unknown", PhantomProcess.athenaLabelKey(99), "bogus status -> unknown");
+    eq("활성", Lang.t("ko", "tip_athena_status_enabled"), "ko Athena enabled pill");
+    eq("비활성화됨", Lang.t("ko", "tip_athena_status_disabled"), "ko Athena disabled pill");
+    eq("미확인", Lang.t("ko", "tip_athena_status_unknown"), "ko Athena unknown pill");
+    for (String key : new String[] {"tip_athena_status_label", "tip_athena_status_enabled",
+        "tip_athena_status_disabled", "tip_athena_status_unknown", "tip_athena_status_checking",
+        "tip_athena_status_caption", "tip_athena_need_root"}) {
+      check(Lang.hasKey(key), "Athena Lang key exists: " + key);
+    }
+
+    // --- Read-only guarantee: the probe only ever lists packages ---
+    String proc = read("src/dev/warage/padguard/PhantomProcess.java");
+    check(!proc.contains("disable-user") && !proc.contains("pm enable")
+            && !proc.contains("pm disable"),
+        "PhantomProcess has no Athena write command (read-only)");
+    String guard = read("src/dev/warage/padguard/PhantomGuard.java");
+    check(guard.contains("static int probeAthena(Context c)")
+            && guard.contains("PhantomProcess.athenaDisabledCommand()")
+            && guard.contains("PhantomProcess.athenaEnabledCommand()")
+            && guard.contains("PhantomProcess.parseAthenaStatus("),
+        "PhantomGuard.probeAthena reads both package lists through su");
+    String probe = methodBody(guard, "static int probeAthena(Context c)");
+    check(!probe.contains("disable-user") && !probe.contains("pm enable") && !probe.contains("pm disable"),
+        "probeAthena never enables or disables Athena");
+    check(probe.indexOf("athenaDisabledCommand()") < probe.indexOf("athenaEnabledCommand()"),
+        "probeAthena asks the disabled list first and skips the enabled list when disabled");
+    check(guard.contains("KEY_ATHENA_STATUS") && guard.contains("athenaCacheFresh(Context c, long maxAgeMs)")
+            && guard.contains("cachedAthena(Context c)") && guard.contains("ATHENA_CACHE_MS"),
+        "Athena cache + freshness helpers exist");
+    String aGuard = read("src/dev/warage/padguard/MainActivity.java");
+    String tips = methodBody(aGuard, "private void buildColorOsTipsCard(LinearLayout page)");
+    check(tips.contains("PhantomProcess.athenaLabelKey(athenaStatus)")
+            && tips.contains("pillRow(card, Lang.t(\"tip_athena_status_label\")")
+            && tips.contains("tip_athena_status_caption") && tips.contains("tip_athena_need_root"),
+        "COLOROS TIPS shows the honest Athena status pill + read-only caption");
+    check(tips.contains("ATHENA_DISABLE_CMD") && tips.contains("ATHENA_ENABLE_CMD")
+            && tips.contains("tip_athena_copy"),
+        "copyable Athena commands stay manual in COLOROS TIPS");
+    check(tips.contains("Readiness.Level.WARN") && tips.contains("Readiness.Level.OK")
+            && tips.contains("Readiness.Level.INFO"),
+        "Athena pill maps 활성/비활성화됨/미확인 to WARN/OK/INFO");
+    for (String cmd : new String[] {"ATHENA_DISABLE_CMD = \"adb shell pm disable-user --user 0 com.oplus.athena\"",
+        "ATHENA_ENABLE_CMD = \"adb shell pm enable com.oplus.athena\""}) {
+      check(aGuard.contains(cmd), "MainActivity keeps the manual command constant: " + cmd);
+    }
+    String refreshAthena = methodBody(aGuard, "private void refreshAthena(boolean force)");
+    check(refreshAthena.contains("if (!PhantomGuard.rootCached(this))") && refreshAthena.contains("PhantomGuard.probeAthena(MainActivity.this)")
+            && refreshAthena.indexOf("PhantomGuard.probeAthena(MainActivity.this)") > refreshAthena.indexOf("worker.submit("),
+        "Athena probe only runs with a valid su grant, on the worker thread");
+    check(aGuard.contains("onNotifyRefreshClick()") && methodBody(aGuard, "private void onNotifyRefreshClick()")
+            .contains("PhantomGuard.probeAthena(MainActivity.this)"),
+        "[전부 재점검] also refreshes the Athena pill");
+
+    // --- cacheFresh: fresh only in the same boot and inside the age window ---
+    check(PhantomProcess.cacheFresh(1000L, 7, 2000L, 7, 5000L), "same boot inside the window -> fresh");
+    check(!PhantomProcess.cacheFresh(1000L, 7, 2000L, 8, 5000L), "boot counter changed -> stale");
+    check(!PhantomProcess.cacheFresh(1000L, 7, 6000L, 7, 5000L), "age == window -> stale");
+    check(PhantomProcess.cacheFresh(1000L, 7, 5999L, 7, 5000L), "age just under the window -> fresh");
+    check(!PhantomProcess.cacheFresh(-1L, 7, 2000L, 7, 5000L), "missing stamp -> stale");
+    check(!PhantomProcess.cacheFresh(1000L, 7, 2000L, 7, 0L), "zero maxAge -> stale");
+    check(!PhantomProcess.cacheFresh(3000L, -1, 2000L, -1, 5000L), "elapsed fallback after reboot -> stale");
+    check(PhantomProcess.cacheFresh(3000L, -1, 4000L, -1, 5000L), "elapsed fallback same boot -> fresh");
+
+    // --- PhantomGuard: probe stamp always recorded; tile can tell stale from fresh ---
+    check(guard.contains("static boolean maxCacheFresh(Context c, long maxAgeMs)")
+            && guard.contains("PhantomProcess.cacheFresh("),
+        "PhantomGuard exposes maxCacheFresh backed by PhantomProcess.cacheFresh");
+    String setMax = methodBody(guard, "private static void setCachedMax(Context c, long max)");
+    int stamp = setMax.indexOf("e.putLong(KEY_MAX_ELAPSED");
+    int branch = setMax.indexOf("if (max >= 0)");
+    check(stamp > 0 && branch > stamp,
+        "setCachedMax stamps the probe time even when the value is unknown (before the value branch)");
+    check(setMax.contains("e.remove(KEY_MAX_CACHE)") && !setMax.contains("remove(KEY_MAX_ELAPSED)"),
+        "an unknown max drops only the value, keeping the probe stamp");
+    check(methodBody(guard, "static long cachedMax(Context c)").contains("PhantomProcess.cacheFresh("),
+        "cachedMax uses the shared cacheFresh rule (24 h TTL within the same boot)");
+
+    // --- PhantomTileService: stale cache re-probed through su when the panel opens ---
+    String tile = read("src/dev/warage/padguard/PhantomTileService.java");
+    check(tile.contains("onStopListening()") && tile.contains("private volatile boolean listening;"),
+        "tile tracks whether it is still listening");
+    check(tile.contains("SingleFlight<Object> PROBE") && tile.contains("PROBE_SENTINEL")
+            && tile.contains("PROBE.begin(PROBE_SENTINEL)") && tile.contains("PROBE.take()")
+            && tile.contains("PROBE.reset()"),
+        "tile probe is single-flight and always releases its gate");
+    check(tile.contains("static final long PROBE_MIN_INTERVAL_MS = 10_000L;"),
+        "tile probe is rate-limited to 10 s");
+    String start = methodBody(tile, "public void onStartListening()");
+    check(start.indexOf("updateTile();") > 0 && start.indexOf("refreshFromSuIfStale();") > start.indexOf("updateTile();"),
+        "onStartListening shows the cached state first and then refreshes from su if stale");
+    String refreshTile = methodBody(tile, "private void refreshFromSuIfStale()");
+    check(refreshTile.contains("if (!PhantomGuard.rootCached(this)) return;")
+            && refreshTile.indexOf("PhantomGuard.maxCacheFresh(this, PROBE_MIN_INTERVAL_MS)") > 0
+            && refreshTile.indexOf("if (!PROBE.begin(PROBE_SENTINEL)) return;") > 0,
+        "the tile only probes with a valid su grant, when the cache is stale, and one at a time");
+    check(refreshTile.contains("new Thread(") && refreshTile.contains("PhantomGuard.readState(app, true)")
+            && refreshTile.contains("if (listening) updateTile();"),
+        "the tile probe runs readState(true) off the main thread and redraws only while listening");
+    check(!refreshTile.contains("toggle(") && !refreshTile.contains("putInt(") && !refreshTile.contains("deviceConfigCommand("),
+        "the tile's stale-cache refresh is read-only");
+  }
+
   /** v0.0.3: Diagnostic report format + the installed-only tracked-app tally. */
   private static void diagnosticReport() {
     String empty = Diagnostic.build(null);
@@ -631,7 +779,7 @@ public final class PhantomProcessTest {
     eq("until_reboot", Diagnostic.syncName(PhantomProcess.SYNC_UNTIL_REBOOT), "syncName until_reboot");
 
     // tally(): uninstalled tracked apps are not counted, counters stay consistent, needs-attention
-    // follows the Notify tab rule (not battery-exempt OR notifications blocked).
+    // follows the one shared rule (battery optimization on OR notifications blocked OR unknown).
     java.util.List<String> tracked = java.util.Arrays.asList("a.one", "b.two", "c.gone", "d.four", "e.five", "f.six");
     Diagnostic.AppCheck check = new Diagnostic.AppCheck() {
       @Override public boolean installed(String pkg) { return !pkg.equals("c.gone"); }
@@ -650,7 +798,7 @@ public final class PhantomProcessTest {
     eq(5, tr.trackedTotal, "tally total counts installed apps only (6 tracked, 1 uninstalled)");
     eq(3, tr.trackedBatteryExempt, "tally battery-exempt installed apps");
     eq(2, tr.trackedNotifAllowed, "tally allowed notifications");
-    eq(3, tr.trackedNeedsAttention, "tally needs-attention (limited b/e + blocked d; unknown-but-exempt f is not)");
+    eq(4, tr.trackedNeedsAttention, "tally needs-attention (limited b/e + blocked d + unknown-but-exempt f, v0.0.4 shared rule)");
     check(tr.trackedBatteryExempt <= tr.trackedTotal && tr.trackedNotifAllowed <= tr.trackedTotal
             && tr.trackedNeedsAttention <= tr.trackedTotal,
         "tally counters never exceed the total");

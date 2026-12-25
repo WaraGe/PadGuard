@@ -2,6 +2,7 @@
 // PadGuard — Quick Settings tile that toggles the Android child-process ("phantom process") limit.
 package dev.warage.padguard;
 
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.drawable.Icon;
 import android.os.Build;
@@ -37,12 +38,24 @@ import android.service.quicksettings.TileService;
  *       full reboot — where the temporary root is gone — the tile honestly shows "권한 필요" and
  *       opens the guide instead of launching a doomed {@code su}.
  * </ul>
+ *
+ * <p>v0.0.4: when the panel opens and the cached DeviceConfig value is stale (older than
+ * {@link #PROBE_MIN_INTERVAL_MS} or from a previous boot), a single read-only su probe refreshes
+ * it in the background and the tile redraws. A {@code device_config put/delete} done with ADB
+ * while the screen was off no longer leaves the tile on a stale cached verdict; the probe never
+ * writes anything and is single-flight and rate-limited.
  */
 public final class PhantomTileService extends TileService {
   private static final Handler MAIN = new Handler(Looper.getMainLooper());
   /** One in-flight su toggle per process: a second tap while su runs is ignored. */
   private static final SingleFlight<Object> TOGGLE = new SingleFlight<>();
   private static final Object SENTINEL = new Object();
+  /** v0.0.4: one in-flight read-only su probe that refreshes the cached DeviceConfig value. */
+  private static final SingleFlight<Object> PROBE = new SingleFlight<>();
+  private static final Object PROBE_SENTINEL = new Object();
+  /** The cached DeviceConfig value is re-probed through su when the panel opens and it is older. */
+  static final long PROBE_MIN_INTERVAL_MS = 10_000L;
+  private volatile boolean listening;
 
   @Override
   public void onTileAdded() {
@@ -54,7 +67,47 @@ public final class PhantomTileService extends TileService {
   @Override
   public void onStartListening() {
     super.onStartListening();
+    listening = true;
     updateTile();
+    refreshFromSuIfStale();
+  }
+
+  @Override
+  public void onStopListening() {
+    super.onStopListening();
+    listening = false;
+  }
+
+  /**
+   * v0.0.4: re-reads the DeviceConfig value through su on a background thread when the cached one
+   * is stale, so a change made externally with ADB while the screen was off (for example
+   * {@code device_config put/delete activity_manager max_phantom_processes}) shows up in the tile.
+   * The cached state stays visible until the probe returns, then the tile refreshes once. Never
+   * runs on the main thread, never writes anything, single-flight and rate-limited.
+   */
+  private void refreshFromSuIfStale() {
+    if (!PhantomGuard.rootCached(this)) return;
+    if (PhantomGuard.maxCacheFresh(this, PROBE_MIN_INTERVAL_MS)) return;
+    if (!PROBE.begin(PROBE_SENTINEL)) return;
+    final Context app = getApplicationContext();
+    try {
+      new Thread(
+              () -> {
+                try {
+                  PhantomGuard.readState(app, true);
+                } catch (Throwable ignored) {
+                }
+                MAIN.post(
+                    () -> {
+                      PROBE.take();
+                      if (listening) updateTile();
+                    });
+              },
+              "padguard-tile-probe")
+          .start();
+    } catch (Throwable t) {
+      PROBE.reset();
+    }
   }
 
   @Override
