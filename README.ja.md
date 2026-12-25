@@ -2,16 +2,15 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | 日本語 | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [変更履歴](CHANGELOG.md) · [v0.0.7 リリースノート](docs/releases/v0.0.7.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [変更履歴](CHANGELOG.md) · [v0.0.8 リリースノート](docs/releases/v0.0.8.md)
 
-> **`v0.0.7` UX 整理 · 深層監査** — ① 追跡アプリ一覧の**クイック検索**（`TrackerApps.filterQuery`、`notify_list_search_hint`·`notify_list_search_none`·`notify_list_search_count`、`notifyListQuery` の状態保持）、② バッテリー最適化除外の**状況バッジ**（`notify_whitelist_badge_label`·`notify_whitelist_badge_pill`）と 200 アプリ向け `TrackedRow` スナップショット、および監査修正: `readHtmlTag` のバイト単位増分スキャナ（チャンク境界でのタグ切れと O(n²) を修正）、`PhantomGuard.setRootStateIfEpoch`（遅れて届く負の root プローブが切替直後の新キャッシュを消さない、`CACHE_LOCK` のデッドロックなし）、`PhantomTileService` の application context と `updateTile` ガード、`MainActivity` `activeDialog`/`presentDialog` の重複ダイアログ防止・`onDestroy` 後始末、`AppCatalog` の同期化、`TrackerBackup` の Unicode 区切り文字（`isPlainSeparator`）、`TrackerApps.parse` の単独 CR。
+> **`v0.0.8` 最終安定化 · 深層監査** — ① 追跡アプリ一覧の**並び替えトグル（要確認優先 ↔ 名前順）**（`TrackerApps.nameOrder`/`sortedForDisplay`、`notify_sort_attention`·`notify_sort_name`·`notify_sort_attention_desc`·`notify_sort_name_desc`、表示のみ）、および監査修正: `readHtmlTag` の **canonical 優先**（`<link rel="canonical">`/`og:url` のリリース URL を先行する他のリリースリンクより優先）、`prerelease:true`/`draft:true` の**拒否**とウェブフォールバック、`parseSha256File` の厳格な **sha256sum** 形式、`AppUpdater.pendingState`（`update_pending_apk` の安全名検証と古い保留 APK の整理）、`PhantomGuard.setRootState` の両方向 epoch と `setProbeStateIfEpoch`（root フラグ+キャッシュを原子的に適用）、タイルのプローブ完了時にパネルが新しいインスタンスで開いていた場合の `refreshTile(app)`。
 
-## v0.0.7 の変更点
+## v0.0.8 の変更点
 
-- **追跡アプリ一覧のクイック検索（`TrackerApps.filterQuery`、`MainActivity`）**: 全体 / 要確認 フィルターの下に検索欄（`notify_list_search_hint`）を追加し、アプリ名・パッケージ名の部分一致で行を即座に絞ります（大文字小文字・前後空白を無視、韓国語/日本語ラベル対応）。入力中は画面全体を再描画せず行だけを差し替えるため、キーボードとカーソルがそのまま残ります。`notify_list_search_count`（N 件表示）/ `notify_list_search_none` の案内も表示。検索語（`notifyListQuery`）は画面再生成でも保持され、要確認フィルターと AND で組み合わさります。
-- **バッテリー最適化除外の状況バッジ（`MainActivity.buildWhitelistSection`）**: 一括 ADB コマンドのブロックに、インストール済み追跡アプリ基準の **除外が必要 N · 完了 M** ピル（`notify_whitelist_badge_label`·`notify_whitelist_badge_pill`、不要なら緑の OK）を追加しました。描画ごとにアプリ1件ずつ `TrackedRow` スナップショットを読み、要約・検索行・ホワイトリスト・バックアップが再利用するため、200 件の一覧や検索入力ごとの binder 照会の繰り返しをなくしました。
-- **修正 — 深層監査**: `AppUpdater.readHtmlTag` が 16 KB の読み取り境界でタグの途中に当たると `v0.0` のような切れたタグを返していた問題 → バイト単位の増分スキャナにし、タグ文字がバッファ末尾に届いたら区切り文字（または EOF）まで候補を保留し、チャンクをまたぐマーカーも再構成（O(n²) の再デコードを解消）; `readState`/`probeAthena` の遅い負の root プローブが切替の新キャッシュを消し得た窓 → `setRootStateIfEpoch(c, false, epochAtStart)` で epoch の比較と書き込みを同じ `CACHE_LOCK` 内で実行（同じロックのヘルパーのみ再入、su 実行・2 つ目のモニタなし）; `PhantomTileService` の su ワーカーは application context を使い、`updateTile()` は `getQsTile()` を try 内で呼び出し; `MainActivity` は `activeDialog`/`presentDialog()` でダイアログを一つずつ表示し、`onDestroy` で `main.removeCallbacksAndMessages(null)`・`activeDialog.dismiss()`・`worker.shutdown()`; `AppCatalog.installed()`/`invalidate()` を synchronized にして不変スナップショットを公開; `TrackerBackup` のプレーン復元が Unicode 区切り文字（`U+3000`・NBSP・`U+200B`・`、` `，` `；`、`isPlainSeparator`）に対応; `TrackerApps.parse` が単独 CR も改行として扱う。
-- **検証**: `sh tests/run-tests.sh` ALL TESTS PASSED — 14,789 チェック（文字列 359 キー）。リリースノート: [docs/releases/v0.0.7.md](docs/releases/v0.0.7.md)
+- **追跡アプリ一覧の並び替えトグル（`TrackerApps.nameOrder`/`sortedForDisplay`、`MainActivity`）**: すべて / 要確認のみ フィルターの下に 1 行の並び替えトグル **[要確認優先] / [名前順]**（`notify_sort_attention`·`notify_sort_name`、説明 `notify_sort_attention_desc`·`notify_sort_name_desc`）を追加しました。既定は従来の要確認優先、名前順は表示名（なければパッケージ名）を大文字小文字を無視して比較し、表示名の原文 → パッケージ名の順で決める決定的な並びです（重複は保持）。並び替えは表示のみで保存順はそのまま（`notify_sort_caption` を更新）、すべて / 要確認のみ フィルター・クイック検索と同時（AND）に適用され、検索結果も選んだ順を保ちます。`notifySortByName` は再生成・回転・昼夜切替でも保持されます。
+- **修正 — 最終深層監査**: `AppUpdater.readHtmlTag` が先行する別リリースのリンクを先に返していた問題 → canonical（`<link rel="canonical">`・`og:url`・`twitter:url`）を優先し、ない場合のみ最初のリンクへフォールバック（チャンク境界対応は維持）; API の `prerelease:true`/`draft:true` 応答を拒否してウェブ `/releases/latest` へフォールバック; `parseSha256File` が本文のどこでも 64 桁ハッシュを拾っていた問題 → 1 行目の先頭トークンのみ認める厳格 `sha256sum` 形式; `update_pending_apk` の名前を検証せずパスとして使い既インストール/消えた APK を再びインストーラーへ渡していた問題 → `AppUpdater.pendingState`（NONE/USE/CLEAR）と `safeApkName` 検証・古いキャッシュ削除; `PhantomGuard.setRootState(true)` が epoch を進めず古いプローブが切替直後のキャッシュを消し得た窓 → 両方向の `CACHE_LOCK`・epoch 更新と、成功プローブの `setProbeStateIfEpoch`（root フラグ + DeviceConfig キャッシュを原子的に適用）; タイルのプローブ終了時にパネルが新しいインスタンスで開かれていると更新されない問題 → `else PhantomGuard.refreshTile(app)`。
+- **検証**: `sh tests/run-tests.sh` ALL TESTS PASSED — 15,169 チェック（文字列 363 キー）。リリースノート: [docs/releases/v0.0.8.md](docs/releases/v0.0.8.md)
 
 ## できること
 
@@ -73,7 +72,7 @@ iDroid のように数百の子プロセスを生むアプリを使うときだ�
 
 ## インストールと使い方
 
-1. [最新リリース](https://github.com/WaraGe/PadGuard/releases/latest) から `PadGuard-0.0.7.apk` をダウンロードしてインストール（`.sha256` で検証可）。
+1. [最新リリース](https://github.com/WaraGe/PadGuard/releases/latest) から `PadGuard-0.0.8.apk` をダウンロードしてインストール（`.sha256` で検証可）。
 2. アプリを開き **[ガード · タイル]** で方法を選びます。
    - **ADB 権限（root 不要・一度だけ）**
      ```bash
@@ -116,6 +115,7 @@ iDroid のように数百の子プロセスを生むアプリを使うときだ�
 - v0.0.5 も実機では未検証です：ColorOS 17 が `adb shell dumpsys deviceidle whitelist +<pkg>` の項目を再起動・アプリ更新後に保つか、実際の DeviceConfig 上書きに対する ADB 専用/su トグルの判定検証、`CACHE_EPOCH` のタイルプローブ対タップ競合、360dp での新しいホワイトリスト欄・詳細バックアップ理由の表示。
 - v0.0.6 も実機では未検証です：元に戻す (-) コマンドが ColorOS 17 の Doze ホワイトリストから実際に項目を外すか、大きな 200 HTML フォールバック / `readHtmlTag` が実際のプロキシで動くか、新しい 3:1 の非テキスト色が実機ディスプレイで見分けられるか、360 dp での切替ボタンと説明文の折り返し。
 - v0.0.7 も実機では未検証です：韓国語/日本語 IME の変換中の検索フィルター更新とキーボード維持、200 件リストのスクロール・入力の体感、360dp でのバッジの折り返し、`presentDialog` の置き換えと `onDestroy` の後始末、タイル解除後に遅れて届くコールバックと負の root プローブの `setRootStateIfEpoch` 競合、Unicode 区切り文字（`U+3000`・`、` など）のクリップボード復元。
+- v0.0.8 も実機では未検証です：360dp での 2 つの並び替えボタンの折り返し、韓国語/日本語名での名前順（決定的なコードポイント順）、canonical 優先の `readHtmlTag` が実際のリダイレクト・200 HTML 環境で動くか、`prerelease`/`draft` 応答、`setProbeStateIfEpoch`/`setRootState` の epoch 競合、パネル再オープン後のタイル `refreshTile` 再描画、`pendingState` による古い保留 APK の整理。
 
 ## ビルドとテスト
 
@@ -128,13 +128,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- パッケージ `dev.warage.padguard` · `versionName 0.0.7` · `versionCode 7` · minSdk 28 · targetSdk 35 · 純 Java。
-- テスト：`PhantomProcessTest`（状態解析・判定・コマンド生成・タイムアウト/拒否処理・タイル対応・同期モード・起動スタンプ/`boot_count`・SDK 別確認コマンド・`partialLiftOnly`・タイルゲート・Athena 読み取り専用解析・`cacheFresh`・タイル再プローブ・dumpsys 非数値スキップ・トグル判定・`CACHE_EPOCH`）· `TrackerTest`（追跡アプリ CRUD・シリアライズ・ColorOS インテント候補フォールバック・`attentionFirst` の並びと削除インデックス対応・要確認ルール・`TrackerBackup` JSON バックアップ/復元（schema/exportedAt・BOM・理由）、`BatteryWhitelist` ADB 一括コマンド）· `LangTest`（6 言語 359 キーの整合性・プレースホルダー一致・ソースキー存在）· `UiModelTest`（タブ・セクション分離・`DIALOG_PERCENT=0`・中性背景・ライト/ダークのコントラスト・`dock_glass_pct 0/35/100` と `card_glass_pct 0/20/100` のコントラスト・5 アイコン一致・48dp タッチ領域・5 ダイアログ不透明・7 README リンク一致・360/800dp レイアウト予算・`DeferredRecreate` 状態機械）· `AppUpdaterTest`（403→302 フォールバック・SHA-256・マニフェスト権限 3 つ・壊れた APK `InstallCheck.CORRUPT`・`upToDateVersion`・pending 往復順序・HTML 200 フォールバック `tagFromHtml`・タグ検証）· `SliderTouchTest`（タッチ状態機械・6dp トラック）· `RootRunnerTest`（実 `sh` タイムアウト・孫プロセスのパイプ・stdin クローズ・20 MB stderr 氾濫）— 合計 **14,789 チェック**。
+- パッケージ `dev.warage.padguard` · `versionName 0.0.8` · `versionCode 8` · minSdk 28 · targetSdk 35 · 純 Java。
+- テスト：`PhantomProcessTest`（状態解析・判定・コマンド生成・タイムアウト/拒否処理・タイル対応・同期モード・起動スタンプ/`boot_count`・SDK 別確認コマンド・`partialLiftOnly`・タイルゲート・Athena 読み取り専用解析・`cacheFresh`・タイル再プローブ・dumpsys 非数値スキップ・トグル判定・`CACHE_EPOCH`）· `TrackerTest`（追跡アプリ CRUD・シリアライズ・ColorOS インテント候補フォールバック・`attentionFirst` の並びと削除インデックス対応・要確認ルール・`TrackerBackup` JSON バックアップ/復元（schema/exportedAt・BOM・理由）、`BatteryWhitelist` ADB 一括コマンド）· `LangTest`（6 言語 363 キーの整合性・プレースホルダー一致・ソースキー存在）· `UiModelTest`（タブ・セクション分離・`DIALOG_PERCENT=0`・中性背景・ライト/ダークのコントラスト・`dock_glass_pct 0/35/100` と `card_glass_pct 0/20/100` のコントラスト・5 アイコン一致・48dp タッチ領域・5 ダイアログ不透明・7 README リンク一致・360/800dp レイアウト予算・`DeferredRecreate` 状態機械）· `AppUpdaterTest`（403→302 フォールバック・SHA-256・マニフェスト権限 3 つ・壊れた APK `InstallCheck.CORRUPT`・`upToDateVersion`・pending 往復順序・HTML 200 フォールバック `tagFromHtml`・タグ検証）· `SliderTouchTest`（タッチ状態機械・6dp トラック）· `RootRunnerTest`（実 `sh` タイムアウト・孫プロセスのパイプ・stdin クローズ・20 MB stderr 氾濫）— 合計 **15,169 チェック**。
 - 署名：APK Signature Scheme **v3-only** 専用キー（`/workspace/padguard-keystore`、非公開）。
 
 ## ファイル
 
-- `docs/releases/v0.0.7.md` — リリースノート（サイズ・ハッシュ・証明書指紋・検証）
+- `docs/releases/v0.0.8.md` — リリースノート（サイズ・ハッシュ・証明書指紋・検証）
 - `CHANGELOG.md` — バージョン履歴
 - `docs/icon.png` — 既定アイコンのプレビュー
 

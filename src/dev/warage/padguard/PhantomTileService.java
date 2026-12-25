@@ -101,6 +101,11 @@ public final class PhantomTileService extends TileService {
                     () -> {
                       PROBE.take();
                       if (listening) updateTile();
+                      // v0.0.8 audit: the panel may have been reopened on a new service instance
+                      // while this probe ran (this instance is no longer listening). Ask the
+                      // system to redraw the listening tile so that instance picks up the fresh
+                      // cache instead of keeping the stale state until the panel is reopened.
+                      else PhantomGuard.refreshTile(app);
                     });
               },
               "padguard-tile-probe")

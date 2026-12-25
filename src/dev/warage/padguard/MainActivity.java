@@ -158,6 +158,8 @@ public final class MainActivity extends Activity {
   private boolean whitelistRestore;
   /** v0.0.7: tracked-list quick search text (matches app name or package name). */
   private String notifyListQuery = "";
+  /** v0.0.8: tracked-list sort toggle — false = 점검 필요 우선, true = 이름순. */
+  private boolean notifySortByName;
   /** v0.0.7: one live snapshot of the tracked apps per render (search/filters reuse it). */
   private Map<String, TrackedRow> trackedRows;
   /** v0.0.7: the one custom dialog on screen — duplicates are replaced, dismissed in onDestroy. */
@@ -277,6 +279,7 @@ public final class MainActivity extends Activity {
     out.putBoolean("whitelistRestore", whitelistRestore);
     out.putString("backupInput", backupInput);
     out.putString("notifyListQuery", notifyListQuery);
+    out.putBoolean("notifySortByName", notifySortByName);
   }
 
   private void restoreState(Bundle state) {
@@ -293,6 +296,7 @@ public final class MainActivity extends Activity {
     backupInput = b == null ? "" : b;
     String lq = state.getString("notifyListQuery");
     notifyListQuery = lq == null ? "" : lq;
+    notifySortByName = state.getBoolean("notifySortByName", false);
   }
 
   /**
@@ -1580,7 +1584,26 @@ public final class MainActivity extends Activity {
               : Views.button(
                   filterRow, Lang.f("notify_filter_attention", needs), () -> setNotifyFilter(true));
       attnBtn.setContentDescription(Lang.t("notify_filter_attention_desc"));
-      List<String> ordered = TrackerApps.attentionFirst(tracked, attention);
+      if (tracked.size() > 1) {
+        // v0.0.8: one-line sort toggle — 점검 필요 우선 (attention first, the v0.0.2 order) or
+        // 이름순 (by app name). Display only: the saved list order never changes.
+        LinearLayout sortRow = pairRow(card);
+        Button attnSort =
+            notifySortByName
+                ? Views.button(
+                    sortRow, Lang.t("notify_sort_attention"), () -> setNotifySort(false))
+                : Views.primaryButton(
+                    sortRow, "✓ " + Lang.t("notify_sort_attention"), () -> setNotifySort(false));
+        attnSort.setContentDescription(Lang.t("notify_sort_attention_desc"));
+        Button nameSort =
+            notifySortByName
+                ? Views.primaryButton(
+                    sortRow, "✓ " + Lang.t("notify_sort_name"), () -> setNotifySort(true))
+                : Views.button(sortRow, Lang.t("notify_sort_name"), () -> setNotifySort(true));
+        nameSort.setContentDescription(Lang.t("notify_sort_name_desc"));
+      }
+      List<String> ordered =
+          TrackerApps.sortedForDisplay(tracked, attention, labels, notifySortByName);
       ordered = TrackerApps.filterAttention(ordered, attention, notifyOnlyAttention);
       if (ordered.isEmpty()) {
         Views.callout(
@@ -2076,6 +2099,13 @@ public final class MainActivity extends Activity {
   private void setNotifyFilter(boolean onlyAttention) {
     if (notifyOnlyAttention == onlyAttention) return;
     notifyOnlyAttention = onlyAttention;
+    render();
+  }
+
+  /** v0.0.8: tracked-list sort toggle (attention first ↔ by name); display-only order. */
+  private void setNotifySort(boolean byName) {
+    if (notifySortByName == byName) return;
+    notifySortByName = byName;
     render();
   }
 
@@ -2856,9 +2886,23 @@ public final class MainActivity extends Activity {
     pendingInstall = null;
     String pendingName = p.getString(P_UPDATE_PENDING, "");
     if (pendingName != null && !pendingName.isEmpty()) {
-      File f = new File(new File(getCacheDir(), "updates"), pendingName);
-      if (f.isFile()) pendingInstall = f;
-      else savePendingInstall(null); // v0.0.4: stale pending name whose cache file is gone
+      // v0.0.8 audit: the stored pending name is untrusted input from an earlier session. Only a
+      // plain PadGuard-<version>.apk name that exists in cache/updates and is still newer than
+      // the installed app is offered again; a name with path parts, a missing file, or an APK
+      // that is already installed clears the slot (and deletes the stale cached file).
+      boolean safeName = UpdateFileProvider.safeApkName(pendingName);
+      File pendingFile = safeName ? new File(new File(getCacheDir(), "updates"), pendingName) : null;
+      boolean exists = pendingFile != null && pendingFile.isFile();
+      int pending = AppUpdater.pendingState(pendingName, safeName, exists, versionLabel());
+      if (pending == AppUpdater.PENDING_USE) {
+        pendingInstall = pendingFile;
+      } else if (pending == AppUpdater.PENDING_CLEAR) {
+        if (exists) {
+          //noinspection ResultOfMethodCallIgnored
+          pendingFile.delete();
+        }
+        savePendingInstall(null); // v0.0.8: unsafe name, vanished file or already-installed APK
+      }
     }
     if (p.getBoolean(P_UPDATE_ACTIVE, false)) {
       updateDownloading = false;

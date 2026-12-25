@@ -2,16 +2,15 @@
 
 [한국어](README.md) | [English](README.en.md) | 简体中文 | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [更新日志](CHANGELOG.md) · [v0.0.7 发布说明](docs/releases/v0.0.7.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [更新日志](CHANGELOG.md) · [v0.0.8 发布说明](docs/releases/v0.0.8.md)
 
-> **`v0.0.7` UX 整理 · 深度审计** — ① 跟踪应用列表**快速搜索**（`TrackerApps.filterQuery`、`notify_list_search_hint`·`notify_list_search_none`·`notify_list_search_count`，`notifyListQuery` 状态保留），② 电池优化豁免**状态徽章**（`notify_whitelist_badge_label`·`notify_whitelist_badge_pill`）与 200 个应用的 `TrackedRow` 快照，以及审计修复：`readHtmlTag` 字节级增量扫描（修复分块边界标签被截断与 O(n²)）、`PhantomGuard.setRootStateIfEpoch`（迟到的负向 root 探测不再清除切换后的新缓存，`CACHE_LOCK` 无死锁）、`PhantomTileService` 使用 application context 与 `updateTile` 保护、`MainActivity` `activeDialog`/`presentDialog` 防重复对话框与 `onDestroy` 清理、`AppCatalog` 同步化、`TrackerBackup` Unicode 分隔符（`isPlainSeparator`）、`TrackerApps.parse` 单独 CR。
+> **`v0.0.8` 最终稳定化 · 深度审计** — ① 跟踪应用列表**排序切换（需要检查优先 ↔ 按名称）**（`TrackerApps.nameOrder`/`sortedForDisplay`、`notify_sort_attention`·`notify_sort_name`·`notify_sort_attention_desc`·`notify_sort_name_desc`，仅影响显示），以及审计修复：`readHtmlTag` **优先 canonical**（`<link rel="canonical">`/`og:url` 的发布链接优先于前面的其他发布链接）、**拒绝 `prerelease:true`/`draft:true`** 并回退到网页、严格的 **sha256sum** `parseSha256File`、`AppUpdater.pendingState`（`update_pending_apk` 安全名称校验与过期待安装 APK 清理）、`PhantomGuard.setRootState` 双向 epoch 与 `setProbeStateIfEpoch`（root 标志+缓存原子应用）、面板以新实例重新打开时 `refreshTile(app)`。
 
-## v0.0.7 变更
+## v0.0.8 变更
 
-- **跟踪应用列表快速搜索（`TrackerApps.filterQuery`，`MainActivity`）**：在 全部 / 需要检查 筛选下方新增搜索框（`notify_list_search_hint`），按应用名或包名子串即时筛选（忽略大小写与首尾空格，支持韩文/日文标签）。输入时只原地重绘列表行，不触发整页重绘，键盘与光标保持不动，并显示 `notify_list_search_count`（显示 N 个）或 `notify_list_search_none` 提示。搜索词（`notifyListQuery`）在界面重建后保留，并与“需要检查”筛选同时（AND）生效。
-- **电池优化豁免状态徽章（`MainActivity.buildWhitelistSection`）**：批量 ADB 命令区块新增基于已安装跟踪应用的 **需豁免 N · 已完成 M** 胶囊徽章（`notify_whitelist_badge_label`·`notify_whitelist_badge_pill`，无需处理时为绿色 OK）。每次渲染为每个应用读取一次 `TrackedRow` 快照，摘要、搜索行、白名单与备份区共用，消除 200 个应用列表和每次输入时的重复 binder 查询。
-- **修复 — 深度审计**：`AppUpdater.readHtmlTag` 在 16 KB 读取边界落在标签中间时返回截断标签（如 `v0.0`）→ 改为字节级增量扫描，标签字符延伸到缓冲区末尾时等待分隔符（或 EOF）并跨块重组标记（去掉 O(n²) 重复解码）；`readState`/`probeAthena` 中迟到的负向 root 探测会清除切换刚写入的新缓存 → `setRootStateIfEpoch(c, false, epochAtStart)` 在同一个 `CACHE_LOCK` 块内比较并写入（只重入同锁辅助方法，不执行 su、不获取第二个锁）；`PhantomTileService` 的 su 工作线程使用 application context，`updateTile()` 将 `getQsTile()` 放入 try；`MainActivity` 通过 `activeDialog`/`presentDialog()` 一次只显示一个对话框，并在 `onDestroy` 执行 `main.removeCallbacksAndMessages(null)`、`activeDialog.dismiss()`、`worker.shutdown()`；`AppCatalog.installed()`/`invalidate()` 加 synchronized 并发布不可变快照；`TrackerBackup` 纯文本恢复支持 Unicode 分隔符（`U+3000`、NBSP、`U+200B`、`、` `，` `；`，`isPlainSeparator`）；`TrackerApps.parse` 将单独 CR 视为换行。
-- **验证**: `sh tests/run-tests.sh` ALL TESTS PASSED — 14,789 项检查（359 个键）。发布说明: [docs/releases/v0.0.7.md](docs/releases/v0.0.7.md)
+- **跟踪应用列表排序切换（`TrackerApps.nameOrder`/`sortedForDisplay`、`MainActivity`）**：在全部 / 需要检查筛选下方新增一行排序切换 **[需要检查优先] / [按名称]**（`notify_sort_attention`·`notify_sort_name`，说明 `notify_sort_attention_desc`·`notify_sort_name_desc`）。默认仍是需要检查优先；按名称按显示名称（缺失时用包名）做不区分大小写的比较，再以显示名称原文、包名作为次序（确定性排序，保留重复项）。排序只影响显示，保存顺序不变（已更新 `notify_sort_caption`），并与全部 / 需要检查筛选、快速搜索同时（AND）生效，搜索结果也保持所选顺序。`notifySortByName` 在重建、旋转和日夜切换后都保留。
+- **修复 — 最终深度审计**：`AppUpdater.readHtmlTag` 会先返回前面其他发布链接 → 改为优先 canonical（`<link rel="canonical">`、`og:url`、`twitter:url`），没有时才回退到第一个链接（保持分块边界安全）；拒绝 API 的 `prerelease:true`/`draft:true` 响应并回退到网页 `/releases/latest`；`parseSha256File` 会从正文任意位置抓取 64 位十六进制 → 改为严格的 `sha256sum` 格式（只认第一行的第一个 token）；不校验 `update_pending_apk` 名称就当作路径、并让已安装或消失的 APK 再次打开安装界面 → `AppUpdater.pendingState`（NONE/USE/CLEAR）配合 `safeApkName` 校验并删除过期缓存；`PhantomGuard.setRootState(true)` 不递增 epoch 导致过期探测可能抹掉刚切换的缓存 → 双向 `CACHE_LOCK`·epoch 递增，成功的探测通过 `setProbeStateIfEpoch` 原子应用 root 标志与 DeviceConfig 缓存；磁贴探测结束时面板已在新实例中打开却未刷新 → `else PhantomGuard.refreshTile(app)`。
+- **验证**: `sh tests/run-tests.sh` ALL TESTS PASSED — 15,169 项检查（363 个键）。发布说明: [docs/releases/v0.0.8.md](docs/releases/v0.0.8.md)
 
 ## 功能
 
@@ -73,7 +72,7 @@
 
 ## 安装与使用
 
-1. 从 [最新发布](https://github.com/WaraGe/PadGuard/releases/latest) 下载 `PadGuard-0.0.7.apk` 并安装（可用 `.sha256` 校验）。
+1. 从 [最新发布](https://github.com/WaraGe/PadGuard/releases/latest) 下载 `PadGuard-0.0.8.apk` 并安装（可用 `.sha256` 校验）。
 2. 打开应用 → **[守护 · 磁贴]**，选择一种方式：
    - **ADB 授权（无需 root，一次）**
      ```bash
@@ -116,6 +115,7 @@
 - v0.0.5 同样尚未在真机验证：ColorOS 17 在 `adb shell dumpsys deviceidle whitelist +<pkg>` 后重启或更新是否重置、存在真实 DeviceConfig 覆盖时仅 ADB/su 切换的判定验证、`CACHE_EPOCH` 的磁贴探测与点击竞态，以及 360dp 下新白名单区块与详细备份原因布局。
 - v0.0.6 同样尚未在真机验证：撤销 (-) 命令在 ColorOS 17 上是否真的从 Doze 白名单中移除条目、大型 200 HTML 回退 / `readHtmlTag` 在真实代理下是否工作、新的 3:1 非文本颜色在真机屏幕上是否清晰可辨、以及 360dp 下撤销开关与说明文字的换行。
 - v0.0.7 同样尚未在真机验证：韩文/日文输入法组合输入时的搜索过滤与键盘保持、200 个应用的滚动与输入体验、360dp 下徽章换行、`presentDialog` 替换与 `onDestroy` 清理、磁贴解绑后的迟到回调与负向 root 探测的 `setRootStateIfEpoch` 竞态、Unicode 分隔符（`U+3000`、`、` 等）的剪贴板恢复。
+- v0.0.8 同样尚未在真机验证：360dp 下两个排序按钮的换行、韩文/日文名称的按名称顺序（确定性码点排序）、canonical 优先的 `readHtmlTag` 在真实重定向与 200 HTML 环境中的表现、`prerelease`/`draft` 响应、`setProbeStateIfEpoch`/`setRootState` epoch 竞态、重新打开面板后磁贴的 `refreshTile` 重绘、`pendingState` 对过期待安装 APK 的清理。
 
 ## 构建与测试
 
@@ -128,13 +128,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- 包名 `dev.warage.padguard` · `versionName 0.0.7` · `versionCode 7` · minSdk 28 · targetSdk 35 · 纯 Java。
-- 测试：`PhantomProcessTest`（解析、判定、命令生成、超时/拒绝处理、磁贴映射、同步模式、开机时间戳/`boot_count`、按 SDK 的检查命令、`partialLiftOnly`、磁贴闸门、Athena 只读解析、`cacheFresh`、磁贴重新探测、dumpsys 跳过非数字、切换判定、`CACHE_EPOCH`）· `TrackerTest`（追踪应用 CRUD、序列化、ColorOS 意图候选回退、`attentionFirst` 排序与删除索引映射、需要检查规则、`TrackerBackup` JSON 备份/恢复（schema/exportedAt、BOM、原因）、`BatteryWhitelist` ADB 批量命令）· `LangTest`（6 种语言 359 键完整性、占位符一致、源键存在）· `UiModelTest`（标签、分区、`DIALOG_PERCENT=0`、中性背景、明暗对比、`dock_glass_pct 0/35/100` 与 `card_glass_pct 0/20/100` 对比、5 种图标一致、48dp 触控区域、5 个不透明对话框、7 个 README 链接一致、360/800dp 布局预算、`DeferredRecreate` 状态机）· `AppUpdaterTest`（403→302 回退、SHA-256、清单 3 个权限、损坏 APK `InstallCheck.CORRUPT`、`upToDateVersion`、pending 往返顺序、HTML 200 回退 `tagFromHtml`、标签校验）· `SliderTouchTest`（触控状态机、6dp 轨道）· `RootRunnerTest`（真实 `sh` 超时、孙进程管道、stdin 关闭、20 MB stderr 洪流）— 合计 **14,789 项检查**。
+- 包名 `dev.warage.padguard` · `versionName 0.0.8` · `versionCode 8` · minSdk 28 · targetSdk 35 · 纯 Java。
+- 测试：`PhantomProcessTest`（解析、判定、命令生成、超时/拒绝处理、磁贴映射、同步模式、开机时间戳/`boot_count`、按 SDK 的检查命令、`partialLiftOnly`、磁贴闸门、Athena 只读解析、`cacheFresh`、磁贴重新探测、dumpsys 跳过非数字、切换判定、`CACHE_EPOCH`）· `TrackerTest`（追踪应用 CRUD、序列化、ColorOS 意图候选回退、`attentionFirst` 排序与删除索引映射、需要检查规则、`TrackerBackup` JSON 备份/恢复（schema/exportedAt、BOM、原因）、`BatteryWhitelist` ADB 批量命令）· `LangTest`（6 种语言 363 键完整性、占位符一致、源键存在）· `UiModelTest`（标签、分区、`DIALOG_PERCENT=0`、中性背景、明暗对比、`dock_glass_pct 0/35/100` 与 `card_glass_pct 0/20/100` 对比、5 种图标一致、48dp 触控区域、5 个不透明对话框、7 个 README 链接一致、360/800dp 布局预算、`DeferredRecreate` 状态机）· `AppUpdaterTest`（403→302 回退、SHA-256、清单 3 个权限、损坏 APK `InstallCheck.CORRUPT`、`upToDateVersion`、pending 往返顺序、HTML 200 回退 `tagFromHtml`、标签校验）· `SliderTouchTest`（触控状态机、6dp 轨道）· `RootRunnerTest`（真实 `sh` 超时、孙进程管道、stdin 关闭、20 MB stderr 洪流）— 合计 **15,169 项检查**。
 - 签名：APK Signature Scheme **v3-only** 专用密钥（`/workspace/padguard-keystore`，非公开）。
 
 ## 文件
 
-- `docs/releases/v0.0.7.md` — 发布说明（大小、哈希、证书指纹、验证）
+- `docs/releases/v0.0.8.md` — 发布说明（大小、哈希、证书指纹、验证）
 - `CHANGELOG.md` — 版本变更历史
 - `docs/icon.png` — 默认图标预览
 

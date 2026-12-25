@@ -22,7 +22,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.0.7}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.0.8}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -43,7 +43,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.0.7";
+  public static final String USER_AGENT = "PadGuard/0.0.8";
   public static final int TIMEOUT_MS = 8000;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
   public static final long MAX_APK_BYTES = 64L * 1024L * 1024L;
@@ -234,6 +234,11 @@ public final class AppUpdater {
     try {
       String json = httpGetString(apiUrl, TIMEOUT_MS, TIMEOUT_MS);
       Release rel = parseLatestRelease(json);
+      // v0.0.8 audit: a draft or pre-release is never offered as an update. The API here is the
+      // published "latest" release, so such a document means the answer cannot be trusted —
+      // fall through to the web /releases/latest path instead of offering an unpublished build.
+      if (rel.draft) throw new IOException("release is a draft");
+      if (rel.prerelease) throw new IOException("release is a prerelease");
       return isNewer(currentVersion, rel.tagName)
           ? Result.available(rel)
           : Result.upToDate(rel);
@@ -289,9 +294,15 @@ public final class AppUpdater {
       "/releases/tag/".getBytes(StandardCharsets.US_ASCII);
 
   /**
-   * v0.0.6: reads a 200-response HTML body in chunks and returns the first release tag found, so
-   * a large page does not have to be buffered completely. Throws when the body exceeds {@code cap}
-   * without containing a tag.
+   * v0.0.8: the longest HTML element header ({@code <link …>} / {@code <meta …>}) whose attributes
+   * are inspected for the canonical release URL. An element without a closing {@code '>'} after
+   * this many bytes is not a link/meta header and is skipped.
+   */
+  private static final int MAX_ELEMENT_BYTES = 4096;
+
+  /**
+   * v0.0.6: reads a 200-response HTML body in chunks and returns the release tag found. A page
+   * larger than {@code cap} whose body has no tag at all throws.
    *
    * <p>v0.0.7 audit: the scan is byte-level and incremental (the marker and tag characters are
    * ASCII, which never occur inside a multi-byte UTF-8 sequence). A tag whose character run
@@ -299,32 +310,232 @@ public final class AppUpdater {
    * next chunk — so a read boundary inside {@code /releases/tag/v0.0.7} can no longer return a
    * truncated tag such as {@code v0.0}. Each byte is scanned a bounded number of times instead
    * of re-decoding and re-scanning the whole buffer on every chunk.
+   *
+   * <p>v0.0.8 audit — canonical priority: a GitHub release page also links other releases
+   * (navigation, related releases), so the first {@code /releases/tag/} link in the HTML is not
+   * necessarily this page's release. When the page declares its canonical release URL
+   * ({@code <link rel="canonical" href="…/releases/tag/TAG">} or
+   * {@code <meta property="og:url" content="…/releases/tag/TAG">}) that tag is returned even when
+   * another release link appears earlier in the page. Only a page without a canonical element
+   * falls back to the first delimiter-terminated {@code /releases/tag/} link. The canonical
+   * element scan is chunk-safe too: an element split across reads waits for its closing {@code '>'}.
    */
   static String readHtmlTag(InputStream in, int cap) throws IOException {
     byte[] data = new byte[16 * 1024];
     int len = 0;
     byte[] buf = new byte[16 * 1024];
     int both = 0;
-    int[] resume = new int[] {0};
+    int[] tagResume = new int[] {0};
+    int[] elemResume = new int[] {0};
+    String first = null;
     while (true) {
       int n = in.read(buf);
-      if (n < 0) {
-        return scanHtmlTagBytes(data, len, resume, true);
+      boolean eof = n < 0;
+      if (!eof && n == 0) continue;
+      int take = 0;
+      boolean overCap = false;
+      if (!eof) {
+        take = Math.min(n, cap - both);
+        if (take < n) overCap = true;
       }
-      if (n == 0) continue;
-      both += n;
-      if (both > cap) throw new IOException("response too large");
-      if (len + n > data.length) {
-        int size = data.length;
-        while (size < len + n) size = Math.min(size * 2, cap);
-        if (size < len + n) size = len + n;
-        data = java.util.Arrays.copyOf(data, size);
+      if (take > 0) {
+        both += take;
+        if (len + take > data.length) {
+          int size = data.length;
+          while (size < len + take) size = Math.min(size * 2, cap);
+          if (size < len + take) size = len + take;
+          data = java.util.Arrays.copyOf(data, size);
+        }
+        System.arraycopy(buf, 0, data, len, take);
+        len += take;
       }
-      System.arraycopy(buf, 0, data, len, n);
-      len += n;
-      String tag = scanHtmlTagBytes(data, len, resume, false);
-      if (tag != null) return tag;
+      String canonical = scanCanonicalTagBytes(data, len, elemResume, eof);
+      if (canonical != null) return canonical;
+      if (first == null) first = scanHtmlTagBytes(data, len, tagResume, eof);
+      if (eof) return first;
+      if (overCap) {
+        if (first != null) return first;
+        throw new IOException("response too large");
+      }
     }
+  }
+
+  /**
+   * v0.0.8: scans buffered bytes for a canonical release element — {@code <link rel="canonical"
+   * href="…">} (attribute order and quote style free) or {@code <meta property="og:url"
+   * content="…">} / {@code twitter:url} — and returns the tag of its {@code /releases/tag/} URL.
+   * Elements are read up to their closing {@code '>'} only; an element whose end has not arrived
+   * yet waits for the next chunk through {@code resume[0]}. Returns null when no complete
+   * canonical element with a valid release tag has been seen so far.
+   */
+  private static String scanCanonicalTagBytes(byte[] data, int len, int[] resume, boolean eof) {
+    int from = resume[0];
+    while (from < len) {
+      int lt = -1;
+      for (int i = from; i < len; i++) {
+        if (data[i] == '<') {
+          lt = i;
+          break;
+        }
+      }
+      if (lt < 0) {
+        resume[0] = len;
+        return null;
+      }
+      int kind = elementKind(data, len, lt, eof);
+      if (kind < 0) {
+        // Not enough bytes after '<' to tell whether this is a <link>/<meta> header yet.
+        resume[0] = lt;
+        return null;
+      }
+      if (kind == 0) {
+        from = lt + 1;
+        continue;
+      }
+      int limit = Math.min(len, lt + MAX_ELEMENT_BYTES);
+      int gt = -1;
+      for (int i = lt + 1; i < limit; i++) {
+        if (data[i] == '>') {
+          gt = i;
+          break;
+        }
+      }
+      if (gt < 0) {
+        if (!eof && len - lt < MAX_ELEMENT_BYTES) {
+          resume[0] = lt;
+          return null;
+        }
+        from = lt + 1;
+        continue;
+      }
+      String tag =
+          kind == 1 ? canonicalFromLink(data, lt + 1, gt) : canonicalFromMeta(data, lt + 1, gt);
+      from = gt + 1;
+      if (tag != null) {
+        resume[0] = from;
+        return tag;
+      }
+    }
+    resume[0] = len;
+    return null;
+  }
+
+  /** 1 = {@code <link …>}, 2 = {@code <meta …>}, 0 = another element, -1 = need more bytes. */
+  private static int elementKind(byte[] data, int len, int lt, boolean eof) {
+    int avail = len - lt;
+    if (avail < 6 && !eof) return -1;
+    if (avail >= 6 && matchesElementName(data, lt + 1, len, "link")) return 1;
+    if (avail >= 6 && matchesElementName(data, lt + 1, len, "meta")) return 2;
+    return 0;
+  }
+
+  /** True when data[at..] starts with {@code name} (ASCII, case-insensitive) + blank or '>' or '/'. */
+  private static boolean matchesElementName(byte[] data, int at, int len, String name) {
+    int n = name.length();
+    if (at + n > len) return false;
+    for (int i = 0; i < n; i++) {
+      int c = data[at + i] & 0xff;
+      if (c >= 'A' && c <= 'Z') c += 32;
+      if (c != name.charAt(i)) return false;
+    }
+    if (at + n == len) return true;
+    int after = data[at + n] & 0xff;
+    return isAsciiSpace(after) || after == '>' || after == '/';
+  }
+
+  /** Tag from a {@code <link …>} header when its rel includes canonical and its href is a release URL. */
+  private static String canonicalFromLink(byte[] data, int start, int end) {
+    String rel = elementAttr(data, start, end, "rel");
+    if (rel == null || !hasRelToken(rel, "canonical")) return null;
+    String href = elementAttr(data, start, end, "href");
+    if (href == null) return null;
+    return tagFromReleaseLocation(href);
+  }
+
+  /** Tag from a {@code <meta property="og:url" content="…">} (or twitter:url) header. */
+  private static String canonicalFromMeta(byte[] data, int start, int end) {
+    String prop = elementAttr(data, start, end, "property");
+    if (prop == null) prop = elementAttr(data, start, end, "name");
+    if (prop == null) return null;
+    String p = prop.trim();
+    if (!"og:url".equalsIgnoreCase(p) && !"twitter:url".equalsIgnoreCase(p)) return null;
+    String content = elementAttr(data, start, end, "content");
+    if (content == null) return null;
+    return tagFromReleaseLocation(content);
+  }
+
+  private static boolean hasRelToken(String rel, String want) {
+    String[] parts = rel.trim().split("[\\s]+");
+    for (String part : parts) {
+      if (want.equalsIgnoreCase(part)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * v0.0.8: value of attribute {@code name} in the element bytes [start, end) (inside the
+   * {@code < … >} brackets), or null when the attribute is absent. Attribute names are matched
+   * ASCII case-insensitively; quoted (single or double) and unquoted values are supported. The
+   * value is decoded as UTF-8 (malformed bytes become U+FFFD, never an exception).
+   */
+  private static String elementAttr(byte[] data, int start, int end, String name) {
+    int i = start;
+    while (i < end) {
+      int before = i;
+      while (i < end && isAsciiSpace(data[i] & 0xff)) i++;
+      if (i >= end) break;
+      int nameStart = i;
+      while (i < end
+          && data[i] != '='
+          && !isAsciiSpace(data[i] & 0xff)
+          && data[i] != '/'
+          && data[i] != '>') {
+        i++;
+      }
+      int nameEnd = i;
+      while (i < end && isAsciiSpace(data[i] & 0xff)) i++;
+      if (i >= end || data[i] != '=') {
+        if (i == before) i++;
+        continue;
+      }
+      i++; // '='
+      while (i < end && isAsciiSpace(data[i] & 0xff)) i++;
+      if (i >= end) break;
+      int valStart;
+      int valEnd;
+      int quote = data[i] & 0xff;
+      if (quote == '"' || quote == '\'') {
+        i++;
+        valStart = i;
+        while (i < end && (data[i] & 0xff) != quote) i++;
+        valEnd = i;
+        if (i < end) i++;
+      } else {
+        valStart = i;
+        while (i < end && !isAsciiSpace(data[i] & 0xff) && data[i] != '>') i++;
+        valEnd = i;
+      }
+      if (nameEnd - nameStart == name.length()
+          && equalsAsciiIgnoreCase(data, nameStart, nameEnd, name)) {
+        return new String(data, valStart, valEnd - valStart, StandardCharsets.UTF_8);
+      }
+      if (i == before) i++;
+    }
+    return null;
+  }
+
+  private static boolean equalsAsciiIgnoreCase(byte[] data, int from, int to, String name) {
+    if (to - from != name.length()) return false;
+    for (int i = 0; i < name.length(); i++) {
+      int c = data[from + i] & 0xff;
+      if (c >= 'A' && c <= 'Z') c += 32;
+      if (c != name.charAt(i)) return false;
+    }
+    return true;
+  }
+
+  private static boolean isAsciiSpace(int c) {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == 0x0B;
   }
 
   /**
@@ -708,25 +919,65 @@ public final class AppUpdater {
    * Extracts a SHA-256 hex digest from a ".sha256" file body, lower-cased. v0.0.6: the hex run
    * must be exactly 64 characters — a 65+ character run (for example a SHA-512 digest) is no
    * longer truncated to its first 64 characters and mistaken for a SHA-256 value.
+   *
+   * <p>v0.0.8 audit — strict sha256sum format: only the first line is read and the digest must be
+   * its first token, so a hash that merely appears somewhere in the text (after a label, inside a
+   * URL, in a filename, on a second line, or in an HTML error page) is no longer accepted:
+   *
+   * <ul>
+   *   <li>{@code <64 hex>} alone (surrounding blanks ignored);
+   *   <li>{@code <64 hex><blanks><filename>} or {@code <64 hex><blanks>*<filename>}, exactly what
+   *       {@code sha256sum} / {@code sha256sum -b} write (the filename must be non-blank and must
+   *       not contain control characters);
+   *   <li>{@code sha256:<64 hex>} alone — the GitHub API asset digest form (whole input only).
+   * </ul>
+   *
+   * A leading UTF-8 BOM is ignored. Anything else returns null.
    */
   public static String parseSha256File(String content) {
     if (content == null) return null;
-    String t = content.trim();
-    int start = -1;
-    int run = 0;
-    for (int i = 0; i <= t.length(); i++) {
-      char ch = i < t.length() ? t.charAt(i) : '\0';
+    String t = content;
+    int s = 0;
+    while (s < t.length() && (t.charAt(s) == '\uFEFF' || t.charAt(s) == ' ' || t.charAt(s) == '\t')) {
+      s++;
+    }
+    // Only the first line counts (sha256sum writes one line per file). A line ends at CR or LF.
+    int e = s;
+    while (e < t.length() && t.charAt(e) != '\n' && t.charAt(e) != '\r') e++;
+    String line = t.substring(s, e);
+    // Trailing blanks on the line are ignored (a trailing newline leaves none, spaces may remain).
+    int le = line.length();
+    while (le > 0 && (line.charAt(le - 1) == ' ' || line.charAt(le - 1) == '\t')) le--;
+    line = line.substring(0, le);
+    if (line.isEmpty()) return null;
+    if (line.length() >= 7 && line.substring(0, 7).equalsIgnoreCase("sha256:")) {
+      String rest = line.substring(7);
+      return rest.length() == 64 && isHexRun(rest, 0) ? rest.toLowerCase(Locale.ROOT) : null;
+    }
+    if (line.length() < 64 || !isHexRun(line, 0)) return null;
+    if (line.length() == 64) return line.toLowerCase(Locale.ROOT);
+    char sep = line.charAt(64);
+    if (sep != ' ' && sep != '\t') return null;
+    int f = 64;
+    while (f < line.length() && (line.charAt(f) == ' ' || line.charAt(f) == '\t')) f++;
+    if (f < line.length() && line.charAt(f) == '*') f++;
+    if (f >= line.length()) return null;
+    for (int i = f; i < line.length(); i++) {
+      char ch = line.charAt(i);
+      if (ch < 0x20 || ch == 0x7F) return null;
+    }
+    return line.substring(0, 64).toLowerCase(Locale.ROOT);
+  }
+
+  /** True when the 64 chars at {@code at} are all hexadecimal ([0-9a-fA-F]). */
+  private static boolean isHexRun(String s, int at) {
+    for (int i = 0; i < 64; i++) {
+      char ch = s.charAt(at + i);
       boolean hex =
           (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
-      if (hex) {
-        if (run == 0) start = i;
-        run++;
-      } else {
-        if (run == 64) return t.substring(start, start + 64).toLowerCase(Locale.ROOT);
-        run = 0;
-      }
+      if (!hex) return false;
     }
-    return null;
+    return true;
   }
 
   /**
@@ -911,6 +1162,61 @@ public final class AppUpdater {
     if (latest.isEmpty()) return cur;
     if (cur.isEmpty()) return latest;
     return compareVersions(cur, latest) > 0 ? cur : latest;
+  }
+
+  // ---------------------------------------------------------------- pending-install slot (v0.0.8)
+
+  /** No pending APK name was recorded — nothing to restore and nothing to forget. */
+  public static final int PENDING_NONE = 0;
+  /** The recorded APK name is safe, the file exists and it is still newer: keep offering it. */
+  public static final int PENDING_USE = 1;
+  /** A pending name is recorded but cannot be used — forget it and its file. */
+  public static final int PENDING_CLEAR = 2;
+
+  /**
+   * Version inside a release APK file name ({@code PadGuard-0.0.8.apk} → {@code 0.0.8}), or ""
+   * when the name does not follow the release naming rule. Pure string work: a stored preference
+   * value never becomes a path by itself.
+   */
+  public static String versionFromApkName(String name) {
+    if (name == null) return "";
+    String n = name.trim();
+    if (!n.equals(name) || !n.startsWith(APK_PREFIX) || !n.endsWith(APK_SUFFIX)) return "";
+    String v = n.substring(APK_PREFIX.length(), n.length() - APK_SUFFIX.length());
+    return isVersionLike(v) ? v : "";
+  }
+
+  /**
+   * True when a pending downloaded APK is still newer than the installed version. Once the user
+   * has installed it (same or older), the cached file is stale and must not reopen the installer.
+   */
+  public static boolean pendingStillUseful(String pendingFileName, String currentVersion) {
+    String pendingVersion = versionFromApkName(pendingFileName);
+    if (pendingVersion.isEmpty()) return false;
+    return isNewer(currentVersion, pendingVersion);
+  }
+
+  /**
+   * v0.0.8 audit — pending-install slot decision, pure Java so the race-prone cases are tested:
+   * the {@code update_pending_apk} preference holds a plain file name from an earlier session,
+   * which may have been tampered with, may point to a file the OS already cleared from
+   * {@code cache/updates}, or may be an APK the user has since installed by hand. The caller
+   * (MainActivity.loadUpdateState) passes the name, whether it is a safe plain {@code *.apk} name
+   * (no path separators), whether the file exists, and the running app version.
+   *
+   * <ul>
+   *   <li>no name → {@link #PENDING_NONE};
+   *   <li>unsafe name (path parts, not {@code PadGuard-<version>.apk}), missing file, or a version
+   *       that is no longer newer than the installed app → {@link #PENDING_CLEAR};
+   *   <li>otherwise → {@link #PENDING_USE}.
+   * </ul>
+   */
+  public static int pendingState(
+      String pendingFileName, boolean validName, boolean fileExists, String currentVersion) {
+    if (pendingFileName == null || pendingFileName.isEmpty()) return PENDING_NONE;
+    if (!validName || !fileExists) return PENDING_CLEAR;
+    if (!pendingStillUseful(pendingFileName, currentVersion)) return PENDING_CLEAR;
+    return PENDING_USE;
   }
 
   // ---------------------------------------------------------------- SHA-256

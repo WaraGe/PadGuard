@@ -2,6 +2,23 @@
 
 PadGuard의 버전별 전체 변경점입니다. 최신 릴리스 요약과 다운로드는 [README.md](README.md) · [GitHub Releases](https://github.com/WaraGe/PadGuard/releases)를 참고하세요.
 
+## v0.0.8 (2026-12-26) — 최종 안정화 · 심층 감사 (정식)
+
+- **① 추적 앱 목록 정렬 토글 (`TrackerApps.nameOrder`/`sortedForDisplay`, `MainActivity`)**: NOTIFICATION GUARD 카드의 전체 / 점검 필요만 필터 아래에 한 줄 정렬 토글 **[점검 필요 우선] / [이름순]**(`notify_sort_attention`·`notify_sort_name`, 설명 `notify_sort_attention_desc`·`notify_sort_name_desc`)을 추가했습니다. 이름순은 표시 이름(없으면 패키지명) 대소문자 무시 비교 → 표시 이름 원문 → 패키지명 순의 결정적 정렬(중복 보존, null만 건너뜀)이고, 정렬은 화면에만 적용되어 저장 순서는 그대로입니다(`notify_sort_caption` 갱신). 필터·빠른 검색과 함께(AND) 적용되고 검색 결과 순서도 유지되며, `notifySortByName`은 상태 저장·복원과 회전·야간/주간 전환 재렌더에도 보존됩니다.
+- **버그 수정 — 최종 심층 감사**:
+  - **`AppUpdater.readHtmlTag` canonical 우선**: 페이지 앞에 다른 릴리스로 가는 `/releases/tag/` 링크가 있어도 `<link rel="canonical" href="…/releases/tag/TAG">`(속성 순서·따옴표·대소문자·상대 경로 자유)와 `<meta property="og:url" content="…">`/`twitter:url`의 태그를 먼저 반환하고, canonical이 없는 페이지에서만 첫 링크로 폴백합니다. 요소 스캔도 청크 경계 안전(1바이트 읽기 포함 모든 경계 검증)이며 잘못된 UTF-8 속성값도 U+FFFD로 안전하게 디코드합니다.
+  - **`AppUpdater` `prerelease:true`/`draft:true` 거부**: API 응답이 draft/prerelease로 표시되면 `IOException("release is a draft")`/`"release is a prerelease"`로 웹 `/releases/latest` 폴백으로 넘어가고, 폴백도 실패하면 두 사유를 오류에 남깁니다.
+  - **`AppUpdater.parseSha256File` 엄격 sha256sum 형식**: 첫 줄의 첫 토큰만 인정 — `<64 hex>` 단독, `<64 hex>  <파일명>`/`<64 hex> *<파일명>`, `sha256:<64 hex>` 단독(API digest). 라벨·URL·HTML·파일명 안에 박힌 해시, 63자 해시 뒤 64자 파일명 토큰, 구분자 없는 파일명, 둘째 줄 이하 해시는 거부(선행 BOM 허용, 파일명 제어문자 거부).
+  - **`AppUpdater.pendingState` — `update_pending_apk` 검증·정리**: 순수 Java `pendingState(name, safeName, exists, currentVersion)`(`PENDING_NONE`/`USE`/`CLEAR`)·`versionFromApkName`·`pendingStillUseful`을 추가하고, `MainActivity.loadUpdateState`가 `UpdateFileProvider.safeApkName`으로 이름을 검증한 뒤에만 `cache/updates` 경로를 만들어 안전하지 않은 이름·사라진 파일·이미 설치된(같거나 낮은) 버전이면 슬롯을 비우고 오래된 캐시 APK를 삭제합니다.
+  - **`PhantomGuard` 성공 프로브·토글의 cache epoch 경합**: `setRootState(c, true)`도 `CACHE_LOCK` 안에서 epoch를 올리도록 바꾸고, 성공 프로브는 새 `setProbeStateIfEpoch(c, max, epochAtStart)`로 epoch 비교→root ok→DeviceConfig 캐시 기록을 한 잠금 안에서 처리합니다(기존 `setCachedMaxIfEpoch` 대체). 토글·동기화 변경도 epoch를 올려 그 전에 시작한 모든 프로브를 무효화합니다.
+  - **`PhantomTileService` 패널이 새 인스턴스로 열린 경우**: 백그라운드 su 프로브가 끝났을 때 이전 인스턴스가 더 이상 listening이 아니면 `PhantomGuard.refreshTile(app)`으로 시스템에 다시 그리기를 요청합니다(기존 listening 인스턴스는 그대로 `updateTile()`).
+- **심층 감사 회귀 테스트**: `AppUpdaterTest`(canonical 우선·청크 경계, `prerelease`/`draft` 서버 거부·폴백, 엄격 sha256sum 12종, `pendingState` 10종+8스레드 일관성, `loadUpdateState` 안전 이름 계약), `PhantomProcessTest`(v008Audit: `setRootState` 단일 잠금·양방향 epoch, `setProbeStateIfEpoch` 순서, `readState` 성공 경로 CAS, `toggleDirect`→su 폴백, 타일 `refreshTile(app)`, Android 12/13/14/15/16 `device_config`, Diagnostic 정합성), `TrackerTest`(v008Audit: `nameOrder`/`sortedForDisplay`/필터·검색 AND, 550개(중복 포함)·500개 대량 복원·화이트리스트·성능, 10만 깊이 JSON 무 StackOverflow, 짝 없는 서로게이트(원문·escape·UTF-8 바이트·검색·export), 정렬 토글·상태 보존·`configChanges` 계약), `UiModelTest`(v008Lifecycle: `configChanges` 전체 목록, 상태 저장·복원 8종, 다이얼로그 5개 단일 `presentDialog`, `onDestroy` 순서).
+- **문서·문자열**: 새 문자열 4개(`notify_sort_attention`, `notify_sort_name`, `notify_sort_attention_desc`, `notify_sort_name_desc`) × 6개 언어 = 24개 번역, `notify_sort_caption` 갱신, 키 359 → **363**. 7개 README(한국어 원본 + 6개 언어)를 v0.0.8 사실로 갱신하고 `UiModelTest.readmeLinks`로 고정했습니다.
+- **테스트**: `sh tests/run-tests.sh` 전체 통과 — `PhantomProcessTest` 786 · `TrackerTest` 882 · `LangTest` 11,631 · `UiModelTest` 1,380 · `AppUpdaterTest` 366 · `SliderTouchTest` 56 · `RootRunnerTest` 68 — 합계 **15,169체크**.
+- 버전: `v0.0.8` (`versionName="0.0.8"`, `versionCode="8"`) · UA `PadGuard/0.0.8` · 서명: 같은 전용 키 `612dfbf9…f32948c` v3-only · 권한 3개 유지(`INTERNET`, `REQUEST_INSTALL_PACKAGES`, `WRITE_SECURE_SETTINGS`).
+- 파일: `PadGuard-0.0.8.apk` 429,979 bytes · SHA-256 `2439bc482ed71c17dc1c67a443707735061daf211d1b9a3d07275bed15a5a554`.
+- 릴리스 노트: [docs/releases/v0.0.8.md](docs/releases/v0.0.8.md)
+
 ## v0.0.7 (2026-12-26) — UX 정돈 · 심층 감사 (정식)
 
 - **① 추적 앱 목록 빠른 검색 (`TrackerApps.matchesQuery`/`filterQuery`, `MainActivity`)**: NOTIFICATION GUARD 카드의 전체 / 점검 필요만 필터 아래에 검색 입력을 추가했습니다. 앱 이름 또는 패키지명 부분 일치(대소문자 무시·앞뒤 공백 무시, 한국어/일본어 라벨 포함)로 즉시 행을 거르고, 입력하는 동안 전체 화면을 다시 그리지 않아 키보드와 커서가 유지됩니다. 검색 중에는 `N개 표시` / 결과 없음 안내가 뜨고, 검색어(`notifyListQuery`)는 화면 재생성에도 보존됩니다. 점검 필요만 필터와 함께(AND) 적용됩니다.

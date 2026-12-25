@@ -2,16 +2,15 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | ไทย
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[APK ล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) · [ประวัติการเปลี่ยนแปลง](CHANGELOG.md) · [บันทึกรีลีส v0.0.7](docs/releases/v0.0.7.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[APK ล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) · [ประวัติการเปลี่ยนแปลง](CHANGELOG.md) · [บันทึกรีลีส v0.0.8](docs/releases/v0.0.8.md)
 
-> **`v0.0.7` จัด UX · ตรวจสอบเชิงลึก** — ① **ค้นหาเร็วในรายการแอปที่ติดตาม** (`TrackerApps.filterQuery`, `notify_list_search_hint` · `notify_list_search_none` · `notify_list_search_count`, คงสถานะ `notifyListQuery`) ② **ป้ายสถานะการยกเว้นการปรับแต่งแบตเตอรี่** (`notify_whitelist_badge_label` · `notify_whitelist_badge_pill`) และสแนปช็อต `TrackedRow` ต่อการวาดสำหรับรายการ 200 แอป และการแก้ไขจากการตรวจสอบ: ตัวสแกน `readHtmlTag` ระดับไบต์แบบเพิ่มทีละส่วน (แก้แท็กขาดที่ขอบคู่ข้อมูลและ O(n²)), `PhantomGuard.setRootStateIfEpoch` (โพรบ root เชิงลบที่มาช้าไม่ล้างแคชใหม่หลังสลับอีกต่อไป, ไม่มีดีดล็อก `CACHE_LOCK`), `PhantomTileService` ใช้ application context และการ์ด `updateTile`, `MainActivity` `activeDialog`/`presentDialog` กันไดอะล็อกซ้ำและล้างใน `onDestroy`, `AppCatalog` ซิงก์, ตัวคั่น Unicode ใน `TrackerBackup` (`isPlainSeparator`), CR เดี่ยวใน `TrackerApps.parse`
+> **`v0.0.8` ปรับเสถียรขั้นสุดท้าย · ตรวจสอบเชิงลึก** — ① **สลับการเรียงรายการแอปที่ติดตาม (ต้องตรวจก่อน ↔ ตามชื่อ)** (`TrackerApps.nameOrder`/`sortedForDisplay`, `notify_sort_attention` · `notify_sort_name` · `notify_sort_attention_desc` · `notify_sort_name_desc`, มีผลเฉพาะการแสดงผล) และการแก้ไขจากการตรวจสอบ: `readHtmlTag` **canonical ก่อน** (ลิงก์รีลีสจาก `<link rel="canonical">` / `og:url` มาก่อนลิงก์รีลีสอื่นที่อยู่ก่อนหน้า), **ปฏิเสธ `prerelease:true`/`draft:true`** พร้อมฟอลแบ็กเว็บ, `parseSha256File` รูปแบบ **sha256sum** เข้มงวด, `AppUpdater.pendingState` (ตรวจชื่อปลอดภัยของ `update_pending_apk` และล้าง APK รอติดตั้งที่เก่า), `PhantomGuard.setRootState` เพิ่ม epoch ทั้งสองทางและ `setProbeStateIfEpoch` (ใช้แฟล็ก root + แคชพร้อมกันแบบอะตอมิก), และ `refreshTile(app)` เมื่อโพรบไทล์เสร็จขณะเปิดแผงใหม่เป็นอินสแตนซ์ใหม่
 
-## สิ่งที่เปลี่ยนใน v0.0.7
+## สิ่งที่เปลี่ยนใน v0.0.8
 
-- **ค้นหาเร็วในรายการแอปที่ติดตาม (`TrackerApps.filterQuery`, `MainActivity`)**: เพิ่มช่องค้นหา (`notify_list_search_hint`) ใต้ตัวกรอง ทั้งหมด / ต้องตรวจสอบ กรองแถวด้วยชื่อแอปหรือชื่อแพ็กเกจบางส่วนทันที (ไม่สนตัวพิมพ์เล็ก/ใหญ่และช่องว่างหน้า-หลัง รองรับป้ายภาษาเกาหลี/ญี่ปุ่น) ระหว่างพิมพ์จะไม่วาดทั้งหน้าใหม่ ทำให้แป้นพิมพ์และเคอร์เซอร์อยู่ที่เดิม และแสดงข้อความ `notify_list_search_count` (แสดง N รายการ) หรือ `notify_list_search_none` คำค้น (`notifyListQuery`) คงอยู่แม้ recreate หน้าจอ และทำงานร่วมกับตัวกรอง ต้องตรวจสอบ (AND)
-- **ป้ายสถานะการยกเว้นการปรับแต่งแบตเตอรี่ (`MainActivity.buildWhitelistSection`)**: บล็อกคำสั่ง ADB แบบชุดมีป้าย **ต้องยกเว้น N · เสร็จ M** (`notify_whitelist_badge_label` · `notify_whitelist_badge_pill`, เขียว OK เมื่อไม่ต้องทำ) คิดจากแอปที่ติดตามและติดตั้งอยู่ หนึ่งสแนปช็อต `TrackedRow` ต่อแอปต่อการวาดถูกใช้ร่วมกันโดยสรุป แถวค้นหา บัญชีขาว และส่วนสำรองข้อมูล ลดการเรียก binder ซ้ำบนรายการ 200 แอปและทุกการพิมพ์ค้นหา
-- **การแก้ไข — ตรวจสอบเชิงลึก**: `AppUpdater.readHtmlTag` คืนแท็กที่ขาด (เช่น `v0.0`) เมื่อขอบเขตอ่าน 16 KB ตกกลางแท็ก → เปลี่ยนเป็นตัวสแกนไบต์แบบ افزایشیที่รอตัวคั่น (หรือ EOF) และประกอบมาร์กเกอร์ที่แบ่งข้ามคู่ข้อมูล (ตัดการถอดรหัสซ้ำ O(n²)); โพรบ root เชิงลบที่มาช้า (`readState`/`probeAthena`) อาจล้างแคชใหม่ที่การสลับเพิ่งเขียน → `setRootStateIfEpoch(c, false, epochAtStart)` เทียบ epoch และเขียนในบล็อก `CACHE_LOCK` เดียว (เข้า lock Helper เดิมซ้ำได้เท่านั้น ไม่รัน su/ไม่จับมอนิเตอร์ที่สอง); su worker ของ `PhantomTileService` ใช้ application context และ `updateTile()` เรียก `getQsTile()` ใน try; `MainActivity` แสดงไดอะล็อกทีละหนึ่งผ่าน `activeDialog`/`presentDialog()` และล้างใน `onDestroy` (`main.removeCallbacksAndMessages(null)`, `activeDialog.dismiss()`, `worker.shutdown()`); `AppCatalog.installed()`/`invalidate()` ถูกทำให้ synchronized และเผยแพร่สแนปช็อตที่แก้ไม่ได้; การกู้คืนแบบ plain ใน `TrackerBackup` แยกด้วยตัวคั่น Unicode (`U+3000`, NBSP, `U+200B`, `、` `，` `；`, `isPlainSeparator`); `TrackerApps.parse` ถือ CR เดี่ยวเป็นขึ้นบรรทัดใหม่
-- **ตรวจสอบ**: `sh tests/run-tests.sh` ALL TESTS PASSED — 14,789 การตรวจสอบ (359 คีย์ข้อความ) บันทึกรีลีส: [docs/releases/v0.0.7.md](docs/releases/v0.0.7.md)
+- **สลับการเรียงรายการแอปที่ติดตาม (`TrackerApps.nameOrder`/`sortedForDisplay`, `MainActivity`)**: ใต้ตัวกรอง ทั้งหมด / ต้องตรวจสอบ เพิ่มแถวสลับการเรียง **[ต้องตรวจก่อน] / [ตามชื่อ]** (`notify_sort_attention` · `notify_sort_name`, คำอธิบาย `notify_sort_attention_desc` · `notify_sort_name_desc`) ค่าเริ่มต้นยังเป็นต้องตรวจก่อน ส่วนตามชื่อจะเปรียบเทียบชื่อที่แสดง (ถ้าไม่มีใช้ชื่อแพ็กเกจ) แบบไม่สนตัวพิมพ์ใหญ่เล็ก แล้วจึงใช้ชื่อเดิมและชื่อแพ็กเกจเป็นตัวตัดสิน (เรียงแน่นอน คงรายการซ้ำไว้) การเรียงมีผลเฉพาะการแสดงผล ลำดับที่บันทึกไม่เปลี่ยน (ปรับ `notify_sort_caption` แล้ว) และทำงานร่วม (AND) กับตัวกรองและค้นหาเร็ว โดยผลการค้นหายังคงลำดับที่เลือกไว้ `notifySortByName` คงอยู่เมื่อสร้างใหม่ หมุนจอ และสลับกลางวัน/กลางคืน
+- **การแก้ไข — ตรวจสอบเชิงลึกครั้งสุดท้าย**: `AppUpdater.readHtmlTag` คืนลิงก์รีลีสอื่นที่อยู่ก่อนหน้าแทนลิงก์ canonical ของหน้า → ใช้ canonical (`<link rel="canonical">`, `og:url`, `twitter:url`) ก่อน แล้วจึงฟอลแบ็กไปลิงก์แรก (ยังรองรับขอบคู่ข้อมูล)؛ ปฏิเสธคำตอบ API ที่ `prerelease:true`/`draft:true` แล้วฟอลแบ็กไปเว็บ `/releases/latest`؛ `parseSha256File` ดึงเลข hex 64 ตัวจากตรงไหนของข้อความก็ได้ → รูปแบบ `sha256sum` เข้มงวด (โทเคนแรกของบรรทัดแรกเท่านั้น)؛ ใช้ชื่อใน `update_pending_apk` เป็นพาธโดยไม่ตรวจสอบ และ APK ที่ติดตั้งแล้ว/หายไปยังเปิดหน้าติดตั้งอีก → `AppUpdater.pendingState` (NONE/USE/CLEAR) พร้อมตรวจ `safeApkName` และลบแคชเก่า؛ `PhantomGuard.setRootState(true)` ไม่เพิ่ม epoch ทำให้โพรบเก่าอาจลบแคชที่สลับใหม่ทิ้ง → `CACHE_LOCK` + epoch ทั้งสองทาง และ `setProbeStateIfEpoch` (ใช้แฟล็ก root + แคช DeviceConfig พร้อมกันแบบอะตอมิก)؛ โพรบไทล์เสร็จขณะเปิดแผงเป็นอินสแตนซ์ใหม่แล้วไทล์ไม่อัปเดต → `else PhantomGuard.refreshTile(app)`
+- **ตรวจสอบ**: `sh tests/run-tests.sh` ALL TESTS PASSED — 15,169 การตรวจสอบ (363 คีย์ข้อความ) บันทึกรีลีส: [docs/releases/v0.0.8.md](docs/releases/v0.0.8.md)
 
 ## ทำอะไรได้บ้าง
 
@@ -73,7 +72,7 @@
 
 ## ติดตั้งและใช้งาน
 
-1. ดาวน์โหลด `PadGuard-0.0.7.apk` จาก [รีลีสล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) แล้วติดตั้ง (ตรวจ `.sha256` ได้)
+1. ดาวน์โหลด `PadGuard-0.0.8.apk` จาก [รีลีสล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) แล้วติดตั้ง (ตรวจ `.sha256` ได้)
 2. เปิดแอป → แท็บ **[การ์ด · ไทล์]** แล้วเลือกวิธีใดวิธีหนึ่ง:
    - **สิทธิ์ ADB (ไม่ต้อง root ครั้งเดียว)**
      ```bash
@@ -116,6 +115,7 @@
 - v0.0.5 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: ColorOS 17 จะเก็บรายการ `adb shell dumpsys deviceidle whitelist +<pkg>` หลังรีบูตหรืออัปเดตแอปหรือไม่, การตรวจผลตัดสินของการสลับแบบ ADB/su เมื่อมี DeviceConfig override จริง, การแย่งกันระหว่างตรวจไทล์กับการแตะของ `CACHE_EPOCH`, และเลย์เอาต์บล็อกบัญชีอนุญาต/เหตุผลสำรองโดยละเอียดที่ 360dp
 - v0.0.6 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: คำสั่งย้อนกลับ (-) นำรายการออกจากบัญชีอนุญาต Doze ของ ColorOS 17 จริงหรือไม่, ทางสำรอง HTML 200 ขนาดใหญ่ / `readHtmlTag` ทำงานผ่านพร็อกซีจริงหรือไม่, สี non-text 3:1 ใหม่แยกแยะได้บนจอจริงหรือไม่ และปุ่มสลับ/คำอธิบายย้อนกลับตัดบรรทัดอย่างไรที่ 360dp
 - v0.0.7 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: การกรองระหว่างพิมพ์ด้วย IME เกาหลี/ญี่ปุ่นและการคงแป้นพิมพ์, การเลื่อนและพิมพ์ในรายการ 200 แอป, การตัดบรรทัดของป้ายที่ 360dp, การแทนที่ `presentDialog` และการล้างใน `onDestroy`, คอลแบ็กไทล์ที่มาถึงช้าหลังปลด และการแข่งกันของ `setRootStateIfEpoch` กับโพรบ root เชิงลบ, การกู้คืนรายการที่คั่นด้วย Unicode (`U+3000`, `、` ฯลฯ) จากคลิปบอร์ด
+- v0.0.8 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: การตัดบรรทัดของปุ่มเรียงสองปุ่มที่ 360dp, ลำดับตามชื่อสำหรับชื่อเกาหลี/ญี่ปุ่น (เรียงตามโค้ดพอยต์แน่นอน), `readHtmlTag` แบบ canonical ก่อนในสภาพรีไดเรกต์/200 HTML จริง, คำตอบ `prerelease`/`draft`, การแข่ง epoch ของ `setProbeStateIfEpoch`/`setRootState`, การวาดไทล์ใหม่ผ่าน `refreshTile` หลังเปิดแผงใหม่ และการล้าง APK รอติดตั้งเก่าด้วย `pendingState`
 
 ## สร้างและทดสอบ
 
@@ -128,13 +128,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- แพ็กเกจ `dev.warage.padguard` · `versionName 0.0.7` · `versionCode 7` · minSdk 28 · targetSdk 35 · Java ล้วน
-- ชุดทดสอบ: `PhantomProcessTest` (แกะค่า/ตัดสิน/สร้างคำสั่ง/จัดการหมดเวลาและปฏิเสธ/แมปไทล์/โหมดซิงก์/ตราประทับการบูต `boot_count`/คำสั่งตรวจตาม SDK/`partialLiftOnly`/เกตไทล์/แกะ Athena แบบอ่านอย่างเดียว/`cacheFresh`/ตรวจไทล์ใหม่/ข้ามรายการไม่ใช่ตัวเลขใน dumpsys/ผลตัดสินการสลับ/`CACHE_EPOCH`) · `TrackerTest` (CRUD แอปที่ติดตาม/การ serialize/ทางถอยอินเทนต์ ColorOS/ลำดับ `attentionFirst` และการแมปอินเด็กซ์ลบ/กฎต้องตรวจสอบ/`TrackerBackup` สำรอง-กู้คืน JSON (schema/exportedAt, BOM, เหตุผล), `BatteryWhitelist` คำสั่ง ADB แบบชุด) · `LangTest` (ความครบถ้วน 359 คีย์ × 6 ภาษา/พอยต์เพลซโฮลเดอร์ตรงกัน/คีย์ในซอร์สมีจริง) · `UiModelTest` (แท็บ/แยกส่วน/`DIALOG_PERCENT=0`/พื้นหลังกลาง/คอนทราสต์สว่าง-มืด/คอนทราสต์ `dock_glass_pct 0/35/100` และ `card_glass_pct 0/20/100`/ไอคอน 5 แบบสอดคล้อง/พื้นที่แตะ 48dp/กล่องทึบ 5 กล่อง/ลิงก์ README 7 ไฟล์ตรงกัน/งบเลย์เอาต์ 360/800dp/สถานะ `DeferredRecreate`) · `AppUpdaterTest` (403→302/SHA-256/สิทธิ์ 3 อย่างในแมนิเฟสต์/APK เสีย `InstallCheck.CORRUPT`/`upToDateVersion`/ลำดับ pending/HTML ฟอลแบ็ก 200 `tagFromHtml`/ตรวจสอบแท็ก) · `SliderTouchTest` (สถานะการแตะ/แทร็ก 6dp) · `RootRunnerTest` (หมดเวลา `sh` จริง/ไปป์หลาน/ปิด stdin/stderr 20 MB) — รวม **14,789 การตรวจสอบ**
+- แพ็กเกจ `dev.warage.padguard` · `versionName 0.0.8` · `versionCode 8` · minSdk 28 · targetSdk 35 · Java ล้วน
+- ชุดทดสอบ: `PhantomProcessTest` (แกะค่า/ตัดสิน/สร้างคำสั่ง/จัดการหมดเวลาและปฏิเสธ/แมปไทล์/โหมดซิงก์/ตราประทับการบูต `boot_count`/คำสั่งตรวจตาม SDK/`partialLiftOnly`/เกตไทล์/แกะ Athena แบบอ่านอย่างเดียว/`cacheFresh`/ตรวจไทล์ใหม่/ข้ามรายการไม่ใช่ตัวเลขใน dumpsys/ผลตัดสินการสลับ/`CACHE_EPOCH`) · `TrackerTest` (CRUD แอปที่ติดตาม/การ serialize/ทางถอยอินเทนต์ ColorOS/ลำดับ `attentionFirst` และการแมปอินเด็กซ์ลบ/กฎต้องตรวจสอบ/`TrackerBackup` สำรอง-กู้คืน JSON (schema/exportedAt, BOM, เหตุผล), `BatteryWhitelist` คำสั่ง ADB แบบชุด) · `LangTest` (ความครบถ้วน 363 คีย์ × 6 ภาษา/พอยต์เพลซโฮลเดอร์ตรงกัน/คีย์ในซอร์สมีจริง) · `UiModelTest` (แท็บ/แยกส่วน/`DIALOG_PERCENT=0`/พื้นหลังกลาง/คอนทราสต์สว่าง-มืด/คอนทราสต์ `dock_glass_pct 0/35/100` และ `card_glass_pct 0/20/100`/ไอคอน 5 แบบสอดคล้อง/พื้นที่แตะ 48dp/กล่องทึบ 5 กล่อง/ลิงก์ README 7 ไฟล์ตรงกัน/งบเลย์เอาต์ 360/800dp/สถานะ `DeferredRecreate`) · `AppUpdaterTest` (403→302/SHA-256/สิทธิ์ 3 อย่างในแมนิเฟสต์/APK เสีย `InstallCheck.CORRUPT`/`upToDateVersion`/ลำดับ pending/HTML ฟอลแบ็ก 200 `tagFromHtml`/ตรวจสอบแท็ก) · `SliderTouchTest` (สถานะการแตะ/แทร็ก 6dp) · `RootRunnerTest` (หมดเวลา `sh` จริง/ไปป์หลาน/ปิด stdin/stderr 20 MB) — รวม **15,169 การตรวจสอบ**
 - ลายเซ็น: APK Signature Scheme **v3-only** คีย์เฉพาะ (`/workspace/padguard-keystore`, ไม่เปิดเผย)
 
 ## ไฟล์
 
-- `docs/releases/v0.0.7.md` — บันทึกรีลีส (ขนาด, แฮช, ลายนิ้วมือใบรับรอง, การตรวจสอบ)
+- `docs/releases/v0.0.8.md` — บันทึกรีลีส (ขนาด, แฮช, ลายนิ้วมือใบรับรอง, การตรวจสอบ)
 - `CHANGELOG.md` — ประวัติเวอร์ชัน
 - `docs/icon.png` — ตัวอย่างไอคอนเริ่มต้น
 

@@ -30,6 +30,7 @@ public final class TrackerTest {
     backupAudit();
     batteryWhitelist();
     v007Audit();
+    v008Audit();
     jumpPlans();
     jumpComponents();
     sourceContracts();
@@ -1141,6 +1142,245 @@ public final class TrackerTest {
     }
   }
 
+  /**
+   * v0.0.8 audit: tracked-list sort toggle (attention first ↔ by name), 500-package bulk restore
+   * and whitelist performance/duplicates, deep nested JSON without StackOverflowError, unpaired
+   * surrogate handling (raw chars, backslash-u escapes and invalid UTF-8 bytes), and the saved/reapplied
+   * input/search/filter/sort state for rotation and night/day switches.
+   */
+  private static void v008Audit() {
+    // --- sort toggle: TrackerApps.nameOrder / sortedForDisplay ---
+    List<String> pkgs = Arrays.asList("com.kakao.talk", "com.google.android.gm", "dev.warage.padcts", "com.gone.app", null);
+    Map<String, String> labels = new HashMap<>();
+    labels.put("com.kakao.talk", "카카오톡");
+    labels.put("com.google.android.gm", "Gmail");
+    labels.put("dev.warage.padcts", "PadCTS");
+    eq(Arrays.asList("com.gone.app", "com.google.android.gm", "dev.warage.padcts", "com.kakao.talk"),
+        TrackerApps.nameOrder(pkgs, labels),
+        "nameOrder sorts by display label (com.gone.app < Gmail < PadCTS < 카카오톡), null skipped");
+    eq(Collections.emptyList(), TrackerApps.nameOrder(null, labels), "nameOrder(null) -> empty");
+    eq(Arrays.asList("com.gone.app", "com.google.android.gm", "com.kakao.talk", "dev.warage.padcts"),
+        TrackerApps.nameOrder(pkgs, null),
+        "null labels -> sorted by package name");
+    Map<String, String> caseLabels = new HashMap<>();
+    caseLabels.put("a.one", "apple");
+    caseLabels.put("b.two", "Banana");
+    caseLabels.put("c.three", "apple");
+    caseLabels.put("d.four", "  ");
+    eq(Arrays.asList("a.one", "c.three", "b.two", "d.four"),
+        TrackerApps.nameOrder(Arrays.asList("d.four", "c.three", "b.two", "a.one"), caseLabels),
+        "nameOrder is case-insensitive and ties fall back to the package name; blank label -> package");
+    eq(Arrays.asList("a.one", "a.one", "c.three"),
+        TrackerApps.nameOrder(Arrays.asList("a.one", "b.two", "c.three", "a.one"),
+            new HashMap<String, String>() {{
+              put("a.one", "apple");
+              put("b.two", "Banana");
+              put("c.three", "apple");
+            }}).subList(0, 3),
+        "nameOrder keeps duplicate entries (no silent drop) and is stable on exact ties");
+    List<String> attention = Arrays.asList("com.kakao.talk");
+    eq(Arrays.asList("com.kakao.talk", "com.google.android.gm", "dev.warage.padcts", "com.gone.app"),
+        TrackerApps.sortedForDisplay(pkgs, attention, labels, false).subList(0, 4),
+        "sortedForDisplay(byName=false) puts attention apps first");
+    eq(Arrays.asList("com.gone.app", "com.google.android.gm", "dev.warage.padcts", "com.kakao.talk"),
+        TrackerApps.sortedForDisplay(pkgs, attention, labels, true),
+        "sortedForDisplay(byName=true) ignores attention and sorts by name");
+    // name order combines with the attention-only filter and the quick search (AND).
+    List<String> onlyName = TrackerApps.filterAttention(
+        TrackerApps.sortedForDisplay(pkgs, attention, labels, true), attention, true);
+    eq(Collections.singletonList("com.kakao.talk"), onlyName,
+        "by-name order + 점검 필요만 filter keeps only the attention app");
+    eq(Arrays.asList("com.gone.app", "com.google.android.gm", "dev.warage.padcts"),
+        TrackerApps.filterQuery(
+            TrackerApps.sortedForDisplay(pkgs, attention, labels, true), labels, "g"),
+        "search results keep the by-name order (com.gone.app/Gmail/warage contain 'g')");
+    eq(Arrays.asList("com.gone.app", "com.google.android.gm", "dev.warage.padcts", "com.kakao.talk"),
+        TrackerApps.nameOrder(TrackerApps.attentionFirst(pkgs, attention), labels),
+        "nameOrder(attentionFirst(...)) is deterministic regardless of input order");
+
+    // --- 500 packages: backup, whitelist, duplicates, search ---
+    List<String> big = new ArrayList<>();
+    for (int i = 0; i < 500; i++) big.add("com.example.app" + i);
+    List<String> bigDup = new ArrayList<>(big);
+    bigDup.addAll(big.subList(0, 50));
+    bigDup.add("bad pkg");
+    long t0 = System.nanoTime();
+    TrackerBackup.Result bigRt = TrackerBackup.parse(TrackerBackup.exportJson(big));
+    check(bigRt.valid && bigRt.ignored == 0 && bigRt.packages.size() == 500 && bigRt.packages.equals(big),
+        "500 packages: export/parse round-trips all 500 in order");
+    String jsonDup = "[";
+    for (int i = 0; i < bigDup.size(); i++) {
+      if (i > 0) jsonDup += ",";
+      jsonDup += "\"" + bigDup.get(i) + "\"";
+    }
+    jsonDup += "]";
+    TrackerBackup.Result bigDedup = TrackerBackup.parse(jsonDup);
+    check(bigDedup.valid && bigDedup.packages.size() == 500 && bigDedup.ignored == 1,
+        "500+50 duplicate input: duplicates removed in order, the one invalid entry counted");
+    List<String> bigNeed = BatteryWhitelist.needWhitelist(bigDup, big, Collections.<String>emptyList());
+    eq(500, bigNeed.size(), "500 tracked (with duplicates in the input) -> 500 whitelist needs, no duplicates");
+    String bigScript = BatteryWhitelist.adbScript(bigNeed);
+    eq(500, bigScript.split("\n", -1).length, "500 packages -> 500 ADB lines, no trailing newline");
+    eq(500, BatteryWhitelist.adbRestoreScript(big).split("\n", -1).length, "500 packages -> 500 restore lines");
+    check(bigScript.startsWith("adb shell dumpsys deviceidle whitelist +com.example.app0\n")
+            && bigScript.endsWith("whitelist +com.example.app499"),
+        "500-package script stays in tracked order");
+    Map<String, String> bigLabels = new HashMap<>();
+    for (String p : big) bigLabels.put(p, "App " + p.substring(p.lastIndexOf('.') + 1));
+    eq(500, TrackerApps.nameOrder(big, bigLabels).size(), "500 packages: nameOrder keeps all 500");
+    long elapsedMs = (System.nanoTime() - t0) / 1_000_000L;
+    check(elapsedMs < 5000L, "500-package backup/whitelist/sort work stays fast (" + elapsedMs + " ms)");
+
+    // --- deep nested JSON: no StackOverflowError, bounded time, rejected honestly ---
+    StringBuilder deep = new StringBuilder("{\"packages\":[");
+    for (int i = 0; i < 100000; i++) deep.append('[');
+    deep.append("\"com.a.b\"");
+    for (int i = 0; i < 100000; i++) deep.append(']');
+    deep.append("]}");
+    try {
+      TrackerBackup.Result deepRes = TrackerBackup.parse(deep.toString());
+      check(!deepRes.valid && TrackerBackup.REASON_NO_VALID_PACKAGES.equals(deepRes.reason) && deepRes.ignored == 1,
+          "100k-deep nested array inside packages is rejected as no_valid_packages (no recursion, no StackOverflowError)");
+    } catch (StackOverflowError e) {
+      check(false, "deep nested JSON must not overflow the stack");
+    }
+    StringBuilder deepArr = new StringBuilder();
+    for (int i = 0; i < 100000; i++) deepArr.append('[');
+    deepArr.append("\"com.a.b\"");
+    for (int i = 0; i < 100000; i++) deepArr.append(']');
+    try {
+      TrackerBackup.Result deepArrRes = TrackerBackup.parse(deepArr.toString());
+      check(!deepArrRes.valid, "100k-deep top-level array is rejected without crashing");
+    } catch (StackOverflowError e) {
+      check(false, "deep top-level array must not overflow the stack");
+    }
+    StringBuilder deepObj = new StringBuilder("{\"packages\":[");
+    for (int i = 0; i < 50000; i++) deepObj.append('{');
+    for (int i = 0; i < 50000; i++) deepObj.append('}');
+    deepObj.append("]}");
+    try {
+      TrackerBackup.Result deepObjRes = TrackerBackup.parse(deepObj.toString());
+      check(!deepObjRes.valid, "50k-deep nested objects in the packages array are rejected without crashing");
+    } catch (StackOverflowError e) {
+      check(false, "deep nested objects must not overflow the stack");
+    }
+    // An oversized brace run stays a bounded rejection (MAX_INPUT_CHARS).
+    StringBuilder huge = new StringBuilder();
+    for (int i = 0; i < 100; i++) huge.append('{');
+    String hugeStr = huge.toString();
+    check(TrackerBackup.REASON_BAD_JSON.equals(TrackerBackup.parse(hugeStr).reason),
+        "a truncated deep object paste is bad_json");
+
+    // --- unpaired surrogates (raw UTF-16 chars, backslash-u escapes, invalid UTF-8 bytes) ---
+    String loneHi = "\uD800";
+    String loneLo = "\uDC00";
+    TrackerBackup.Result sur1 = TrackerBackup.parse("[\"com.a.b" + loneHi + "\",\"com.c.d\"]");
+    check(sur1.valid && sur1.ignored == 1 && sur1.packages.equals(Collections.singletonList("com.c.d")),
+        "raw lone high surrogate in a JSON entry is skipped and counted");
+    TrackerBackup.Result sur2 = TrackerBackup.parse("com.a.b" + loneLo + ",com.c.d");
+    check(sur2.valid && sur2.ignored == 1 && sur2.packages.equals(Collections.singletonList("com.c.d")),
+        "raw lone low surrogate in a plain list is skipped and counted");
+    TrackerBackup.Result sur3 = TrackerBackup.parse("[\"com.a.b\\uD800\",\"com.c.d\"]");
+    check(sur3.valid && sur3.ignored == 1 && sur3.packages.equals(Collections.singletonList("com.c.d")),
+        "lone surrogate escape \\uD800 in a JSON entry is skipped");
+    TrackerBackup.Result sur4 = TrackerBackup.parse("[\"com.a.b\\uD83D\\uDE00\",\"com.c.d\"]");
+    check(sur4.valid && sur4.ignored == 1 && sur4.packages.equals(Collections.singletonList("com.c.d")),
+        "a valid surrogate pair escape (emoji) in an entry is still not a package");
+    TrackerBackup.Result sur5 = TrackerBackup.parse(
+        "{\"schema\":2,\"exportedAt\":\"2026-12-26T" + loneHi + "\",\"packages\":[\"com.a.b\"]}");
+    check(sur5.valid && sur5.exportedAt.isEmpty() && sur5.packages.equals(Collections.singletonList("com.a.b")),
+        "lone surrogate in exportedAt is dropped while the list still restores");
+    String exported = TrackerBackup.exportJson(Arrays.asList("com.a.b" + loneHi, "com.c.d", loneLo));
+    check(exported.equals(TrackerBackup.exportJson(Collections.singletonList("com.c.d"))),
+        "exportJson never writes a surrogate-carrying entry");
+    byte[] invalidUtf8 = new byte[] {(byte) 0xED, (byte) 0xA0, (byte) 0x80}; // UTF-8 encoding of a lone surrogate
+    String decoded = new String(invalidUtf8, StandardCharsets.UTF_8);
+    TrackerBackup.Result sur6 = TrackerBackup.parse("com.a.b" + decoded + ",com.c.d");
+    check(sur6.valid && sur6.ignored == 1 && sur6.packages.equals(Collections.singletonList("com.c.d")),
+        "a lone-surrogate UTF-8 byte sequence decoded as U+FFFD yields a skipped entry, not an exception");
+    check(TrackerApps.filterQuery(pkgs, labels, "\uD800").isEmpty(),
+        "searching with a lone surrogate matches nothing and never throws");
+    check(TrackerApps.parse("com.a.b" + loneHi + "com.c.d").isEmpty(),
+        "TrackerApps.parse rejects a surrogate-joined token");
+
+    // --- MainActivity: sort toggle + saved/restored input, search, filter and sort state ---
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    String trackedCard = methodBody(main, "private void buildTrackedListCard(LinearLayout page)");
+    for (String needle : new String[] {
+      "LinearLayout sortRow = pairRow(card);",
+      "Lang.t(\"notify_sort_attention\")",
+      "Lang.t(\"notify_sort_name\")",
+      "() -> setNotifySort(false)",
+      "() -> setNotifySort(true)",
+      "setContentDescription(Lang.t(\"notify_sort_attention_desc\"))",
+      "setContentDescription(Lang.t(\"notify_sort_name_desc\"))",
+      "TrackerApps.sortedForDisplay(tracked, attention, labels, notifySortByName)",
+      "TrackerApps.filterAttention(ordered, attention, notifyOnlyAttention)"
+    }) {
+      check(trackedCard.contains(needle), "tracked list card v0.0.8 has: " + needle);
+    }
+    check(trackedCard.indexOf("TrackerApps.sortedForDisplay(tracked, attention, labels, notifySortByName)")
+            < trackedCard.indexOf("TrackerApps.filterAttention(ordered, attention, notifyOnlyAttention)")
+            && trackedCard.indexOf("LinearLayout filterRow = pairRow(card);")
+                < trackedCard.indexOf("LinearLayout sortRow = pairRow(card);"),
+        "sort row sits under the filter row and the order is applied before the attention filter");
+    check(trackedCard.indexOf("if (tracked.size() > 1)") > 0
+            && trackedCard.contains("Views.caption(card, Lang.t(\"notify_sort_caption\"))"),
+        "sort toggle row is only shown for more than one tracked app and keeps the display-only caption");
+    String setSort = methodBody(main, "private void setNotifySort(boolean byName)");
+    check(setSort.contains("if (notifySortByName == byName) return;")
+            && setSort.contains("notifySortByName = byName;") && setSort.contains("render();"),
+        "setNotifySort is a no-op for the current mode and re-renders otherwise");
+    check(main.contains("private boolean notifySortByName;"),
+        "sort mode is an instance field (kept across onConfigurationChanged re-renders)");
+    check(main.contains("out.putBoolean(\"notifySortByName\", notifySortByName);")
+            && main.contains("notifySortByName = state.getBoolean(\"notifySortByName\", false);"),
+        "sort mode survives onSaveInstanceState/restoreState (recreate, process death)");
+    // Every editable/stateful value is saved, restored and re-applied to its widget.
+    check(main.contains("out.putString(\"notifyListQuery\", notifyListQuery);")
+            && main.contains("out.putString(\"notifyQuery\", notifyQuery);")
+            && main.contains("out.putBoolean(\"notifyOnlyAttention\", notifyOnlyAttention);")
+            && main.contains("out.putBoolean(\"whitelistRestore\", whitelistRestore);")
+            && main.contains("out.putString(\"backupInput\", backupInput);"),
+        "tracked-list search, add-app search, attention filter, whitelist toggle and backup text are all saved");
+    check(trackedCard.contains("listSearch.setText(notifyListQuery);")
+            && trackedCard.contains("if (!notifyListQuery.isEmpty()) listSearch.setSelection(notifyListQuery.length());"),
+        "the tracked-list search box is refilled (cursor at end) after a re-render/rotation");
+    String addCard = methodBody(main, "private void buildAddAppCard(LinearLayout page)");
+    check(addCard.contains("search.setText(notifyQuery);")
+            && addCard.contains("populateSearchResults(results, notifyQuery);"),
+        "the add-app search box and its results are restored after a re-render");
+    String backupSection = methodBody(main, "private void buildBackupSection(LinearLayout card)");
+    check(backupSection.contains("input.setText(backupInput);") && backupSection.contains("input.setSelection(backupInput.length());"),
+        "the backup paste box is restored after a re-render");
+    check(trackedCard.contains("notifyOnlyAttention\n              ? Views.button(")
+            && trackedCard.contains("notifyOnlyAttention\n              ? Views.primaryButton("),
+        "the 전체 / 점검 필요만 buttons are redrawn from the saved filter state");
+    String manifestText = readQuiet("AndroidManifest.xml");
+    for (String change : new String[] {"uiMode", "orientation", "screenSize", "screenLayout",
+        "smallestScreenSize", "keyboardHidden", "fontScale", "density", "locale", "layoutDirection"}) {
+      check(manifestText.contains(change), "MainActivity handles " + change + " itself (state stays in the instance)");
+    }
+    String onConfig = methodBody(main, "public void onConfigurationChanged(Configuration newConfig)");
+    check(onConfig.contains("applyLanguage();\n        render();\n        return;")
+            && onConfig.indexOf("if (themeRecreate.onSystemThemeFlip(working()))") < onConfig.indexOf("render();"),
+        "night/day flips re-render from the saved state (or defer the recreate while work is in flight)");
+    for (String key : new String[] {"notify_sort_attention", "notify_sort_name", "notify_sort_attention_desc", "notify_sort_name_desc"}) {
+      check(Lang.hasKey(key), "v0.0.8 Lang key exists: " + key);
+    }
+    for (String code : Lang.CODES) {
+      check(!Lang.raw(code, "notify_sort_attention").equals("notify_sort_attention")
+              && !Lang.raw(code, "notify_sort_name").equals("notify_sort_name")
+              && !Lang.raw(code, "notify_sort_attention_desc").equals("notify_sort_attention_desc")
+              && !Lang.raw(code, "notify_sort_name_desc").equals("notify_sort_name_desc")
+              && !Lang.raw(code, "notify_sort_caption").equals("notify_sort_caption"),
+          code + " translates the v0.0.8 sort toggle strings");
+      check(Lang.raw(code, "notify_sort_attention").length() <= 22
+              && Lang.raw(code, "notify_sort_name").length() <= 22,
+          code + " sort button labels stay compact in a 360 dp pair row");
+    }
+  }
+
   private static void sourceContracts() throws IOException {
     String main = read("src/dev/warage/padguard/MainActivity.java");
     for (String needle : new String[] {
@@ -1160,13 +1400,14 @@ public final class TrackerTest {
       "TrackerApps.mergeDefaults(tracked, AppCatalog.installedPackages(this))",
       "AppCatalog.matches(a, q)", "notify_footer_honest", "buildTrackedListCard(page)",
       "buildAddAppCard(page)", "buildColorOsTipsCard(page)", "notify_search_hint",
-      "TrackerApps.attentionFirst(tracked, attention)", "notify_summary_attention_label",
+      "TrackerApps.sortedForDisplay(tracked, attention, labels, notifySortByName)",
+      "notify_summary_attention_label",
       "notify_summary_ok_label", "notify_summary_attention_pill", "notify_summary_ok_pill",
-      "notify_sort_caption"
+      "notify_sort_caption", "notify_sort_attention", "notify_sort_name", "setNotifySort"
     }) {
       check(main.contains(needle), "MainActivity notify source has: " + needle);
     }
-    int sortIdx = main.indexOf("TrackerApps.attentionFirst(tracked, attention)");
+    int sortIdx = main.indexOf("TrackerApps.sortedForDisplay(tracked, attention, labels, notifySortByName)");
     check(main.indexOf("pillRow(", main.indexOf("private void buildTrackedListCard")) > 0
             && main.indexOf("pillRow(", main.indexOf("private void buildTrackedListCard")) < sortIdx,
         "the summary row is shown above the attention-first list");

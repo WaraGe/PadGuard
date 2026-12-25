@@ -156,33 +156,30 @@ final class PhantomGuard {
   }
 
   static void setRootState(Context c, boolean ok) {
-    try {
-      if (!ok) {
-        // v0.0.6: the epoch bump, the cache removal and apply() all happen under the same lock,
-        // so a toggle's fresh cache written right after this block can never be erased by a
-        // delayed apply() from this one.
-        synchronized (CACHE_LOCK) {
-          SharedPreferences.Editor e =
-              prefs(c)
-                  .edit()
-                  .putBoolean(KEY_ROOT_OK, false)
-                  .putBoolean(KEY_ROOT_PROBED, true)
-                  .putLong(KEY_ROOT_ELAPSED, SystemClock.elapsedRealtime())
-                  .putInt(KEY_ROOT_BOOT_COUNT, bootCount(c));
-          CACHE_EPOCH.incrementAndGet();
+    // v0.0.8 audit: BOTH directions take CACHE_LOCK and bump CACHE_EPOCH. A toggle's
+    // setRootState(c, true) used to leave the epoch alone, so a read-only probe that started
+    // before the toggle could still pass its epoch check afterwards and its negative branch
+    // would wipe the root flag and DeviceConfig cache the toggle had just written. With the
+    // bump, any probe started before a root-state change is stale by definition.
+    synchronized (CACHE_LOCK) {
+      try {
+        SharedPreferences.Editor e =
+            prefs(c)
+                .edit()
+                .putBoolean(KEY_ROOT_OK, ok)
+                .putBoolean(KEY_ROOT_PROBED, true)
+                .putLong(KEY_ROOT_ELAPSED, SystemClock.elapsedRealtime())
+                .putInt(KEY_ROOT_BOOT_COUNT, bootCount(c));
+        CACHE_EPOCH.incrementAndGet();
+        if (!ok) {
+          // v0.0.6: the epoch bump, the cache removal and apply() all happen under the same
+          // lock, so a toggle's fresh cache written right after this block can never be erased
+          // by a delayed apply() from this one.
           e.remove(KEY_MAX_CACHE).remove(KEY_MAX_ELAPSED).remove(KEY_MAX_BOOT_COUNT);
-          e.apply();
         }
-        return;
+        e.apply();
+      } catch (RuntimeException ignored) {
       }
-      prefs(c)
-          .edit()
-          .putBoolean(KEY_ROOT_OK, true)
-          .putBoolean(KEY_ROOT_PROBED, true)
-          .putLong(KEY_ROOT_ELAPSED, SystemClock.elapsedRealtime())
-          .putInt(KEY_ROOT_BOOT_COUNT, bootCount(c))
-          .apply();
-    } catch (RuntimeException ignored) {
     }
   }
 
@@ -208,14 +205,19 @@ final class PhantomGuard {
   }
 
   /**
-   * v0.0.6: writes a read-only probe's value only when no toggle changed the cache since the probe
-   * started. The epoch comparison and the write happen together under {@link #CACHE_LOCK}, closing
-   * the check-then-write race the v0.0.5 guard left open. Returns true when the cache was written.
+   * v0.0.8 audit: applies a read-only probe's successful reading (root flag + DeviceConfig max)
+   * only when no toggle or other root-state change happened since the probe started — the epoch
+   * was captured before su. The epoch check and both writes share one {@link #CACHE_LOCK} block
+   * (the helpers it calls re-enter the same lock), so a stale probe can neither overwrite a
+   * toggle's fresh cache nor leave the root flag and the cached max out of step. Returns true
+   * when the reading was applied.
    */
-  static boolean setCachedMaxIfEpoch(Context c, long max, long expectedEpoch) {
+  static boolean setProbeStateIfEpoch(Context c, long max, long expectedEpoch) {
     synchronized (CACHE_LOCK) {
       if (CACHE_EPOCH.get() != expectedEpoch) return false;
-      // Re-entrant lock: setCachedMax bumps the epoch and writes while the lock is still held.
+      // Re-entrant lock: setRootState(true) and setCachedMax each bump the epoch and write while
+      // this outer CACHE_LOCK block is still held.
+      setRootState(c, true);
       setCachedMax(c, max);
       return true;
     }
@@ -415,7 +417,6 @@ final class PhantomGuard {
       RootRunner root = new RootRunner();
       RootRunner.Result r = root.su(PhantomProcess.deviceConfigReadCommand(), PhantomProcess.TIMEOUT_SEC);
       if (r.ok()) {
-        setRootState(c, true);
         max = PhantomProcess.parseMaxPhantom(r.stdout);
         if (max < 0) {
           RootRunner.Result d =
@@ -423,9 +424,9 @@ final class PhantomGuard {
                   PhantomProcess.TIMEOUT_SEC);
           if (d.ok()) max = PhantomProcess.parseDumpsysMax(d.stdout);
         }
-        // v0.0.6: atomic check-and-write — if a toggle wrote a newer value while this probe was
-        // reading, the helper leaves that value alone.
-        setCachedMaxIfEpoch(c, max, epochAtStart);
+        // v0.0.8: root flag + DeviceConfig cache are applied together, and only when nothing
+        // changed the cache while this probe ran (epoch captured before su).
+        setProbeStateIfEpoch(c, max, epochAtStart);
         sync = readSync(root, Build.VERSION.SDK_INT);
       } else {
         PhantomProcess.Outcome oc = classify(r);

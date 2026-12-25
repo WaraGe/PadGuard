@@ -276,7 +276,7 @@ public final class Lang {
       {"notify_summary_ok_label", "모두 준비됨", "All set", "全部就绪", "すべて準備完了", "Всё готово", "พร้อมทั้งหมด"},
       {"notify_summary_attention_pill", "%1$d / %2$d", "%1$d / %2$d", "%1$d / %2$d", "%1$d / %2$d", "%1$d / %2$d", "%1$d / %2$d"},
       {"notify_summary_ok_pill", "%1$d개", "%1$d apps", "%1$d 个", "%1$d 個", "%1$d прил.", "%1$d แอป"},
-      {"notify_sort_caption", "점검이 필요한 앱(배터리 제한·알림 차단)을 위로 정렬했어요.", "Apps that need attention (battery limited or notifications blocked) are sorted to the top.", "需要检查的应用（电池受限或通知被屏蔽）已排到最上方。", "確認が必要なアプリ（バッテリー制限・通知ブロック）を上に並べました。", "Приложения, которым нужно внимание (ограничение батареи или заблокированные уведомления), подняты наверх.", "เรียงแอปที่ต้องตรวจสอบ (จำกัดแบตเตอรี่/บล็อกการแจ้งเตือน) ขึ้นบนสุดแล้ว"},
+      {"notify_sort_caption", "정렬은 화면에만 적용돼요. 저장된 순서는 그대로예요.", "Sorting only changes how the list is drawn; the saved order stays the same.", "排序只影响显示顺序，保存的顺序保持不变。", "並び替えは表示にだけ適用され、保存された順序はそのままです。", "Сортировка меняет только отображение — сохранённый порядок остаётся прежним.", "การเรียงมีผลเฉพาะการแสดงผล ลำดับที่บันทึกไว้ยังเหมือนเดิม"},
       {"tile_overline", "QUICK SETTINGS", "QUICK SETTINGS", "QUICK SETTINGS", "QUICK SETTINGS", "QUICK SETTINGS", "QUICK SETTINGS"},
       {"tile_guide_title", "빠른 설정 타일 추가", "Add the Quick Settings tile", "添加快捷设置磁贴", "クイック設定タイルを追加", "Добавьте плитку быстрых настроек", "เพิ่มไทล์การตั้งค่าด่วน"},
       {"tile_guide_summary", "상단 알림 패널을 내리면 있는 타일로 제한을 바로 껐다 켤 수 있어요.", "Toggle the limit right from the tile in the notification shade.", "在通知栏的磁贴上直接开关限制。", "通知パネルを下ろすと出るタイルから、制限をすぐ切り替えられます。", "Переключайте ограничение прямо с плитки в шторке уведомлений.", "สลับการจำกัดได้จากไทล์ในแผงการแจ้งเตือนโดยตรง"},
@@ -425,6 +425,11 @@ public final class Lang {
       {"notify_list_search_none", "검색 결과가 없어요. 다른 이름이나 패키지명으로 찾아보세요.", "No matches. Try another name or package.", "没有匹配的应用。请换一个名称或包名试试。", "該当するアプリがありません。別の名前やパッケージ名で試してください。", "Ничего не найдено. Попробуйте другое название или имя пакета.", "ไม่พบรายการที่ตรงกัน ลองค้นด้วยชื่อหรือแพ็กเกจอื่น"},
       {"notify_whitelist_badge_label", "배터리 제외 현황", "Exemption status", "豁免状态", "除外の状況", "Исключения", "สถานะยกเว้น"},
       {"notify_whitelist_badge_pill", "필요 %1$d · 완료 %2$d", "%1$d needed · %2$d done", "需 %1$d · 已完成 %2$d", "必要 %1$d · 完了 %2$d", "нужно %1$d · готово %2$d", "ต้อง %1$d · เสร็จ %2$d"},
+      // ---- v0.0.8: tracked-list sort toggle (attention first ↔ by name) ----
+      {"notify_sort_attention", "점검 필요 우선", "Attention first", "需要检查优先", "要確認優先", "Сначала важные", "ต้องตรวจก่อน"},
+      {"notify_sort_name", "이름순", "By name", "按名称", "名前順", "По имени", "ตามชื่อ"},
+      {"notify_sort_attention_desc", "점검이 필요한 앱을 위로 정렬", "Sort apps that need attention to the top", "将需要检查的应用排到最上方", "確認が必要なアプリを上に並べる", "Сортировать приложения, которым нужно внимание, наверх", "เรียงแอปที่ต้องตรวจสอบไว้บนสุด"},
+      {"notify_sort_name_desc", "앱 이름 순으로 정렬", "Sort by app name", "按应用名称排序", "アプリ名順に並べる", "Сортировать по названию приложения", "เรียงตามชื่อแอป"},
   };
 
   private static final Map<String, String[]> ROWS_BY_KEY;

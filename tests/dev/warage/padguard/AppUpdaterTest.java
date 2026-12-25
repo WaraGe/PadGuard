@@ -41,7 +41,7 @@ public final class AppUpdaterTest {
         "https://api.github.com/repos/WaraGe/PadGuard/releases/latest"
             .equals(AppUpdater.RELEASES_LATEST_API),
         "latest release API URL");
-    check("PadGuard/0.0.7".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.0.7");
+    check("PadGuard/0.0.8".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.0.8");
     // v1.1.9: only a manual check / check-then-install shows the busy state (busy line +
     // disabled update buttons); the silent daily auto check must not touch the UI state.
     check(!AppUpdater.checkShowsBusy(false, false),
@@ -198,6 +198,38 @@ public final class AppUpdaterTest {
         "sha256: prefix + 64 hex still parses");
     check(abcSha.equals(AppUpdater.parseSha256File("  " + abcSha + "  PadGuard-0.0.6.apk\n")),
         "64 hex + filename parses");
+    // v0.0.8 audit: strict sha256sum format — the digest must be the first token of the first line.
+    check(AppUpdater.parseSha256File("garbage " + abcSha) == null,
+        "a hash that is not the first token is rejected (label before hash)");
+    check(AppUpdater.parseSha256File("zz" + abcSha + "  PadGuard-0.0.8.apk") == null,
+        "a hash glued to a prefix is rejected");
+    check(AppUpdater.parseSha256File("PadGuard-0.0.8.apk " + abcSha) == null,
+        "filename before hash is not sha256sum format");
+    check(AppUpdater.parseSha256File(abcSha + "PadGuard-0.0.8.apk") == null,
+        "hash followed by a filename without a blank separator is rejected");
+    check(abcSha.equals(AppUpdater.parseSha256File(abcSha + " *PadGuard-0.0.8.apk\r\n")),
+        "sha256sum -b binary marker (*filename) is accepted with CRLF");
+    check(abcSha.equals(AppUpdater.parseSha256File(abcSha + "\tPadGuard-0.0.8.apk")),
+        "tab separator is accepted");
+    check(AppUpdater.parseSha256File("not a hash\n" + abcSha + "  PadGuard-0.0.8.apk") == null,
+        "only the first line counts: a later line with a valid hash is not used");
+    check(abcSha.equals(AppUpdater.parseSha256File(abcSha + "\n" + abcSha)),
+        "first line of a multi-line sha256sum file is used");
+    check(AppUpdater.parseSha256File("<html>" + abcSha + "</html>") == null,
+        "a hash inside an HTML error page is rejected");
+    String shortHash = abcSha.substring(0, 63);
+    check(AppUpdater.parseSha256File(shortHash + "  PadGuard-0.0.8.apk") == null,
+        "a 63-hex first token makes the whole line invalid");
+    check(AppUpdater.parseSha256File(shortHash + "  " + repeat('a', 64) + ".apk") == null,
+        "a 64-hex filename does not become the digest when the digest is short (old scanner bug)");
+    check(AppUpdater.parseSha256File(abcSha + "  \u0000PadGuard.apk") == null,
+        "control character in the filename is rejected");
+    check(AppUpdater.parseSha256File("\uFEFF" + abcSha + "  PadGuard-0.0.8.apk\n") != null,
+        "UTF-8 BOM before the hash is ignored");
+    check(AppUpdater.parseSha256File("sha256:" + abcSha + "  PadGuard-0.0.8.apk") == null,
+        "digest prefix is only accepted alone, not as a sha256sum line");
+    check(AppUpdater.parseSha256File("sha256:" + abcSha.toUpperCase()) != null,
+        "whole-input sha256:<hex> digest stays accepted (API digest form)");
 
     File tmp = File.createTempFile("padguard-updater-test", ".apk");
     try {
@@ -339,7 +371,7 @@ public final class AppUpdaterTest {
     // ---- 6. Static source checks: timeouts, User-Agent, no cleartext ----
     String updaterSrc = read("src/dev/warage/padguard/AppUpdater.java");
     for (String needle : new String[] {
-      "https://api.github.com/repos/", "PadGuard/0.0.7", "setConnectTimeout(connectTimeoutMs)",
+      "https://api.github.com/repos/", "PadGuard/0.0.8", "setConnectTimeout(connectTimeoutMs)",
       "setReadTimeout(readTimeoutMs)", "MessageDigest.getInstance(\"SHA-256\")",
       "setRequestProperty(\"User-Agent\", USER_AGENT)", "MAX_NOTES_LINES = 6", "TIMEOUT_MS = 8000"
     }) {
@@ -397,7 +429,7 @@ public final class AppUpdaterTest {
       final int port = ss.getLocalPort();
       final String base = "http://127.0.0.1:" + port;
       Thread server = new Thread(() -> {
-        for (int i = 0; i < 20; i++) {
+        for (int i = 0; i < 40; i++) {
           try (Socket sock = ss.accept()) {
             InputStream in = sock.getInputStream();
             byte[] buf = new byte[1024];
@@ -428,6 +460,31 @@ public final class AppUpdaterTest {
               for (int k = 0; k < 700; k++) big.append("<p>").append(filler).append("</p>\n");
               big.append("</body></html>");
               byte[] hb = big.toString().getBytes(StandardCharsets.UTF_8);
+              out.write(("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: "
+                  + hb.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
+              out.write(hb);
+            } else if (r.startsWith("GET /apipre ")) {
+              // v0.0.8: an API document flagged prerelease:true must never be offered.
+              String preJson = "{\"tag_name\":\"v9.0.0\",\"name\":\"Pre\",\"draft\":false,\"prerelease\":true,"
+                  + "\"assets\":[{\"name\":\"PadGuard-9.0.0.apk\",\"browser_download_url\":\"https://x/pre.apk\"}]}";
+              byte[] jb = preJson.getBytes(StandardCharsets.UTF_8);
+              out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                  + jb.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
+              out.write(jb);
+            } else if (r.startsWith("GET /apidraft ")) {
+              String draftJson = "{\"tag_name\":\"v9.1.0\",\"name\":\"Draft\",\"draft\":true,\"prerelease\":false,"
+                  + "\"assets\":[{\"name\":\"PadGuard-9.1.0.apk\",\"browser_download_url\":\"https://x/draft.apk\"}]}";
+              byte[] jb = draftJson.getBytes(StandardCharsets.UTF_8);
+              out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                  + jb.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
+              out.write(jb);
+            } else if (r.startsWith("GET /pagecanon ")) {
+              // v0.0.8: an earlier link points at an old release; the canonical link wins.
+              String html = "<!doctype html><html><body><nav><a href=\"/WaraGe/PadGuard/releases/tag/v0.0.1\">old</a></nav>"
+                  + "<a href=\"/releases/tag/v0.0.2\">older</a>"
+                  + "<link rel=\"canonical\" href=\"https://github.com/WaraGe/PadGuard/releases/tag/v1.5.0\">"
+                  + "<a href=\"/releases/tag/v0.0.3\">oldest</a></body></html>";
+              byte[] hb = html.getBytes(StandardCharsets.UTF_8);
               out.write(("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: "
                   + hb.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
               out.write(hb);
@@ -473,6 +530,22 @@ public final class AppUpdaterTest {
       AppUpdater.Result bigPage = AppUpdater.checkLatestFromUrls("v1.1.1", base + "/api403", base + "/big200");
       check(bigPage.ok && bigPage.updateAvailable && "v1.4.0".equals(bigPage.release.tagName),
           "403 + large (>512 KB) 200 HTML page finds the tag in <head> (v0.0.6 fix)");
+      // v0.0.8 audit: draft / prerelease API documents are rejected and the web latest is used.
+      AppUpdater.Result pre = AppUpdater.checkLatestFromUrls("v1.1.1", base + "/apipre", base + "/redirect");
+      check(pre.ok && pre.updateAvailable && "v1.2.0".equals(pre.release.tagName),
+          "prerelease:true API answer is rejected and falls back to the web latest release");
+      AppUpdater.Result draft = AppUpdater.checkLatestFromUrls("v1.1.1", base + "/apidraft", base + "/redirect");
+      check(draft.ok && draft.updateAvailable && "v1.2.0".equals(draft.release.tagName),
+          "draft:true API answer is rejected and falls back to the web latest release");
+      AppUpdater.Result preOnly = AppUpdater.checkLatestFromUrls("v1.1.1", base + "/apipre", base + "/noredirect");
+      check(!preOnly.ok && preOnly.error.contains("prerelease") && preOnly.error.contains("500"),
+          "the prerelease rejection reason is reported when the fallback also fails");
+      AppUpdater.Result draftOnly = AppUpdater.checkLatestFromUrls("v1.1.1", base + "/apidraft", base + "/noredirect");
+      check(!draftOnly.ok && draftOnly.error.contains("draft"),
+          "the draft rejection reason is reported when the fallback also fails");
+      AppUpdater.Result canonPage = AppUpdater.checkLatestFromUrls("v1.1.1", base + "/api403", base + "/pagecanon");
+      check(canonPage.ok && canonPage.updateAvailable && "v1.5.0".equals(canonPage.release.tagName),
+          "200 HTML fallback prefers the canonical release link over earlier release links (v0.0.8)");
     }
     // v0.0.6: readHtmlTag stops at the first tag; a tagless body over the cap is still bounded.
     {
@@ -569,6 +642,155 @@ public final class AppUpdaterTest {
           "the scan continues past an invalid candidate to the next real tag");
       // The String helper keeps the same answers.
       check("v0.0.7".equals(AppUpdater.tagFromHtml(page)), "tagFromHtml still finds the tag");
+    }
+
+    // v0.0.8 audit: readHtmlTag prefers the page's canonical release link over an earlier
+    // /releases/tag/ link (navigation / related releases), and stays chunk-safe.
+    {
+      String earlier =
+          "<html><body><nav><a href=\"https://github.com/WaraGe/PadGuard/releases/tag/v0.0.1\">old</a></nav>"
+              + "<a href=\"/releases/tag/v0.0.2\">older</a>";
+      String canonical = "<link rel=\"canonical\" href=\"https://github.com/WaraGe/PadGuard/releases/tag/v0.0.8\">";
+      String later = "<a href=\"/releases/tag/v0.0.3\">oldest</a></body></html>";
+      String canonAfter = earlier + canonical + later;
+      check("v0.0.8".equals(rt(canonAfter)),
+          "canonical link after an earlier release link wins (v0.0.8 canonical priority)");
+      check("v0.0.8".equals(rt(canonical + earlier)),
+          "canonical link before earlier links is unchanged");
+      check("v0.0.8".equals(rt("<link rel='canonical' href='https://github.com/WaraGe/PadGuard/releases/tag/v0.0.8'>" + earlier)),
+          "single-quoted canonical attributes are recognised");
+      check("v0.0.8".equals(rt("<link href=\"https://github.com/WaraGe/PadGuard/releases/tag/v0.0.8\" rel=\"canonical\">" + earlier)),
+          "href before rel in the canonical element is recognised");
+      check("v0.0.8".equals(rt("<link REL=\"Canonical\" HREF=\"https://github.com/WaraGe/PadGuard/releases/tag/v0.0.8\">" + earlier)),
+          "attribute names and the rel token are case-insensitive");
+      check("v0.0.8".equals(rt("<LINK rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.0.8\">" + earlier)),
+          "uppercase element name and relative href are recognised");
+      check("v0.0.8".equals(rt("<meta property=\"og:url\" content=\"https://github.com/WaraGe/PadGuard/releases/tag/v0.0.8\">" + earlier)),
+          "meta og:url counts as a canonical release URL");
+      check("v0.0.8".equals(rt("<meta name=\"twitter:url\" content=\"https://github.com/WaraGe/PadGuard/releases/tag/v0.0.8\">" + earlier)),
+          "meta twitter:url counts as a canonical release URL");
+      check("v0.0.1".equals(rt(earlier + later)),
+          "without a canonical element the first release link is still the fallback");
+      check("v0.0.1".equals(rt("<link rel=\"canonical\" href=\"https://github.com/WaraGe/PadGuard/releases/tag/v1%20bad\">" + earlier)),
+          "a canonical element with an invalid tag path falls back to the first valid link");
+      check("v0.0.1".equals(rt(earlier + "<link rel=\"alternate\" href=\"https://github.com/WaraGe/PadGuard/releases/tag/v9.9.9\">")),
+          "a non-canonical link rel does not take priority over the first release link");
+      check("v0.0.1".equals(rt("<link rel=\"canonical\" href=\"https://example.com/other\">" + earlier)),
+          "a canonical element without a release URL does not take priority");
+      // Every chunk boundary of the canonical-after-earlier page, including one byte per read.
+      final byte[] canonBytes = canonAfter.getBytes(StandardCharsets.UTF_8);
+      int badCanonCuts = 0;
+      for (int cut = 1; cut < canonBytes.length; cut += 1) {
+        final int chunk = cut;
+        InputStream chunked =
+            new InputStream() {
+              int pos = 0;
+
+              @Override
+              public int read() {
+                return pos < canonBytes.length ? canonBytes[pos++] & 0xff : -1;
+              }
+
+              @Override
+              public int read(byte[] b, int off, int len) {
+                if (pos >= canonBytes.length) return -1;
+                int n = Math.min(Math.min(chunk, len), canonBytes.length - pos);
+                System.arraycopy(canonBytes, pos, b, off, n);
+                pos += n;
+                return n;
+              }
+            };
+        String got = AppUpdater.readHtmlTag(chunked, 65536);
+        if (!"v0.0.8".equals(got)) badCanonCuts++;
+      }
+      check(badCanonCuts == 0,
+          "canonical priority holds for every chunk boundary, 1 byte per read included (bad=" + badCanonCuts + ")");
+      // A canonical element never closed is ignored; the first-tag fallback still answers.
+      check("v0.0.1".equals(rt("<link rel=\"canonical\" href=\"\" " + earlier + ">")),
+          "a canonical element without a release URL does not swallow the later answer");
+      // Without a cap overflow the full body is read: canonical in the middle of a large page works.
+      StringBuilder bigCanon = new StringBuilder();
+      bigCanon.append("<html><body>");
+      for (int k = 0; k < 300; k++) bigCanon.append("<p>").append(repeat('x', 1000)).append("</p>");
+      bigCanon.append("<a href=\"/releases/tag/v0.0.1\">old</a>");
+      bigCanon.append("<link rel=\"canonical\" href=\"/releases/tag/v1.6.0\">");
+      check("v1.6.0".equals(rt(bigCanon.toString())),
+          "a large page finds the canonical link even when it is not near the top");
+      check(rt("<link rel=\"canonical\" href=\"/releases/tag/\">") == null,
+          "an empty canonical tag is not returned");
+      // A lone-surrogate byte sequence in the HTML must not break attribute decoding.
+      byte[] lone = {0x3C, 'l', 'i', 'n', 'k', ' ', 'r', 'e', 'l', '=', '\"', 'c', 'a', 'n', 'o', 'n', 'i', 'c', 'a', 'l', '\"', ' ',
+          'h', 'r', 'e', 'f', '=', '\"', '/', 'r', 'e', 'l', 'e', 'a', 's', 'e', 's', '/', 't', 'a', 'g', '/',
+          (byte) 0xED, (byte) 0xA0, (byte) 0x80, 'v', '1', '.', '0', '\"', '>' , '>' };
+      check(rtBytes(lone) == null, "invalid UTF-8 bytes in a canonical element are tolerated (no exception)");
+    }
+
+    // v0.0.8 audit: pending-install slot decision (pendingState) — path parts, vanished files and
+    // already-installed APKs must be cleared instead of reopening the installer.
+    {
+      check("0.0.8".equals(AppUpdater.versionFromApkName("PadGuard-0.0.8.apk")), "version from release APK name");
+      check("0.0.8-beta.1".equals(AppUpdater.versionFromApkName("PadGuard-0.0.8-beta.1.apk")),
+          "pre-release version from release APK name");
+      check("".equals(AppUpdater.versionFromApkName(null)) && "".equals(AppUpdater.versionFromApkName("")),
+          "null/empty APK name -> no version");
+      for (String bad : new String[] {"../PadGuard-0.0.8.apk", "PadGuard-0.0.8.apk.part", "evil.apk",
+          "PadGuard-x.apk", "PadGuard-.apk", " PadGuard-0.0.8.apk", "PadGuard-0.0.8.apk ",
+          "PadGuard-0.0.8.apk/../../x", "Other-0.0.8.apk", "PadGuard-0.0.8"}) {
+        check("".equals(AppUpdater.versionFromApkName(bad)), "not a release APK name: " + bad);
+      }
+      check(AppUpdater.pendingStillUseful("PadGuard-0.0.8.apk", "v0.0.7"),
+          "pending 0.0.8 APK is still useful on v0.0.7");
+      check(!AppUpdater.pendingStillUseful("PadGuard-0.0.8.apk", "v0.0.8"),
+          "pending 0.0.8 APK is stale once v0.0.8 is installed (no repeat installer)");
+      check(!AppUpdater.pendingStillUseful("PadGuard-0.0.7.apk", "v0.0.8"),
+          "pending older APK is stale on a newer install");
+      check(!AppUpdater.pendingStillUseful("not-named.apk", "v0.0.7"),
+          "unnamed pending APK is never useful");
+      eq(AppUpdater.PENDING_NONE, AppUpdater.pendingState("", true, true, "v0.0.7"), "empty pending name -> NONE");
+      eq(AppUpdater.PENDING_NONE, AppUpdater.pendingState(null, true, true, "v0.0.7"), "null pending name -> NONE");
+      eq(AppUpdater.PENDING_USE, AppUpdater.pendingState("PadGuard-0.0.8.apk", true, true, "v0.0.7"),
+          "safe, present, newer pending APK -> USE");
+      eq(AppUpdater.PENDING_CLEAR, AppUpdater.pendingState("../PadGuard-0.0.8.apk", false, true, "v0.0.7"),
+          "unsafe pending name -> CLEAR even if the path existed");
+      eq(AppUpdater.PENDING_CLEAR, AppUpdater.pendingState("PadGuard-0.0.8.apk", true, false, "v0.0.7"),
+          "missing pending file -> CLEAR");
+      eq(AppUpdater.PENDING_CLEAR, AppUpdater.pendingState("PadGuard-0.0.8.apk", true, true, "v0.0.8"),
+          "already-installed pending APK -> CLEAR");
+      eq(AppUpdater.PENDING_CLEAR, AppUpdater.pendingState("PadGuard-0.0.8.apk", true, true, "v0.0.9"),
+          "older pending APK on a newer install -> CLEAR");
+      check(AppUpdater.PENDING_NONE != AppUpdater.PENDING_USE && AppUpdater.PENDING_USE != AppUpdater.PENDING_CLEAR,
+          "pending state codes are distinct");
+      // Pending-state race: two threads deciding on the same name never disagree (pure function).
+      java.util.concurrent.atomic.AtomicInteger disagreements = new java.util.concurrent.atomic.AtomicInteger();
+      Thread[] tt = new Thread[8];
+      for (int t = 0; t < tt.length; t++) {
+        tt[t] = new Thread(() -> {
+          for (int k = 0; k < 500; k++) {
+            int a = AppUpdater.pendingState("PadGuard-0.0.8.apk", true, true, "v0.0.7");
+            int b = AppUpdater.pendingState("PadGuard-0.0.8.apk", true, true, "v0.0.7");
+            if (a != b || a != AppUpdater.PENDING_USE) disagreements.incrementAndGet();
+          }
+        });
+        tt[t].start();
+      }
+      for (Thread t : tt) t.join(3000);
+      eq(0, disagreements.get(), "concurrent pendingState decisions agree (8 threads x 500)");
+      String mainSrc = read("src/dev/warage/padguard/MainActivity.java");
+      String load = methodBody(mainSrc, "private void loadUpdateState()");
+      check(load.indexOf("boolean safeName = UpdateFileProvider.safeApkName(pendingName);") > 0
+              && load.indexOf("boolean safeName = UpdateFileProvider.safeApkName(pendingName);")
+                  < load.indexOf("new File(new File(getCacheDir(), \"updates\"), pendingName)")
+              && load.indexOf("AppUpdater.pendingState(pendingName, safeName, exists, versionLabel())") > 0,
+          "the pending name is validated before it becomes a file path in cache/updates");
+      check(!load.contains("new File(new File(getCacheDir(), \"updates\"), pendingName);\n      if (f.isFile())"),
+          "the unvalidated v0.0.4 pending-file branch is gone");
+      String updaterSrc2 = read("src/dev/warage/padguard/AppUpdater.java");
+      for (String needle : new String[] {"scanCanonicalTagBytes", "canonicalFromLink", "canonicalFromMeta",
+          "\"canonical\"", "og:url", "throw new IOException(\"release is a draft\")",
+          "throw new IOException(\"release is a prerelease\")", "isHexRun", "PENDING_NONE", "PENDING_USE",
+          "PENDING_CLEAR", "versionFromApkName", "pendingStillUseful", "public static int pendingState("}) {
+        check(updaterSrc2.contains(needle), "AppUpdater v0.0.8 source has: " + needle);
+      }
     }
 
     // ---- 6d. Pre-install compatibility rules (InstallCheck) ----
@@ -811,8 +1033,8 @@ public final class AppUpdaterTest {
         "no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission");
     check(!manifest.contains("READ_LOGS") && !manifest.contains("BIND_ACCESSIBILITY_SERVICE"),
         "no log or accessibility permissions");
-    check(manifest.contains("android:versionName=\"0.0.7\""), "manifest versionName 0.0.7");
-    check(manifest.contains("android:versionCode=\"7\""), "manifest versionCode 7");
+    check(manifest.contains("android:versionName=\"0.0.8\""), "manifest versionName 0.0.8");
+    check(manifest.contains("android:versionCode=\"8\""), "manifest versionCode 8");
     check(manifest.contains("android:name=\".UpdateFileProvider\""), "UpdateFileProvider declared");
     check(manifest.contains("android:authorities=\"dev.warage.padguard.updates\""),
         "UpdateFileProvider authority");
@@ -892,8 +1114,18 @@ public final class AppUpdaterTest {
         "update status messages name the right version when installed is newer than GitHub latest");
     check(mainSrc.contains("AppUpdater.upToDateVersion(versionLabel(), lastUpdateTag)"),
         "reconcileUpdateState also uses upToDateVersion");
-    check(mainSrc.contains("else savePendingInstall(null); // v0.0.4: stale pending name whose cache file is gone"),
-        "a stale pending-install name whose cache file vanished is cleared on load");
+    check(mainSrc.contains("AppUpdater.pendingState(pendingName, safeName, exists, versionLabel())")
+            && mainSrc.contains("boolean safeName = UpdateFileProvider.safeApkName(pendingName);")
+            && mainSrc.contains("if (pending == AppUpdater.PENDING_USE) {")
+            && mainSrc.contains("else if (pending == AppUpdater.PENDING_CLEAR) {")
+            && mainSrc.contains("savePendingInstall(null); // v0.0.8: unsafe name, vanished file or already-installed APK"),
+        "loadUpdateState decides the pending-install slot through AppUpdater.pendingState with a safe-name check (v0.0.8)");
+    int loadPendingUse = mainSrc.indexOf("pendingInstall = pendingFile;");
+    int loadPendingClear = mainSrc.indexOf("else if (pending == AppUpdater.PENDING_CLEAR) {");
+    check(loadPendingUse > 0 && loadPendingClear > loadPendingUse
+            && mainSrc.indexOf("pendingFile.delete();", loadPendingClear) > loadPendingClear
+            && mainSrc.indexOf("savePendingInstall(null); // v0.0.8", loadPendingClear) > mainSrc.indexOf("pendingFile.delete();", loadPendingClear),
+        "a stale pending APK is deleted from cache and its preference cleared on load");
     String onResume = methodBody(mainSrc, "protected void onResume()");
     int reconcile = onResume.indexOf("reconcileUpdateState();");
     int pending = onResume.indexOf("if (pendingInstall != null");
@@ -927,6 +1159,15 @@ public final class AppUpdaterTest {
       }
     }
     return src.substring(j);
+  }
+
+  /** Reads HTML bytes through readHtmlTag with a generous cap (test shorthand). */
+  private static String rt(String html) throws IOException {
+    return rtBytes(html.getBytes(StandardCharsets.UTF_8));
+  }
+
+  private static String rtBytes(byte[] bytes) throws IOException {
+    return AppUpdater.readHtmlTag(new ByteArrayInputStream(bytes), 1024 * 1024);
   }
 
   private static int count(String haystack, String needle) {
@@ -980,6 +1221,11 @@ public final class AppUpdaterTest {
     @Override public InputStream getInputStream() throws IOException {
       return body;
     }
+  }
+
+  private static void eq(Object want, Object got, String label) {
+    check(want == null ? got == null : want.equals(got),
+        label + " (want " + want + ", got " + got + ")");
   }
 
   private static String read(String path) throws IOException {

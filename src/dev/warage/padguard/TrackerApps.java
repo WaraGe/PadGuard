@@ -230,6 +230,51 @@ public final class TrackerApps {
   }
 
   /**
+   * v0.0.8: "이름순" display order — a copy of {@code pkgs} (null entries skipped) sorted by the
+   * app's display label from {@code labels} (the package name when the label is missing/blank),
+   * case-insensitively, with the label's exact case and then the package name as tie-breakers.
+   * Stable and deterministic (pure Java, no locale collator) so the desktop tests always agree
+   * with the screen. The saved list order is never changed — this is only how rows are drawn.
+   */
+  public static List<String> nameOrder(List<String> pkgs, Map<String, String> labels) {
+    List<String> out = new ArrayList<>();
+    if (pkgs == null) return out;
+    for (String p : pkgs) {
+      if (p != null) out.add(p);
+    }
+    java.util.Collections.sort(
+        out,
+        (a, b) -> {
+          String la = sortLabel(a, labels);
+          String lb = sortLabel(b, labels);
+          int c = String.CASE_INSENSITIVE_ORDER.compare(la, lb);
+          if (c != 0) return c;
+          c = la.compareTo(lb);
+          if (c != 0) return c;
+          return a.compareTo(b);
+        });
+    return out;
+  }
+
+  private static String sortLabel(String pkg, Map<String, String> labels) {
+    String l = labels == null ? null : labels.get(pkg);
+    if (l == null) return pkg;
+    String t = l.trim();
+    return t.isEmpty() ? pkg : t;
+  }
+
+  /**
+   * v0.0.8: the tracked-list sort toggle — 점검 필요 우선 ({@code byName == false}, the v0.0.2
+   * attention-first display order) or 이름순 ({@code byName == true}, {@link #nameOrder}). The saved
+   * list order is untouched either way; only the drawn rows are ordered.
+   */
+  public static List<String> sortedForDisplay(
+      List<String> pkgs, Collection<String> needsAttention, Map<String, String> labels, boolean byName) {
+    List<String> ordered = attentionFirst(pkgs, needsAttention);
+    return byName ? nameOrder(ordered, labels) : ordered;
+  }
+
+  /**
    * v0.0.2 display order: apps that need attention (battery optimized or notifications blocked)
    * first, then the rest. Stable inside each group — the saved order is the original one, this is
    * only how the list is drawn — and never drops, reorders or duplicates an entry (v0.0.3: a
