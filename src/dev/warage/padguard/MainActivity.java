@@ -181,8 +181,17 @@ public final class MainActivity extends Activity {
   private Map<String, TrackedRow> trackedRows;
   /** v0.0.7: the one custom dialog on screen — duplicates are replaced, dismissed in onDestroy. */
   private AlertDialog activeDialog;
+  /**
+   * v0.1.0: palette stylers of the dialog being built (same idea as PadRemote v0.0.8).
+   * {@link #restyleActiveDialog()} re-applies them when the system light/dark mode flips while a
+   * dialog is open — the activity is not recreated for that flip, so the dialog window would
+   * otherwise keep the old theme's colours. Cleared when the dialog is dismissed or replaced.
+   */
+  private final List<Runnable> dialogPaletteHooks = new ArrayList<>();
   /** v0.0.4: pasted JSON backup text (kept across re-renders until restored). */
   private String backupInput = "";
+  /** v0.1.0: result caption of the last backup-file export ("백업 파일 저장됨 · 추적 앱 N개"). */
+  private String backupExportNotice = "";
   /** v0.0.4: read-only ColorOS Athena fast-freeze status (활성 / 비활성화됨 / 미확인). */
   private int athenaStatus = PhantomProcess.ATHENA_UNKNOWN;
   private boolean athenaLoading;
@@ -252,7 +261,8 @@ public final class MainActivity extends Activity {
     refreshGuard();
     maybeAutoCheckUpdate();
     if (handleIntentExtras(getIntent())) render();
-    if (Tabs.NOTIFY.equals(tab)) refreshAthena(false);
+    // v0.1.0: the SETTINGS tab's PadGuard info card also shows the read-only Athena pill.
+    if (Tabs.NOTIFY.equals(tab) || Tabs.SETTINGS.equals(tab)) refreshAthena(false);
   }
 
   @Override
@@ -261,7 +271,7 @@ public final class MainActivity extends Activity {
     setIntent(intent);
     if (handleIntentExtras(intent)) render();
     refreshGuardQuiet();
-    if (Tabs.NOTIFY.equals(tab)) refreshAthena(false);
+    if (Tabs.NOTIFY.equals(tab) || Tabs.SETTINGS.equals(tab)) refreshAthena(false);
   }
 
   /** Applies tile-launch extras; returns true when the visible tab changed. */
@@ -297,6 +307,7 @@ public final class MainActivity extends Activity {
     out.putString("backupInput", backupInput);
     out.putString("notifyListQuery", notifyListQuery);
     out.putBoolean("notifySortByName", notifySortByName);
+    out.putString("backupExportNotice", backupExportNotice);
   }
 
   private void restoreState(Bundle state) {
@@ -314,6 +325,8 @@ public final class MainActivity extends Activity {
     String lq = state.getString("notifyListQuery");
     notifyListQuery = lq == null ? "" : lq;
     notifySortByName = state.getBoolean("notifySortByName", false);
+    String notice = state.getString("backupExportNotice");
+    backupExportNotice = notice == null ? "" : notice;
   }
 
   /**
@@ -333,7 +346,10 @@ public final class MainActivity extends Activity {
     }
     dialog.setOnDismissListener(
         d -> {
-          if (activeDialog == dialog) activeDialog = null;
+          if (activeDialog == dialog) {
+            activeDialog = null;
+            dialogPaletteHooks.clear();
+          }
         });
     dialog.show();
     return true;
@@ -345,6 +361,73 @@ public final class MainActivity extends Activity {
           if (isDestroyed() || isFinishing()) return;
           r.run();
         });
+  }
+
+  // ------------------------------------------------ v0.1.0 dialog palette refresh helpers
+
+  /** Clears the palette stylers of the dialog being built (called before its views are made). */
+  private void resetDialogPaletteHooks() {
+    dialogPaletteHooks.clear();
+  }
+
+  /** Builds a dialog box on the fixed opaque dialog surface, tracked for a live theme flip. */
+  private LinearLayout dialogBox() {
+    LinearLayout box = new LinearLayout(this);
+    box.setOrientation(LinearLayout.VERTICAL);
+    resetDialogPaletteHooks();
+    box.setBackground(LiquidGlassDrawable.dialog(this));
+    dialogPaletteHooks.add(() -> box.setBackground(LiquidGlassDrawable.dialog(this)));
+    int pad = dp(22);
+    box.setPadding(pad, pad, pad, dp(16));
+    return box;
+  }
+
+  /** Sets a dialog text colour from the current theme and records how to re-apply it. */
+  private TextView dialogText(TextView v, int colorRes) {
+    if (v == null) return null;
+    v.setTextColor(ink(colorRes));
+    dialogPaletteHooks.add(() -> v.setTextColor(ink(colorRes)));
+    return v;
+  }
+
+  /** Dialog monospace output box whose text and surface follow a live theme flip. */
+  private TextView dialogOutput(TextView v) {
+    dialogText(v, R.color.op_text_secondary);
+    if (v != null) {
+      dialogPaletteHooks.add(
+          () -> v.setBackground(Views.rounded(this, ink(R.color.op_surface_high), 12)));
+    }
+    return v;
+  }
+
+  /** Dialog button (same Views style) whose colours follow a live theme flip. */
+  private Button dialogButton(LinearLayout row, String label, boolean primary, Runnable action) {
+    final int fillRes = primary ? R.color.op_primary : R.color.op_primary_container;
+    final int textRes = primary ? R.color.op_on_primary : R.color.op_on_primary_container;
+    Button b = primary ? Views.primaryButton(row, label, action) : Views.button(row, label, action);
+    dialogPaletteHooks.add(() -> Views.applyButtonPalette(b, this, fillRes, textRes));
+    return b;
+  }
+
+  /**
+   * v0.1.0: re-applies the light/dark palette to the dialog that is still showing after the
+   * system theme flipped (onConfigurationChanged re-renders the page in place without recreating
+   * the activity, so an open dialog's own window and views would keep their old colours).
+   * Opaque dialog background, title/body/caption/output text and buttons are refreshed in place.
+   */
+  private void restyleActiveDialog() {
+    if (activeDialog == null) return;
+    for (Runnable hook : new ArrayList<>(dialogPaletteHooks)) {
+      try {
+        hook.run();
+      } catch (RuntimeException ignored) {
+      }
+    }
+    try {
+      Window w = activeDialog.getWindow();
+      if (w != null) w.getDecorView().invalidate();
+    } catch (RuntimeException ignored) {
+    }
   }
 
   @Override
@@ -381,6 +464,8 @@ public final class MainActivity extends Activity {
         refreshAthena(false);
         render();
       }
+    } else if (Tabs.SETTINGS.equals(tab)) {
+      refreshAthena(false);
     } else if (Tabs.GUARD.equals(tab) || guardState == null) {
       refreshGuardQuiet();
     }
@@ -401,6 +486,7 @@ public final class MainActivity extends Activity {
       }
       activeDialog = null;
     }
+    dialogPaletteHooks.clear();
     worker.shutdown();
   }
 
@@ -421,6 +507,8 @@ public final class MainActivity extends Activity {
         }
         applyLanguage();
         render();
+        // v0.1.0: re-rendering in place does not rebuild an open dialog, so recolour it here.
+        restyleActiveDialog();
         return;
       }
       // The device flipped back before a deferred recreate ran: nothing left to apply.
@@ -428,6 +516,7 @@ public final class MainActivity extends Activity {
     }
     applyLanguage();
     render();
+    restyleActiveDialog();
   }
 
   /**
@@ -700,7 +789,7 @@ public final class MainActivity extends Activity {
     tintNavItems();
     renderPageContent();
     if (Tabs.GUARD.equals(tab) && guardState == null && !guardLoading) refreshGuard();
-    if (Tabs.NOTIFY.equals(tab)) refreshAthena(false);
+    if (Tabs.NOTIFY.equals(tab) || Tabs.SETTINGS.equals(tab)) refreshAthena(false);
   }
 
   private static int tabIconRes(String id) {
@@ -1206,33 +1295,33 @@ public final class MainActivity extends Activity {
 
   /** Honest confirm before changing the device-wide DeviceConfig sync switch. */
   private void showSyncConfirmDialog(final boolean persist) {
-    LinearLayout box = new LinearLayout(this);
-    box.setOrientation(LinearLayout.VERTICAL);
-    box.setBackground(LiquidGlassDrawable.dialog(this));
-    int pad = dp(22);
-    box.setPadding(pad, pad, pad, dp(16));
-    Views.overline(box, Lang.t("sync_dialog_overline"));
-    Views.title(box, Lang.t(persist ? "sync_dialog_persist_title" : "sync_dialog_restore_title"));
+    LinearLayout box = dialogBox();
+    dialogText(Views.overline(box, Lang.t("sync_dialog_overline")), R.color.op_primary);
+    dialogText(
+        Views.title(box, Lang.t(persist ? "sync_dialog_persist_title" : "sync_dialog_restore_title")),
+        R.color.op_text);
     TextView body = new TextView(this);
     body.setText(Lang.t(persist ? "sync_dialog_persist_body" : "sync_dialog_restore_body"));
     body.setTextSize(Views.CAPTION + 1);
-    body.setTextColor(ink(R.color.op_text_secondary));
+    dialogText(body, R.color.op_text_secondary);
     body.setLineSpacing(0, 1.18f);
     body.setPadding(0, dp(4), 0, dp(4));
     box.addView(body);
-    Views.output(box, PhantomProcess.syncCommand(persist));
+    dialogOutput(Views.output(box, PhantomProcess.syncCommand(persist)));
     final AlertDialog[] holder = new AlertDialog[1];
     LinearLayout buttons = Views.buttonColumn(box);
-    Views.primaryButton(
+    dialogButton(
         buttons,
         Lang.t(persist ? "sync_dialog_persist_ok" : "sync_dialog_restore_ok"),
+        true,
         () -> {
           if (holder[0] != null) holder[0].dismiss();
           runSyncToggle(persist);
         });
-    Views.button(
+    dialogButton(
         buttons,
         Lang.t("update_close"),
+        false,
         () -> {
           if (holder[0] != null) holder[0].dismiss();
         });
@@ -1421,30 +1510,28 @@ public final class MainActivity extends Activity {
 
   private void showPermissionDialog() {
     if (isDestroyed() || isFinishing()) return;
-    LinearLayout box = new LinearLayout(this);
-    box.setOrientation(LinearLayout.VERTICAL);
-    box.setBackground(LiquidGlassDrawable.dialog(this));
-    int pad = dp(22);
-    box.setPadding(pad, pad, pad, dp(16));
-    Views.overline(box, Lang.t("guard_perm_overline"));
-    Views.title(box, Lang.t("guard_dialog_perm_title"));
+    LinearLayout box = dialogBox();
+    dialogText(Views.overline(box, Lang.t("guard_perm_overline")), R.color.op_primary);
+    dialogText(Views.title(box, Lang.t("guard_dialog_perm_title")), R.color.op_text);
     TextView body = new TextView(this);
     body.setText(Lang.t("guard_dialog_perm_intro"));
     body.setTextSize(Views.CAPTION + 1);
-    body.setTextColor(ink(R.color.op_text_secondary));
+    dialogText(body, R.color.op_text_secondary);
     body.setLineSpacing(0, 1.18f);
     body.setPadding(0, dp(4), 0, dp(4));
     box.addView(body);
-    Views.output(box, PhantomProcess.adbGrantCommand());
+    dialogOutput(Views.output(box, PhantomProcess.adbGrantCommand()));
     final AlertDialog[] holder = new AlertDialog[1];
     LinearLayout buttons = Views.buttonColumn(box);
-    Views.primaryButton(
+    dialogButton(
         buttons,
         Lang.t("guard_dialog_copy_grant"),
+        true,
         () -> copyText(PhantomProcess.adbGrantCommand(), Lang.t("guard_cmd_grant_copied")));
-    Views.button(
+    dialogButton(
         buttons,
         Lang.t("guard_dialog_close"),
+        false,
         () -> {
           if (holder[0] != null) holder[0].dismiss();
         });
@@ -2157,7 +2244,7 @@ public final class MainActivity extends Activity {
               () -> {
                 athenaLoading = false;
                 athenaStatus = fs;
-                if (Tabs.NOTIFY.equals(tab)) render();
+                if (Tabs.NOTIFY.equals(tab) || Tabs.SETTINGS.equals(tab)) render();
               });
         });
   }
@@ -2214,6 +2301,10 @@ public final class MainActivity extends Activity {
     LinearLayout fileRow = Views.actions(card);
     Views.button(fileRow, Lang.t("backup_export_file_btn"), this::exportBackupFile);
     Views.button(fileRow, Lang.t("backup_import_file_btn"), this::importBackupFile);
+    // v0.1.0: result caption of the last export ("백업 파일 저장됨 · 추적 앱 N개").
+    if (backupExportNotice != null && !backupExportNotice.isEmpty()) {
+      Views.caption(card, backupExportNotice);
+    }
   }
 
   /**
@@ -2260,6 +2351,8 @@ public final class MainActivity extends Activity {
     final Uri uri = data.getData();
     if (requestCode == REQ_BACKUP_EXPORT) {
       final String json = TrackerBackup.exportJson(tracked);
+      // v0.1.0: the saved-file snack and the card caption name how many tracked apps were written.
+      final int exported = TrackerBackup.exportedCount(tracked);
       try {
         worker.submit(
             () -> {
@@ -2270,9 +2363,12 @@ public final class MainActivity extends Activity {
                   out.flush();
                 }
                 postUi(
-                    () ->
-                        Toast.makeText(this, Lang.t("backup_file_exported"), Toast.LENGTH_SHORT)
-                            .show());
+                    () -> {
+                      String saved = Lang.f("backup_file_exported_count", exported);
+                      backupExportNotice = saved;
+                      Toast.makeText(this, saved, Toast.LENGTH_SHORT).show();
+                      if (Tabs.NOTIFY.equals(tab)) render();
+                    });
               } catch (Throwable t) {
                 final String detail = message(t);
                 postUi(
@@ -2406,43 +2502,44 @@ public final class MainActivity extends Activity {
   }
 
   private void showRestoreConfirmDialog(final TrackerBackup.Result result) {
-    LinearLayout box = new LinearLayout(this);
-    box.setOrientation(LinearLayout.VERTICAL);
-    box.setBackground(LiquidGlassDrawable.dialog(this));
-    int pad = dp(22);
-    box.setPadding(pad, pad, pad, dp(16));
-    Views.overline(box, Lang.t("notify_overline"));
-    Views.title(box, Lang.t("backup_dialog_title"));
+    LinearLayout box = dialogBox();
+    dialogText(Views.overline(box, Lang.t("notify_overline")), R.color.op_primary);
+    dialogText(Views.title(box, Lang.t("backup_dialog_title")), R.color.op_text);
     TextView body = new TextView(this);
     body.setText(
         Lang.f("backup_dialog_body", result.packages.size(), result.ignored, tracked.size()));
     body.setTextSize(Views.CAPTION + 1);
-    body.setTextColor(ink(R.color.op_text_secondary));
+    dialogText(body, R.color.op_text_secondary);
     body.setLineSpacing(0, 1.18f);
     body.setPadding(0, dp(4), 0, dp(4));
     box.addView(body);
     if (result.exportedAt != null && !result.exportedAt.isEmpty()) {
-      Views.caption(box, Lang.f("backup_dialog_exported", result.exportedAt));
+      dialogText(
+          Views.caption(box, Lang.f("backup_dialog_exported", result.exportedAt)),
+          R.color.op_text_muted);
     }
     final AlertDialog[] holder = new AlertDialog[1];
     LinearLayout buttons = Views.buttonColumn(box);
-    Views.primaryButton(
+    dialogButton(
         buttons,
         Lang.t("backup_merge_btn"),
+        true,
         () -> {
           if (holder[0] != null) holder[0].dismiss();
           restoreBackup(result.packages, false);
         });
-    Views.button(
+    dialogButton(
         buttons,
         Lang.t("backup_replace_btn"),
+        false,
         () -> {
           if (holder[0] != null) holder[0].dismiss();
           restoreBackup(result.packages, true);
         });
-    Views.button(
+    dialogButton(
         buttons,
         Lang.t("update_close"),
+        false,
         () -> {
           if (holder[0] != null) holder[0].dismiss();
         });
@@ -2470,6 +2567,7 @@ public final class MainActivity extends Activity {
     }
     TrackingStore.save(this, tracked);
     backupInput = "";
+    backupExportNotice = "";
     render();
   }
 
@@ -2521,6 +2619,9 @@ public final class MainActivity extends Activity {
 
     // ---- Section: UPDATE ----
     buildUpdateCard(page);
+
+    // ---- Section: PADGUARD INFO (v0.1.0: version · three permissions · read-only Athena) ----
+    buildAppInfoCard(page);
 
     // ---- Section: GUIDE ----
     buildGuideCard(page);
@@ -2725,6 +2826,60 @@ public final class MainActivity extends Activity {
     stateView.setLineSpacing(0, 1.15f);
     stateView.setPadding(0, dp(10), 0, 0);
     upCard.addView(stateView);
+  }
+
+  /**
+   * v0.1.0: "PadGuard info" card — the app version, the exactly three permissions the manifest
+   * declares (with whether the optional ADB write grant is present) and the read-only Athena
+   * fast-freeze summary, gathered in one place on the SETTINGS tab.
+   */
+  private void buildAppInfoCard(LinearLayout page) {
+    LinearLayout card = Views.card(page);
+    Views.cardHeader(
+        card, Lang.t("app_overline"), Lang.t("app_info_title"), Lang.t("app_info_summary"));
+
+    String ver = versionLabel();
+    pillRow(
+        card,
+        Lang.t("app_info_version_label"),
+        ver.isEmpty() ? Lang.t("app_info_version_unknown") : ver,
+        ver.isEmpty() ? Readiness.Level.INFO : Readiness.Level.OK);
+
+    boolean adbOk = PhantomGuard.hasWritePermission(this);
+    pillRow(
+        card,
+        Lang.f("app_info_perms_label", AppFacts.permissionCount()),
+        Lang.t(AppFacts.adbStateKey(adbOk)),
+        adbOk ? Readiness.Level.OK : Readiness.Level.INFO);
+    ViewGroup chips = Views.chipFlow(this);
+    chips.setPadding(0, dp(4), 0, 0);
+    card.addView(chips, new LinearLayout.LayoutParams(-1, -2));
+    for (String permission : AppFacts.PERMISSIONS) {
+      chips.addView(
+          Views.chip(
+              this,
+              AppFacts.shortPermission(permission),
+              R.color.op_text_secondary,
+              R.color.op_surface_high));
+    }
+    Views.caption(card, Lang.t("app_info_perms_note"));
+
+    Readiness.Level athenaLevel =
+        athenaStatus == PhantomProcess.ATHENA_ENABLED
+            ? Readiness.Level.WARN
+            : athenaStatus == PhantomProcess.ATHENA_DISABLED
+                ? Readiness.Level.OK
+                : Readiness.Level.INFO;
+    String athenaLabel =
+        athenaLoading && athenaStatus == PhantomProcess.ATHENA_UNKNOWN
+            ? Lang.t("tip_athena_status_checking")
+            : Lang.t(AppFacts.athenaPillKey(athenaStatus));
+    pillRow(
+        card,
+        Lang.t("app_info_athena_label"),
+        Lang.f("app_info_athena_pill", athenaLabel),
+        athenaLevel);
+    Views.caption(card, Lang.t("app_info_athena_caption"));
   }
 
   private void buildLanguageCard(LinearLayout page) {
@@ -2944,7 +3099,7 @@ public final class MainActivity extends Activity {
                   .getPackageInfo(getPackageName(), PackageManager.PackageInfoFlags.of(0))
                   .versionName
               : getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
-      return v == null || v.trim().isEmpty() ? "" : "v" + v.trim();
+      return AppFacts.versionLabel(v);
     } catch (PackageManager.NameNotFoundException | RuntimeException e) {
       return "";
     }
@@ -3217,39 +3372,37 @@ public final class MainActivity extends Activity {
   }
 
   private void showUpdateDialog(final AppUpdater.Release rel, String currentVersion) {
-    LinearLayout box = new LinearLayout(this);
-    box.setOrientation(LinearLayout.VERTICAL);
-    box.setBackground(LiquidGlassDrawable.dialog(this));
-    int pad = dp(22);
-    box.setPadding(pad, pad, pad, dp(16));
-    Views.overline(box, Lang.t("update_overline"));
-    Views.title(box, Lang.f("update_dialog_title", rel.version));
+    LinearLayout box = dialogBox();
+    dialogText(Views.overline(box, Lang.t("update_overline")), R.color.op_primary);
+    dialogText(Views.title(box, Lang.f("update_dialog_title", rel.version)), R.color.op_text);
     TextView versions = new TextView(this);
     versions.setText(
         Lang.f("update_dialog_versions", AppUpdater.normalizeVersion(currentVersion), rel.version));
     versions.setTextSize(Views.BODY);
-    versions.setTextColor(ink(R.color.op_text_secondary));
+    dialogText(versions, R.color.op_text_secondary);
     versions.setPadding(0, dp(2), 0, dp(6));
     box.addView(versions);
-    Views.subheading(box, Lang.t("update_dialog_notes_title"));
+    dialogText(Views.subheading(box, Lang.t("update_dialog_notes_title")), R.color.op_text);
     String notes = rel.notes();
     TextView notesView = new TextView(this);
     notesView.setText(notes.isEmpty() ? Lang.t("update_dialog_notes_empty") : notes);
     notesView.setTextSize(Views.CAPTION + 1);
-    notesView.setTextColor(ink(R.color.op_text_secondary));
+    dialogText(notesView, R.color.op_text_secondary);
     notesView.setLineSpacing(0, 1.18f);
     box.addView(notesView);
     final AlertDialog[] holder = new AlertDialog[1];
     LinearLayout buttons = pairRow(box);
-    Views.button(
+    dialogButton(
         buttons,
         Lang.t("update_later"),
+        false,
         () -> {
           if (holder[0] != null) holder[0].dismiss();
         });
-    Views.primaryButton(
+    dialogButton(
         buttons,
         Lang.t("update_now"),
+        true,
         () -> {
           if (holder[0] != null) holder[0].dismiss();
           startUpdate(rel);
@@ -3473,33 +3626,31 @@ public final class MainActivity extends Activity {
   }
 
   private void showInstallBlockedDialog(final String reason) {
-    LinearLayout box = new LinearLayout(this);
-    box.setOrientation(LinearLayout.VERTICAL);
-    box.setBackground(LiquidGlassDrawable.dialog(this));
-    int pad = dp(22);
-    box.setPadding(pad, pad, pad, dp(16));
-    Views.overline(box, Lang.t("update_overline"));
-    Views.title(box, Lang.t("update_blocked_title"));
+    LinearLayout box = dialogBox();
+    dialogText(Views.overline(box, Lang.t("update_overline")), R.color.op_primary);
+    dialogText(Views.title(box, Lang.t("update_blocked_title")), R.color.op_text);
     TextView body = new TextView(this);
     body.setText(Lang.t(InstallCheck.messageKey(reason)));
     body.setTextSize(Views.CAPTION + 1);
-    body.setTextColor(ink(R.color.op_text_secondary));
+    dialogText(body, R.color.op_text_secondary);
     body.setLineSpacing(0, 1.18f);
     body.setPadding(0, dp(6), 0, dp(6));
     box.addView(body);
     final AlertDialog[] holder = new AlertDialog[1];
     LinearLayout buttons = Views.buttonColumn(box);
-    Views.button(
+    dialogButton(
         buttons,
         Lang.t("update_close"),
+        false,
         () -> {
           if (holder[0] != null) holder[0].dismiss();
         });
     final AppUpdater.Release rel = pendingRelease;
     if (rel != null && rel.htmlUrl != null && !rel.htmlUrl.isEmpty()) {
-      Views.primaryButton(
+      dialogButton(
           buttons,
           Lang.t("update_open_release_page"),
+          true,
           () -> {
             if (holder[0] != null) holder[0].dismiss();
             openUrl(rel.htmlUrl);

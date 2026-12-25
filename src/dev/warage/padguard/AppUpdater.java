@@ -22,7 +22,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.0.9}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.1.0}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -43,7 +43,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.0.9";
+  public static final String USER_AGENT = "PadGuard/0.1.0";
   public static final int TIMEOUT_MS = 8000;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
   public static final long MAX_APK_BYTES = 64L * 1024L * 1024L;
@@ -308,6 +308,14 @@ public final class AppUpdater {
   private static final int MAX_ELEMENT_BYTES = 4096;
 
   /**
+   * v0.1.0 audit: longest {@code /releases/tag/<tag>} character run the byte scanner accepts. Git
+   * limits a ref name to 255 bytes and a release tag is a handful of characters; treating a run
+   * longer than this as "not a tag" lets the scanner skip it in one step instead of re-scanning a
+   * megabyte-long run from its start on every 16 KB chunk (quadratic time on a hostile page).
+   */
+  private static final int MAX_TAG_BYTES = 256;
+
+  /**
    * v0.0.6: reads a 200-response HTML body in chunks and returns the release tag found. A page
    * larger than {@code cap} whose body has no tag at all throws.
    *
@@ -332,8 +340,8 @@ public final class AppUpdater {
     int len = 0;
     byte[] buf = new byte[16 * 1024];
     int both = 0;
-    int[] tagResume = new int[] {0};
-    int[] elemResume = new int[] {0};
+    int[] tagResume = new int[] {0, 0};
+    int[] elemResume = new int[] {0, 0};
     String first = null;
     while (true) {
       int n = in.read(buf);
@@ -372,12 +380,57 @@ public final class AppUpdater {
    * href="…">} (attribute order and quote style free) or {@code <meta property="og:url"
    * content="…">} / {@code twitter:url} — and returns the tag of its {@code /releases/tag/} URL.
    * Elements are read up to their closing {@code '>'} only; an element whose end has not arrived
-   * yet waits for the next chunk through {@code resume[0]}. Returns null when no complete
-   * canonical element with a valid release tag has been seen so far.
+   * yet waits for the next chunk through {@code st[0]}. Returns null when no complete canonical
+   * element with a valid release tag has been seen so far.
+   *
+   * <p>v0.1.0 audit: HTML comments ({@code <!-- … -->}), declarations ({@code <!DOCTYPE …>}) and
+   * processing instructions ({@code <?…?>}) are not elements — a commented-out
+   * {@code <link rel="canonical" …>} or a DOCTYPE no longer wins over the page's real canonical
+   * link. The closing {@code '>'} of an element is looked for outside quoted attribute values, so
+   * {@code title="a>b"} no longer cuts the element short. {@code st[1]} keeps the scanner mode
+   * (0 normal, 1 comment, 2 declaration/instruction) so skipping stays linear across chunks.
    */
-  private static String scanCanonicalTagBytes(byte[] data, int len, int[] resume, boolean eof) {
-    int from = resume[0];
-    while (from < len) {
+  private static String scanCanonicalTagBytes(byte[] data, int len, int[] st, boolean eof) {
+    int from = st[0];
+    int mode = st[1];
+    while (true) {
+      if (mode == 1) {
+        // Inside <!-- … -->: skip to the closing "-->".
+        int end = -1;
+        for (int i = Math.max(from, 0); i + 2 < len; i++) {
+          if (data[i] == '-' && data[i + 1] == '-' && data[i + 2] == '>') {
+            end = i + 3;
+            break;
+          }
+        }
+        if (end < 0) {
+          // Keep the last two bytes so a "-->" split across two chunks is still found.
+          st[0] = Math.max(from, len - 2);
+          st[1] = 1;
+          return null;
+        }
+        from = end;
+        mode = 0;
+        continue;
+      }
+      if (mode == 2) {
+        // Inside a declaration (<!DOCTYPE …>) or processing instruction (<?…?>): ends at '>'.
+        int i = from;
+        while (i < len && data[i] != '>') i++;
+        if (i >= len) {
+          st[0] = len;
+          st[1] = 2;
+          return null;
+        }
+        from = i + 1;
+        mode = 0;
+        continue;
+      }
+      if (from >= len) {
+        st[0] = len;
+        st[1] = 0;
+        return null;
+      }
       int lt = -1;
       for (int i = from; i < len; i++) {
         if (data[i] == '<') {
@@ -386,13 +439,46 @@ public final class AppUpdater {
         }
       }
       if (lt < 0) {
-        resume[0] = len;
+        st[0] = len;
+        st[1] = 0;
         return null;
+      }
+      if (len - lt < 2) {
+        if (!eof) {
+          st[0] = lt;
+          st[1] = 0;
+          return null;
+        }
+        st[0] = len;
+        st[1] = 0;
+        return null;
+      }
+      int b1 = data[lt + 1] & 0xff;
+      if (b1 == '!') {
+        if (len - lt < 4 && !eof) {
+          st[0] = lt;
+          st[1] = 0;
+          return null;
+        }
+        if (len - lt >= 4 && data[lt + 2] == '-' && data[lt + 3] == '-') {
+          from = lt + 4;
+          mode = 1;
+          continue;
+        }
+        from = lt + 2;
+        mode = 2;
+        continue;
+      }
+      if (b1 == '?') {
+        from = lt + 2;
+        mode = 2;
+        continue;
       }
       int kind = elementKind(data, len, lt, eof);
       if (kind < 0) {
         // Not enough bytes after '<' to tell whether this is a <link>/<meta> header yet.
-        resume[0] = lt;
+        st[0] = lt;
+        st[1] = 0;
         return null;
       }
       if (kind == 0) {
@@ -401,15 +487,26 @@ public final class AppUpdater {
       }
       int limit = Math.min(len, lt + MAX_ELEMENT_BYTES);
       int gt = -1;
+      int quote = 0;
       for (int i = lt + 1; i < limit; i++) {
-        if (data[i] == '>') {
+        int c = data[i] & 0xff;
+        if (quote != 0) {
+          if (c == quote) quote = 0;
+          continue;
+        }
+        if (c == '"' || c == '\'') {
+          quote = c;
+          continue;
+        }
+        if (c == '>') {
           gt = i;
           break;
         }
       }
       if (gt < 0) {
         if (!eof && len - lt < MAX_ELEMENT_BYTES) {
-          resume[0] = lt;
+          st[0] = lt;
+          st[1] = 0;
           return null;
         }
         from = lt + 1;
@@ -419,12 +516,11 @@ public final class AppUpdater {
           kind == 1 ? canonicalFromLink(data, lt + 1, gt) : canonicalFromMeta(data, lt + 1, gt);
       from = gt + 1;
       if (tag != null) {
-        resume[0] = from;
+        st[0] = from;
+        st[1] = 0;
         return tag;
       }
     }
-    resume[0] = len;
-    return null;
   }
 
   /** 1 = {@code <link …>}, 2 = {@code <meta …>}, 0 = another element, -1 = need more bytes. */
@@ -548,39 +644,104 @@ public final class AppUpdater {
   /**
    * v0.0.7: scans buffered bytes for a complete {@code /releases/tag/<tag>} candidate. Returns the
    * tag only when its character run ends with a real delimiter (or end of stream); a run that
-   * touches the end of a partial buffer waits for the next chunk via {@code resume[0]}.
+   * touches the end of a partial buffer waits for the next chunk via {@code st[0]}.
+   *
+   * <p>v0.1.0 audit: HTML comments ({@code <!-- … -->}) are skipped here too, so a commented-out
+   * link ({@code <!-- <a href="/releases/tag/v0.0.1">…</a> -->}) no longer becomes the fallback
+   * tag when the page has no canonical element. {@code st[1]} holds the mode (0 normal, 1 in
+   * comment) so the skip stays linear across chunks, and a character run longer than
+   * {@link #MAX_TAG_BYTES} is skipped in one step instead of being re-read on every chunk.
    */
-  private static String scanHtmlTagBytes(byte[] data, int len, int[] resume, boolean eof) {
+  private static String scanHtmlTagBytes(byte[] data, int len, int[] st, boolean eof) {
     final int markerLen = RELEASE_TAG_MARKER.length;
-    int from = resume[0];
+    int from = st[0];
+    int mode = st[1];
+    // Cached index of the next "<!--" from `from`: -2 = not searched yet, -1 = none in this
+    // buffer. Searching it once per buffer keeps a page full of markers linear (v0.1.0 audit).
+    int comment = -2;
     while (true) {
-      int at = indexOfMarker(data, len, from);
+      if (mode == 1) {
+        // Inside <!-- … -->: skip to the closing "-->".
+        int end = -1;
+        for (int i = Math.max(from, 0); i + 2 < len; i++) {
+          if (data[i] == '-' && data[i + 1] == '-' && data[i + 2] == '>') {
+            end = i + 3;
+            break;
+          }
+        }
+        if (end < 0) {
+          st[0] = Math.max(from, len - 2);
+          st[1] = 1;
+          return null;
+        }
+        from = end;
+        mode = 0;
+        comment = -2;
+        continue;
+      }
+      if (comment == -2) comment = indexOfCommentStart(data, len, from);
+      int at = indexOfMarker(data, len, from, comment < 0 ? len : comment);
       if (at < 0) {
-        // Keep the tail that could be the start of a marker split across two chunks.
-        resume[0] = Math.max(from, len - (markerLen - 1));
+        if (comment >= 0) {
+          from = comment + 4;
+          mode = 1;
+          comment = -2;
+          continue;
+        }
+        // Keep the tail that could be the start of a marker split across two chunks
+        // (a split "<!--" is shorter, so the same tail covers it).
+        st[0] = Math.max(from, len - (markerLen - 1));
+        st[1] = 0;
         return null;
       }
       int start = at + markerLen;
       int p = start;
       while (p < len && isTagByte(data[p])) p++;
+      if (p - start > MAX_TAG_BYTES) {
+        // v0.1.0 audit: an absurdly long character run is not a release tag. Skip it in one
+        // step (no marker can start inside it — '/' is not a tag byte) so a hostile page
+        // cannot make the scan quadratic by re-reading the run on every chunk.
+        from = p < len ? p : Math.max(start, len - (markerLen - 1));
+        if (comment >= 0 && comment < from) comment = -2;
+        continue;
+      }
       if (p == len && !eof) {
         // The run reaches the end of what has been read: the tag may continue in the next chunk.
-        resume[0] = at;
+        st[0] = at;
+        st[1] = 0;
         return null;
       }
       if (p > start) {
         boolean delimiter = p == len || isTagDelimiter(data[p]);
         if (delimiter) {
+          st[0] = at;
+          st[1] = 0;
           return new String(data, start, p - start, StandardCharsets.US_ASCII);
         }
       }
       from = start;
+      if (comment >= 0 && comment < from) comment = -2;
     }
   }
 
-  private static int indexOfMarker(byte[] data, int len, int from) {
+  /** Index of the next "<!--" starting in data[from..], or -1. */
+  private static int indexOfCommentStart(byte[] data, int len, int from) {
+    for (int i = Math.max(0, from); i + 3 < len; i++) {
+      if (data[i] == '<' && data[i + 1] == '!' && data[i + 2] == '-' && data[i + 3] == '-') {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  /**
+   * Index of the next {@code /releases/tag/} marker that starts before {@code limit} (the whole
+   * marker must end by {@code limit}), or -1.
+   */
+  private static int indexOfMarker(byte[] data, int len, int from, int limit) {
     int m = RELEASE_TAG_MARKER.length;
-    int last = len - m;
+    int end = Math.min(len, limit);
+    int last = end - m;
     for (int i = Math.max(0, from); i <= last; i++) {
       int k = 0;
       while (k < m && data[i + k] == RELEASE_TAG_MARKER[k]) k++;

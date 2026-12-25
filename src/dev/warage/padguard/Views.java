@@ -290,45 +290,47 @@ final class Views {
 
   /** Tonal button for ordinary actions. */
   static Button button(LinearLayout l, String title, Runnable action) {
-    Context c = l.getContext();
     return styledButton(
-        l,
-        title,
-        action,
-        color(c, R.color.op_primary_container),
-        color(c, R.color.op_on_primary_container));
+        l, title, action, R.color.op_primary_container, R.color.op_on_primary_container);
   }
 
   /** Filled button for the one recommended action in a section. */
   static Button primaryButton(LinearLayout l, String title, Runnable action) {
-    Context c = l.getContext();
-    return styledButton(
-        l, title, action, color(c, R.color.op_primary), color(c, R.color.op_on_primary));
+    return styledButton(l, title, action, R.color.op_primary, R.color.op_on_primary);
   }
 
   /** Button for removal, restore-to-stock and other actions that undo work. */
   static Button dangerButton(LinearLayout l, String title, Runnable action) {
-    Context c = l.getContext();
-    return styledButton(
-        l, title, action, color(c, R.color.op_danger_container), color(c, R.color.op_danger));
+    return styledButton(l, title, action, R.color.op_danger_container, R.color.op_danger);
+  }
+
+  /**
+   * v0.1.0: paints a button's text colour, ripple and rounded fill from the current theme. The
+   * dialog palette hooks call this again after a live light/dark flip so an open dialog's
+   * buttons follow the theme; the card buttons go through the same method at creation.
+   */
+  static void applyButtonPalette(Button b, Context c, int fillRes, int textRes) {
+    int fill = color(c, fillRes);
+    int textColor = color(c, textRes);
+    b.setTextColor(textColor);
+    b.setBackground(
+        new RippleDrawable(
+            ColorStateList.valueOf((textColor & 0x00ffffff) | 0x33000000),
+            rounded(c, fill, 16),
+            null));
   }
 
   private static Button styledButton(
-      LinearLayout l, String title, Runnable action, int fill, int textColor) {
+      LinearLayout l, String title, Runnable action, int fillRes, int textRes) {
     Context c = l.getContext();
     Button b = new Button(c);
     b.setText(title);
     b.setAllCaps(false);
     b.setTextSize(BODY);
     b.setTypeface(medium());
-    b.setTextColor(textColor);
     b.setStateListAnimator(null);
     b.setBackgroundTintList(null);
-    b.setBackground(
-        new RippleDrawable(
-            ColorStateList.valueOf((textColor & 0x00ffffff) | 0x33000000),
-            rounded(c, fill, 16),
-            null));
+    applyButtonPalette(b, c, fillRes, textRes);
     b.setMinHeight(dp(c, 50));
     b.setMinimumHeight(dp(c, 50));
     b.setPadding(dp(c, 18), dp(c, 12), dp(c, 18), dp(c, 12));

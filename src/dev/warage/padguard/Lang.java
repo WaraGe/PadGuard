@@ -440,6 +440,20 @@ public final class Lang {
       {"backup_file_unavailable", "이 기기에는 파일 선택 화면이 없어요. 복사·붙여넣기를 대신 쓸 수 있어요.", "No file picker is available on this device. You can copy and paste instead.", "此设备没有文件选择界面。可以改用复制粘贴。", "この端末にはファイル選択画面がありません。コピー＆貼り付けを代わりに使えます。", "На этом устройстве нет выбора файлов. Вместо этого можно копировать и вставлять.", "อุปกรณ์นี้ไม่มีหน้าจอเลือกไฟล์ ใช้คัดลอกและวางแทนได้"},
       {"backup_invalid_too_deep", "JSON 중첩이 너무 깊어(최대 64단계) 읽을 수 없어요.", "The JSON is nested too deeply to read (64 levels max).", "JSON 嵌套过深（最多 64 层），无法读取。", "JSON の入れ子が深すぎて（最大 64 段）読み取れません。", "Слишком глубокая вложенность JSON (максимум 64 уровня).", "JSON ซ้อนกันลึกเกินไป (สูงสุด 64 ระดับ) จึงอ่านไม่ได้"},
       {"notify_checked_at", "방금 점검 · %1$s", "Just checked · %1$s", "刚刚检查 · %1$s", "たった今確認 · %1$s", "Только что проверено · %1$s", "ตรวจสอบเมื่อสักครู่ · %1$s"},
+
+      {"app_overline", "APP INFO", "APP INFO", "应用信息", "アプリ情報", "О ПРИЛОЖЕНИИ", "ข้อมูลแอป"},
+      {"app_info_title", "PadGuard 정보", "About PadGuard", "关于 PadGuard", "PadGuard について", "О PadGuard", "เกี่ยวกับ PadGuard"},
+      {"app_info_summary", "버전과 선언된 권한 3개, Athena 빠른 동결의 읽기 전용 상태를 한눈에 정리했어요.", "The version, the three declared permissions and the read-only Athena fast-freeze state at a glance.", "一览版本、声明的 3 个权限以及 Athena 快速冻结的只读状态。", "バージョン、宣言された 3 つの権限、Athena クイックフリーズの読み取り専用状態をまとめました。", "Версия, три объявленных разрешения и состояние быстрой заморозки Athena только для чтения — всё на одном экране.", "สรุปเวอร์ชัน สิทธิ์ที่ประกาศไว้ 3 รายการ และสถานะอ่านอย่างเดียวของการแช่แข็งด่วน Athena ไว้ในที่เดียว"},
+      {"app_info_version_label", "버전", "Version", "版本", "バージョン", "Версия", "เวอร์ชัน"},
+      {"app_info_version_unknown", "확인할 수 없음", "Unknown", "无法确认", "確認できません", "Не удалось определить", "ไม่ทราบ"},
+      {"app_info_perms_label", "권한 (%1$d개)", "Permissions (%1$d)", "权限（%1$d 个）", "権限（%1$d 個）", "Разрешения (%1$d)", "สิทธิ์ (%1$d รายการ)"},
+      {"app_info_perm_granted", "ADB 권한 허용됨", "ADB permission granted", "已授予 ADB 权限", "ADB 権限あり", "Разрешение ADB выдано", "ได้รับสิทธิ์ ADB แล้ว"},
+      {"app_info_perm_not_granted", "ADB 권한 없음 (선택)", "No ADB permission", "未授予 ADB 权限（可选）", "ADB 権限なし（任意）", "Разрешения ADB нет", "ไม่มีสิทธิ์ ADB"},
+      {"app_info_perms_note", "저장소·알림 등 다른 권한은 요청하지 않아요. INTERNET은 공식 GitHub Releases 확인에만 써요.", "No storage, notification or other extra permissions are requested. INTERNET is used only for the official GitHub Releases check.", "不请求存储、通知等其他权限。INTERNET 仅用于检查官方 GitHub Releases。", "ストレージや通知などの追加権限は要求しません。INTERNET は公式 GitHub Releases の確認にだけ使います。", "Других разрешений (хранилище, уведомления и т. п.) нет. INTERNET — только для проверки официальных GitHub Releases.", "ไม่ขอสิทธิ์อื่นเช่นที่จัดเก็บหรือการแจ้งเตือน ใช้ INTERNET เฉพาะการตรวจสอบ GitHub Releases ทางการเท่านั้น"},
+      {"app_info_athena_label", "Athena 빠른 동결", "Athena fast freeze", "Athena 快速冻结", "Athena クイックフリーズ", "Быстрая заморозка Athena", "การแช่แข็งด่วน Athena"},
+      {"app_info_athena_pill", "읽기 전용 · %1$s", "Read-only · %1$s", "只读 · %1$s", "読み取り専用 · %1$s", "Только чтение · %1$s", "อ่านอย่างเดียว · %1$s"},
+      {"app_info_athena_caption", "PadGuard는 com.oplus.athena 상태를 읽기만 해요. 끄기·되돌리기 명령은 복사용으로만 제공해요.", "PadGuard only reads the com.oplus.athena state; the disable and restore commands are provided for copying only.", "PadGuard 只读取 com.oplus.athena 的状态，关闭与恢复命令仅供复制。", "PadGuard は com.oplus.athena の状態を読むだけです。無効化・復元コマンドはコピー用としてのみ提供します。", "PadGuard только читает состояние com.oplus.athena; команды отключения и восстановления даются только для копирования.", "PadGuard อ่านสถานะ com.oplus.athena เท่านั้น คำสั่งปิดและคืนค่ามีไว้ให้คัดลอกเท่านั้น"},
+      {"backup_file_exported_count", "백업 파일 저장됨 · 추적 앱 %1$d개", "Backup file saved · %1$d tracked apps", "已保存备份文件 · 追踪应用 %1$d 个", "バックアップを保存 · 追跡アプリ %1$d 件", "Файл резервной копии сохранён · приложений: %1$d", "บันทึกไฟล์สำรองแล้ว · แอปที่ติดตาม %1$d รายการ"},
   };
 
   private static final Map<String, String[]> ROWS_BY_KEY;

@@ -22,6 +22,7 @@ mkdir -p build/test-classes
   src/dev/warage/padguard/TrackerApps.java \
   src/dev/warage/padguard/TrackerBackup.java \
   src/dev/warage/padguard/BackupFile.java \
+  src/dev/warage/padguard/AppFacts.java \
   src/dev/warage/padguard/CheckStamp.java \
   src/dev/warage/padguard/BatteryWhitelist.java \
   src/dev/warage/padguard/SettingsJumps.java \

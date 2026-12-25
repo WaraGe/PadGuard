@@ -41,7 +41,7 @@ public final class AppUpdaterTest {
         "https://api.github.com/repos/WaraGe/PadGuard/releases/latest"
             .equals(AppUpdater.RELEASES_LATEST_API),
         "latest release API URL");
-    check("PadGuard/0.0.9".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.0.9");
+    check("PadGuard/0.1.0".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.1.0");
     // v1.1.9: only a manual check / check-then-install shows the busy state (busy line +
     // disabled update buttons); the silent daily auto check must not touch the UI state.
     check(!AppUpdater.checkShowsBusy(false, false),
@@ -371,7 +371,7 @@ public final class AppUpdaterTest {
     // ---- 6. Static source checks: timeouts, User-Agent, no cleartext ----
     String updaterSrc = read("src/dev/warage/padguard/AppUpdater.java");
     for (String needle : new String[] {
-      "https://api.github.com/repos/", "PadGuard/0.0.9", "setConnectTimeout(connectTimeoutMs)",
+      "https://api.github.com/repos/", "PadGuard/0.1.0", "setConnectTimeout(connectTimeoutMs)",
       "setReadTimeout(readTimeoutMs)", "MessageDigest.getInstance(\"SHA-256\")",
       "setRequestProperty(\"User-Agent\", USER_AGENT)", "MAX_NOTES_LINES = 6", "TIMEOUT_MS = 8000",
       "MAX_JSON_DEPTH = 64", "private void enter() throws IOException", "JSON nesting too deep"
@@ -1112,8 +1112,8 @@ public final class AppUpdaterTest {
         "no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission");
     check(!manifest.contains("READ_LOGS") && !manifest.contains("BIND_ACCESSIBILITY_SERVICE"),
         "no log or accessibility permissions");
-    check(manifest.contains("android:versionName=\"0.0.9\""), "manifest versionName 0.0.9");
-    check(manifest.contains("android:versionCode=\"9\""), "manifest versionCode 9");
+    check(manifest.contains("android:versionName=\"0.1.0\""), "manifest versionName 0.1.0");
+    check(manifest.contains("android:versionCode=\"10\""), "manifest versionCode 10");
     check(manifest.contains("android:name=\".UpdateFileProvider\""), "UpdateFileProvider declared");
     check(manifest.contains("android:authorities=\"dev.warage.padguard.updates\""),
         "UpdateFileProvider authority");
@@ -1221,7 +1221,249 @@ public final class AppUpdaterTest {
             && mainSrc.contains("PhantomGuard.probeAthena(MainActivity.this)"),
         "MainActivity drives the read-only Athena probe");
 
+    v010Audit();
     System.out.println("PASS: AppUpdater + manifest JVM tests (" + checks + " checks)");
+  }
+
+  /**
+   * v0.1.0 audit: readHtmlTag never returns a tag fragment cut off by the scan budget (the NextStop
+   * v0.0.9 lesson), skips HTML comments / declarations / processing instructions for both the
+   * canonical element and the first-link fallback, respects quoted '>' in attributes, and stays
+   * linear on hostile pages (MAX_TAG_BYTES, comment cache); plus re-checks of the strict sha256sum
+   * parser, the 64-level release JSON limit and the pending-install slot / cache pruning rules.
+   */
+  private static void v010Audit() throws Exception {
+    // --- 1. a budget that stops inside a tag never yields a truncated tag (NextStop v0.0.9 bug) ---
+    String page = "<html><body><a href=\"/releases/tag/v0.1.0\">x</a></body></html>";
+    final byte[] pb = page.getBytes(StandardCharsets.UTF_8);
+    final int tagStart = page.indexOf("v0.1.0");
+    final int delim = tagStart + "v0.1.0".length();
+    int cutsThrew = 0;
+    int leaked = 0;
+    for (int cut = tagStart; cut <= delim; cut++) {
+      try {
+        String got = AppUpdater.readHtmlTag(new ByteArrayInputStream(pb), cut);
+        if (got != null) leaked++;
+      } catch (IOException e) {
+        if (e.getMessage() != null && e.getMessage().contains("too large")) cutsThrew++;
+      }
+    }
+    check(cutsThrew == delim - tagStart + 1 && leaked == 0,
+        "every scan budget ending inside the tag throws 'too large' and never returns a fragment (cut "
+            + tagStart + ".." + delim + ", threw " + cutsThrew + ", leaked " + leaked + ")");
+    int fullOk = 0;
+    for (int cut = delim + 1; cut <= pb.length; cut++) {
+      String got = AppUpdater.readHtmlTag(new ByteArrayInputStream(pb), cut);
+      if ("v0.1.0".equals(got)) fullOk++;
+    }
+    check(fullOk == pb.length - delim, "a budget including the closing delimiter returns the full tag (" + fullOk + " cuts)");
+    // Same with a one-byte / small-chunk stream: a chunk boundary must not sneak a fragment out.
+    int chunkLeaks = 0;
+    for (int chunk : new int[] {1, 2, 3, 7, 16, 1024}) {
+      for (int cut = tagStart; cut <= delim; cut++) {
+        final int cap = cut;
+        InputStream in = chunkedStream(pb, chunk);
+        try {
+          String got = AppUpdater.readHtmlTag(in, cap);
+          if (got != null) chunkLeaks++;
+        } catch (IOException e) {
+          if (e.getMessage() == null || !e.getMessage().contains("too large")) chunkLeaks++;
+        }
+      }
+    }
+    check(chunkLeaks == 0, "no chunk size leaks a cut-off tag at any budget cut (leaks=" + chunkLeaks + ")");
+    // A canonical element cut by the budget behaves the same way.
+    String canonPage =
+        "<html><head><link rel=\"canonical\" href=\"https://github.com/WaraGe/PadGuard/releases/tag/v0.1.0\"></head>"
+            + "<body>" + repeat('x', 400) + "</body></html>";
+    byte[] cb = canonPage.getBytes(StandardCharsets.UTF_8);
+    int cStart = canonPage.indexOf("v0.1.0");
+    int cDelim = cStart + "v0.1.0".length();
+    boolean canonFragment = false;
+    for (int cut = cStart; cut <= cDelim; cut++) {
+      try {
+        if (AppUpdater.readHtmlTag(new ByteArrayInputStream(cb), cut) != null) canonFragment = true;
+      } catch (IOException ignored) {
+      }
+    }
+    check(!canonFragment, "a budget ending inside the canonical href never returns a truncated tag");
+    // The production 2 MB budget cutting a tag in its middle: still an error, never a fragment.
+    StringBuilder twoMb = new StringBuilder(AppUpdater.MAX_HTML_BYTES + 64);
+    int pad = AppUpdater.MAX_HTML_BYTES - "/releases/tag/".length() - 4;
+    for (int i = 0; i < pad; i++) twoMb.append('a');
+    twoMb.append("/releases/tag/v0.1.0\"><a href=\"/releases/tag/v0.2.0\">");
+    byte[] twoMbBytes = twoMb.toString().getBytes(StandardCharsets.US_ASCII);
+    check(twoMbBytes.length > AppUpdater.MAX_HTML_BYTES, "2 MB fixture exceeds the budget");
+    boolean twoMbThrew = false;
+    boolean twoMbFragment = false;
+    try {
+      String got = AppUpdater.readHtmlTag(new ByteArrayInputStream(twoMbBytes), AppUpdater.MAX_HTML_BYTES);
+      twoMbFragment = got != null;
+    } catch (IOException e) {
+      twoMbThrew = e.getMessage() != null && e.getMessage().contains("too large");
+    }
+    check(twoMbThrew && !twoMbFragment,
+        "the production 2 MB budget ending mid-tag throws 'too large' instead of returning the 'v0.1' fragment");
+
+    // --- 2. canonical priority vs comments / declarations / processing instructions ---
+    String earlier = "<a href=\"/releases/tag/v0.0.1\">old</a>";
+    check("v0.1.0".equals(rt("<!-- <link rel=\"canonical\" href=\"/releases/tag/v9.9.9\"> -->"
+            + "<link rel=\"canonical\" href=\"/releases/tag/v0.1.0\">" + earlier)),
+        "a commented-out canonical link no longer beats the page's real canonical link (v0.1.0)");
+    check("v0.1.0".equals(rt("<!DOCTYPE html><link rel=\"canonical\" href=\"/releases/tag/v0.1.0\">" + earlier)),
+        "a DOCTYPE before the canonical element is skipped, not parsed as an element");
+    check("v0.1.0".equals(rt("<?xml version=\"1.0\"?><link rel=\"canonical\" href=\"/releases/tag/v0.1.0\">" + earlier)),
+        "a processing instruction before the canonical element is skipped");
+    check("v0.1.0".equals(rt("<!-- a > b <link rel=\"canonical\" href=\"/releases/tag/v9\"> -->"
+            + "<meta property=\"og:url\" content=\"/releases/tag/v0.1.0\">" + earlier)),
+        "'>' inside a comment does not end the comment early");
+    check("v0.0.1".equals(rt("<!-- <link rel=\"canonical\" href=\"/releases/tag/v9.9.9\"> -->" + earlier)),
+        "a commented-out canonical link is not canonical; the fallback link (also skipping comments) answers");
+    check(rt("<!-- <link rel=\"canonical\" href=\"/releases/tag/v9\"> <link rel=\"canonical\" href=\"/releases/tag/v0.1.0\">") == null,
+        "an unclosed comment swallows the rest of the document (no tag is invented)");
+    check("v0.1.0".equals(rt("<!--x--><link rel=\"canonical\" href=\"/releases/tag/v0.1.0\">")),
+        "a short comment closes at its first -->");
+    check("v0.1.0".equals(rt("<!----><link rel=\"canonical\" href=\"/releases/tag/v0.1.0\">")),
+        "an empty comment is skipped");
+    check("v0.1.0".equals(rt("<!DOCTYPE html SYSTEM \"a>b\"><link rel=\"canonical\" href=\"/releases/tag/v0.1.0\">")),
+        "a declaration with '>' inside quotes is skipped as one declaration");
+    // Every chunk boundary of a commented page still finds the real canonical link.
+    final byte[] commentPage = ("<!-- " + repeat('z', 20)
+            + " --><link rel=\"canonical\" href=\"/releases/tag/v0.1.0\">" + earlier)
+        .getBytes(StandardCharsets.UTF_8);
+    int badCommentCuts = 0;
+    for (int cut = 1; cut < commentPage.length; cut++) {
+      String got = AppUpdater.readHtmlTag(chunkedStream(commentPage, cut), 65536);
+      if (!"v0.1.0".equals(got)) badCommentCuts++;
+    }
+    check(badCommentCuts == 0, "comment skipping holds for every chunk boundary (bad=" + badCommentCuts + ")");
+
+    // --- 3. quoted '>' inside an attribute does not end the element early (v0.1.0) ---
+    check("v0.1.0".equals(rt("<link rel=\"canonical\" href=\"/releases/tag/v0.1.0\" title=\"a>b\">" + earlier)),
+        "'>' inside a later quoted attribute does not cut the canonical element short");
+    check("v0.1.0".equals(rt("<link rel=\"canonical\" title=\"a>b\" href=\"/releases/tag/v0.1.0\">" + earlier)),
+        "'>' inside an earlier quoted attribute does not cut the canonical element short");
+    check("v0.1.0".equals(rt("<link rel='canonical' data-x='a>b' href='/releases/tag/v0.1.0'>" + earlier)),
+        "single-quoted attributes with '>' are handled the same way");
+    check("v0.1.0".equals(rt("<meta property=\"og:url\" content=\"/releases/tag/v0.1.0\" data-x=\"a>b\">" + earlier)),
+        "meta og:url after a quoted '>' still counts as the canonical URL");
+    final byte[] quotedPage = ("<link rel=\"canonical\" title=\"a>b\" href=\"/releases/tag/v0.1.0\">" + earlier)
+        .getBytes(StandardCharsets.UTF_8);
+    int badQuotedCuts = 0;
+    for (int cut = 1; cut < quotedPage.length; cut++) {
+      String got = AppUpdater.readHtmlTag(chunkedStream(quotedPage, cut), 65536);
+      if (!"v0.1.0".equals(got)) badQuotedCuts++;
+    }
+    check(badQuotedCuts == 0, "quoted '>' handling holds for every chunk boundary (bad=" + badQuotedCuts + ")");
+
+    // --- 4. absurd tag runs are skipped (MAX_TAG_BYTES) and hostile pages stay linear ---
+    String tag256 = repeat('a', 256);
+    check(tag256.equals(AppUpdater.readHtmlTag(
+            new ByteArrayInputStream(("/releases/tag/" + tag256 + "\"").getBytes(StandardCharsets.US_ASCII)), 4096)),
+        "a 256-byte tag run is still accepted");
+    check(AppUpdater.readHtmlTag(
+            new ByteArrayInputStream(("/releases/tag/" + repeat('a', 257) + "\"").getBytes(StandardCharsets.US_ASCII)), 4096)
+        == null,
+        "a 257-byte tag run is not a release tag (MAX_TAG_BYTES 256)");
+    check("v0.1.0".equals(AppUpdater.readHtmlTag(
+            new ByteArrayInputStream(("/releases/tag/" + repeat('a', 300) + "\"><a href=\"/releases/tag/v0.1.0\">")
+                .getBytes(StandardCharsets.US_ASCII)), 4096)),
+        "an oversized run is skipped in one step and the next real tag is found");
+    StringBuilder huge = new StringBuilder(1_600_000);
+    huge.append("<html>/releases/tag/").append(repeat('v', 1_500_000))
+        .append("\"><a href=\"/releases/tag/v0.1.0\">");
+    byte[] hugeBytes = huge.toString().getBytes(StandardCharsets.US_ASCII);
+    long t0 = System.nanoTime();
+    String hugeGot = AppUpdater.readHtmlTag(new ByteArrayInputStream(hugeBytes), 2 * 1024 * 1024);
+    long hugeMs = (System.nanoTime() - t0) / 1_000_000L;
+    check("v0.1.0".equals(hugeGot) && hugeMs < 2000L,
+        "a 1.5 MB tag run is skipped quickly and the next tag is found (" + hugeMs + " ms)");
+    StringBuilder manyComments = new StringBuilder(2_100_000);
+    for (int i = 0; i < 290_000; i++) manyComments.append("<!---->");
+    manyComments.append("/releases/tag/v0.1.0\"");
+    byte[] commentsBytes = manyComments.toString().getBytes(StandardCharsets.US_ASCII);
+    long tc = System.nanoTime();
+    String commentsGot = AppUpdater.readHtmlTag(new ByteArrayInputStream(commentsBytes), 2 * 1024 * 1024);
+    long commentsMs = (System.nanoTime() - tc) / 1_000_000L;
+    check("v0.1.0".equals(commentsGot) && commentsMs < 2000L,
+        "290k comments (2 MB) are skipped in linear time (" + commentsMs + " ms)");
+    StringBuilder manyTags = new StringBuilder(2_000_000);
+    for (int i = 0; i < 130_000; i++) manyTags.append("/releases/tag/");
+    byte[] manyTagsBytes = manyTags.toString().getBytes(StandardCharsets.US_ASCII);
+    long tt = System.nanoTime();
+    String manyTagsGot = AppUpdater.readHtmlTag(new ByteArrayInputStream(manyTagsBytes), 2 * 1024 * 1024);
+    long manyTagsMs = (System.nanoTime() - tt) / 1_000_000L;
+    check(manyTagsGot == null && manyTagsMs < 2000L,
+        "130k empty tag markers stay linear (" + manyTagsMs + " ms)");
+    String updater = read("src/dev/warage/padguard/AppUpdater.java");
+    check(updater.contains("private static final int MAX_TAG_BYTES = 256;"), "MAX_TAG_BYTES is 256");
+    check(updater.contains("indexOfCommentStart(") && updater.contains("int[] elemResume = new int[] {0, 0};"),
+        "the byte scanners keep a per-scan mode word (comments, declarations, instructions)");
+
+    // --- 5. strict sha256sum parser re-check ---
+    String h = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    String upper = h.toUpperCase(java.util.Locale.ROOT);
+    eq(h, AppUpdater.parseSha256File(upper), "uppercase hex is accepted and lower-cased");
+    eq(h, AppUpdater.parseSha256File("\uFEFFsha256:" + h), "BOM + sha256: digest");
+    eq(h, AppUpdater.parseSha256File(h + "  PadGuard-0.1.0.apk\r\nsecond line ignored\n"),
+        "first line '<hex>  <file>' wins; later lines are ignored");
+    eq(h, AppUpdater.parseSha256File(h + " *PadGuard-0.1.0.apk"), "binary-mode star filename is accepted");
+    eq(h, AppUpdater.parseSha256File(h + "  -\r\n"), "sha256sum stdin name '-' is accepted");
+    check(AppUpdater.parseSha256File("sha256:" + h + " extra") == null, "sha256: form with trailing text is rejected");
+    check(AppUpdater.parseSha256File(h + "  fi\u0007le") == null, "control character in a filename is rejected");
+    check(AppUpdater.parseSha256File(h.substring(1) + "  file") == null, "63 hex chars is rejected");
+    check(AppUpdater.parseSha256File("\n" + h) == null, "an empty first line is rejected (second-line hash ignored)");
+
+    // --- 6. release JSON depth limit at the boundary ---
+    StringBuilder dOk = new StringBuilder("{\"tag_name\":\"v0.1.0\",\"x\":");
+    for (int i = 0; i < 63; i++) dOk.append('[');
+    for (int i = 0; i < 63; i++) dOk.append(']');
+    dOk.append('}');
+    check("v0.1.0".equals(AppUpdater.parseLatestRelease(dOk.toString()).tagName),
+        "63 nested levels in another field (64 with the document) still parses");
+    StringBuilder dBad = new StringBuilder("{\"tag_name\":\"v0.1.0\",\"x\":");
+    for (int i = 0; i < 64; i++) dBad.append('[');
+    for (int i = 0; i < 64; i++) dBad.append(']');
+    dBad.append('}');
+    boolean deepRejected = false;
+    try {
+      AppUpdater.parseLatestRelease(dBad.toString());
+    } catch (IOException e) {
+      deepRejected = e.getMessage() != null && e.getMessage().contains("nesting too deep");
+    }
+    check(deepRejected, "64 nested levels in another field (65 with the document) is rejected as too deep");
+
+    // --- 7. pending slot + cache pruning edge cases ---
+    eq(AppUpdater.PENDING_USE, AppUpdater.pendingState("PadGuard-0.1.0.apk", true, true, "v0.0.9"),
+        "pending 0.1.0 APK is usable on v0.0.9");
+    eq(AppUpdater.PENDING_CLEAR, AppUpdater.pendingState("PadGuard-0.1.0.apk", true, true, "v0.1.0"),
+        "pending 0.1.0 APK is stale once v0.1.0 is installed");
+    eq(AppUpdater.PENDING_USE, AppUpdater.pendingState("PadGuard-0.1.0.apk", true, true, "v0.1.0-beta.1"),
+        "a pre-release install still sees release 0.1.0 as newer (SemVer: beta.1 < release)");
+    eq(0, AppUpdater.pruneUpdateDownloads(null, null), "pruneUpdateDownloads(null) -> 0");
+    File missingDir = new File(System.getProperty("java.io.tmpdir"), "padguard-missing-" + System.nanoTime());
+    eq(0, AppUpdater.pruneUpdateDownloads(missingDir, null), "pruneUpdateDownloads on a missing dir -> 0");
+  }
+
+  /** An InputStream that hands out at most {@code chunk} bytes per read call (chunk-boundary tests). */
+  private static InputStream chunkedStream(final byte[] bytes, final int chunk) {
+    return new InputStream() {
+      int pos = 0;
+
+      @Override
+      public int read() {
+        return pos < bytes.length ? bytes[pos++] & 0xff : -1;
+      }
+
+      @Override
+      public int read(byte[] b, int off, int len) {
+        if (pos >= bytes.length) return -1;
+        int n = Math.min(Math.min(chunk, len), bytes.length - pos);
+        System.arraycopy(bytes, pos, b, off, n);
+        pos += n;
+        return n;
+      }
+    };
   }
 
   private static String methodBody(String src, String signature) {

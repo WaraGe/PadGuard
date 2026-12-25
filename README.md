@@ -2,16 +2,17 @@
 
 한국어 | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[최신 배포 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [변경 이력](CHANGELOG.md) · [v0.0.9 릴리스 노트](docs/releases/v0.0.9.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[최신 배포 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [변경 이력](CHANGELOG.md) · [v0.1.0 릴리스 노트](docs/releases/v0.1.0.md)
 
-> **`v0.0.9` SAF 백업 파일 · 마감 감사** — ① 백업 JSON을 **파일(.json)로 내보내기 / 불러오기**(Storage Access Framework — `BackupFile`, `ACTION_CREATE_DOCUMENT` / `ACTION_OPEN_DOCUMENT`, 버튼 `backup_export_file_btn`·`backup_import_file_btn`, 최대 4 MB, **추가 권한 0개**), ② NOTIFICATION GUARD 카드의 **방금 점검 · 06:30** 시각(`CheckStamp`, `notify_checked_at`), 그리고 감사 수정: `AppUpdater.MAX_JSON_DEPTH` 64단계 JSON 중첩 제한(2만 단계 중첩 시 `StackOverflowError` → `IOException`), `TrackerBackup` 최상위 필드 스캐너(`topLevelValueStart` — 중첩 키 무시)와 `TrackerBackup.MAX_JSON_DEPTH` 64단계 제한(`too_deep`, `backup_invalid_too_deep`).
+> **`v0.1.0` PadGuard 정보 카드 · 최종 감사** — ① 설정 탭의 **PadGuard 정보 카드**(`AppFacts` — 버전 · 선언된 권한 3개 칩 · Athena 빠른 동결 **읽기 전용 · 활성/비활성화됨/미확인** pill), ② 백업 파일 내보내기 결과에 저장된 앱 수 표시(`backup_file_exported_count` — **백업 파일 저장됨 · 추적 앱 N개**, 스낵 + 카드 캡션), ③ **야간/주간 전환 시 열린 다이얼로그 팔레트 즉시 재적용**(`dialogPaletteHooks`, `restyleActiveDialog`, `Views.applyButtonPalette`), 그리고 감사 수정: `AppUpdater.readHtmlTag`가 HTML 주석(`<!-- … -->`)·`<!DOCTYPE>`·`<?…?>`를 건너뛰고 인용 속성 안의 `>`를 처리하며, 256자를 넘는 태그 실행(`MAX_TAG_BYTES`)을 건너뛰어 악성 페이지에서도 선형 시간을 지키고, 검색 예산이 태그 중간에서 끝나도 조각 태그를 반환하지 않음을 회귀 테스트로 고정했습니다.
 
-## v0.0.9 변경점
+## v0.1.0 변경점
 
-- **백업 JSON 파일 내보내기 / 불러오기 (`BackupFile`, `MainActivity`)**: NOTIFICATION GUARD 카드의 백업 · 복원 블록 아래에 **[파일로 내보내기] / [파일에서 불러오기]**(`backup_file_caption`·`backup_export_file_btn`·`backup_import_file_btn`) 한 줄을 추가했습니다. 내보내기는 `ACTION_CREATE_DOCUMENT`(SAF)로 `PadGuard-backup-YYYYMMDD-HHmm.json` 기본 이름을 제안해 고른 문서 Uri에 UTF-8 JSON을 워커 스레드에서(`openOutputStream(uri, "wt")`) 씁니다. 불러오기는 `ACTION_OPEN_DOCUMENT`로 고른 파일을 최대 4 MB(`BackupFile.MAX_BYTES`)까지만 읽어(초과 시 `backup_invalid_too_large`) 붙여넣기 복원과 같은 `TrackerBackup.parse` → 확인 다이얼로그로 이어집니다. 시스템 문서 선택기가 고른 파일 하나만 허용하므로 **추가 권한 0개**(매니페스트는 그대로 3개), 파일 경로 없이 ContentResolver 문서 Uri만 사용합니다.
-- **방금 점검 시각 (`CheckStamp`, `notify_checked_at`)**: 추적 앱의 배터리·알림 상태를 라이브로 읽은 직후의 시각을 요약 pill 아래 **"방금 점검 · 06:30"** 캡션으로 표시합니다(`lastNotifyCheckMs`). 재렌더·재점검마다 갱신됩니다.
-- **수정 — 마감 감사**: `AppUpdater` JSON 파서에 `MAX_JSON_DEPTH`(64)를 추가해 2만 단계 중첩 응답이 `StackOverflowError`로 끝나던 문제를 `IOException("JSON nesting too deep")` → 웹 `/releases/latest` 폴백으로 바꿨습니다; `TrackerBackup`이 중첩 객체 안의 `"app"`/`"packages"` 키를 먼저 읽던 문제를 최상위 필드만 읽는 `topLevelValueStart` 스캐너로 고치고, 중첩 깊이가 64단계를 넘으면(100k 포함) 즉시 `too_deep`(`backup_invalid_too_deep`)으로 거부합니다.
-- **검증**: `sh tests/run-tests.sh` ALL TESTS PASSED — 15,777체크 (문자열 372키). 릴리스 노트: [docs/releases/v0.0.9.md](docs/releases/v0.0.9.md)
+- **PadGuard 정보 카드 (`AppFacts`, `buildAppInfoCard`)**: 설정 탭의 UPDATE 카드와 GUIDE 카드 사이에 **PadGuard 정보** 카드(`app_overline`·`app_info_title`·`app_info_summary`)를 추가했습니다. 버전 pill(예: `v0.1.0`), **권한 (3개)** pill과 선언된 세 권한 칩(`INTERNET` · `REQUEST_INSTALL_PACKAGES` · `WRITE_SECURE_SETTINGS` — `AppFacts.PERMISSIONS`, `Views.chipFlow`라 360dp에서 줄바꿈), ADB 권한 허용 여부 pill(`app_info_perm_granted` / `app_info_perm_not_granted`), 그리고 **Athena 빠른 동결**의 **읽기 전용 · 활성/비활성화됨/미확인** pill(`app_info_athena_pill`, `app_info_athena_caption`)을 한곳에 정리했습니다. 설정 탭을 열면 캐시된 Athena 상태를 다시 읽어 표시하며, 이 카드는 상태를 표시만 합니다(끄기·되돌리기 명령은 여전히 복사 전용).
+- **백업 파일 내보내기 결과에 추적 앱 수 표시 (`TrackerBackup.exportedCount`, `backup_file_exported_count`)**: JSON 파일 내보내기가 끝나면 **"백업 파일 저장됨 · 추적 앱 N개"** 스낵을 띄우고, 같은 문구를 NOTIFICATION GUARD 카드의 파일 버튼 아래 캡션(`backupExportNotice`)으로도 남깁니다. N은 `exportJson`이 실제로 쓴 유효·중복 제거된 패키지 수이며 화면 재생성에도 보존됩니다.
+- **열린 다이얼로그 팔레트 즉시 재적용 (`dialogPaletteHooks`, `restyleActiveDialog`, `Views.applyButtonPalette`)**: 시스템 라이트/다크가 바뀌면 화면은 재생성 없이 다시 그려지는데, 열려 있던 커스텀 다이얼로그는 옛 팔레트를 유지하던 문제를 고쳤습니다. 다섯 다이얼로그 모두 `dialogBox()`·`dialogText()`·`dialogOutput()`·`dialogButton()`으로 만들고 팔레트 hook을 기록해, `onConfigurationChanged`의 두 render 경로 끝에서 `restyleActiveDialog()`가 불투명 배경·텍스트·출력 상자·버튼 색을 다시 입힙니다. 다이얼로그가 닫히거나 액티비티가 정리되면 hook을 비웁니다.
+- **수정 — 최종 감사**: `AppUpdater.readHtmlTag`가 HTML 주석(`<!-- … -->`)·선언(`<!DOCTYPE …>`)·처리 명령어(`<?…?>`)를 태그 후보에서 제외하고(canonical 요소와 첫 링크 폴백 모두, `indexOfCommentStart`), 속성 인용부호 안의 `>`로 요소가 먼저 끝나지 않게 고쳤습니다. 256자를 넘는 태그 문자 실행(`MAX_TAG_BYTES`)은 한 번에 건너뛰고 주석 탐색 결과는 버퍼당 한 번만 계산해 적대적 페이지(1.5 MB 태그 실행, 2 MB 주석 반복)에서도 선형 시간을 지킵니다. 검색 예산이 태그 중간에서 끝나면 조각을 돌려주지 않고 `response too large`로 거부한다는 점을 모든 컷·청크 경계 회귀로 고정했습니다.
+- **검증**: `sh tests/run-tests.sh` ALL TESTS PASSED — 16,921체크 (문자열 385키). 릴리스 노트: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 
 ## 무엇을 해 주나요?
 
@@ -74,7 +75,7 @@ iDroid처럼 자식 프로세스를 수백 개 띄우는 앱을 쓸 때만 Andro
 
 ## 설치하고 쓰는 방법
 
-1. [최신 릴리스](https://github.com/WaraGe/PadGuard/releases/latest)에서 `PadGuard-0.0.9.apk`를 받아 설치합니다. `.sha256`으로 무결성을 확인할 수 있습니다.
+1. [최신 릴리스](https://github.com/WaraGe/PadGuard/releases/latest)에서 `PadGuard-0.1.0.apk`를 받아 설치합니다. `.sha256`으로 무결성을 확인할 수 있습니다.
 2. 앱을 열고 **[보호 · 타일]** 탭에서 원하는 방법 하나를 고릅니다.
    - **ADB 권한 (루트 불필요, 1회)**
      ```bash
@@ -130,13 +131,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- 패키지 `dev.warage.padguard` · `versionName 0.0.9` · `versionCode 9` · minSdk 28 · targetSdk 35 · 순수 Java.
-- 테스트 구성: `PhantomProcessTest`(상태 파싱·판정·명령 생성·타임아웃/거부 처리·타일 매핑·동기화 모드·부팅 스탬프/`boot_count`·SDK별 확인 명령·`partialLiftOnly`·타일 게이트·Athena 읽기 전용 파싱·`cacheFresh`·타일 재프로브·dumpsys 비숫자 건너뜀·토글 판정·`CACHE_EPOCH`) · `TrackerTest`(추적 앱 CRUD·직렬화·ColorOS 인텐트 후보 폴백·`attentionFirst` 정렬과 삭제 인덱스 매핑·점검 필요 규칙·`TrackerBackup` JSON 백업/복원(schema/exportedAt·BOM·사유), `BatteryWhitelist` ADB 일괄 명령) · `LangTest`(6개 언어 372키 무결성·자리표시자 일치·소스 키 존재) · `UiModelTest`(탭·섹션 분리·`DIALOG_PERCENT=0`·중성 배경·라이트/다크 대비·`dock_glass_pct 0/35/100` 및 `card_glass_pct 0/20/100` 대비·5종 아이콘 일관성·터치 영역 48dp·5개 다이얼로그 불투명·7개 README 링크 일치·360/800dp 레이아웃 예산·`DeferredRecreate` 상태 기계) · `AppUpdaterTest`(403→302 폴백·SHA-256·매니페스트 권한 3개·손상 APK `InstallCheck.CORRUPT`·`upToDateVersion`·pending 왕복 순서·HTML 200 폴백 `tagFromHtml`·태그 검증) · `SliderTouchTest`(터치 상태 기계·6dp 트랙) · `RootRunnerTest`(실제 `sh` 타임아웃·손자 파이프·stdin 닫힘·20 MB stderr 폭주) — 합계 **15,777체크**.
+- 패키지 `dev.warage.padguard` · `versionName 0.1.0` · `versionCode 10` · minSdk 28 · targetSdk 35 · 순수 Java.
+- 테스트 구성: `PhantomProcessTest`(상태 파싱·판정·명령 생성·타임아웃/거부 처리·타일 매핑·동기화 모드·부팅 스탬프/`boot_count`·SDK별 확인 명령·`partialLiftOnly`·타일 게이트·Athena 읽기 전용 파싱·`cacheFresh`·타일 재프로브·dumpsys 비숫자 건너뜀·토글 판정·`CACHE_EPOCH`) · `TrackerTest`(추적 앱 CRUD·직렬화·ColorOS 인텐트 후보 폴백·`attentionFirst` 정렬과 삭제 인덱스 매핑·점검 필요 규칙·`TrackerBackup` JSON 백업/복원(schema/exportedAt·BOM·사유), `BatteryWhitelist` ADB 일괄 명령) · `LangTest`(6개 언어 385키 무결성·자리표시자 일치·소스 키 존재) · `UiModelTest`(탭·섹션 분리·`DIALOG_PERCENT=0`·중성 배경·라이트/다크 대비·`dock_glass_pct 0/35/100` 및 `card_glass_pct 0/20/100` 대비·5종 아이콘 일관성·터치 영역 48dp·5개 다이얼로그 불투명·7개 README 링크 일치·360/800dp 레이아웃 예산·`DeferredRecreate` 상태 기계) · `AppUpdaterTest`(403→302 폴백·SHA-256·매니페스트 권한 3개·손상 APK `InstallCheck.CORRUPT`·`upToDateVersion`·pending 왕복 순서·HTML 200 폴백 `tagFromHtml`·태그 검증) · `SliderTouchTest`(터치 상태 기계·6dp 트랙) · `RootRunnerTest`(실제 `sh` 타임아웃·손자 파이프·stdin 닫힘·20 MB stderr 폭주) — 합계 **16,921체크**.
 - 서명: APK Signature Scheme **v3-only** 전용 키(`/workspace/padguard-keystore`, 비공개).
 
 ## 파일
 
-- `docs/releases/v0.0.9.md` — 릴리스 노트 (크기·해시·서명 지문·검증 내역)
+- `docs/releases/v0.1.0.md` — 릴리스 노트 (크기·해시·서명 지문·검증 내역)
 - `CHANGELOG.md` — 버전별 변경 이력
 - `docs/icon.png` — 기본 아이콘 미리보기
 

@@ -34,6 +34,7 @@ public final class PhantomProcessTest {
     v007Audit();
     v008Audit();
     v009Audit();
+    v010Audit();
     diagnosticReport();
     System.out.println("PASS: PhantomProcess JVM tests (" + checks + " checks)");
   }
@@ -1496,6 +1497,258 @@ public final class PhantomProcessTest {
             && refreshAthena.indexOf("athenaStatus = PhantomProcess.ATHENA_UNKNOWN;") > 0
             && refreshAthena.contains("if (athenaLoading) return;"),
         "refreshAthena only probes with a cached su grant and otherwise shows honest unknown");
+  }
+
+  /**
+   * v0.1.0 audit: Athena write-ban re-check after the new info card, CACHE_LOCK atomicity and epoch
+   * capture order, SDK 28–37 command selection, BatteryWhitelist validation, the tile's main-thread
+   * rules and the MainActivity dialog palette / onDestroy leak contracts.
+   */
+  private static void v010Audit() throws Exception {
+    String guard = read("src/dev/warage/padguard/PhantomGuard.java");
+    String main = read("src/dev/warage/padguard/MainActivity.java");
+    String tile = read("src/dev/warage/padguard/PhantomTileService.java");
+    String process = read("src/dev/warage/padguard/PhantomProcess.java");
+    String views = read("src/dev/warage/padguard/Views.java");
+    String whitelist = read("src/dev/warage/padguard/BatteryWhitelist.java");
+
+    // --- 1. com.oplus.athena is still read-only everywhere (new info card only displays it) ---
+    eq("pm list packages -d com.oplus.athena", PhantomProcess.athenaDisabledCommand(),
+        "Athena probe #1 is the read-only disabled-list command");
+    eq("pm list packages -e com.oplus.athena", PhantomProcess.athenaEnabledCommand(),
+        "Athena probe #2 is the read-only enabled-list command");
+    String probe = methodBody(guard, "static int probeAthena(Context c)");
+    check(!probe.contains("disable-user") && !probe.contains("pm disable")
+            && !probe.contains("\"pm enable") && !probe.contains("pm uninstall") && !probe.contains("pm clear"),
+        "probeAthena contains no package-state write command");
+    check(probe.indexOf("root.su(PhantomProcess.athenaDisabledCommand()") > 0
+            && probe.indexOf("root.su(PhantomProcess.athenaEnabledCommand()") > 0,
+        "probeAthena runs exactly the two list commands through su");
+    int athenaDisableUses = count(main, "ATHENA_DISABLE_CMD");
+    check(athenaDisableUses == 3,
+        "the Athena disable command stays a manual clipboard constant (declaration + 2 copy/output uses, got " + athenaDisableUses + ")");
+    check(main.contains("static final String ATHENA_DISABLE_CMD = \"adb shell pm disable-user --user 0 com.oplus.athena\";")
+            && main.contains("static final String ATHENA_ENABLE_CMD = \"adb shell pm enable com.oplus.athena\";"),
+        "the two copy-only Athena commands are unchanged");
+    String info = methodBody(main, "private void buildAppInfoCard(LinearLayout page)");
+    check(info.contains("PhantomProcess.ATHENA_ENABLED") && info.contains("PhantomProcess.ATHENA_DISABLED")
+            && !info.contains("ATHENA_DISABLE_CMD") && !info.contains("ATHENA_ENABLE_CMD")
+            && !info.contains("copyText("),
+        "the info card shows the read-only Athena status pill only (no command or copy path)");
+    check(!tile.contains("athena") && !tile.contains("ATHENA"), "the tile never touches Athena");
+
+    // --- 2. CACHE_LOCK atomicity + epoch capture order ---
+    eq(4, count(guard, "synchronized (CACHE_LOCK)"),
+        "all four cache helpers hold CACHE_LOCK (setRootState, setCachedMax, setProbeStateIfEpoch, setRootStateIfEpoch)");
+    for (String sig : new String[] {"static void setRootState(Context c, boolean ok)",
+        "private static void setCachedMax(Context c, long max)",
+        "static boolean setProbeStateIfEpoch(Context c, long max, long expectedEpoch)",
+        "static boolean setRootStateIfEpoch(Context c, boolean ok, long expectedEpoch)"}) {
+      String body = methodBody(guard, sig);
+      int lock = body.indexOf("synchronized (CACHE_LOCK)");
+      check(lock >= 0 && body.indexOf("{", lock) > lock,
+          "cache helper holds CACHE_LOCK: " + sig);
+      check(!body.contains("new RootRunner") && !body.contains(".su("),
+          "cache helper runs no su inside the lock: " + sig);
+    }
+    String setRoot = methodBody(guard, "static void setRootState(Context c, boolean ok)");
+    check(setRoot.indexOf("synchronized (CACHE_LOCK)") < setRoot.indexOf("CACHE_EPOCH.incrementAndGet();")
+            && setRoot.indexOf("CACHE_EPOCH.incrementAndGet();") < setRoot.indexOf("e.apply();")
+            && setRoot.indexOf(".remove(KEY_MAX_CACHE)") < setRoot.indexOf("e.apply();"),
+        "setRootState bumps the epoch and drops the max cache under the same lock before apply()");
+    String setMax = methodBody(guard, "private static void setCachedMax(Context c, long max)");
+    check(setMax.indexOf("synchronized (CACHE_LOCK)") < setMax.indexOf("CACHE_EPOCH.incrementAndGet();")
+            && setMax.indexOf("CACHE_EPOCH.incrementAndGet();") < setMax.indexOf("e.apply();"),
+        "setCachedMax bumps the epoch and writes the value under the same lock");
+    String probeIf = methodBody(guard, "static boolean setProbeStateIfEpoch(Context c, long max, long expectedEpoch)");
+    check(probeIf.indexOf("if (CACHE_EPOCH.get() != expectedEpoch) return false;") > 0
+            && probeIf.indexOf("if (CACHE_EPOCH.get() != expectedEpoch) return false;") < probeIf.indexOf("setRootState(c, true);")
+            && probeIf.indexOf("setRootState(c, true);") < probeIf.indexOf("setCachedMax(c, max);"),
+        "setProbeStateIfEpoch checks the epoch once, then applies root flag and max together");
+    String rootIf = methodBody(guard, "static boolean setRootStateIfEpoch(Context c, boolean ok, long expectedEpoch)");
+    check(rootIf.indexOf("if (CACHE_EPOCH.get() != expectedEpoch) return false;") > 0
+            && rootIf.indexOf("if (CACHE_EPOCH.get() != expectedEpoch) return false;") < rootIf.indexOf("setRootState(c, ok);"),
+        "setRootStateIfEpoch checks the epoch before applying a negative root reading");
+    String readState = methodBody(guard, "static PhantomProcess.State readState(Context c, boolean probeDeviceConfig)");
+    check(readState.indexOf("final long epochAtStart = CACHE_EPOCH.get();") > 0
+            && readState.indexOf("final long epochAtStart = CACHE_EPOCH.get();") < readState.indexOf("root.su(")
+            && readState.indexOf("setProbeStateIfEpoch(c, max, epochAtStart);") > readState.indexOf("root.su(")
+            && readState.indexOf("setRootStateIfEpoch(c, false, epochAtStart);") > readState.indexOf("root.su("),
+        "readState captures the epoch before su and applies both outcomes with the epoch guard");
+    check(probe.indexOf("final long epochAtStart = CACHE_EPOCH.get();") > 0
+            && probe.indexOf("final long epochAtStart = CACHE_EPOCH.get();") < probe.indexOf("root.su(")
+            && probe.indexOf("setRootStateIfEpoch(c, false, epochAtStart);") > probe.indexOf("root.su("),
+        "probeAthena captures the epoch before su for its negative branch");
+    check(guard.contains("private static final AtomicLong CACHE_EPOCH = new AtomicLong();")
+            && guard.contains("private static final Object CACHE_LOCK = new Object();"),
+        "CACHE_EPOCH is atomic and CACHE_LOCK is the single monitor");
+
+    // --- 3. SDK 28–37 command selection ---
+    for (int sdk = 28; sdk <= 37; sdk++) {
+      boolean modern = sdk >= 33;
+      eq(modern ? "device_config get_sync_disabled_for_tests" : "device_config is_sync_disabled_for_tests",
+          PhantomProcess.syncReadCommandForSdk(sdk), "SDK " + sdk + " sync read command");
+      eq("adb shell " + PhantomProcess.syncReadCommandForSdk(sdk), PhantomProcess.adbSyncReadCommand(sdk),
+          "SDK " + sdk + " adb sync read");
+      String verify = PhantomProcess.adbVerifyScript(sdk);
+      String[] lines = verify.split("\n", -1);
+      check(lines.length == 4
+              && lines[0].equals("adb shell settings get global settings_enable_monitor_phantom_procs")
+              && lines[1].equals("adb shell device_config get activity_manager max_phantom_processes")
+              && lines[2].equals("adb shell " + (modern ? "device_config get_sync_disabled_for_tests" : "device_config is_sync_disabled_for_tests"))
+              && lines[3].equals("adb shell \"dumpsys activity settings | grep max_phantom_processes\""),
+          "SDK " + sdk + " verify script has the four read-only lines with the right sync command");
+      for (String line : lines) {
+        check(!line.contains(" put ") && !line.contains(" delete ") && !line.contains("set_sync_disabled_for_tests"),
+            "SDK " + sdk + " verify script never writes: " + line);
+      }
+    }
+    check(PhantomProcess.adbGrantCommand().equals(
+            "adb shell pm grant dev.warage.padguard android.permission.WRITE_SECURE_SETTINGS"),
+        "ADB grant command unchanged");
+    check(PhantomProcess.suCommands(true)[0].equals("settings put global settings_enable_monitor_phantom_procs 0")
+            && PhantomProcess.suCommands(true)[1].equals("device_config put activity_manager max_phantom_processes 2147483647")
+            && PhantomProcess.suCommands(false)[1].equals("device_config delete activity_manager max_phantom_processes"),
+        "toggle su commands: settings put + device_config put/delete (never sync)");
+    check(PhantomProcess.deviceConfigReadCommand().equals("device_config get activity_manager max_phantom_processes")
+            && PhantomProcess.settingsReadCommand().equals("settings get global settings_enable_monitor_phantom_procs"),
+        "read commands unchanged");
+
+    // --- 4. BatteryWhitelist validation (copy-only ADB commands) ---
+    eq(java.util.Collections.<String>emptyList(),
+        BatteryWhitelist.needWhitelist(null, null, null), "needWhitelist(null) -> empty");
+    eq("", BatteryWhitelist.adbScript(null), "adbScript(null) -> empty");
+    eq("", BatteryWhitelist.adbRestoreScript(java.util.Collections.<String>emptyList()),
+        "adbRestoreScript(empty) -> empty");
+    java.util.List<String> evil = java.util.Arrays.asList(
+        "com.ok.app; reboot", "com.ok.app | sh", "com.ok.app\nreboot", "com.ok.app && x",
+        "$(reboot)", "`reboot`", "com.ok.app\"\"", "com.ok.app'x'", "com.ok.app\u0000", " com.ok.app",
+        "com.ok.app ", "com..ok", ".com.ok", "com.ok.", "com/a.b", "com.a-b.c");
+    String evilScript = BatteryWhitelist.adbScript(evil);
+    eq("", evilScript, "no shell metacharacter / control-char package name ever becomes a command");
+    String evilRestore = BatteryWhitelist.adbRestoreScript(evil);
+    eq("", evilRestore, "the restore (-) builder rejects the same inputs");
+    java.util.List<String> installed = java.util.Arrays.asList("com.ok.app", "com.two.app", "com.ok.app", "bad name");
+    java.util.List<String> exempt = java.util.Arrays.asList("com.two.app", "com.two.app", "nope");
+    eq(java.util.Arrays.asList("com.ok.app"),
+        BatteryWhitelist.needWhitelist(java.util.Arrays.asList("com.ok.app", "com.ok.app", "com.two.app", "com.gone.app", "bad"), installed, exempt),
+        "needWhitelist: installed, valid, not exempt, de-duplicated, tracked order");
+    eq(java.util.Arrays.asList("com.two.app"),
+        BatteryWhitelist.exemptTracked(java.util.Arrays.asList("com.two.app", "com.ok.app", "com.two.app"), installed, exempt),
+        "exemptTracked: installed, valid, exempt, de-duplicated");
+    eq("adb shell dumpsys deviceidle whitelist +com.ok.app", BatteryWhitelist.adbScript(
+            java.util.Arrays.asList("com.ok.app", "com.ok.app", "x;reboot")),
+        "adbScript keeps the add (+) prefix and the exact line format");
+    eq("adb shell dumpsys deviceidle whitelist -com.two.app", BatteryWhitelist.adbRestoreScript(
+            java.util.Arrays.asList("com.two.app", "com.two.app", "x;reboot")),
+        "adbRestoreScript uses the remove (-) prefix");
+    check(!whitelist.contains("Runtime") && !whitelist.contains(".exec(") && !whitelist.contains("ProcessBuilder"),
+        "BatteryWhitelist only builds strings (PadGuard never runs the ADB commands)");
+    check(!main.contains("dumpsys deviceidle") || main.contains("BatteryWhitelist.adbScript") ,
+        "MainActivity gets the whitelist script from BatteryWhitelist (copy-only)");
+
+    // --- 5. tile rules ---
+    String onClick = methodBody(tile, "public void onClick()");
+    check(!onClick.contains("root.su") && !onClick.contains("new RootRunner"),
+        "the tile never runs su on its main thread (onClick only uses toggleDirect or hands off to a thread)");
+    check(onClick.indexOf("PhantomGuard.toggleDirect(this, lift)") > 0
+            && onClick.indexOf("new Thread(") > 0
+            && onClick.indexOf("PhantomGuard.toggle(app, lift)") > onClick.indexOf("new Thread("),
+        "the tile writes directly when it holds the permission, else su runs on a background thread with the app context");
+    check(count(tile, "TOGGLE.begin(SENTINEL)") == 1 && tile.contains("if (!TOGGLE.begin(SENTINEL)) {"),
+        "a double tap cannot start two su toggles (single-flight gate)");
+    String stale = methodBody(tile, "private void refreshFromSuIfStale()");
+    check(stale.contains("PhantomGuard.readState(app, true)") && !stale.contains("PhantomGuard.toggle")
+            && !stale.contains("setSyncDisabled"),
+        "the panel-open re-probe is read-only");
+    check(stale.contains("if (PhantomGuard.maxCacheFresh(this, PROBE_MIN_INTERVAL_MS)) return;")
+            && stale.contains("if (!PROBE.begin(PROBE_SENTINEL)) return;"),
+        "the panel-open re-probe is rate-limited and single-flight");
+    check(stale.contains("if (listening) updateTile();") && stale.contains("else PhantomGuard.refreshTile(app);"),
+        "a probe that outlived its panel asks the system to redraw the reopened tile");
+    check(tile.contains("if (Build.VERSION.SDK_INT >= 34) {") && tile.contains("FLAG_IMMUTABLE")
+            && tile.contains("startActivityAndCollapse(pi)") && tile.contains("startActivityAndCollapse(i)"),
+        "openApp uses an immutable PendingIntent on Android 14+ and the direct intent below");
+    check(tile.contains("Tile tile = getQsTile();\n      if (tile == null) return;")
+            && tile.contains("if (Build.VERSION.SDK_INT >= 29) {"),
+        "updateTile tolerates a released service and guards API 29 setSubtitle");
+
+    // --- 6. MainActivity dialog palette + onDestroy leak contracts (v0.1.0) ---
+    check(main.contains("private final List<Runnable> dialogPaletteHooks = new ArrayList<>();")
+            && !main.contains("static final List<Runnable> dialogPaletteHooks"),
+        "dialog palette hooks are per-activity instance state (cannot leak across activities)");
+    for (String helper : new String[] {"private void resetDialogPaletteHooks()", "private LinearLayout dialogBox()",
+        "private TextView dialogText(TextView v, int colorRes)", "private TextView dialogOutput(TextView v)",
+        "private Button dialogButton(LinearLayout row, String label, boolean primary, Runnable action)",
+        "private void restyleActiveDialog()"}) {
+      check(main.contains(helper), "dialog palette helper exists: " + helper);
+    }
+    eq(5, count(main, "LinearLayout box = dialogBox();"), "all five dialogs are built by dialogBox()");
+    for (String sig : new String[] {"private void showSyncConfirmDialog(final boolean persist)",
+        "private void showPermissionDialog()", "private void showRestoreConfirmDialog(final TrackerBackup.Result result)",
+        "private void showUpdateDialog(final AppUpdater.Release rel, String currentVersion)",
+        "private void showInstallBlockedDialog(final String reason)"}) {
+      String body = methodBody(main, sig);
+      check(body.contains("dialogBox()") && body.contains("dialogText(") && body.contains("dialogButton("),
+          "dialog uses the tracked palette builders: " + sig);
+      check(!body.contains("Views.primaryButton(") && !body.contains("Views.button(")
+              && wrappedByDialogText(body),
+          "dialog has no untracked Views text/button/output call: " + sig);
+      check(body.contains("w.setBackgroundDrawable(new ColorDrawable(0x00000000))"),
+          "dialog keeps the transparent window around the opaque box: " + sig);
+    }
+    String restyle = methodBody(main, "private void restyleActiveDialog()");
+    check(restyle.contains("if (activeDialog == null) return;")
+            && restyle.contains("for (Runnable hook : new ArrayList<>(dialogPaletteHooks))")
+            && restyle.contains("hook.run();") && restyle.contains("getDecorView().invalidate();"),
+        "restyleActiveDialog re-runs a snapshot of the hooks on the open dialog and invalidates it");
+    String onConfig = methodBody(main, "public void onConfigurationChanged(Configuration newConfig)");
+    eq(2, count(onConfig, "restyleActiveDialog();"),
+        "both in-place render paths of onConfigurationChanged recolor an open dialog (day/night, flip back)");
+    String destroy2 = methodBody(main, "protected void onDestroy()");
+    check(destroy2.indexOf("main.removeCallbacksAndMessages(null);") > 0
+            && destroy2.indexOf("main.removeCallbacksAndMessages(null);") < destroy2.indexOf("activeDialog.dismiss();")
+            && destroy2.indexOf("activeDialog.dismiss();") < destroy2.indexOf("dialogPaletteHooks.clear();")
+            && destroy2.indexOf("dialogPaletteHooks.clear();") < destroy2.indexOf("worker.shutdown();"),
+        "onDestroy drops main callbacks, dismisses the dialog, clears palette hooks and shuts the worker down in order");
+    String present2 = methodBody(main, "private boolean presentDialog(AlertDialog dialog)");
+    check(present2.contains("dialogPaletteHooks.clear();"),
+        "closing the active dialog drops its palette hooks (no view references kept after dismiss)");
+    String viewsApply = methodBody(views, "static void applyButtonPalette(Button b, Context c, int fillRes, int textRes)");
+    check(viewsApply.contains("b.setTextColor(textColor);") && viewsApply.contains("new RippleDrawable(")
+            && viewsApply.contains("rounded(c, fill, 16)"),
+        "Views.applyButtonPalette re-applies text colour, ripple and rounded fill from the current theme");
+    String styled = methodBody(views, "private static Button styledButton(");
+    check(styled.contains("applyButtonPalette(b, c, fillRes, textRes);"),
+        "every Views button is painted through applyButtonPalette");
+    check(views.contains("styledButton(\n        l, title, action, R.color.op_primary_container, R.color.op_on_primary_container);")
+            && views.contains("styledButton(l, title, action, R.color.op_primary, R.color.op_on_primary);"),
+        "button/primaryButton pass theme colour resources (re-resolved on restyle)");
+
+    // --- 7. Diagnostics still report the same facts (no invented values) ---
+    check(process.contains("public static final String ATHENA_PKG = \"com.oplus.athena\";")
+            && process.contains("public static int parseAthenaStatus(String disabledOutput, String enabledOutput)"),
+        "Athena package constant and read-only status parser stay intact");
+    check(!process.contains("Runtime.getRuntime") && !process.contains(".exec("),
+        "PhantomProcess builds command strings only");
+  }
+
+  /**
+   * True when every Views text/output call in a dialog body is an argument of dialogText( or
+   * dialogOutput( (so its colour is recorded as a palette hook). Whitespace between the wrapper
+   * and the call is allowed (multiline wrapped calls).
+   */
+  private static boolean wrappedByDialogText(String body) {
+    java.util.regex.Matcher m = java.util.regex.Pattern
+        .compile("Views\\.(overline|title|subheading|caption|output)\\(").matcher(body);
+    while (m.find()) {
+      int i = m.start() - 1;
+      while (i >= 0 && Character.isWhitespace(body.charAt(i))) i--;
+      if (i < 0) return false;
+      String before = body.substring(Math.max(0, i - 18), i + 1);
+      if (!before.endsWith("dialogText(") && !before.endsWith("dialogOutput(")) return false;
+    }
+    return true;
   }
 
   /** v0.0.3: Diagnostic report format + the installed-only tracked-app tally. */

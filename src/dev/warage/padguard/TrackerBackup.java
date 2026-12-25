@@ -157,6 +157,20 @@ public final class TrackerBackup {
     return sb.toString();
   }
 
+  /**
+   * v0.1.0: how many packages {@link #exportJson(List)} writes — valid, de-duplicated, in order.
+   * The backup-file export shows this count in its saved snack/caption ("백업 파일 저장됨 · 추적 앱
+   * N개"), so the number on screen is always the number of entries actually in the file.
+   */
+  public static int exportedCount(List<String> packages) {
+    if (packages == null) return 0;
+    Set<String> seen = new LinkedHashSet<>();
+    for (String p : packages) {
+      if (TrackerApps.isValidPackage(p)) seen.add(p);
+    }
+    return seen.size();
+  }
+
   /** Current local time as ISO-8601 with its UTC offset, e.g. {@code 2026-12-26T04:30:00+09:00}. */
   public static String isoNow() {
     return isoTime(System.currentTimeMillis(), TimeZone.getDefault());

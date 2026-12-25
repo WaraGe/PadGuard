@@ -2,16 +2,17 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | 日本語 | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [変更履歴](CHANGELOG.md) · [v0.0.9 リリースノート](docs/releases/v0.0.9.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [変更履歴](CHANGELOG.md) · [v0.1.0 リリースノート](docs/releases/v0.1.0.md)
 
-> **`v0.0.9` SAF バックアップファイル · マジメ監査** — ① バックアップ JSON を**ファイル（.json）に書き出し / ファイルから読み込み**（Storage Access Framework — `BackupFile`、`ACTION_CREATE_DOCUMENT` / `ACTION_OPEN_DOCUMENT`、ボタン `backup_export_file_btn`·`backup_import_file_btn`、上限 4 MB、**追加権限なし**）、② NOTIFICATION GUARD カードの**たった今確認 · 06:30** 表示（`CheckStamp`、`notify_checked_at`）、そして監査修正: `AppUpdater.MAX_JSON_DEPTH` 64 段の JSON 入れ子制限（2 万段の入れ子で `StackOverflowError` → `IOException`）、`TrackerBackup` のトップレベルフィールドスキャナ（`topLevelValueStart` — 入れ子のキーは無視）と `TrackerBackup.MAX_JSON_DEPTH` 64 段制限（`too_deep`、`backup_invalid_too_deep`）。
+> **`v0.1.0` PadGuard 情報カード · 最終監査** — ① 設定タブの **PadGuard 情報カード**（`AppFacts` — バージョン・宣言された 3 つの権限チップ・Athena クイックフリーズの**読み取り専用 · 有効 / 無効 / 未確認** pill）、② バックアップファイル書き出し結果に保存したアプリ数を表示（`backup_file_exported_count` — **バックアップを保存 · 追跡アプリ N 件**、スナック + カードのキャプション）、③ **ライト/ダーク切り替え時に開いているダイアログの配色を即座に再適用**（`dialogPaletteHooks`、`restyleActiveDialog`、`Views.applyButtonPalette`）、さらに監査修正：`AppUpdater.readHtmlTag` が HTML コメント（`<!-- … -->`）・`<!DOCTYPE>`・`<?…?>` を読み飛ばし、引用符付き属性内の `>` を正しく扱い、256 文字を超えるタグ文字列（`MAX_TAG_BYTES`）を読み飛ばして悪意あるページでも線形時間を保ち、スキャン予算がタグ途中で終わっても断片タグを返さないことを回帰テストで固定しました。
 
-## v0.0.9 の変更点
+## v0.1.0 の変更点
 
-- **バックアップ JSON ファイルの書き出し / 読み込み（`BackupFile`、`MainActivity`）**: NOTIFICATION GUARD カードのバックアップ · 復元ブロックの下に **[ファイルに書き出す] / [ファイルから読み込む]**（`backup_file_caption`·`backup_export_file_btn`·`backup_import_file_btn`）の 1 行を追加しました。書き出しは `ACTION_CREATE_DOCUMENT`（SAF）で `PadGuard-backup-YYYYMMDD-HHmm.json` を既定名として提示し、選んだドキュメント Uri に UTF-8 JSON をワーカースレッドで（`openOutputStream(uri, "wt")`）書き込みます。読み込みは `ACTION_OPEN_DOCUMENT` で選んだファイルを最大 4 MB（`BackupFile.MAX_BYTES`、超過時は `backup_invalid_too_large`）まで読み、貼り付け復元と同じ `TrackerBackup.parse` → 確認ダイアログ（追加 / 上書き）へ進みます。システムのドキュメントピッカーは選んだ 1 ファイルだけを許可するため**追加権限は 0 個**（マニフェストは 3 個のまま）、ファイルパスは使わず ContentResolver のドキュメント Uri のみを使います。
-- **たった今確認の時刻（`CheckStamp`、`notify_checked_at`）**: 追跡アプリのバッテリー・通知状態をライブで読んだ直後の時刻を、概要 pill の下に **「たった今確認 · 06:30」**（`lastNotifyCheckMs`）として表示します。再描画・再確認ごとに更新されます。
-- **修正 — マジメ監査**: `AppUpdater` の JSON パーサーに `MAX_JSON_DEPTH`（64）を追加し、2 万段の入れ子応答が `StackOverflowError` で終わっていた問題を `IOException("JSON nesting too deep")` → ウェブ `/releases/latest` フォールバックに変えました; `TrackerBackup` が入れ子オブジェクト内の `"app"`/`"packages"` キーを先に読んでいた問題を、トップレベルだけを読む `topLevelValueStart` スキャナで直し、入れ子が 64 段を超えると（100k 段も含め）即座に `too_deep`（`backup_invalid_too_deep`）で拒否します。
-- **検証**: `sh tests/run-tests.sh` ALL TESTS PASSED — 15,777 チェック（文字列 372 キー）。リリースノート: [docs/releases/v0.0.9.md](docs/releases/v0.0.9.md)
+- **PadGuard 情報カード（`AppFacts`、`buildAppInfoCard`）**: 設定タブの UPDATE と GUIDE のあいだに **PadGuard 情報**カード（`app_overline`·`app_info_title`·`app_info_summary`）を追加しました。バージョン pill（例: `v0.1.0`）、**権限（3 個）** pill と宣言された 3 権限のチップ（`INTERNET` · `REQUEST_INSTALL_PACKAGES` · `WRITE_SECURE_SETTINGS` — `AppFacts.PERMISSIONS`、`Views.chipFlow` で 360dp でも折り返し）、ADB 権限の状態 pill（`app_info_perm_granted` / `app_info_perm_not_granted`）、そして **Athena クイックフリーズ**の**読み取り専用 · 有効/無効/未確認** pill（`app_info_athena_pill`、`app_info_athena_caption`）をまとめました。設定タブを開くとキャッシュされた Athena 状態を読み直して表示しますが、このカードは表示のみです（無効化・復元コマンドは従来どおりコピー専用）。
+- **バックアップファイル書き出し結果に追跡アプリ数を表示（`TrackerBackup.exportedCount`、`backup_file_exported_count`）**: JSON ファイルの書き出しが終わると **「バックアップを保存 · 追跡アプリ N 件」**のスナックを出し、同じ文面を NOTIFICATION GUARD カードのファイルボタン下のキャプション（`backupExportNotice`）としても残します。N は `exportJson` が実際に書いた有効・重複除去後のパッケージ数で、画面の再生成後も保持されます。
+- **開いているダイアログの配色を即座に再適用（`dialogPaletteHooks`、`restyleActiveDialog`、`Views.applyButtonPalette`）**: システムのライト/ダーク切り替えでは画面を再生成せずに描き直すため、開いていたカスタムダイアログは古い配色のままでした。5 つのダイアログすべてを `dialogBox()`·`dialogText()`·`dialogOutput()`·`dialogButton()` で作り配色 hook を記録し、`onConfigurationChanged` の 2 つの render 経路の最後で `restyleActiveDialog()` が不透明背景・文字・出力ボックス・ボタンの色を再適用します。ダイアログが閉じたときやアクティビティが破棄されたときは hook を空にします。
+- **修正 — 最終監査**: `AppUpdater.readHtmlTag` が HTML コメント（`<!-- … -->`）・宣言（`<!DOCTYPE …>`）・処理命令（`<?…?>`）をタグ候補から除外し（canonical 要素と最初のリンクのフォールバックの両方、`indexOfCommentStart`）、引用符付き属性内の `>` で要素が途中で終わらないようにしました。256 バイトを超えるタグ文字列（`MAX_TAG_BYTES`）は一度に読み飛ばし、コメント探索はバッファごとに一度だけ計算するので、悪意あるページ（1.5 MB のタグ文字列、2 MB のコメント連続）でも線形時間を保ちます。スキャン予算がタグの途中で終わった場合は断片を返さず `response too large` で拒否することを、すべての切断位置とチャンク境界の回帰テストで固定しました。
+- **検証**: `sh tests/run-tests.sh` ALL TESTS PASSED — 16,921 チェック（文字列 385 キー）。リリースノート: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 
 ## できること
 
@@ -73,7 +74,7 @@ iDroid のように数百の子プロセスを生むアプリを使うときだ�
 
 ## インストールと使い方
 
-1. [最新リリース](https://github.com/WaraGe/PadGuard/releases/latest) から `PadGuard-0.0.9.apk` をダウンロードしてインストール（`.sha256` で検証可）。
+1. [最新リリース](https://github.com/WaraGe/PadGuard/releases/latest) から `PadGuard-0.1.0.apk` をダウンロードしてインストール（`.sha256` で検証可）。
 2. アプリを開き **[ガード · タイル]** で方法を選びます。
    - **ADB 権限（root 不要・一度だけ）**
      ```bash
@@ -117,6 +118,7 @@ iDroid のように数百の子プロセスを生むアプリを使うときだ�
 - v0.0.6 も実機では未検証です：元に戻す (-) コマンドが ColorOS 17 の Doze ホワイトリストから実際に項目を外すか、大きな 200 HTML フォールバック / `readHtmlTag` が実際のプロキシで動くか、新しい 3:1 の非テキスト色が実機ディスプレイで見分けられるか、360 dp での切替ボタンと説明文の折り返し。
 - v0.0.7 も実機では未検証です：韓国語/日本語 IME の変換中の検索フィルター更新とキーボード維持、200 件リストのスクロール・入力の体感、360dp でのバッジの折り返し、`presentDialog` の置き換えと `onDestroy` の後始末、タイル解除後に遅れて届くコールバックと負の root プローブの `setRootStateIfEpoch` 競合、Unicode 区切り文字（`U+3000`・`、` など）のクリップボード復元。
 - v0.0.9 も実機では未検証です：ColorOS 17 での SAF ファイル選択画面と既定ファイル名、選んだドキュメント Uri の書き込み・読み込み、ファイル選択中の回転・復帰、360dp での新しいファイルボタン 2 つと「たった今確認」キャプションの折り返し、4 MB 上限ファイルの体感。
+- v0.1.0 も実機では未検証です：設定タブの PadGuard 情報カード（バージョン pill・権限チップ 3 つと 360dp の折り返し・Athena 読み取り専用 pill）、バックアップファイル書き出し後の「バックアップを保存 · 追跡アプリ N 件」スナックとキャプション（再生成後も保持）、昼夜切り替え中の開いたダイアログの背景・文字・ボタン色の即時変更、実際の GitHub リリース HTML でのコメント・引用符属性の処理。
 
 ## ビルドとテスト
 
@@ -129,13 +131,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- パッケージ `dev.warage.padguard` · `versionName 0.0.9` · `versionCode 9` · minSdk 28 · targetSdk 35 · 純 Java。
-- テスト：`PhantomProcessTest`（状態解析・判定・コマンド生成・タイムアウト/拒否処理・タイル対応・同期モード・起動スタンプ/`boot_count`・SDK 別確認コマンド・`partialLiftOnly`・タイルゲート・Athena 読み取り専用解析・`cacheFresh`・タイル再プローブ・dumpsys 非数値スキップ・トグル判定・`CACHE_EPOCH`）· `TrackerTest`（追跡アプリ CRUD・シリアライズ・ColorOS インテント候補フォールバック・`attentionFirst` の並びと削除インデックス対応・要確認ルール・`TrackerBackup` JSON バックアップ/復元（schema/exportedAt・BOM・理由）、`BatteryWhitelist` ADB 一括コマンド）· `LangTest`（6 言語 372 キーの整合性・プレースホルダー一致・ソースキー存在）· `UiModelTest`（タブ・セクション分離・`DIALOG_PERCENT=0`・中性背景・ライト/ダークのコントラスト・`dock_glass_pct 0/35/100` と `card_glass_pct 0/20/100` のコントラスト・5 アイコン一致・48dp タッチ領域・5 ダイアログ不透明・7 README リンク一致・360/800dp レイアウト予算・`DeferredRecreate` 状態機械）· `AppUpdaterTest`（403→302 フォールバック・SHA-256・マニフェスト権限 3 つ・壊れた APK `InstallCheck.CORRUPT`・`upToDateVersion`・pending 往復順序・HTML 200 フォールバック `tagFromHtml`・タグ検証）· `SliderTouchTest`（タッチ状態機械・6dp トラック）· `RootRunnerTest`（実 `sh` タイムアウト・孫プロセスのパイプ・stdin クローズ・20 MB stderr 氾濫）— 合計 **15,777 チェック**。
+- パッケージ `dev.warage.padguard` · `versionName 0.1.0` · `versionCode 10` · minSdk 28 · targetSdk 35 · 純 Java。
+- テスト：`PhantomProcessTest`（状態解析・判定・コマンド生成・タイムアウト/拒否処理・タイル対応・同期モード・起動スタンプ/`boot_count`・SDK 別確認コマンド・`partialLiftOnly`・タイルゲート・Athena 読み取り専用解析・`cacheFresh`・タイル再プローブ・dumpsys 非数値スキップ・トグル判定・`CACHE_EPOCH`）· `TrackerTest`（追跡アプリ CRUD・シリアライズ・ColorOS インテント候補フォールバック・`attentionFirst` の並びと削除インデックス対応・要確認ルール・`TrackerBackup` JSON バックアップ/復元（schema/exportedAt・BOM・理由）、`BatteryWhitelist` ADB 一括コマンド）· `LangTest`（6 言語 385 キーの整合性・プレースホルダー一致・ソースキー存在）· `UiModelTest`（タブ・セクション分離・`DIALOG_PERCENT=0`・中性背景・ライト/ダークのコントラスト・`dock_glass_pct 0/35/100` と `card_glass_pct 0/20/100` のコントラスト・5 アイコン一致・48dp タッチ領域・5 ダイアログ不透明・7 README リンク一致・360/800dp レイアウト予算・`DeferredRecreate` 状態機械）· `AppUpdaterTest`（403→302 フォールバック・SHA-256・マニフェスト権限 3 つ・壊れた APK `InstallCheck.CORRUPT`・`upToDateVersion`・pending 往復順序・HTML 200 フォールバック `tagFromHtml`・タグ検証）· `SliderTouchTest`（タッチ状態機械・6dp トラック）· `RootRunnerTest`（実 `sh` タイムアウト・孫プロセスのパイプ・stdin クローズ・20 MB stderr 氾濫）— 合計 **16,921 チェック**。
 - 署名：APK Signature Scheme **v3-only** 専用キー（`/workspace/padguard-keystore`、非公開）。
 
 ## ファイル
 
-- `docs/releases/v0.0.9.md` — リリースノート（サイズ・ハッシュ・証明書指紋・検証）
+- `docs/releases/v0.1.0.md` — リリースノート（サイズ・ハッシュ・証明書指紋・検証）
 - `CHANGELOG.md` — バージョン履歴
 - `docs/icon.png` — 既定アイコンのプレビュー
 

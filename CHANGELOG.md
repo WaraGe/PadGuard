@@ -2,6 +2,23 @@
 
 PadGuard의 버전별 전체 변경점입니다. 최신 릴리스 요약과 다운로드는 [README.md](README.md) · [GitHub Releases](https://github.com/WaraGe/PadGuard/releases)를 참고하세요.
 
+## v0.1.0 (2026-12-26) — PadGuard 정보 카드 · 최종 감사 (정식)
+
+- **① PadGuard 정보 카드 — 버전 · 권한(3개) · Athena 읽기 전용 요약 (`AppFacts`, `buildAppInfoCard`)**: 설정 탭의 UPDATE·GUIDE 카드 사이에 **PadGuard 정보** 카드(`app_overline`·`app_info_title`·`app_info_summary`)를 추가했습니다. 버전 pill(`AppFacts.versionLabel`), **권한 (3개)** pill + 선언된 세 권한 칩(`AppFacts.PERMISSIONS` = `INTERNET` · `REQUEST_INSTALL_PACKAGES` · `WRITE_SECURE_SETTINGS`, `Views.chipFlow` 로 360dp에서 줄바꿈), ADB 권한 상태 pill(`app_info_perm_granted`/`app_info_perm_not_granted`), **Athena 빠른 동결**의 **읽기 전용 · 활성/비활성화됨/미확인** pill(`app_info_athena_pill`, `app_info_athena_caption`)을 한곳에 정리했습니다. 설정 탭을 열면 `refreshAthena(false)` 로 캐시된 상태를 다시 읽고, 이 카드는 표시만 합니다(끄기·되돌리기 명령은 복사 전용 상수 2개뿐 — `com.oplus.athena` 읽기 전용 원칙 유지). `AppFacts` 는 순수 Java이며 매니페스트 권한 목록·순서와 테스트로 대조합니다.
+- **② 백업 파일 내보내기 결과에 추적 앱 수 표시 (`TrackerBackup.exportedCount`, `backup_file_exported_count`)**: SAF 내보내기가 끝나면 **"백업 파일 저장됨 · 추적 앱 N개"** 스낵을 띄우고 같은 문구를 파일 버튼 아래 캡션(`backupExportNotice`)으로 남깁니다. N은 `exportJson` 이 실제로 쓴 유효·중복 제거 패키지 수이고, 캡션은 화면 재생성에도 보존되며 복원 적용 시 지워집니다.
+- **③ 야간/주간 전환 시 열린 다이얼로그 팔레트 즉시 재적용 (`dialogPaletteHooks`, `restyleActiveDialog`, `Views.applyButtonPalette`)**: 다섯 커스텀 다이얼로그를 `dialogBox()`·`dialogText()`·`dialogOutput()`·`dialogButton()` 으로 만들고 팔레트 hook을 기록해, 제자리 render 뒤에도 열린 다이얼로그의 불투명 배경(`DIALOG_PERCENT=0`)·텍스트·출력 상자·버튼 색을 즉시 다시 칠합니다. 닫힘/교체/`onDestroy` 에서 hook을 비웁니다.
+- **버그 수정 — 최종 감사**:
+  - **`AppUpdater.readHtmlTag` 주석·선언·처리 명령어 오인**: `<!-- <link rel="canonical" …v9.9.9> -->` 뒤의 진짜 canonical(`v0.1.0`)을 `v9.9.9` 가 이기던 문제를 `scanCanonicalTagBytes`/`scanHtmlTagBytes`·`indexOfCommentStart` 로 고쳤습니다(canonical·첫 링크 폴백 모두 주석·`<!DOCTYPE>`·`<?…?>` 건너뜀, 청크 경계 안전).
+  - **`readHtmlTag` 인용 속성의 `>`**: `<link rel="canonical" title="a>b" href="…">` 가 `a>` 에서 끊겨 옛 링크로 폴백하던 문제를 따옴표 바깥에서만 `>` 를 찾도록 고쳤습니다.
+  - **`readHtmlTag` 비선형 스캔**: 1.5 MB 태그 실행은 청크마다 재스캔(O(n²)), 마커 13만 개 페이지는 주석 탐색 반복(~400 ms)을 `MAX_TAG_BYTES = 256` 건너뛰기와 버퍼당 1회 주석 탐색으로 고쳐 선형(수~수십 ms)으로 만들었습니다.
+  - **예산 중단 조각 태그 방어 재확인**: 예산이 태그 중간에서 끝나면 조각을 반환하지 않고 `response too large` 로 거부함을 모든 컷·청크 경계 회귀 테스트로 고정했습니다(canonical 컷·2 MB `MAX_HTML_BYTES` 컷 포함).
+- **종합 회귀 감사**: `AppUpdaterTest` v010Audit(예산 컷 전수·청크 누수 0, 주석/DOCTYPE/PI/따옴표 `>` 모든 청크 경계, `MAX_TAG_BYTES` 256 경계, 선형 시간, 엄격 `parseSha256File`, `parseLatestRelease` 깊이 63/64(`MAX_JSON_DEPTH`, `StackOverflowError` 없는 `nesting too deep`), `pendingState`/`pruneUpdateDownloads`), `TrackerTest` v010Audit(`exportedCount`, `BackupFile` 4 MB 경계·조기 중단·BOM·lone surrogate·CESU-8→U+FFFD, `suggestedName` 연도/분/서머타임, SAF 취소·`RejectedExecutionException`·회전(`configChanges`)·`backupExportNotice` 저장/복원, `AppFacts`, info 카드·새 13키×6언어), `PhantomProcessTest` v010Audit(Athena 쓰기 금지, `CACHE_LOCK` 4헬퍼·epoch 캡처 순서, SDK 28–37 명령, `BatteryWhitelist` 메타문자 차단, 타일 단일 비행·읽기 전용 프로브·API 34 PendingIntent, 다이얼로그 팔레트 hook·`onDestroy` 정리), `UiModelTest` v010Features(info 카드·360dp 길이 예산·대비·키 385·14 카드 빌더·README v0.1.0 고정).
+- **문서·문자열**: 새 문자열 13개 × 6개 언어 = 78개 번역, 키 372 → **385**. 7개 README(한국어 원본 + 6개 언어)를 v0.1.0 사실로 갱신하고 `UiModelTest.readmeLinks` 로 고정했습니다.
+- **테스트**: `sh tests/run-tests.sh` ALL TESTS PASSED — `PhantomProcessTest` 1,077 · `TrackerTest` 1,237 · `LangTest` 12,333 · `UiModelTest` 1,727 · `AppUpdaterTest` 423 · `SliderTouchTest` 56 · `RootRunnerTest` 68 — 합계 **16,921체크**.
+- 버전: `v0.1.0` (`versionName="0.1.0"`, `versionCode="10"`) · UA `PadGuard/0.1.0` · 서명: 같은 전용 키 `612dfbf9…f32948c` v3-only · 권한 3개 유지(`INTERNET`, `REQUEST_INSTALL_PACKAGES`, `WRITE_SECURE_SETTINGS`).
+- 파일: `PadGuard-0.1.0.apk` 438,171 bytes · SHA-256 `4c17a146829b874e9f034e980807da8dd7d1bc0932f3f0166d7946ec47d0131d`.
+- 릴리스 노트: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
+
 ## v0.0.9 (2026-12-26) — SAF 백업 파일 · 마감 감사 (정식)
 
 - **① 백업 JSON 파일 내보내기 / 불러오기 (`BackupFile`, `MainActivity`)**: NOTIFICATION GUARD 카드의 백업 · 복원 블록 아래에 **[파일로 내보내기] / [파일에서 불러오기]**(`backup_file_caption`·`backup_export_file_btn`·`backup_import_file_btn`) 한 줄을 추가했습니다. 내보내기는 `Intent.ACTION_CREATE_DOCUMENT`(SAF)로 기본 이름 `PadGuard-backup-YYYYMMDD-HHmm.json`(`BackupFile.suggestedName`)을 제안하고 고른 문서 Uri에 UTF-8 JSON을 `openOutputStream(uri, "wt")`로 워커 스레드에서 씁니다. 불러오기는 `Intent.ACTION_OPEN_DOCUMENT`(`EXTRA_MIME_TYPES` = `application/json`, `text/plain`)로 고른 파일을 `BackupFile.readBounded`로 **최대 4 MB**까지만 읽어(초과 시 `backup_invalid_too_large`) 붙여넣기 복원과 같은 `TrackerBackup.parse` → 확인 다이얼로그(합치기/덮어쓰기)로 이어집니다. 시스템 문서 선택기가 고른 파일 하나만 허용하므로 **추가 권한 0개**(매니페스트는 그대로 정확히 3개), 파일 경로 없이 ContentResolver 문서 Uri만 사용, 취소는 조용한 no-op, `onDestroy` 뒤 도착한 결과(`RejectedExecutionException`)는 무시합니다(`REQ_BACKUP_EXPORT`=4101, `REQ_BACKUP_IMPORT`=4102).

@@ -2,16 +2,17 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | ไทย
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[APK ล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) · [ประวัติการเปลี่ยนแปลง](CHANGELOG.md) · [บันทึกรีลีส v0.0.9](docs/releases/v0.0.9.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[APK ล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) · [ประวัติการเปลี่ยนแปลง](CHANGELOG.md) · [บันทึกรีลีส v0.1.0](docs/releases/v0.1.0.md)
 
-> **`v0.0.9` ไฟล์สำรองผ่าน SAF · ตรวจสอบปิดงาน** — ① **ส่งออก / โหลดไฟล์สำรอง JSON (.json)** (Storage Access Framework — `BackupFile`, `ACTION_CREATE_DOCUMENT` / `ACTION_OPEN_DOCUMENT`, ปุ่ม `backup_export_file_btn` · `backup_import_file_btn`, สูงสุด 4 MB, **ไม่เพิ่มสิทธิ์**) ② เวลา **ตรวจสอบเมื่อสักครู่ · 06:30** บนการ์ด NOTIFICATION GUARD (`CheckStamp`, `notify_checked_at`) และการแก้ไขจากการตรวจสอบ: จำกัดความซ้อน JSON 64 ระดับใน `AppUpdater.MAX_JSON_DEPTH` (ซ้อน 20,000 ระดับเคยจบด้วย `StackOverflowError` → ตอนนี้เป็น `IOException`), ตัวสแกนฟิลด์ระดับบนสุดใน `TrackerBackup` (`topLevelValueStart` — ข้ามคีย์ที่ซ้อนอยู่) และจำกัด 64 ระดับ `TrackerBackup.MAX_JSON_DEPTH` (`too_deep`, `backup_invalid_too_deep`)
+> **`v0.1.0` การ์ดข้อมูล PadGuard · ตรวจสอบปิดงาน** — ① **การ์ดข้อมูล PadGuard** ในแท็บตั้งค่า (`AppFacts` — เวอร์ชัน · ชิปสิทธิ์ 3 รายการที่ประกาศ · pill **อ่านอย่างเดียว · ทำงานอยู่ / ปิดใช้งานแล้ว / ยังไม่ยืนยัน** ของการแช่แข็งด่วน Athena), ② ผลการส่งออกไฟล์สำรองแสดงจำนวนแอปที่บันทึก (`backup_file_exported_count` — **บันทึกไฟล์สำรองแล้ว · แอปที่ติดตาม N รายการ**, snack + คำบรรยายการ์ด), ③ **ไดอะล็อกที่เปิดอยู่เปลี่ยนสีทันทีเมื่อสลับโหมดสว่าง/มืด** (`dialogPaletteHooks`, `restyleActiveDialog`, `Views.applyButtonPalette`) และการแก้จากการตรวจสอบ: `AppUpdater.readHtmlTag` ข้ามคอมเมนต์ HTML (`<!-- … -->`), `<!DOCTYPE>` และ `<?…?>` จัดการ `>` ในแอตทริบิวต์ที่มีเครื่องหมายคำพูด ข้ามกลุ่มอักขระแท็กที่ยาวเกิน (`MAX_TAG_BYTES` = 256) จึงยังใช้เวลาเชิงเส้นบนหน้าเว็บที่มุ่งร้าย และทดสอบถดถอยยืนยันว่าหากงบการสแกนสิ้นสุดกลางแท็กจะไม่คืนแท็กที่ถูกตัด
 
-## สิ่งที่เปลี่ยนใน v0.0.9
+## สิ่งที่เปลี่ยนใน v0.1.0
 
-- **ส่งออก / โหลดไฟล์สำรอง JSON (`BackupFile`, `MainActivity`)**: ใต้บล็อกสำรอง · กู้คืนของการ์ด NOTIFICATION GUARD เพิ่มแถว **[ส่งออกเป็นไฟล์] / [โหลดจากไฟล์]** (`backup_file_caption` · `backup_export_file_btn` · `backup_import_file_btn`) การส่งออกเปิด `ACTION_CREATE_DOCUMENT` (SAF) เสนอชื่อ `PadGuard-backup-YYYYMMDD-HHmm.json` แล้วเขียน UTF-8 JSON ลง Uri เอกสารที่เลือกในเธรดเวิร์กเกอร์ (`openOutputStream(uri, "wt")`) การโหลดเปิด `ACTION_OPEN_DOCUMENT` อ่านไฟล์ที่เลือกสูงสุด 4 MB (`BackupFile.MAX_BYTES`; เกิน → `backup_invalid_too_large`) แล้วต่อด้วย `TrackerBackup.parse` → กล่องยืนยัน (รวม / เขียนทับ) แบบเดียวกับการวางสำรอง ตัวเลือกเอกสารของระบบอนุญาตเฉพาะไฟล์เดียวที่เลือก จึง**ไม่เพิ่มสิทธิ์** (manifest ยังมี 3 รายการ) และไม่ใช้พาธไฟล์ ใช้เฉพาะ Uri เอกสารผ่าน ContentResolver
-- **เวลาตรวจสอบล่าสุด (`CheckStamp`, `notify_checked_at`)**: เวลาที่อ่านสถานะแบตเตอรี่/การแจ้งเตือนของแอปที่ติดตามแบบสดจะแสดงใต้ pill สรุปเป็น **"ตรวจสอบเมื่อสักครู่ · 06:30"** (`lastNotifyCheckMs`) และอัปเดตทุกครั้งที่วาดใหม่หรือตรวจใหม่
-- **การแก้ไข — ตรวจสอบปิดงาน**: ตัวแยกวิเคราะห์ JSON ของ `AppUpdater` ใช้ `MAX_JSON_DEPTH` (64) แล้ว — คำตอบที่ซ้อน 20,000 ระดับเคยทำให้เกิด `StackOverflowError` ตอนนี้โยน `IOException("JSON nesting too deep")` แล้วฟอลแบ็กไปเว็บ `/releases/latest`; `TrackerBackup` ไม่อ่านคีย์ `"app"`/`"packages"` ในอ็อบเจกต์ที่ซ้อนอยู่อีก (ตัวสแกน `topLevelValueStart` อ่านเฉพาะระดับบนสุด, สมาชิกที่ไม่มี `:` → `bad_json`) และปฏิเสธความซ้อนเกิน 64 ระดับ (รวม 100k) ทันทีด้วย `too_deep` (`backup_invalid_too_deep`)
-- **ตรวจสอบ**: `sh tests/run-tests.sh` ALL TESTS PASSED — 15,777 การตรวจสอบ (372 คีย์ข้อความ) บันทึกรีลีส: [docs/releases/v0.0.9.md](docs/releases/v0.0.9.md)
+- **การ์ดข้อมูล PadGuard (`AppFacts`, `buildAppInfoCard`)**: เพิ่มการ์ด **เกี่ยวกับ PadGuard** (`app_overline` · `app_info_title` · `app_info_summary`) ระหว่างการ์ด UPDATE กับ GUIDE ในแท็บตั้งค่า: pill เวอร์ชัน (เช่น `v0.1.0`), pill **สิทธิ์ (3 รายการ)** พร้อมชิปสิทธิ์ที่ประกาศไว้สามรายการ (`INTERNET` · `REQUEST_INSTALL_PACKAGES` · `WRITE_SECURE_SETTINGS` — `AppFacts.PERMISSIONS`, `Views.chipFlow` ตัดบรรทัดที่ 360dp), pill สถานะสิทธิ์ ADB (`app_info_perm_granted` / `app_info_perm_not_granted`) และ pill **อ่านอย่างเดียว · ทำงานอยู่ / ปิดใช้งานแล้ว / ยังไม่ยืนยัน** ของการแช่แข็งด่วน Athena (`app_info_athena_pill`, `app_info_athena_caption`) เปิดแท็บตั้งค่าจะอ่านสถานะ Athena จากแคชใหม่ การ์ดนี้แสดงผลเท่านั้น (คำสั่งปิด/คืนค่ายังมีไว้ให้คัดลอกเท่านั้น)
+- **แสดงจำนวนแอปที่ติดตามในผลการส่งออกไฟล์สำรอง (`TrackerBackup.exportedCount`, `backup_file_exported_count`)**: เมื่อส่งออกไฟล์ JSON เสร็จจะแสดง snack **"บันทึกไฟล์สำรองแล้ว · แอปที่ติดตาม N รายการ"** และเก็บข้อความเดียวกันเป็นคำบรรยาย (`backupExportNotice`) ใต้ปุ่มไฟล์ในการ์ด NOTIFICATION GUARD โดย N คือจำนวนแพ็กเกจที่ถูกต้องและไม่ซ้ำที่ `exportJson` เขียนจริง และคงอยู่แม้หน้าจอถูกสร้างใหม่
+- **ไดอะล็อกที่เปิดอยู่เปลี่ยนสีตามธีมทันที (`dialogPaletteHooks`, `restyleActiveDialog`, `Views.applyButtonPalette`)**: เมื่อระบบสลับโหมดสว่าง/มืด หน้าจอจะวาดใหม่ในที่เดิม (ไม่สร้างใหม่) ไดอะล็อกที่เปิดอยู่จึงเคยคงชุดสีเก่า ตอนนี้ไดอะล็อกทั้งห้าสร้างด้วย `dialogBox()`, `dialogText()`, `dialogOutput()` และ `dialogButton()` ซึ่งบันทึก hook ของชุดสี และ `restyleActiveDialog()` จะใส่สีพื้นทึบ ข้อความ กล่องเอาต์พุต และปุ่มใหม่ตอนท้ายของเส้นทาง render ทั้งสองใน `onConfigurationChanged` เมื่อปิดไดอะล็อกหรือ Activity ถูกทำลายจะล้าง hook
+- **การแก้ไข — ตรวจสอบปิดงาน**: `AppUpdater.readHtmlTag` ยกเว้นคอมเมนต์ HTML (`<!-- … -->`), ประกาศ (`<!DOCTYPE …>`) และคำสั่งประมวลผล (`<?…?>`) จากการเป็นแท็ก (ทั้งองค์ประกอบ canonical และการย้อนไปลิงก์แรก, `indexOfCommentStart`) และไม่ทำให้องค์ประกอบจบก่อนกำหนดด้วย `>` ในแอตทริบิวต์ที่มีเครื่องหมายคำพูด กลุ่มอักขระแท็กที่ยาวเกิน 256 ไบต์ (`MAX_TAG_BYTES`) จะถูกข้ามในครั้งเดียวและการค้นหาคอมเมนต์คำนวณครั้งเดียวต่อบัฟเฟอร์ หน้าเว็บที่มุ่งร้าย (กลุ่มแท็ก 1.5 MB, คอมเมนต์ซ้ำ 2 MB) จึงยังใช้เวลาเชิงเส้น ทดสอบถดถอยยืนยันทุกจุดตัดและขอบเขตชังค์: งบการสแกนที่สิ้นสุดกลางแท็กจะไม่คืนแท็กที่ถูกตัด แต่ปฏิเสธด้วย `response too large`
+- **ตรวจสอบ**: `sh tests/run-tests.sh` ALL TESTS PASSED — 16,921 การตรวจสอบ (385 คีย์ข้อความ) บันทึกรีลีส: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 
 ## ทำอะไรได้บ้าง
 
@@ -73,7 +74,7 @@
 
 ## ติดตั้งและใช้งาน
 
-1. ดาวน์โหลด `PadGuard-0.0.9.apk` จาก [รีลีสล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) แล้วติดตั้ง (ตรวจ `.sha256` ได้)
+1. ดาวน์โหลด `PadGuard-0.1.0.apk` จาก [รีลีสล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) แล้วติดตั้ง (ตรวจ `.sha256` ได้)
 2. เปิดแอป → แท็บ **[การ์ด · ไทล์]** แล้วเลือกวิธีใดวิธีหนึ่ง:
    - **สิทธิ์ ADB (ไม่ต้อง root ครั้งเดียว)**
      ```bash
@@ -117,6 +118,7 @@
 - v0.0.6 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: คำสั่งย้อนกลับ (-) นำรายการออกจากบัญชีอนุญาต Doze ของ ColorOS 17 จริงหรือไม่, ทางสำรอง HTML 200 ขนาดใหญ่ / `readHtmlTag` ทำงานผ่านพร็อกซีจริงหรือไม่, สี non-text 3:1 ใหม่แยกแยะได้บนจอจริงหรือไม่ และปุ่มสลับ/คำอธิบายย้อนกลับตัดบรรทัดอย่างไรที่ 360dp
 - v0.0.7 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: การกรองระหว่างพิมพ์ด้วย IME เกาหลี/ญี่ปุ่นและการคงแป้นพิมพ์, การเลื่อนและพิมพ์ในรายการ 200 แอป, การตัดบรรทัดของป้ายที่ 360dp, การแทนที่ `presentDialog` และการล้างใน `onDestroy`, คอลแบ็กไทล์ที่มาถึงช้าหลังปลด และการแข่งกันของ `setRootStateIfEpoch` กับโพรบ root เชิงลบ, การกู้คืนรายการที่คั่นด้วย Unicode (`U+3000`, `、` ฯลฯ) จากคลิปบอร์ด
 - v0.0.9 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: หน้าจอเลือกไฟล์ SAF บน ColorOS 17 และชื่อไฟล์ที่เสนอ, การเขียน/อ่าน Uri เอกสารที่เลือก, การหมุน/กลับมาระหว่างเปิดตัวเลือกไฟล์, การตัดบรรทัดของปุ่มไฟล์ใหม่สองปุ่มและคำบรรยาย "ตรวจสอบเมื่อสักครู่" ที่ 360dp, ความรู้สึกของไฟล์ 4 MB
+- v0.1.0 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: การ์ดข้อมูล PadGuard ในแท็บตั้งค่า (pill เวอร์ชัน, ชิปสิทธิ์สามรายการที่ตัดบรรทัดที่ 360dp, pill Athena แบบอ่านอย่างเดียว), snack และคำบรรยาย "บันทึกไฟล์สำรองแล้ว · แอปที่ติดตาม N รายการ" หลังส่งออก (คงอยู่หลังสร้างหน้าจอใหม่), การเปลี่ยนสีพื้นหลัง/ข้อความ/ปุ่มของไดอะล็อกที่เปิดอยู่ทันทีเมื่อสลับโหมดสว่าง/มืด และการจัดการคอมเมนต์และเครื่องหมายคำพูดในหน้า HTML รีลีส GitHub จริง
 
 ## สร้างและทดสอบ
 
@@ -129,13 +131,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- แพ็กเกจ `dev.warage.padguard` · `versionName 0.0.9` · `versionCode 9` · minSdk 28 · targetSdk 35 · Java ล้วน
-- ชุดทดสอบ: `PhantomProcessTest` (แกะค่า/ตัดสิน/สร้างคำสั่ง/จัดการหมดเวลาและปฏิเสธ/แมปไทล์/โหมดซิงก์/ตราประทับการบูต `boot_count`/คำสั่งตรวจตาม SDK/`partialLiftOnly`/เกตไทล์/แกะ Athena แบบอ่านอย่างเดียว/`cacheFresh`/ตรวจไทล์ใหม่/ข้ามรายการไม่ใช่ตัวเลขใน dumpsys/ผลตัดสินการสลับ/`CACHE_EPOCH`) · `TrackerTest` (CRUD แอปที่ติดตาม/การ serialize/ทางถอยอินเทนต์ ColorOS/ลำดับ `attentionFirst` และการแมปอินเด็กซ์ลบ/กฎต้องตรวจสอบ/`TrackerBackup` สำรอง-กู้คืน JSON (schema/exportedAt, BOM, เหตุผล), `BatteryWhitelist` คำสั่ง ADB แบบชุด) · `LangTest` (ความครบถ้วน 372 คีย์ × 6 ภาษา/พอยต์เพลซโฮลเดอร์ตรงกัน/คีย์ในซอร์สมีจริง) · `UiModelTest` (แท็บ/แยกส่วน/`DIALOG_PERCENT=0`/พื้นหลังกลาง/คอนทราสต์สว่าง-มืด/คอนทราสต์ `dock_glass_pct 0/35/100` และ `card_glass_pct 0/20/100`/ไอคอน 5 แบบสอดคล้อง/พื้นที่แตะ 48dp/กล่องทึบ 5 กล่อง/ลิงก์ README 7 ไฟล์ตรงกัน/งบเลย์เอาต์ 360/800dp/สถานะ `DeferredRecreate`) · `AppUpdaterTest` (403→302/SHA-256/สิทธิ์ 3 อย่างในแมนิเฟสต์/APK เสีย `InstallCheck.CORRUPT`/`upToDateVersion`/ลำดับ pending/HTML ฟอลแบ็ก 200 `tagFromHtml`/ตรวจสอบแท็ก) · `SliderTouchTest` (สถานะการแตะ/แทร็ก 6dp) · `RootRunnerTest` (หมดเวลา `sh` จริง/ไปป์หลาน/ปิด stdin/stderr 20 MB) — รวม **15,777 การตรวจสอบ**
+- แพ็กเกจ `dev.warage.padguard` · `versionName 0.1.0` · `versionCode 10` · minSdk 28 · targetSdk 35 · Java ล้วน
+- ชุดทดสอบ: `PhantomProcessTest` (แกะค่า/ตัดสิน/สร้างคำสั่ง/จัดการหมดเวลาและปฏิเสธ/แมปไทล์/โหมดซิงก์/ตราประทับการบูต `boot_count`/คำสั่งตรวจตาม SDK/`partialLiftOnly`/เกตไทล์/แกะ Athena แบบอ่านอย่างเดียว/`cacheFresh`/ตรวจไทล์ใหม่/ข้ามรายการไม่ใช่ตัวเลขใน dumpsys/ผลตัดสินการสลับ/`CACHE_EPOCH`) · `TrackerTest` (CRUD แอปที่ติดตาม/การ serialize/ทางถอยอินเทนต์ ColorOS/ลำดับ `attentionFirst` และการแมปอินเด็กซ์ลบ/กฎต้องตรวจสอบ/`TrackerBackup` สำรอง-กู้คืน JSON (schema/exportedAt, BOM, เหตุผล), `BatteryWhitelist` คำสั่ง ADB แบบชุด) · `LangTest` (ความครบถ้วน 385 คีย์ × 6 ภาษา/พอยต์เพลซโฮลเดอร์ตรงกัน/คีย์ในซอร์สมีจริง) · `UiModelTest` (แท็บ/แยกส่วน/`DIALOG_PERCENT=0`/พื้นหลังกลาง/คอนทราสต์สว่าง-มืด/คอนทราสต์ `dock_glass_pct 0/35/100` และ `card_glass_pct 0/20/100`/ไอคอน 5 แบบสอดคล้อง/พื้นที่แตะ 48dp/กล่องทึบ 5 กล่อง/ลิงก์ README 7 ไฟล์ตรงกัน/งบเลย์เอาต์ 360/800dp/สถานะ `DeferredRecreate`) · `AppUpdaterTest` (403→302/SHA-256/สิทธิ์ 3 อย่างในแมนิเฟสต์/APK เสีย `InstallCheck.CORRUPT`/`upToDateVersion`/ลำดับ pending/HTML ฟอลแบ็ก 200 `tagFromHtml`/ตรวจสอบแท็ก) · `SliderTouchTest` (สถานะการแตะ/แทร็ก 6dp) · `RootRunnerTest` (หมดเวลา `sh` จริง/ไปป์หลาน/ปิด stdin/stderr 20 MB) — รวม **16,921 การตรวจสอบ**
 - ลายเซ็น: APK Signature Scheme **v3-only** คีย์เฉพาะ (`/workspace/padguard-keystore`, ไม่เปิดเผย)
 
 ## ไฟล์
 
-- `docs/releases/v0.0.9.md` — บันทึกรีลีส (ขนาด, แฮช, ลายนิ้วมือใบรับรอง, การตรวจสอบ)
+- `docs/releases/v0.1.0.md` — บันทึกรีลีส (ขนาด, แฮช, ลายนิ้วมือใบรับรอง, การตรวจสอบ)
 - `CHANGELOG.md` — ประวัติเวอร์ชัน
 - `docs/icon.png` — ตัวอย่างไอคอนเริ่มต้น
 

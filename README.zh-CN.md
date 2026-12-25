@@ -2,16 +2,17 @@
 
 [한국어](README.md) | [English](README.en.md) | 简体中文 | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [更新日志](CHANGELOG.md) · [v0.0.9 发布说明](docs/releases/v0.0.9.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [更新日志](CHANGELOG.md) · [v0.1.0 发布说明](docs/releases/v0.1.0.md)
 
-> **`v0.0.9` SAF 备份文件 · 收尾审计** — ① **把备份 JSON 导出为文件（.json）/ 从文件载入**（Storage Access Framework — `BackupFile`、`ACTION_CREATE_DOCUMENT` / `ACTION_OPEN_DOCUMENT`，按钮 `backup_export_file_btn`·`backup_import_file_btn`，上限 4 MB，**不新增权限**），② NOTIFICATION GUARD 卡片上的**刚刚检查 · 06:30** 时间（`CheckStamp`、`notify_checked_at`），以及审计修复：`AppUpdater.MAX_JSON_DEPTH` 64 层 JSON 嵌套限制（两万层嵌套曾以 `StackOverflowError` 结束 → 现为 `IOException`）、`TrackerBackup` 顶层字段扫描器（`topLevelValueStart` — 忽略嵌套键）与 `TrackerBackup.MAX_JSON_DEPTH` 64 层限制（`too_deep`、`backup_invalid_too_deep`）。
+> **`v0.1.0` PadGuard 信息卡片 · 最终审计** — ① 设置页的 **PadGuard 信息卡片**（`AppFacts` — 版本 · 声明的 3 个权限标签 · Athena 快速冻结的**只读 · 启用 / 已停用 / 未确认** pill），② 备份文件导出结果显示已保存的应用数（`backup_file_exported_count` — **已保存备份 · 追踪应用 N 个**，提示条 + 卡片说明文字），③ **浅色/深色切换时已打开的对话框立即重新着色**（`dialogPaletteHooks`、`restyleActiveDialog`、`Views.applyButtonPalette`），以及审计修复：`AppUpdater.readHtmlTag` 跳过 HTML 注释（`<!-- … -->`）、`<!DOCTYPE>` 与 `<?…?>` 处理指令，正确处理引号属性中的 `>`，跳过超长标签字符序列（`MAX_TAG_BYTES` = 256）让恶意页面也保持线性时间，并用回归测试固定“扫描预算在标签中途结束时绝不返回残缺标签”。
 
-## v0.0.9 变更
+## v0.1.0 变更
 
-- **备份 JSON 文件导出 / 载入（`BackupFile`、`MainActivity`）**：在 NOTIFICATION GUARD 卡片的备份 · 恢复区块下方新增一行 **[导出到文件] / [从文件载入]**（`backup_file_caption`·`backup_export_file_btn`·`backup_import_file_btn`）。导出用 `ACTION_CREATE_DOCUMENT`（SAF）建议文件名 `PadGuard-backup-YYYYMMDD-HHmm.json`，在工作线程中把 UTF-8 JSON 写入所选文档 Uri（`openOutputStream(uri, "wt")`）。载入用 `ACTION_OPEN_DOCUMENT` 选取文件，最多读取 4 MB（`BackupFile.MAX_BYTES`；超出 → `backup_invalid_too_large`），随后与粘贴恢复走同样的 `TrackerBackup.parse` → 确认对话框（合并 / 覆盖）。系统文档选择器只授权所选的那一个文件，因此**不新增任何权限**（清单仍为恰好 3 个），也不使用文件路径，只用 ContentResolver 文档 Uri。
-- **刚刚检查时间（`CheckStamp`、`notify_checked_at`）**：读取跟踪应用的电池/通知状态后，在摘要 pill 下方显示 **“刚刚检查 · 06:30”**（`lastNotifyCheckMs`），每次重新渲染或重新检查都会更新。
-- **修复 — 收尾审计**：`AppUpdater` JSON 解析器新增 `MAX_JSON_DEPTH`（64）——两万层嵌套的响应曾抛出 `StackOverflowError`，现在抛出 `IOException("JSON nesting too deep")` 并回退到网页 `/releases/latest`；`TrackerBackup` 不再读取嵌套对象里的 `"app"`/`"packages"` 键（只读顶层的 `topLevelValueStart` 扫描器，缺 `:` 的成员 → `bad_json`），嵌套超过 64 层（含 100k 层）立即以 `too_deep`（`backup_invalid_too_deep`）拒绝。
-- **验证**: `sh tests/run-tests.sh` ALL TESTS PASSED — 15,777 项检查（372 个键）。发布说明: [docs/releases/v0.0.9.md](docs/releases/v0.0.9.md)
+- **PadGuard 信息卡片（`AppFacts`、`buildAppInfoCard`）**：在设置页 UPDATE 与 GUIDE 卡片之间新增 **PadGuard 信息**卡片（`app_overline`·`app_info_title`·`app_info_summary`）：版本 pill（如 `v0.1.0`）、**权限（3 个）** pill 与三个已声明权限标签（`INTERNET` · `REQUEST_INSTALL_PACKAGES` · `WRITE_SECURE_SETTINGS` — `AppFacts.PERMISSIONS`，由 `Views.chipFlow` 在 360dp 自动换行）、ADB 权限状态 pill（`app_info_perm_granted` / `app_info_perm_not_granted`），以及 **Athena 快速冻结**的**只读 · 启用/已停用/未确认** pill（`app_info_athena_pill`、`app_info_athena_caption`）。打开设置页会刷新缓存的 Athena 状态，卡片只负责显示（关闭/恢复命令仍仅供复制）。
+- **备份文件导出结果显示追踪应用数（`TrackerBackup.exportedCount`、`backup_file_exported_count`）**：JSON 文件导出完成后显示 **“已保存备份 · 追踪应用 N 个”**提示条，并在 NOTIFICATION GUARD 卡片的文件按钮下方保留同一行说明（`backupExportNotice`）。N 是 `exportJson` 实际写入的有效且去重后的包名数，屏幕重建后仍保留。
+- **已打开对话框立即重新着色（`dialogPaletteHooks`、`restyleActiveDialog`、`Views.applyButtonPalette`）**：系统浅色/深色切换时页面原地重绘（不重建），此前已打开的自定义对话框会保留旧配色。现在五个对话框都用 `dialogBox()`、`dialogText()`、`dialogOutput()`、`dialogButton()` 构建并记录配色 hook，`onConfigurationChanged` 的两条 render 路径末尾由 `restyleActiveDialog()` 重新应用不透明背景、文字、输出框与按钮颜色。对话框关闭或 Activity 销毁时清空 hook。
+- **修复 — 最终审计**：`AppUpdater.readHtmlTag` 将 HTML 注释（`<!-- … -->`）、声明（`<!DOCTYPE …>`）与处理指令（`<?…?>`）排除在标签候选之外（canonical 元素与首个链接回退均如此，`indexOfCommentStart`），且不再因引号属性内的 `>` 而提前结束元素。超过 256 字符的标签字符序列（`MAX_TAG_BYTES`）一次跳过，注释查找每个缓冲区只计算一次，使恶意页面（1.5 MB 标签序列、2 MB 重复注释）也保持线性时间。回归测试固定了每个截断点与分块边界：扫描预算在标签中途结束时不会返回残缺标签，而是以 `response too large` 拒绝。
+- **验证**: `sh tests/run-tests.sh` ALL TESTS PASSED — 16,921 项检查（385 个键）。发布说明: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 
 ## 功能
 
@@ -73,7 +74,7 @@
 
 ## 安装与使用
 
-1. 从 [最新发布](https://github.com/WaraGe/PadGuard/releases/latest) 下载 `PadGuard-0.0.9.apk` 并安装（可用 `.sha256` 校验）。
+1. 从 [最新发布](https://github.com/WaraGe/PadGuard/releases/latest) 下载 `PadGuard-0.1.0.apk` 并安装（可用 `.sha256` 校验）。
 2. 打开应用 → **[守护 · 磁贴]**，选择一种方式：
    - **ADB 授权（无需 root，一次）**
      ```bash
@@ -117,6 +118,7 @@
 - v0.0.6 同样尚未在真机验证：撤销 (-) 命令在 ColorOS 17 上是否真的从 Doze 白名单中移除条目、大型 200 HTML 回退 / `readHtmlTag` 在真实代理下是否工作、新的 3:1 非文本颜色在真机屏幕上是否清晰可辨、以及 360dp 下撤销开关与说明文字的换行。
 - v0.0.7 同样尚未在真机验证：韩文/日文输入法组合输入时的搜索过滤与键盘保持、200 个应用的滚动与输入体验、360dp 下徽章换行、`presentDialog` 替换与 `onDestroy` 清理、磁贴解绑后的迟到回调与负向 root 探测的 `setRootStateIfEpoch` 竞态、Unicode 分隔符（`U+3000`、`、` 等）的剪贴板恢复。
 - v0.0.9 同样尚未在真机验证：ColorOS 17 上的 SAF 文件选择界面与建议文件名、所选文档 Uri 的写入/读取、文件选择中旋转与返回、360dp 下两个新文件按钮和“刚刚检查”说明的换行、读取 4 MB 文件的体感。
+- v0.1.0 同样尚未在真机验证：设置页 PadGuard 信息卡片的版本 pill、三个权限标签（360dp 换行）与 Athena 只读 pill，备份文件导出后的“已保存备份 · 追踪应用 N 个”提示条与说明（重建后保留），日夜切换时已打开对话框背景/文字/按钮颜色的即时变化，以及真实 GitHub 发布 HTML 上的注释与引号属性处理。
 
 ## 构建与测试
 
@@ -129,13 +131,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- 包名 `dev.warage.padguard` · `versionName 0.0.9` · `versionCode 9` · minSdk 28 · targetSdk 35 · 纯 Java。
-- 测试：`PhantomProcessTest`（解析、判定、命令生成、超时/拒绝处理、磁贴映射、同步模式、开机时间戳/`boot_count`、按 SDK 的检查命令、`partialLiftOnly`、磁贴闸门、Athena 只读解析、`cacheFresh`、磁贴重新探测、dumpsys 跳过非数字、切换判定、`CACHE_EPOCH`）· `TrackerTest`（追踪应用 CRUD、序列化、ColorOS 意图候选回退、`attentionFirst` 排序与删除索引映射、需要检查规则、`TrackerBackup` JSON 备份/恢复（schema/exportedAt、BOM、原因）、`BatteryWhitelist` ADB 批量命令）· `LangTest`（6 种语言 372 键完整性、占位符一致、源键存在）· `UiModelTest`（标签、分区、`DIALOG_PERCENT=0`、中性背景、明暗对比、`dock_glass_pct 0/35/100` 与 `card_glass_pct 0/20/100` 对比、5 种图标一致、48dp 触控区域、5 个不透明对话框、7 个 README 链接一致、360/800dp 布局预算、`DeferredRecreate` 状态机）· `AppUpdaterTest`（403→302 回退、SHA-256、清单 3 个权限、损坏 APK `InstallCheck.CORRUPT`、`upToDateVersion`、pending 往返顺序、HTML 200 回退 `tagFromHtml`、标签校验）· `SliderTouchTest`（触控状态机、6dp 轨道）· `RootRunnerTest`（真实 `sh` 超时、孙进程管道、stdin 关闭、20 MB stderr 洪流）— 合计 **15,777 项检查**。
+- 包名 `dev.warage.padguard` · `versionName 0.1.0` · `versionCode 10` · minSdk 28 · targetSdk 35 · 纯 Java。
+- 测试：`PhantomProcessTest`（解析、判定、命令生成、超时/拒绝处理、磁贴映射、同步模式、开机时间戳/`boot_count`、按 SDK 的检查命令、`partialLiftOnly`、磁贴闸门、Athena 只读解析、`cacheFresh`、磁贴重新探测、dumpsys 跳过非数字、切换判定、`CACHE_EPOCH`）· `TrackerTest`（追踪应用 CRUD、序列化、ColorOS 意图候选回退、`attentionFirst` 排序与删除索引映射、需要检查规则、`TrackerBackup` JSON 备份/恢复（schema/exportedAt、BOM、原因）、`BatteryWhitelist` ADB 批量命令）· `LangTest`（6 种语言 385 键完整性、占位符一致、源键存在）· `UiModelTest`（标签、分区、`DIALOG_PERCENT=0`、中性背景、明暗对比、`dock_glass_pct 0/35/100` 与 `card_glass_pct 0/20/100` 对比、5 种图标一致、48dp 触控区域、5 个不透明对话框、7 个 README 链接一致、360/800dp 布局预算、`DeferredRecreate` 状态机）· `AppUpdaterTest`（403→302 回退、SHA-256、清单 3 个权限、损坏 APK `InstallCheck.CORRUPT`、`upToDateVersion`、pending 往返顺序、HTML 200 回退 `tagFromHtml`、标签校验）· `SliderTouchTest`（触控状态机、6dp 轨道）· `RootRunnerTest`（真实 `sh` 超时、孙进程管道、stdin 关闭、20 MB stderr 洪流）— 合计 **16,921 项检查**。
 - 签名：APK Signature Scheme **v3-only** 专用密钥（`/workspace/padguard-keystore`，非公开）。
 
 ## 文件
 
-- `docs/releases/v0.0.9.md` — 发布说明（大小、哈希、证书指纹、验证）
+- `docs/releases/v0.1.0.md` — 发布说明（大小、哈希、证书指纹、验证）
 - `CHANGELOG.md` — 版本变更历史
 - `docs/icon.png` — 默认图标预览
 

@@ -3,8 +3,11 @@
 // the safe ColorOS settings-jump fallback catalogue (SettingsJumps).
 package dev.warage.padguard;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -32,6 +35,7 @@ public final class TrackerTest {
     v007Audit();
     v008Audit();
     v009Audit();
+    v010Audit();
     jumpPlans();
     jumpComponents();
     sourceContracts();
@@ -625,7 +629,7 @@ public final class TrackerTest {
     check(!click.contains("Lang.t(\"backup_invalid\")"),
         "the generic backup_invalid toast is no longer used directly");
     String dialog = methodBody(main, "private void showRestoreConfirmDialog(final TrackerBackup.Result result)");
-    check(dialog.contains("LiquidGlassDrawable.dialog(this)") && dialog.contains("backup_dialog_body")
+    check(dialog.contains("dialogBox()") && dialog.contains("backup_dialog_body")
             && dialog.contains("backup_merge_btn") && dialog.contains("backup_replace_btn"),
         "restore confirm dialog is opaque and offers merge / replace");
     check(dialog.contains("result.exportedAt") && dialog.contains("backup_dialog_exported"),
@@ -1374,9 +1378,9 @@ public final class TrackerTest {
       check(manifestText.contains(change), "MainActivity handles " + change + " itself (state stays in the instance)");
     }
     String onConfig = methodBody(main, "public void onConfigurationChanged(Configuration newConfig)");
-    check(onConfig.contains("applyLanguage();\n        render();\n        return;")
+    check(onConfig.contains("applyLanguage();\n        render();\n        // v0.1.0: re-rendering in place does not rebuild an open dialog, so recolour it here.\n        restyleActiveDialog();\n        return;")
             && onConfig.indexOf("if (themeRecreate.onSystemThemeFlip(working()))") < onConfig.indexOf("render();"),
-        "night/day flips re-render from the saved state (or defer the recreate while work is in flight)");
+        "night/day flips re-render from the saved state (or defer the recreate while work is in flight) and recolour an open dialog");
     for (String key : new String[] {"notify_sort_attention", "notify_sort_name", "notify_sort_attention_desc", "notify_sort_name_desc"}) {
       check(Lang.hasKey(key), "v0.0.8 Lang key exists: " + key);
     }
@@ -1656,8 +1660,8 @@ public final class TrackerTest {
     // --- 7. MainActivity SAF export/import + check-stamp source contracts ---
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionName=\"0.0.9\"") && manifest.contains("android:versionCode=\"9\""),
-        "manifest bumped to versionCode 9 / versionName 0.0.9");
+    check(manifest.contains("android:versionName=\"0.1.0\"") && manifest.contains("android:versionCode=\"10\""),
+        "manifest bumped to versionCode 10 / versionName 0.1.0");
     check(!manifest.contains("WRITE_EXTERNAL_STORAGE") && !manifest.contains("READ_EXTERNAL_STORAGE")
             && !manifest.contains("MANAGE_EXTERNAL_STORAGE"),
         "SAF file backup adds no storage permission to the manifest");
@@ -1691,9 +1695,10 @@ public final class TrackerTest {
         "onActivityResult ignores other requests and treats a cancel as a quiet no-op");
     check(result.contains("getContentResolver().openOutputStream(uri, \"wt\")")
             && result.contains("out.write(BackupFile.encodeUtf8(json))")
-            && result.contains("Lang.t(\"backup_file_exported\")")
+            && result.contains("TrackerBackup.exportedCount(tracked)")
+            && result.contains("Lang.f(\"backup_file_exported_count\", exported)")
             && result.contains("Lang.f(\"backup_file_export_failed\", detail)"),
-        "export writes the UTF-8 JSON to the picked Uri on the worker and reports success/failure");
+        "export writes the UTF-8 JSON to the picked Uri on the worker and reports success (with the tracked-app count) / failure");
     check(result.contains("getContentResolver().openInputStream(uri)")
             && result.contains("BackupFile.readText(in, BackupFile.MAX_BYTES)")
             && result.contains("BackupFile.isTooLarge(t)")
@@ -1730,6 +1735,267 @@ public final class TrackerTest {
     check(backupSrc.contains("MAX_JSON_DEPTH = 64") && backupSrc.contains("topLevelValueStart(")
             && backupSrc.contains("skipValue(") && backupSrc.contains("REASON_TOO_DEEP"),
         "TrackerBackup v0.0.9 source has the top-level scanner and the 64-level limit");
+  }
+
+  /**
+   * v0.1.0 audit: exportedCount, BackupFile 4 MB / BOM / surrogate / bad-UTF-8 limits, suggestedName
+   * clock and DST cases, the SAF cancel/rotation contracts, AppFacts (manifest permissions matched
+   * in order) and the PadGuard info card + export-count caption source contracts.
+   */
+  private static void v010Audit() throws Exception {
+    // --- 1. TrackerBackup.exportedCount (v0.1.0 export snack / caption count) ---
+    eq(0, TrackerBackup.exportedCount(null), "exportedCount(null) -> 0");
+    eq(0, TrackerBackup.exportedCount(Collections.<String>emptyList()), "exportedCount(empty) -> 0");
+    List<String> mixed = Arrays.asList("com.a.b", "com.a.b", "bad", "com.c.d", null, "com.a.b", "..x", "com.z_1");
+    eq(3, TrackerBackup.exportedCount(mixed), "exportedCount counts valid unique packages only");
+    String exportedJson = TrackerBackup.exportJson(mixed);
+    TrackerBackup.Result parsed = TrackerBackup.parse(exportedJson);
+    check(parsed.valid && parsed.packages.size() == TrackerBackup.exportedCount(mixed)
+            && parsed.packages.size() == 3,
+        "exportedCount equals the number of packages exportJson writes and parse reads back");
+    List<String> bulk = new ArrayList<>();
+    for (int i = 0; i < 300; i++) bulk.add("com.app" + (i % 120));
+    bulk.add("not a package");
+    eq(120, TrackerBackup.exportedCount(bulk), "exportedCount over 300 entries with duplicates -> 120");
+    eq(TrackerBackup.exportedCount(bulk), TrackerBackup.parse(TrackerBackup.exportJson(bulk)).packages.size(),
+        "bulk exportedCount matches the parsed export");
+    for (String code : Lang.CODES) {
+      String msg = Lang.format(code, "backup_file_exported_count", 7);
+      check(msg.contains("7") && !msg.contains("%1$d") && msg.length() <= 60,
+          code + " export-count snack is compact and formats the count: " + msg);
+    }
+    check(Lang.format("ko", "backup_file_exported_count", 3).equals("백업 파일 저장됨 · 추적 앱 3개"),
+        "ko export-count snack reads '백업 파일 저장됨 · 추적 앱 3개'");
+
+    // --- 2. BackupFile: 4 MB limit boundary, early stop, BOM, surrogates, malformed UTF-8 ---
+    eq(4 * 1024 * 1024, BackupFile.MAX_BYTES, "BackupFile.MAX_BYTES is 4 MB");
+    byte[] exact = new byte[BackupFile.MAX_BYTES];
+    Arrays.fill(exact, (byte) 'a');
+    eq(BackupFile.MAX_BYTES, BackupFile.readBounded(new ByteArrayInputStream(exact), BackupFile.MAX_BYTES).length,
+        "a file of exactly 4 MB is accepted");
+    byte[] oneMore = new byte[BackupFile.MAX_BYTES + 1];
+    Arrays.fill(oneMore, (byte) 'a');
+    boolean tooLarge = false;
+    try {
+      BackupFile.readBounded(new ByteArrayInputStream(oneMore), BackupFile.MAX_BYTES);
+    } catch (IOException e) {
+      tooLarge = BackupFile.TOO_LARGE.equals(e.getMessage()) && BackupFile.isTooLarge(e);
+    }
+    check(tooLarge, "4 MB + 1 byte is refused with BackupFile.TOO_LARGE");
+    final int[] served = new int[] {0};
+    InputStream endless = new InputStream() {
+      @Override
+      public int read() {
+        served[0]++;
+        return 'a';
+      }
+
+      @Override
+      public int read(byte[] b, int off, int len) {
+        int n = Math.min(16 * 1024, len);
+        Arrays.fill(b, off, off + n, (byte) 'a');
+        served[0] += n;
+        return n;
+      }
+    };
+    boolean earlyStop = false;
+    try {
+      BackupFile.readBounded(endless, 100_000);
+    } catch (IOException e) {
+      earlyStop = BackupFile.isTooLarge(e) && served[0] <= 100_000 + 16 * 1024;
+    }
+    check(earlyStop, "readBounded stops as soon as the limit is passed instead of reading the whole stream (" + served[0] + " bytes read)");
+    check(BackupFile.readBounded(new ByteArrayInputStream(new byte[0]), 0).length == 0,
+        "an empty stream is fine even with a 0 limit");
+    check(BackupFile.isTooLarge(new IOException("wrap", new IOException(BackupFile.TOO_LARGE))),
+        "isTooLarge looks through a cause chain");
+    check(!BackupFile.isTooLarge(new IOException("other")), "isTooLarge false for another error");
+
+    // BOM in front of a real export, read as text and parsed.
+    byte[] bomJson = concat(new byte[] {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF}, BackupFile.encodeUtf8(exportedJson));
+    String bomText = BackupFile.readText(new ByteArrayInputStream(bomJson), BackupFile.MAX_BYTES);
+    check(bomText.startsWith("\uFEFF"), "decodeUtf8 keeps the BOM character for the parser to strip");
+    TrackerBackup.Result bomParsed = TrackerBackup.parse(bomText);
+    check(bomParsed.valid && bomParsed.packages.equals(parsed.packages),
+        "a UTF-8 BOM file restores exactly like the plain export");
+    // BOM bytes inside the body are not a BOM: the entry becomes invalid, not valid.
+    byte[] midBom = concat(BackupFile.encodeUtf8("{\"app\":\"PadGuard\",\"schema\":2,\"packages\":[\"com.a."),
+        concat(new byte[] {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF}, BackupFile.encodeUtf8("b\"]}")));
+    TrackerBackup.Result midBomRes = TrackerBackup.parse(BackupFile.decodeUtf8(midBom));
+    check(!midBomRes.valid && TrackerBackup.REASON_NO_VALID_PACKAGES.equals(midBomRes.reason) && midBomRes.ignored == 1,
+        "a BOM inside a package name is not stripped: the entry is rejected (no_valid_packages)");
+    // Lone surrogates (JSON \uD800 escape and raw CESU-8 bytes) never become a package.
+    TrackerBackup.Result lone = TrackerBackup.parse(
+        "{\"app\":\"PadGuard\",\"schema\":2,\"packages\":[\"\\uD800com.a.b\",\"com.real.two\",\"\\uDC00\"]}");
+    check(lone.valid && lone.ignored == 2 && lone.packages.equals(Collections.singletonList("com.real.two")),
+        "lone-surrogate JSON escapes are ignored while the valid package is restored");
+    byte[] cesu = concat(BackupFile.encodeUtf8("{\"app\":\"PadGuard\",\"schema\":2,\"packages\":[\"com."),
+        concat(new byte[] {(byte) 0xED, (byte) 0xA0, (byte) 0x80}, BackupFile.encodeUtf8(".x\",\"com.real.two\"]}")));
+    String cesuText = BackupFile.decodeUtf8(cesu);
+    check(cesuText.contains("\uFFFD"), "malformed UTF-8 (CESU-8 surrogate) decodes to U+FFFD, never throws");
+    TrackerBackup.Result cesuRes = TrackerBackup.parse(cesuText);
+    check(cesuRes.valid && cesuRes.packages.equals(Collections.singletonList("com.real.two")) && cesuRes.ignored == 1,
+        "a package carrying malformed UTF-8 bytes is rejected; the valid one restores");
+    check(BackupFile.decodeUtf8(null).isEmpty() && BackupFile.encodeUtf8(null).length == 0,
+        "null-safe encode/decode");
+    byte[] invalidOnly = concat(BackupFile.encodeUtf8("{\"app\":\"PadGuard\",\"schema\":2,\"packages\":[\""),
+        concat(new byte[] {(byte) 0xFF, (byte) 0xFE}, BackupFile.encodeUtf8("\"]}")));
+    TrackerBackup.Result invalidOnlyRes = TrackerBackup.parse(BackupFile.decodeUtf8(invalidOnly));
+    check(!invalidOnlyRes.valid && TrackerBackup.REASON_NO_VALID_PACKAGES.equals(invalidOnlyRes.reason),
+        "a file whose only entry is invalid UTF-8 is no_valid_packages, not a crash");
+
+    // --- 3. suggestedName: clock, minute boundary, year boundary, DST time zones ---
+    java.util.TimeZone kst = java.util.TimeZone.getTimeZone("GMT+09:00");
+    java.util.TimeZone utc = java.util.TimeZone.getTimeZone("UTC");
+    java.util.Calendar cal = java.util.Calendar.getInstance(kst, java.util.Locale.ROOT);
+    cal.clear();
+    cal.set(2026, java.util.Calendar.DECEMBER, 31, 23, 59, 30);
+    long nyEveKst = cal.getTimeInMillis();
+    eq("PadGuard-backup-20261231-2359.json", BackupFile.suggestedName(nyEveKst, kst),
+        "KST year boundary 2026-12-31 23:59:30 -> 20261231-2359");
+    eq("PadGuard-backup-20261231-1459.json", BackupFile.suggestedName(nyEveKst, utc),
+        "the same instant in UTC is 14:59 (time zone aware)");
+    eq(BackupFile.suggestedName(nyEveKst, kst), BackupFile.suggestedName(nyEveKst + 29_000L, kst),
+        "seconds inside the same minute do not change the suggested name");
+    check(!BackupFile.suggestedName(nyEveKst, kst).equals(BackupFile.suggestedName(nyEveKst + 30_000L, kst)),
+        "the next minute changes the suggested name");
+    java.util.TimeZone ny = java.util.TimeZone.getTimeZone("America/New_York");
+    java.util.Calendar summer = java.util.Calendar.getInstance(utc, java.util.Locale.ROOT);
+    summer.clear();
+    summer.set(2026, java.util.Calendar.JULY, 1, 16, 0, 0); // 12:00 EDT (UTC-4)
+    eq("PadGuard-backup-20260701-1200.json", BackupFile.suggestedName(summer.getTimeInMillis(), ny),
+        "summer wall-clock time in America/New_York (EDT, UTC-4)");
+    java.util.Calendar winter = java.util.Calendar.getInstance(utc, java.util.Locale.ROOT);
+    winter.clear();
+    winter.set(2026, java.util.Calendar.JANUARY, 1, 17, 0, 0); // 12:00 EST (UTC-5)
+    eq("PadGuard-backup-20260101-1200.json", BackupFile.suggestedName(winter.getTimeInMillis(), ny),
+        "winter wall-clock time in America/New_York (EST, UTC-5)");
+    check(BackupFile.suggestedName(nyEveKst, null).startsWith("PadGuard-backup-20261231-1459"),
+        "null time zone falls back to UTC");
+    check(BackupFile.suggestedName(nyEveKst, kst).matches("PadGuard-backup-\\d{8}-\\d{4}\\.json"),
+        "suggested name keeps the YYYYMMDD-HHmm shape");
+
+    // --- 4. SAF cancel / rotation source contracts ---
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    String manifest = readQuiet("AndroidManifest.xml");
+    String result = methodBody(main, "protected void onActivityResult(int requestCode, int resultCode, Intent data)");
+    int cancelReturn = result.indexOf("if (resultCode != RESULT_OK || data == null || data.getData() == null) return;");
+    int firstSubmit = result.indexOf("worker.submit(");
+    check(cancelReturn > 0 && firstSubmit > cancelReturn,
+        "a canceled picker result (RESULT_CANCELED / null data) returns before any worker work is queued");
+    check(result.indexOf("if (requestCode != REQ_BACKUP_EXPORT && requestCode != REQ_BACKUP_IMPORT) return;") > 0,
+        "only the two SAF request codes are handled");
+    check(!result.contains("takePersistableUriPermission") && !main.contains("takePersistableUriPermission"),
+        "the picked document Uri is used once; no persistable URI permission is taken");
+    int firstCatch = result.indexOf("catch (RejectedExecutionException ignored)");
+    int secondSubmit = result.indexOf("worker.submit(", firstSubmit + 1);
+    int secondCatch = result.indexOf("catch (RejectedExecutionException ignored)", firstCatch + 1);
+    check(firstCatch > firstSubmit && secondSubmit > firstCatch && secondCatch > secondSubmit,
+        "both export and import worker submissions are guarded against a destroyed activity (RejectedExecutionException)");
+    check(manifest.contains("uiMode|orientation|screenSize") && manifest.contains("keyboardHidden"),
+        "rotation and night mode are handled in place, so a picker return reaches the same activity state");
+    check(main.contains("out.putString(\"backupExportNotice\", backupExportNotice);")
+            && main.contains("String notice = state.getString(\"backupExportNotice\");")
+            && main.contains("backupExportNotice = notice == null ? \"\" : notice;"),
+        "the export result caption survives a real recreate (theme switch / process death)");
+    String backupSection = methodBody(main, "private void buildBackupSection(LinearLayout card)");
+    check(backupSection.contains("if (backupExportNotice != null && !backupExportNotice.isEmpty())")
+            && backupSection.contains("Views.caption(card, backupExportNotice)"),
+        "the backup block shows the last export caption (e.g. 백업 파일 저장됨 · 추적 앱 3개)");
+    String restore = methodBody(main, "private void restoreBackup(List<String> packages, boolean replace)");
+    check(restore.contains("backupExportNotice = \"\";"), "a restore clears the stale export caption");
+    check(result.contains("String saved = Lang.f(\"backup_file_exported_count\", exported);")
+            && result.contains("backupExportNotice = saved;")
+            && result.contains("Toast.makeText(this, saved, Toast.LENGTH_SHORT).show();")
+            && result.contains("if (Tabs.NOTIFY.equals(tab)) render();"),
+        "a finished export shows the counted snack, stores the caption and redraws the notify tab");
+
+    // --- 5. AppFacts matches the manifest and formats labels ---
+    String facts = readQuiet("src/dev/warage/padguard/AppFacts.java");
+    check(!facts.contains("import android."), "AppFacts is pure Java (desktop-testable)");
+    eq(3, AppFacts.permissionCount(), "AppFacts knows exactly three permissions");
+    java.util.regex.Matcher pm = java.util.regex.Pattern.compile(
+        "<uses-permission\\s+android:name=\"([^\"]+)\"").matcher(manifest);
+    List<String> manifestPerms = new ArrayList<>();
+    while (pm.find()) manifestPerms.add(pm.group(1));
+    eq(Arrays.asList(AppFacts.PERMISSIONS), manifestPerms,
+        "AppFacts.PERMISSIONS equals the manifest's permissions in order (3)");
+    eq("INTERNET", AppFacts.shortPermission("android.permission.INTERNET"), "shortPermission strips the prefix");
+    eq("CUSTOM", AppFacts.shortPermission("CUSTOM"), "shortPermission keeps an unprefixed name");
+    eq("", AppFacts.shortPermission(null), "shortPermission(null) is empty");
+    eq("INTERNET · REQUEST_INSTALL_PACKAGES · WRITE_SECURE_SETTINGS", AppFacts.permissionSummary(),
+        "permissionSummary joins all three short names");
+    eq("v0.1.0", AppFacts.versionLabel("0.1.0"), "versionLabel adds v");
+    eq("v0.1.0", AppFacts.versionLabel("v0.1.0"), "versionLabel does not double the v");
+    eq("v0.1.0", AppFacts.versionLabel(" 0.1.0 "), "versionLabel trims");
+    eq("", AppFacts.versionLabel(null), "versionLabel(null) is empty");
+    eq("", AppFacts.versionLabel("   "), "versionLabel(blank) is empty");
+    eq("app_info_perm_granted", AppFacts.adbStateKey(true), "adbStateKey granted");
+    eq("app_info_perm_not_granted", AppFacts.adbStateKey(false), "adbStateKey not granted");
+    eq("tip_athena_status_enabled", AppFacts.athenaPillKey(PhantomProcess.ATHENA_ENABLED), "athenaPillKey enabled");
+    eq("tip_athena_status_disabled", AppFacts.athenaPillKey(PhantomProcess.ATHENA_DISABLED), "athenaPillKey disabled");
+    eq("tip_athena_status_unknown", AppFacts.athenaPillKey(PhantomProcess.ATHENA_UNKNOWN), "athenaPillKey unknown");
+
+    // --- 6. PadGuard info card + Athena refresh on the SETTINGS tab ---
+    String settings = methodBody(main, "private void buildSettingsPage(LinearLayout page)");
+    check(settings.contains("buildAppInfoCard(page);")
+            && settings.indexOf("buildUpdateCard(page);") < settings.indexOf("buildAppInfoCard(page);")
+            && settings.indexOf("buildAppInfoCard(page);") < settings.indexOf("buildGuideCard(page);"),
+        "the PadGuard info card sits between the update card and the guide on the SETTINGS tab");
+    String info = methodBody(main, "private void buildAppInfoCard(LinearLayout page)");
+    for (String needle : new String[] {
+      "Lang.t(\"app_overline\")", "Lang.t(\"app_info_title\")", "Lang.t(\"app_info_summary\")",
+      "versionLabel()", "Lang.t(\"app_info_version_label\")", "Lang.t(\"app_info_version_unknown\")",
+      "Lang.f(\"app_info_perms_label\", AppFacts.permissionCount())",
+      "Lang.t(AppFacts.adbStateKey(adbOk))", "Views.chipFlow(this)",
+      "for (String permission : AppFacts.PERMISSIONS)", "AppFacts.shortPermission(permission)",
+      "Lang.t(\"app_info_perms_note\")", "Lang.t(\"app_info_athena_label\")",
+      "Lang.f(\"app_info_athena_pill\", athenaLabel)", "AppFacts.athenaPillKey(athenaStatus)",
+      "Lang.t(\"app_info_athena_caption\")"
+    }) {
+      check(info.contains(needle), "PadGuard info card contains: " + needle);
+    }
+    check(!info.contains("ATHENA_DISABLE_CMD") && !info.contains("ATHENA_ENABLE_CMD")
+            && !info.contains("exec("),
+        "the info card only displays the read-only Athena state (no commands, no shell)");
+    String selectTab = methodBody(main, "private void selectTab(String id)");
+    check(selectTab.contains("if (Tabs.NOTIFY.equals(tab) || Tabs.SETTINGS.equals(tab)) refreshAthena(false);"),
+        "opening the SETTINGS tab refreshes the cached read-only Athena state");
+    String athena = methodBody(main, "private void refreshAthena(boolean force)");
+    check(athena.contains("if (Tabs.NOTIFY.equals(tab) || Tabs.SETTINGS.equals(tab)) render();"),
+        "a finished Athena probe redraws the SETTINGS tab too");
+    check(count(main, "if (Tabs.NOTIFY.equals(tab) || Tabs.SETTINGS.equals(tab)) refreshAthena(false);") >= 3,
+        "onCreate / onNewIntent / selectTab all treat SETTINGS like NOTIFY for the Athena probe");
+
+    // --- 7. the 13 new v0.1.0 strings exist in all six languages with placeholder parity ---
+    String[] keys = {"app_overline", "app_info_title", "app_info_summary", "app_info_version_label",
+        "app_info_version_unknown", "app_info_perms_label", "app_info_perm_granted",
+        "app_info_perm_not_granted", "app_info_perms_note", "app_info_athena_label",
+        "app_info_athena_pill", "app_info_athena_caption", "backup_file_exported_count"};
+    for (String key : keys) {
+      check(Lang.hasKey(key), "v0.1.0 Lang key exists: " + key);
+      for (String code : Lang.CODES) {
+        String v = Lang.raw(code, key);
+        check(v != null && !v.trim().isEmpty() && !v.equals(key), code + " translates " + key);
+      }
+    }
+    for (String code : Lang.CODES) {
+      String perms = Lang.format(code, "app_info_perms_label", 3);
+      check(perms.contains("3") && !perms.contains("%1$d"), code + " app_info_perms_label formats 3");
+      String pill = Lang.format(code, "app_info_athena_pill", "X");
+      check(pill.contains("X") && !pill.contains("%1$s"), code + " app_info_athena_pill formats the state");
+    }
+    check(Lang.format("ko", "app_info_athena_pill", "활성").equals("읽기 전용 · 활성"),
+        "ko Athena pill reads '읽기 전용 · 활성'");
+    check(Lang.format("ko", "app_info_perms_label", 3).equals("권한 (3개)"),
+        "ko permissions label reads '권한 (3개)'");
+  }
+
+  private static byte[] concat(byte[] a, byte[] b) {
+    ByteArrayOutputStream out = new ByteArrayOutputStream(a.length + b.length);
+    out.write(a, 0, a.length);
+    out.write(b, 0, b.length);
+    return out.toByteArray();
   }
 
   private static void sourceContracts() throws IOException {
