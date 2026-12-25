@@ -436,7 +436,7 @@ public final class UiModelTest {
     check(count(main, "Views.card(page)") == 13, "thirteen cards across the three tabs (got " + count(main, "Views.card(page)") + ")");
   }
 
-  // ---- 10. Six-language README set stays linked in sync (v0.0.4) ----
+  // ---- 10. Six-language README set stays linked in sync (v0.0.5) ----
   private static void readmeLinks() {
     String[] files = {
       "README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md",
@@ -450,53 +450,57 @@ public final class UiModelTest {
         if (other.equals(f)) continue;
         check(text.contains("(" + other + ")"), f + " links to " + other);
       }
-      check(text.contains("PadGuard-0.0.4.apk"), f + " names the v0.0.4 APK");
-      check(text.contains("docs/releases/v0.0.4.md"), f + " links the v0.0.4 release notes");
-      check(text.contains("versionName 0.0.4"), f + " states versionName 0.0.4");
-      check(text.contains("versionCode 4"), f + " states versionCode 4");
-      check(text.contains("com.oplus.athena") && text.contains("pm list packages"),
-          f + " documents the read-only Athena status pill");
-      check(text.contains("TrackerBackup") && text.contains("JSON"),
-          f + " documents the tracked-list JSON backup/restore");
-      check(text.contains("InstallCheck.CORRUPT"), f + " documents the corrupt-APK fix");
-      check(text.contains("refreshFromSuIfStale"), f + " documents the tile stale-cache su re-probe");
-      check(text.contains("NarrowLayout.iconLabelWraps"), f + " documents the 360 dp icon-label wrapping fix");
-      check(text.contains("11,333") && text.contains("334"), f + " states the v0.0.4 test count and key count");
-      check(!text.contains("9,946") && !text.contains("10,356"), f + " has no stale test count");
-      check(!text.contains("PadGuard-0.0.2.apk") && !text.contains("PadGuard-0.0.3.apk"),
+      check(text.contains("PadGuard-0.0.5.apk"), f + " names the v0.0.5 APK");
+      check(text.contains("docs/releases/v0.0.5.md"), f + " links the v0.0.5 release notes");
+      check(text.contains("versionName 0.0.5"), f + " states versionName 0.0.5");
+      check(text.contains("versionCode 5"), f + " states versionCode 5");
+      check(text.contains("BatteryWhitelist") && text.contains("dumpsys deviceidle whitelist"),
+          f + " documents the batch battery-exemption ADB block");
+      check(text.contains("TrackerBackup") && text.contains("\"schema\":2")
+              && text.contains("\"exportedAt\":"),
+          f + " documents the backup JSON schema/exportedAt meta fields");
+      check(text.contains("MAX_INPUT_CHARS") && text.contains("UTF-8 BOM"),
+          f + " documents the backup BOM tolerance and 1 MB cap");
+      check(text.contains("parseDumpsysMax"), f + " documents the dumpsys parser fix");
+      check(text.contains("toggleDirect") && text.contains("CACHE_EPOCH"),
+          f + " documents the toggle verdict and tile cache-epoch fixes");
+      check(text.contains("tagFromHtml"), f + " documents the updater HTML 200 fallback fix");
+      check(text.contains("11,876") && text.contains("348"),
+          f + " states the v0.0.5 test count and key count");
+      check(!text.contains("TESTCOUNT"), f + " has no unresolved test-count placeholder");
+      check(!text.contains("11,333") && !text.contains("334"), f + " has no stale test count");
+      check(!text.contains("PadGuard-0.0.4.apk") && !text.contains("PadGuard-0.0.3.apk"),
           f + " has no stale APK download name");
-      check(!text.contains("docs/releases/v0.0.2.md") && !text.contains("docs/releases/v0.0.3.md"),
+      check(!text.contains("docs/releases/v0.0.4.md") && !text.contains("docs/releases/v0.0.3.md"),
           f + " has no stale release-notes link");
-      check(!text.contains("versionName 0.0.2") && !text.contains("versionName 0.0.3"),
+      check(!text.contains("versionName 0.0.4") && !text.contains("versionName 0.0.3"),
           f + " has no stale versionName");
-      check(!text.contains("versionCode 2 ") && !text.contains("versionCode 3 "),
+      check(!text.contains("versionCode 4 ") && !text.contains("versionCode 3 "),
           f + " has no stale versionCode");
     }
-    File notes = new File("docs/releases/v0.0.4.md");
-    check(notes.isFile() && notes.length() > 500, "v0.0.4 release notes exist");
-    String notesText = readQuiet("docs/releases/v0.0.4.md");
-    check(notesText.contains("413,595"), "v0.0.4 notes state the APK size");
-    check(notesText.contains("9d8ac7d761a389c19404582417d6cac6e53e26720b45407d79def36489b87e34"),
-        "v0.0.4 notes state the APK SHA-256");
+    File notes = new File("docs/releases/v0.0.5.md");
+    check(notes.isFile() && notes.length() > 500, "v0.0.5 release notes exist");
+    String notesText = readQuiet("docs/releases/v0.0.5.md");
+    check(notesText.contains("421,787"), "v0.0.5 notes state the APK size");
+    check(notesText.contains("56aa9b5de76713802660d30e7c06f1335ba8b6b9b9dddc5fe7e742f973f6ec4d"), "v0.0.5 notes state the APK SHA-256");
     check(notesText.contains("612dfbf9940eda967db27381fa92ec0fecb3b7c78b55696bd0da731e0f32948c"),
-        "v0.0.4 notes state the signer certificate fingerprint");
-    check(notesText.contains("11,333") && notesText.contains("ALL TESTS PASSED"),
-        "v0.0.4 notes state the test result");
-    check(notesText.contains("com.oplus.athena") && notesText.contains("TrackerBackup")
-            && notesText.contains("InstallCheck.CORRUPT") && notesText.contains("refreshFromSuIfStale")
-            && notesText.contains("NarrowLayout.iconLabelWraps"),
-        "v0.0.4 notes describe the new features and audit fixes");
+        "v0.0.5 notes state the signer certificate fingerprint");
+    check(notesText.contains("11,876") && notesText.contains("ALL TESTS PASSED"),
+        "v0.0.5 notes state the test result");
+    check(notesText.contains("BatteryWhitelist") && notesText.contains("\"schema\":2")
+            && notesText.contains("CACHE_EPOCH") && notesText.contains("tagFromHtml")
+            && notesText.contains("parseDumpsysMax"),
+        "v0.0.5 notes describe the new features and audit fixes");
     String changelog = readQuiet("CHANGELOG.md");
-    check(changelog.contains("## v0.0.4"), "CHANGELOG has the v0.0.4 section");
+    check(changelog.contains("## v0.0.5"), "CHANGELOG has the v0.0.5 section");
+    check(changelog.indexOf("## v0.0.5") < changelog.indexOf("## v0.0.4"),
+        "v0.0.5 is the newest CHANGELOG entry");
     check(changelog.indexOf("## v0.0.4") < changelog.indexOf("## v0.0.3"),
-        "v0.0.4 is the newest CHANGELOG entry");
-    check(changelog.indexOf("## v0.0.3") < changelog.indexOf("## v0.0.2"),
-        "v0.0.3 entry stays below v0.0.4");
+        "v0.0.4 entry stays below v0.0.5");
     check(changelog.indexOf("## v0.1.0") < 0, "no invented later entry");
-    String v4 = changelog.substring(changelog.indexOf("## v0.0.4"), changelog.indexOf("## v0.0.3"));
-    check(v4.contains("11,333") && v4.contains("9d8ac7d761a389c19404582417d6cac6e53e26720b45407d79def36489b87e34")
-            && v4.contains("413,595"),
-        "CHANGELOG v0.0.4 states the final test count, APK size and hash");
+    String v5 = changelog.substring(changelog.indexOf("## v0.0.5"), changelog.indexOf("## v0.0.4"));
+    check(v5.contains("11,876") && v5.contains("56aa9b5de76713802660d30e7c06f1335ba8b6b9b9dddc5fe7e742f973f6ec4d") && v5.contains("421,787"),
+        "CHANGELOG v0.0.5 states the final test count, APK size and hash");
   }
 
   // ---- 11. Narrow (360 dp) vs tablet (800 dp+) layout budgets (v0.0.4) ----
@@ -522,6 +526,21 @@ public final class UiModelTest {
         "icon cell asks NarrowLayout whether the label may wrap");
     check(cell.contains("label.setSingleLine(!wrapLabel);") && cell.contains("label.setMaxLines(wrapLabel ? 2 : 1);"),
         "narrow icon labels wrap to 2 lines instead of being cut (v0.0.4)");
+    // v0.0.5: the new battery-whitelist ADB block uses the full-width actions row (stacked under
+    // 600 dp) and a wrapping monospace output box, so the command/count text fits at 360 dp.
+    check(NarrowLayout.buttonTextBudgetDp(360, 1) > 200f,
+        "360 dp single-column button leaves a wide text budget (" + f(NarrowLayout.buttonTextBudgetDp(360, 1)) + " dp)");
+    String whitelist = methodBody(main, "private void buildWhitelistSection(LinearLayout card)");
+    check(whitelist.contains("Views.actions(card)"),
+        "whitelist copy button uses the full-width actions row (stacked on phones at 360 dp)");
+    check(whitelist.contains("Views.output(card, script)") && whitelist.contains("notify_whitelist_caption"),
+        "whitelist script is a wrapping monospace output block with a caption");
+    for (String code : new String[] {"ko", "en", "zh", "ja", "ru", "th"}) {
+      String label = Lang.format(code, "notify_whitelist_copy", 8);
+      // 8 counted apps is the worst realistic label; single-column 360 dp budget ~248 dp at 15 sp
+      // (~13 dp per wide glyph) — allow at most 30 glyphs so the label never needs a 3rd line.
+      check(label.length() <= 34, code + " whitelist copy label stays compact at 360 dp: " + label);
+    }
   }
 
   // ---- 12. DeferredRecreate state machine (v0.0.4 behaviour audit) ----

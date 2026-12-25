@@ -11,6 +11,8 @@ import android.os.SystemClock;
 import android.provider.Settings;
 import android.service.quicksettings.TileService;
 
+import java.util.concurrent.atomic.AtomicLong;
+
 /**
  * Android bridge between the UI / Quick Settings tile and {@link PhantomProcess} (pure Java).
  *
@@ -59,6 +61,13 @@ final class PhantomGuard {
   static final long ATHENA_CACHE_MS = 10_000L;
   /** A cached DeviceConfig value is trusted for the tile display for at most 24 h. */
   static final long MAX_CACHE_TTL_MS = 24L * 60L * 60L * 1000L;
+  /**
+   * v0.0.5: bumped whenever the cached DeviceConfig value changes (a toggle write, a negative root
+   * probe). A read-only probe that started before the change compares its start epoch and skips
+   * writing its now-stale reading, so the tile's panel-open probe cannot undo a tap's fresh cache
+   * (tile concurrent probe vs. toggle).
+   */
+  private static final AtomicLong CACHE_EPOCH = new AtomicLong();
 
   static final String METHOD_PERMISSION = "permission";
   static final String METHOD_ROOT = "root";
@@ -147,7 +156,10 @@ final class PhantomGuard {
               .putBoolean(KEY_ROOT_PROBED, true)
               .putLong(KEY_ROOT_ELAPSED, SystemClock.elapsedRealtime())
               .putInt(KEY_ROOT_BOOT_COUNT, bootCount(c));
-      if (!ok) e.remove(KEY_MAX_CACHE).remove(KEY_MAX_ELAPSED).remove(KEY_MAX_BOOT_COUNT);
+      if (!ok) {
+        CACHE_EPOCH.incrementAndGet();
+        e.remove(KEY_MAX_CACHE).remove(KEY_MAX_ELAPSED).remove(KEY_MAX_BOOT_COUNT);
+      }
       e.apply();
     } catch (RuntimeException ignored) {
     }
@@ -156,6 +168,7 @@ final class PhantomGuard {
   /** Remembers the DeviceConfig value the full probe just read (for the tile's quick state). */
   private static void setCachedMax(Context c, long max) {
     try {
+      CACHE_EPOCH.incrementAndGet();
       SharedPreferences.Editor e = prefs(c).edit();
       // v0.0.4: always stamp the probe time (even when the value is unknown) so the tile's
       // staleness check can tell a fresh probe from none; only the value is dropped when unknown.
@@ -340,6 +353,9 @@ final class PhantomGuard {
     long max = -1;
     int sync = PhantomProcess.SYNC_UNKNOWN;
     if (probeDeviceConfig) {
+      // v0.0.5: an epoch captured before su lets this probe notice that a toggle wrote the cache
+      // while it was reading; its reading is stale then and must not overwrite the fresh value.
+      final long epochAtStart = CACHE_EPOCH.get();
       RootRunner root = new RootRunner();
       RootRunner.Result r = root.su(PhantomProcess.deviceConfigReadCommand(), PhantomProcess.TIMEOUT_SEC);
       if (r.ok()) {
@@ -351,7 +367,7 @@ final class PhantomGuard {
                   PhantomProcess.TIMEOUT_SEC);
           if (d.ok()) max = PhantomProcess.parseDumpsysMax(d.stdout);
         }
-        setCachedMax(c, max);
+        if (CACHE_EPOCH.get() == epochAtStart) setCachedMax(c, max);
         sync = readSync(root, Build.VERSION.SDK_INT);
       } else {
         PhantomProcess.Outcome oc = classify(r);
@@ -408,6 +424,10 @@ final class PhantomGuard {
 
     // 2) su (temporary root): settings put + best-effort DeviceConfig.
     int want = PhantomProcess.settingsValueFor(lift);
+    // v0.0.5: remember the last known DeviceConfig value so a failed device_config command keeps
+    // it in the quick state instead of clearing it (clearing made a still-raised cap read as
+    // "restricted").
+    final long prevMax = cachedMax(c);
     RootRunner root = new RootRunner();
     RootRunner.Result r = root.su(PhantomProcess.settingsPutCommand(lift), PhantomProcess.TIMEOUT_SEC);
     PhantomProcess.Outcome oc = classify(r);
@@ -424,15 +444,18 @@ final class PhantomGuard {
     RootRunner.Result r2 =
         root.su(PhantomProcess.deviceConfigCommand(lift), PhantomProcess.TIMEOUT_SEC);
     if (r2 != null && r2.ok()) deviceConfigOk = true;
-    // Keep the tile's cached DeviceConfig value in step with what was just written.
-    setCachedMax(c, deviceConfigOk ? PhantomProcess.deviceConfigMaxFor(lift) : -1);
+    // Keep the tile's cached DeviceConfig value in step with what was just written; when the
+    // command failed keep the previous known value rather than pretending the default is back.
+    setCachedMax(c, deviceConfigOk ? PhantomProcess.deviceConfigMaxFor(lift) : prevMax);
 
     // Turning the limit back on also undoes a DeviceConfig sync block PadGuard itself applied.
     // A sync block the user set by hand (not through PadGuard) is left alone.
     boolean syncRestored = restoreOwnSyncIfNeeded(c, lift, root);
 
     int after = readMonitorValue(c);
-    if (after == want) {
+    // v0.0.5: verify the full verdict (settings + DeviceConfig), not only the settings value.
+    PhantomProcess.State afterState = PhantomProcess.evaluate(after, cachedMax(c));
+    if (after == want && PhantomProcess.reached(afterState, lift)) {
       return new ToggleResult(true, METHOD_ROOT, deviceConfigOk, null, syncRestored);
     }
     return new ToggleResult(
@@ -497,7 +520,17 @@ final class PhantomGuard {
     try {
       boolean put = Settings.Global.putInt(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want);
       int after = readMonitorValue(c);
-      if (put && after == want) return new ToggleResult(true, METHOD_PERMISSION, false, null);
+      if (put && after == want) {
+        // v0.0.5: the global switch alone does not decide the verdict — a DeviceConfig
+        // max_phantom_processes override can still carry the lifted state (China ROMs). Report
+        // success only when the re-read state actually reached the requested direction; then the
+        // in-app toggle falls through to the su path which can write device_config too, and the
+        // tile opens the app guide instead of claiming a change that did not land.
+        PhantomProcess.State quick = PhantomProcess.evaluate(after, cachedMax(c));
+        if (PhantomProcess.reached(quick, lift)) {
+          return new ToggleResult(true, METHOD_PERMISSION, false, null);
+        }
+      }
       return new ToggleResult(false, METHOD_PERMISSION, false, Lang.t("guard_err_verify"));
     } catch (Throwable t) {
       String msg = t.getMessage() == null ? t.toString() : t.getMessage();

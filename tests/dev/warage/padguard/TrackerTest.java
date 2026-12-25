@@ -25,6 +25,7 @@ public final class TrackerTest {
     attentionRemoveMapping();
     notificationRules();
     backup();
+    batteryWhitelist();
     jumpPlans();
     jumpComponents();
     sourceContracts();
@@ -419,28 +420,58 @@ public final class TrackerTest {
   /** v0.0.4: JSON backup / restore of the tracked-app list (TrackerBackup, pure Java). */
   private static void backup() {
     List<String> list = Arrays.asList("com.kakao.talk", "com.google.android.gm", "dev.warage.padcts");
-    String json = TrackerBackup.exportJson(list);
-    eq("{\"app\":\"PadGuard\",\"type\":\"tracked_apps\",\"version\":1,\"packages\":"
-            + "[\"com.kakao.talk\",\"com.google.android.gm\",\"dev.warage.padcts\"]}",
-        json, "exportJson exact compact shape");
+    final String at = "2026-12-26T04:30:00+09:00";
+    String json = TrackerBackup.exportJson(list, at);
+    eq("{\"app\":\"PadGuard\",\"type\":\"tracked_apps\",\"schema\":2,\"exportedAt\":\"2026-12-26T04:30:00+09:00\","
+            + "\"packages\":[\"com.kakao.talk\",\"com.google.android.gm\",\"dev.warage.padcts\"]}",
+        json, "exportJson exact compact shape with schema + exportedAt meta fields (v0.0.5)");
+    eq(2, TrackerBackup.VERSION, "backup schema version 2");
+    check(TrackerBackup.SCHEMA_KEY.equals("\"schema\"") && TrackerBackup.EXPORTED_AT_KEY.equals("\"exportedAt\""),
+        "schema/exportedAt key constants");
     TrackerBackup.Result rt = TrackerBackup.parse(json);
-    check(rt.valid && rt.ignored == 0, "round-trip parse is valid with nothing ignored");
+    check(rt.valid && rt.ignored == 0 && TrackerBackup.REASON_OK.equals(rt.reason),
+        "round-trip parse is valid with nothing ignored");
     eq(list, rt.packages, "round-trip keeps order and packages");
-    eq("{\"app\":\"PadGuard\",\"type\":\"tracked_apps\",\"version\":1,\"packages\":[]}",
-        TrackerBackup.exportJson(Collections.emptyList()), "empty list exports an empty packages array");
-    eq("{\"app\":\"PadGuard\",\"type\":\"tracked_apps\",\"version\":1,\"packages\":[]}",
-        TrackerBackup.exportJson(null), "null list exports an empty packages array");
-    eq("{\"app\":\"PadGuard\",\"type\":\"tracked_apps\",\"version\":1,\"packages\":[\"com.kakao.talk\"]}",
-        TrackerBackup.exportJson(Arrays.asList("com.kakao.talk", "not a pkg", "com.kakao.talk")),
+    eq(at, rt.exportedAt, "exportedAt meta field survives the round trip");
+    String auto = TrackerBackup.exportJson(list);
+    check(auto.contains("\"schema\":2") && auto.contains("\"exportedAt\":\""),
+        "exportJson(list) stamps schema 2 and an exportedAt time");
+    TrackerBackup.Result autoRt = TrackerBackup.parse(auto);
+    check(autoRt.valid && list.equals(autoRt.packages) && autoRt.exportedAt.length() >= 20
+            && autoRt.exportedAt.contains("T"),
+        "auto-stamped export round-trips with an ISO-8601 exportedAt");
+    // isoTime: UTC prints Z, a positive offset prints +HH:MM, negative prints -HH:MM.
+    eq("1970-01-01T00:00:00Z", TrackerBackup.isoTime(0L, java.util.TimeZone.getTimeZone("UTC")),
+        "isoTime UTC epoch 0 -> Z");
+    eq("1970-01-01T09:00:00+09:00", TrackerBackup.isoTime(0L, java.util.TimeZone.getTimeZone("GMT+09:00")),
+        "isoTime GMT+09:00 epoch 0 -> +09:00");
+    eq("1969-12-31T19:00:00-05:00", TrackerBackup.isoTime(0L, java.util.TimeZone.getTimeZone("GMT-05:00")),
+        "isoTime negative offset");
+    check(TrackerBackup.isoTime(1798230000000L, java.util.TimeZone.getTimeZone("GMT+05:30")).endsWith("+05:30"),
+        "isoTime half-hour offset prints +05:30");
+    check(TrackerBackup.isoTime(0L, null).endsWith("Z"), "isoTime null zone falls back to UTC");
+    eq("{\"app\":\"PadGuard\",\"type\":\"tracked_apps\",\"schema\":2,\"exportedAt\":\"2026-12-26T04:30:00+09:00\",\"packages\":[]}",
+        TrackerBackup.exportJson(Collections.emptyList(), at), "empty list exports an empty packages array");
+    eq("{\"app\":\"PadGuard\",\"type\":\"tracked_apps\",\"schema\":2,\"exportedAt\":\"2026-12-26T04:30:00+09:00\",\"packages\":[]}",
+        TrackerBackup.exportJson(null, at), "null list exports an empty packages array");
+    eq("{\"app\":\"PadGuard\",\"type\":\"tracked_apps\",\"schema\":2,\"exportedAt\":\"2026-12-26T04:30:00+09:00\",\"packages\":[\"com.kakao.talk\"]}",
+        TrackerBackup.exportJson(Arrays.asList("com.kakao.talk", "not a pkg", "com.kakao.talk"), at),
         "exportJson drops invalid entries and duplicates");
+    check(!TrackerBackup.exportJson(list, "bad value\"x").contains("exportedAt"),
+        "an unsafe exportedAt value is omitted instead of breaking the JSON");
+    check(TrackerBackup.parse(TrackerBackup.exportJson(list, "")).valid,
+        "blank exportedAt omits the field and still parses");
 
     // Tolerant import shapes
     TrackerBackup.Result pretty = TrackerBackup.parse(
-        "{\n  \"app\": \"PadGuard\",\n  \"packages\": [\n    \"com.kakao.talk\",\n    \"com.sampleapp\"\n  ]\n}");
+        "{\n  \"app\": \"PadGuard\",\n  \"type\": \"tracked_apps\",\n  \"schema\": 2,\n"
+            + "  \"exportedAt\": \"2026-12-26T04:30:00+09:00\",\n  \"packages\": [\n"
+            + "    \"com.kakao.talk\",\n    \"com.sampleapp\"\n  ]\n}");
     check(pretty.valid, "pretty-printed JSON object parses");
     eq(Arrays.asList("com.kakao.talk", "com.sampleapp"), pretty.packages, "pretty JSON packages");
+    eq("2026-12-26T04:30:00+09:00", pretty.exportedAt, "pretty JSON exportedAt");
     TrackerBackup.Result arr = TrackerBackup.parse("[\"com.kakao.talk\", \"com.sampleapp\"]");
-    check(arr.valid && arr.packages.size() == 2, "plain JSON string array imports");
+    check(arr.valid && arr.packages.size() == 2 && arr.exportedAt.isEmpty(), "plain JSON string array imports");
     TrackerBackup.Result lines = TrackerBackup.parse("com.kakao.talk\ncom.sampleapp\r\n\ncom.kakao.talk\n");
     check(lines.valid && lines.ignored == 0, "newline list imports");
     eq(Arrays.asList("com.kakao.talk", "com.sampleapp"), lines.packages,
@@ -457,20 +488,106 @@ public final class TrackerTest {
     TrackerBackup.Result escaped = TrackerBackup.parse("[\"com.a.one\"]");
     check(escaped.valid && escaped.packages.equals(Collections.singletonList("com.a.one")), "single entry array");
 
-    // Rejections
-    check(!TrackerBackup.parse(null).valid, "null -> invalid");
-    check(!TrackerBackup.parse("   ").valid, "blank -> invalid");
-    check(!TrackerBackup.parse("not a package list").valid, "plain garbage -> invalid");
-    check(!TrackerBackup.parse("{\"app\":\"PadGuard\"}").valid, "JSON object without packages -> invalid");
-    check(!TrackerBackup.parse("{\"packages\": \"com.kakao.talk\"}").valid, "packages not an array -> invalid");
-    check(!TrackerBackup.parse("[\"com.kakao.talk\"").valid, "unterminated array -> invalid");
-    check(!TrackerBackup.parse("[\"com.kakao.talk]").valid, "unterminated string -> invalid");
-    check(TrackerBackup.parse("{\"packages\":[\"com.a.b\"]} trailing").valid,
+    // v0.0.4 backups (no schema, "version":1) still restore; a duplicate array entry is de-duplicated.
+    TrackerBackup.Result legacy = TrackerBackup.parse(
+        "{\"app\":\"PadGuard\",\"type\":\"tracked_apps\",\"version\":1,"
+            + "\"packages\":[\"com.kakao.talk\",\"com.sampleapp\",\"com.kakao.talk\"]}");
+    check(legacy.valid && legacy.ignored == 0 && legacy.exportedAt.isEmpty(),
+        "legacy v0.0.4 backup (version 1, no schema) restores");
+    eq(Arrays.asList("com.kakao.talk", "com.sampleapp"), legacy.packages,
+        "duplicate entries in the array are removed in order");
+    TrackerBackup.Result dupKey = TrackerBackup.parse(
+        "{\"schema\":2,\"packages\":[\"com.a.one\"],\"packages\":[\"com.b.two\"]}");
+    check(dupKey.valid && dupKey.packages.equals(Collections.singletonList("com.a.one")),
+        "a duplicated packages key uses the first array");
+    TrackerBackup.Result schema1 = TrackerBackup.parse("{\"schema\":1,\"packages\":[\"com.a.one\"]}");
+    check(schema1.valid, "schema 1 is accepted as a compatible earlier schema");
+
+    // v0.0.5: UTF-8 BOM (some editors add it) must not break the restore.
+    TrackerBackup.Result bomJson = TrackerBackup.parse("\uFEFF" + json);
+    check(bomJson.valid && list.equals(bomJson.packages) && at.equals(bomJson.exportedAt),
+        "UTF-8 BOM before a JSON backup is ignored");
+    TrackerBackup.Result bomArray = TrackerBackup.parse("\uFEFF  [\"com.kakao.talk\"]\r\n");
+    check(bomArray.valid && bomArray.packages.equals(Collections.singletonList("com.kakao.talk")),
+        "BOM + whitespace before a JSON array is ignored");
+    TrackerBackup.Result bomPlain = TrackerBackup.parse("\uFEFFcom.kakao.talk\r\npackage:com.sampleapp");
+    check(bomPlain.valid && bomPlain.packages.size() == 2, "BOM before a plain package list is ignored");
+    TrackerBackup.Result bomOnly = TrackerBackup.parse("\uFEFF   ");
+    check(!bomOnly.valid && TrackerBackup.REASON_EMPTY.equals(bomOnly.reason), "BOM-only text -> empty reason");
+
+    // v0.0.5: oversized paste is rejected before parsing.
+    StringBuilder huge = new StringBuilder(TrackerBackup.MAX_INPUT_CHARS + 1);
+    for (int i = 0; i < TrackerBackup.MAX_INPUT_CHARS + 1; i++) huge.append('a');
+    TrackerBackup.Result tooLarge = TrackerBackup.parse(huge.toString());
+    check(!tooLarge.valid && TrackerBackup.REASON_TOO_LARGE.equals(tooLarge.reason),
+        "a paste over 1,000,000 chars is rejected with reason too_large");
+    eq("backup_invalid_too_large", TrackerBackup.reasonKey(tooLarge.reason), "too_large reason lang key");
+    StringBuilder bigJson = new StringBuilder("[\"com.kakao.talk\"");
+    while (bigJson.length() <= TrackerBackup.MAX_INPUT_CHARS) bigJson.append(",\"com.kakao.talk\"");
+    bigJson.append("]");
+    TrackerBackup.Result bigJsonRes = TrackerBackup.parse(bigJson.toString());
+    check(!bigJsonRes.valid && TrackerBackup.REASON_TOO_LARGE.equals(bigJsonRes.reason),
+        "an oversized JSON array is rejected too");
+
+    // Rejections + concrete reasons (v0.0.5)
+    TrackerBackup.Result rEmpty = TrackerBackup.parse(null);
+    check(!rEmpty.valid && TrackerBackup.REASON_EMPTY.equals(rEmpty.reason) && "backup_invalid_empty".equals(TrackerBackup.reasonKey(rEmpty.reason)),
+        "null -> invalid with reason empty");
+    check(TrackerBackup.REASON_EMPTY.equals(TrackerBackup.parse("   ").reason), "blank -> empty reason");
+    TrackerBackup.Result rGarbage = TrackerBackup.parse("not a package list");
+    check(!rGarbage.valid && TrackerBackup.REASON_NO_VALID_PACKAGES.equals(rGarbage.reason) && rGarbage.ignored == 4,
+        "plain garbage -> no_valid_packages with ignored count");
+    TrackerBackup.Result rNoKey = TrackerBackup.parse("{\"app\":\"PadGuard\"}");
+    check(!rNoKey.valid && TrackerBackup.REASON_NO_PACKAGES.equals(rNoKey.reason)
+            && "backup_invalid_no_packages".equals(TrackerBackup.reasonKey(rNoKey.reason)),
+        "JSON object without packages -> no_packages reason");
+    TrackerBackup.Result rNotArray = TrackerBackup.parse("{\"packages\": \"com.kakao.talk\"}");
+    check(!rNotArray.valid && TrackerBackup.REASON_NO_PACKAGES.equals(rNotArray.reason),
+        "packages not an array -> no_packages reason");
+    TrackerBackup.Result rUnterminated = TrackerBackup.parse("[\"com.kakao.talk\"");
+    check(!rUnterminated.valid && TrackerBackup.REASON_BAD_JSON.equals(rUnterminated.reason)
+            && "backup_invalid_bad_json".equals(TrackerBackup.reasonKey(rUnterminated.reason)),
+        "unterminated array -> bad_json reason");
+    check(TrackerBackup.REASON_BAD_JSON.equals(TrackerBackup.parse("[\"com.kakao.talk]").reason),
+        "unterminated string -> bad_json reason");
+    check(TrackerBackup.REASON_BAD_JSON.equals(TrackerBackup.parse("{\"packages\":[\"com.a.b\",}").reason),
+        "stray closing brace -> bad_json reason");
+    check(TrackerBackup.REASON_BAD_JSON.equals(TrackerBackup.parse("{\"packages\":[").reason),
+        "unterminated object -> bad_json reason");
+    TrackerBackup.Result rTrailing = TrackerBackup.parse("{\"packages\":[\"com.a.b\"]} trailing");
+    check(rTrailing.valid && rTrailing.packages.equals(Collections.singletonList("com.a.b")),
         "trailing bytes after a closed object are tolerated (only the array matters)");
-    TrackerBackup.Result emptyArr = TrackerBackup.parse("[]");
-    check(emptyArr.valid && emptyArr.packages.isEmpty(), "empty JSON array is valid but has nothing to restore");
-    TrackerBackup.Result onlyBad = TrackerBackup.parse("bad, worse");
-    check(!onlyBad.valid && onlyBad.ignored == 2, "plain list with no valid package -> invalid with ignored count");
+    TrackerBackup.Result rEmptyArr = TrackerBackup.parse("[]");
+    check(!rEmptyArr.valid && TrackerBackup.REASON_EMPTY_LIST.equals(rEmptyArr.reason)
+            && "backup_invalid_empty_list".equals(TrackerBackup.reasonKey(rEmptyArr.reason)),
+        "empty JSON array -> empty_list reason");
+    TrackerBackup.Result rEmptyObj = TrackerBackup.parse("{\"schema\":2,\"packages\":[]}");
+    check(!rEmptyObj.valid && TrackerBackup.REASON_EMPTY_LIST.equals(rEmptyObj.reason),
+        "empty packages array -> empty_list reason");
+    TrackerBackup.Result rOnlyBad = TrackerBackup.parse("bad, worse");
+    check(!rOnlyBad.valid && rOnlyBad.ignored == 2 && TrackerBackup.REASON_NO_VALID_PACKAGES.equals(rOnlyBad.reason)
+            && "backup_invalid_no_valid".equals(TrackerBackup.reasonKey(rOnlyBad.reason)),
+        "plain list with no valid package -> no_valid_packages with ignored count");
+    TrackerBackup.Result rBadElems = TrackerBackup.parse("[\"bad pkg\", 7]");
+    check(!rBadElems.valid && rBadElems.ignored == 2 && TrackerBackup.REASON_NO_VALID_PACKAGES.equals(rBadElems.reason),
+        "JSON array with only invalid items -> no_valid_packages");
+    // Unsupported schema / foreign backups (v0.0.5)
+    TrackerBackup.Result rFuture = TrackerBackup.parse("{\"schema\":3,\"packages\":[\"com.a.b\"]}");
+    check(!rFuture.valid && TrackerBackup.REASON_UNSUPPORTED_SCHEMA.equals(rFuture.reason)
+            && "backup_invalid_schema".equals(TrackerBackup.reasonKey(rFuture.reason)),
+        "future schema 3 -> unsupported_schema reason");
+    check(TrackerBackup.REASON_UNSUPPORTED_SCHEMA.equals(TrackerBackup.parse("{\"schema\":\"x\",\"packages\":[\"com.a.b\"]}").reason),
+        "non-numeric schema -> unsupported_schema reason");
+    check(TrackerBackup.REASON_UNSUPPORTED_SCHEMA.equals(TrackerBackup.parse("{\"type\":\"other_list\",\"packages\":[\"com.a.b\"]}").reason),
+        "different type -> unsupported_schema reason");
+    check(TrackerBackup.REASON_UNSUPPORTED_SCHEMA.equals(TrackerBackup.parse("{\"app\":\"OtherApp\",\"packages\":[\"com.a.b\"]}").reason),
+        "foreign app backup -> unsupported_schema reason");
+    check(TrackerBackup.REASON_UNSUPPORTED_SCHEMA.equals(TrackerBackup.parse("{\"version\":2,\"packages\":[\"com.a.b\"]}").reason),
+        "legacy version field above 1 -> unsupported_schema reason");
+    check(TrackerBackup.REASON_UNSUPPORTED_SCHEMA.equals(TrackerBackup.parse("{\"schema\":0,\"packages\":[\"com.a.b\"]}").reason),
+        "schema 0 -> unsupported_schema reason");
+    check("backup_invalid".equals(TrackerBackup.reasonKey("bogus")) && "backup_invalid".equals(TrackerBackup.reasonKey(null)),
+        "unknown reason falls back to the generic message key");
 
     // Merge vs replace
     List<String> current = Arrays.asList("com.kakao.talk", "com.sampleapp");
@@ -496,12 +613,17 @@ public final class TrackerTest {
         "backup copies TrackerBackup.exportJson(tracked) to the clipboard");
     String click = methodBody(main, "private void onRestoreBackupClick(String text)");
     check(click.indexOf("TrackerBackup.parse(text)") > 0 && click.contains("showRestoreConfirmDialog(result)")
-            && click.contains("backup_invalid"),
-        "restore parses the pasted text, rejects invalid input and asks before applying");
+            && click.contains("TrackerBackup.reasonKey(result.reason)")
+            && click.contains("Lang.f(TrackerBackup.reasonKey(result.reason), result.ignored)"),
+        "restore parses the pasted text, rejects invalid input with the concrete reason and asks before applying (v0.0.5)");
+    check(!click.contains("Lang.t(\"backup_invalid\")"),
+        "the generic backup_invalid toast is no longer used directly");
     String dialog = methodBody(main, "private void showRestoreConfirmDialog(final TrackerBackup.Result result)");
     check(dialog.contains("LiquidGlassDrawable.dialog(this)") && dialog.contains("backup_dialog_body")
             && dialog.contains("backup_merge_btn") && dialog.contains("backup_replace_btn"),
         "restore confirm dialog is opaque and offers merge / replace");
+    check(dialog.contains("result.exportedAt") && dialog.contains("backup_dialog_exported"),
+        "restore confirm dialog shows the backup's exportedAt meta time when present (v0.0.5)");
     check(dialog.indexOf("restoreBackup(result.packages, false)") > 0
             && dialog.indexOf("restoreBackup(result.packages, true)") > 0,
         "merge and replace both call restoreBackup with the parsed packages");
@@ -517,9 +639,89 @@ public final class TrackerTest {
     check(!backup.contains("import android."), "TrackerBackup is pure Java");
     for (String key : new String[] {"backup_sub_title", "backup_caption", "backup_copy_btn", "backup_copied",
         "backup_hint", "backup_restore_btn", "backup_invalid", "backup_dialog_title", "backup_dialog_body",
-        "backup_merge_btn", "backup_replace_btn", "backup_restored_merge", "backup_restored_replace"}) {
+        "backup_merge_btn", "backup_replace_btn", "backup_restored_merge", "backup_restored_replace",
+        "backup_dialog_exported", "backup_invalid_empty", "backup_invalid_too_large", "backup_invalid_bad_json",
+        "backup_invalid_no_packages", "backup_invalid_schema", "backup_invalid_empty_list",
+        "backup_invalid_no_valid"}) {
       check(Lang.hasKey(key), "backup Lang key exists: " + key);
     }
+    for (String code : Lang.CODES) {
+      check(!Lang.raw(code, "backup_invalid_schema").equals("backup_invalid_schema")
+              && !Lang.raw(code, "backup_dialog_exported").equals("backup_dialog_exported")
+              && !Lang.raw(code, "backup_invalid_no_valid").equals("backup_invalid_no_valid"),
+          code + " translates the v0.0.5 backup reason/meta strings");
+    }
+    check(Lang.format("ko", "backup_invalid_no_valid", 3).contains("3"), "no_valid message includes the skipped count");
+    check(Lang.format("ko", "backup_dialog_exported", at).contains(at), "exportedAt caption includes the time");
+    eq("백업 시각: " + at, Lang.format("ko", "backup_dialog_exported", at), "ko backup exported caption");
+  }
+
+  /**
+   * v0.0.5 benchmark: batch PC-ADB battery-optimization exemption commands for tracked apps that
+   * are installed and still optimized (dumpsys deviceidle whitelist +<pkg>, DKMA/appalive/Monik).
+   */
+  private static void batteryWhitelist() {
+    eq("adb shell dumpsys deviceidle whitelist +", BatteryWhitelist.ADB_ADD_PREFIX,
+        "whitelist ADB prefix is the standard deviceidle command");
+    List<String> tracked = Arrays.asList(
+        "com.kakao.talk", "com.google.android.gm", "com.sampleapp", "com.gone.app", "bad pkg");
+    List<String> installed = Arrays.asList("com.kakao.talk", "com.google.android.gm", "com.sampleapp");
+    List<String> exempt = Arrays.asList("com.kakao.talk");
+    List<String> need = BatteryWhitelist.needWhitelist(tracked, installed, exempt);
+    eq(Arrays.asList("com.google.android.gm", "com.sampleapp"), need,
+        "installed tracked apps that are not battery-exempt, in tracked order (uninstalled/invalid skipped)");
+    eq("adb shell dumpsys deviceidle whitelist +com.google.android.gm\n"
+            + "adb shell dumpsys deviceidle whitelist +com.sampleapp",
+        BatteryWhitelist.adbScript(need), "batch script has one whitelist command per package");
+    check(BatteryWhitelist.needWhitelist(tracked, installed, Arrays.asList(
+            "com.kakao.talk", "com.google.android.gm", "com.sampleapp")).isEmpty(),
+        "nothing to do when every installed tracked app is already exempt");
+    check(BatteryWhitelist.needWhitelist(null, installed, exempt).isEmpty(), "null tracked -> empty");
+    check(BatteryWhitelist.needWhitelist(tracked, null, null).isEmpty(), "null installed -> empty");
+    check(BatteryWhitelist.needWhitelist(tracked, installed, null).size() == 3, "null exempt list -> none exempt");
+    eq(Arrays.asList("com.a.one", "com.b.two"),
+        BatteryWhitelist.needWhitelist(Arrays.asList("com.a.one", "com.a.one", "com.b.two"),
+            Arrays.asList("com.a.one", "com.b.two"), Collections.emptyList()),
+        "duplicate tracked entries are kept once");
+    eq("", BatteryWhitelist.adbScript(Collections.emptyList()), "empty list -> empty script");
+    eq("", BatteryWhitelist.adbScript(null), "null list -> empty script");
+    eq("adb shell dumpsys deviceidle whitelist +com.a.one",
+        BatteryWhitelist.adbScript(Arrays.asList("com.a.one", "com.a.one", "bad pkg")),
+        "adbScript filters invalid and duplicate packages");
+    check(!BatteryWhitelist.adbScript(need).contains(" -") && !BatteryWhitelist.adbScript(need).toLowerCase().contains("device_config"),
+        "the batch script only adds the Doze allowlist entry (no removal, no device_config write)");
+
+    // Source contracts: the tracked list card shows the batch ADB block as a copy-only manual block.
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    String trackedCard = methodBody(main, "private void buildTrackedListCard(LinearLayout page)");
+    check(trackedCard.contains("buildWhitelistSection(card);"),
+        "the whitelist ADB block lives inside the NOTIFICATION GUARD card");
+    check(trackedCard.indexOf("buildWhitelistSection(card);") > 0
+            && trackedCard.indexOf("buildWhitelistSection(card);") < trackedCard.indexOf("buildBackupSection(card);"),
+        "the whitelist block sits before the backup section in the same card");
+    String whitelist = methodBody(main, "private void buildWhitelistSection(LinearLayout card)");
+    for (String needle : new String[] {"AppCatalog.isInstalled(this, pkg)", "AppStatus.batteryExempt(this, pkg)",
+        "BatteryWhitelist.needWhitelist(tracked, installedPkgs, exemptPkgs)", "notify_whitelist_title",
+        "notify_whitelist_none", "BatteryWhitelist.adbScript(need)", "notify_whitelist_caption",
+        "Views.output(card, script)", "Lang.f(\"notify_whitelist_copy\", need.size())",
+        "Lang.f(\"notify_whitelist_copied\", need.size())", "notify_whitelist_hint", "Views.actions(card)"}) {
+      check(whitelist.contains(needle), "whitelist section has: " + needle);
+    }
+    check(whitelist.contains("copyText(script,") && !whitelist.contains("startActivity")
+            && !whitelist.contains(".su(") && !whitelist.contains("Runtime.getRuntime"),
+        "whitelist commands are only copied to the clipboard — never launched or written by PadGuard");
+    for (String key : new String[] {"notify_whitelist_title", "notify_whitelist_caption", "notify_whitelist_none",
+        "notify_whitelist_copy", "notify_whitelist_copied", "notify_whitelist_hint"}) {
+      check(Lang.hasKey(key), "whitelist Lang key exists: " + key);
+    }
+    for (String code : Lang.CODES) {
+      check(!Lang.raw(code, "notify_whitelist_title").equals("notify_whitelist_title")
+              && !Lang.raw(code, "notify_whitelist_copy").equals("notify_whitelist_copy"),
+          code + " translates the whitelist section strings");
+    }
+    eq("3개 ADB 명령 복사", Lang.format("ko", "notify_whitelist_copy", 3), "ko whitelist copy button");
+    check(Lang.format("ko", "notify_whitelist_copied", 2).contains("2"), "ko copied toast includes the count");
+    check(Lang.format("ko", "notify_whitelist_caption", 3).contains("3"), "ko caption includes the count");
   }
 
   private static String methodBody(String src, String signature) {

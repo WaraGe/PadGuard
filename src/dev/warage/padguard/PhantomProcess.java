@@ -218,11 +218,13 @@ public final class PhantomProcess {
         if (ch < '0' || ch > '9') break;
         p++;
       }
-      if (p == start) return -1; // "null" or a non-numeric value on this line: unknown
+      // v0.0.5: a non-numeric occurrence ("null", a word) is skipped instead of ending the
+      // scan — a later line may still print the numeric effective value.
+      if (p == start) continue;
       try {
         return Math.min(Long.parseLong(dumpsys.substring(start, p)), (long) UNLIMITED_MAX);
       } catch (NumberFormatException e) {
-        return -1;
+        continue;
       }
     }
   }

@@ -29,6 +29,7 @@ public final class PhantomProcessTest {
     sourceContracts();
     v003Audit();
     v004Audit();
+    v005Audit();
     diagnosticReport();
     System.out.println("PASS: PhantomProcess JVM tests (" + checks + " checks)");
   }
@@ -269,11 +270,11 @@ public final class PhantomProcessTest {
       "PhantomProcess.syncCommand(persist)", "PhantomProcess.syncReached(after, persist)",
       "PhantomProcess.syncRestoreCommand()", "KEY_SYNC_SET_BY_APP", "syncRestored",
       "static ToggleResult setSyncDisabled(Context c, boolean persist)",
-      "PhantomProcess.deviceConfigMaxFor(lift) : -1", "MAX_CACHE_TTL_MS"
+      "deviceConfigOk ? PhantomProcess.deviceConfigMaxFor(lift) : prevMax", "MAX_CACHE_TTL_MS"
     }) {
       check(guard.contains(needle), "PhantomGuard source has: " + needle);
     }
-    check(guard.indexOf("PhantomProcess.deviceConfigMaxFor(lift) : -1")
+    check(guard.indexOf("deviceConfigOk ? PhantomProcess.deviceConfigMaxFor(lift) : prevMax")
             < guard.indexOf("PhantomProcess.syncRestoreCommand()"),
         "the DeviceConfig cache is updated right after the device_config write");
     check(guard.contains("readQuickState(Context c)") && guard.contains("PhantomProcess.evaluate(readMonitorValue(c), cachedMax(c))"),
@@ -713,6 +714,125 @@ public final class PhantomProcessTest {
         "the tile probe runs readState(true) off the main thread and redraws only while listening");
     check(!refreshTile.contains("toggle(") && !refreshTile.contains("putInt(") && !refreshTile.contains("deviceConfigCommand("),
         "the tile's stale-cache refresh is read-only");
+  }
+
+  /**
+   * v0.0.5 audit: dumpsys parser skips non-numeric occurrences, the ADB-only toggle verifies the
+   * full verdict (DeviceConfig override), the su toggle keeps the last known DeviceConfig value
+   * and verifies the verdict, and an epoch stops a concurrent tile probe from overwriting a
+   * toggle's fresh cache.
+   */
+  private static void v005Audit() throws Exception {
+    // --- tile concurrency: a racing begin() admits exactly one flight (double-tap / probe races) ---
+    {
+      final SingleFlight<Object> gate = new SingleFlight<>();
+      final Object a = new Object();
+      final java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+      final java.util.concurrent.atomic.AtomicInteger won = new java.util.concurrent.atomic.AtomicInteger();
+      Thread[] threads = new Thread[8];
+      for (int t = 0; t < threads.length; t++) {
+        threads[t] = new Thread(() -> {
+          try {
+            start.await();
+          } catch (InterruptedException ignored) {
+          }
+          if (gate.begin(a)) won.incrementAndGet();
+        });
+      }
+      for (Thread t : threads) t.start();
+      start.countDown();
+      for (Thread t : threads) t.join(3000);
+      eq(1, won.get(), "8 racing tile threads: exactly one su flight is admitted (v0.0.5)");
+      check(gate.isBusy() && gate.peek() == a, "the admitted flight stays active until delivery");
+      eq(a, gate.take(), "completion takes the admitted callback");
+      check(!gate.isBusy(), "gate is idle again after take");
+      // adopt works in RUNNING and in DELIVERING (recreated screen takes over the result).
+      Object b = new Object();
+      Object c = new Object();
+      check(gate.begin(a) && gate.adopt(b) && gate.peek() == b, "adopt during RUNNING hands over the callback");
+      check(gate.complete() && gate.isDelivering() && gate.adopt(c) && gate.peek() == c,
+          "adopt during DELIVERING still hands over the callback");
+      eq(c, gate.take(), "the delivered result reaches the last adopted callback");
+      check(!gate.complete(), "complete on an idle gate is false");
+      check(!gate.adopt(b), "adopt on an idle gate is false");
+    }
+
+    // --- dumpsys parser: a null/non-numeric occurrence must not end the scan ---
+    eq(32L, PhantomProcess.parseDumpsysMax("max_phantom_processes=null\n  max_phantom_processes=32"),
+        "a null occurrence does not hide a later numeric value (v0.0.5)");
+    eq(64L, PhantomProcess.parseDumpsysMax("max_phantom_processes=abc\nmax_phantom_processes=64"),
+        "a non-numeric occurrence is skipped (v0.0.5)");
+    eq(-1L, PhantomProcess.parseDumpsysMax("max_phantom_processes=null\nmax_phantom_processes=null"),
+        "all occurrences null -> unknown");
+    eq(-1L, PhantomProcess.parseDumpsysMax("max_phantom_processes=\nmax_phantom_processes="),
+        "all occurrences empty -> unknown");
+
+    // --- ADB-only toggle: global switch alone does not decide the verdict ---
+    check(!PhantomProcess.reached(PhantomProcess.evaluate(1, 2147483647L), false),
+        "monitor=1 with an unlimited DeviceConfig cap is NOT restricted (DeviceConfig carries it)");
+    check(!PhantomProcess.reached(PhantomProcess.evaluate(-1, 2147483647L), false),
+        "unset monitor with unlimited DeviceConfig is not restricted either");
+    check(PhantomProcess.reached(PhantomProcess.evaluate(1, 32), false),
+        "monitor=1 + default cap is restricted");
+    check(PhantomProcess.reached(PhantomProcess.evaluate(0, 2147483647L), true),
+        "monitor=0 + unlimited DeviceConfig is lifted");
+    check(PhantomProcess.reached(PhantomProcess.evaluate(0, 32), true),
+        "monitor=0 lifts even when the DeviceConfig cap is the default 32");
+    check(!PhantomProcess.reached(PhantomProcess.evaluate(1, 32), true),
+        "monitor=1 + default cap is not lifted");
+
+    // --- PhantomGuard source contracts for the v0.0.5 fixes ---
+    String guard = read("src/dev/warage/padguard/PhantomGuard.java");
+    check(guard.contains("import java.util.concurrent.atomic.AtomicLong;"),
+        "PhantomGuard imports AtomicLong for the cache epoch");
+    check(guard.contains("private static final AtomicLong CACHE_EPOCH = new AtomicLong();"),
+        "PhantomGuard declares the cache epoch");
+    String setMax = methodBody(guard, "private static void setCachedMax(Context c, long max)");
+    int bump = setMax.indexOf("CACHE_EPOCH.incrementAndGet();");
+    int editor = setMax.indexOf("SharedPreferences.Editor e");
+    check(bump > 0 && editor > bump,
+        "setCachedMax bumps the epoch before writing the cache");
+    String setRoot = methodBody(guard, "static void setRootState(Context c, boolean ok)");
+    check(setRoot.contains("CACHE_EPOCH.incrementAndGet();")
+            && setRoot.indexOf("CACHE_EPOCH.incrementAndGet();") < setRoot.indexOf("e.remove(KEY_MAX_CACHE)"),
+        "a negative root probe also bumps the epoch before dropping the cache");
+    String readState = methodBody(guard, "static PhantomProcess.State readState(Context c, boolean probeDeviceConfig)");
+    int epochGet = readState.indexOf("final long epochAtStart = CACHE_EPOCH.get();");
+    int suRead = readState.indexOf("root.su(PhantomProcess.deviceConfigReadCommand()");
+    int guardedWrite = readState.indexOf("if (CACHE_EPOCH.get() == epochAtStart) setCachedMax(c, max);");
+    check(epochGet > 0 && suRead > epochGet && guardedWrite > suRead,
+        "readState captures the epoch before su and writes the cache only when no toggle changed it (v0.0.5)");
+    check(!readState.contains("\n        setCachedMax(c, max);"),
+        "the unguarded setCachedMax call is gone from readState");
+
+    String direct = methodBody(guard, "static ToggleResult toggleDirect(Context c, boolean lift)");
+    check(!direct.contains(".su(") && !direct.contains("RootRunner"),
+        "toggleDirect (tile main thread) still never launches su");
+    int directRead = direct.indexOf("int after = readMonitorValue(c);");
+    int quickEval = direct.indexOf("PhantomProcess.State quick = PhantomProcess.evaluate(after, cachedMax(c));");
+    int reached = direct.indexOf("if (PhantomProcess.reached(quick, lift))");
+    check(directRead > 0 && quickEval > directRead && reached > quickEval,
+        "toggleDirect re-reads the monitor value, evaluates the quick state and verifies the verdict (v0.0.5)");
+    check(direct.indexOf("if (put && after == want)") < quickEval,
+        "the verdict check sits inside the put/after guard (the switch write itself is still verified first)");
+
+    String toggle = methodBody(guard, "static ToggleResult toggle(Context c, boolean lift)");
+    int prevMax = toggle.indexOf("final long prevMax = cachedMax(c);");
+    int putSu = toggle.indexOf("root.su(PhantomProcess.settingsPutCommand(lift)");
+    check(prevMax > 0 && putSu > prevMax,
+        "the su path remembers the previous DeviceConfig value before writing");
+    check(toggle.contains("setCachedMax(c, deviceConfigOk ? PhantomProcess.deviceConfigMaxFor(lift) : prevMax);"),
+        "a failed device_config command keeps the previous value instead of clearing it (v0.0.5)");
+    int afterRead = toggle.indexOf("int after = readMonitorValue(c);");
+    int stateVerdict = toggle.indexOf("PhantomProcess.State afterState = PhantomProcess.evaluate(after, cachedMax(c));");
+    int finalReached = toggle.indexOf("if (after == want && PhantomProcess.reached(afterState, lift))");
+    check(afterRead > 0 && stateVerdict > afterRead && finalReached > stateVerdict,
+        "the su path verifies the full verdict (settings + DeviceConfig), not only the settings value");
+    check(!toggle.contains("if (after == want) {"), "the settings-only success check is gone");
+    // The direct path still falls through to the su path when it reports failure.
+    check(toggle.indexOf("if (direct.ok) {") > 0
+            && toggle.indexOf("if (direct.ok) {") < toggle.indexOf("final long prevMax = cachedMax(c);"),
+        "a direct-path failure falls through to the su path (which can write device_config)");
   }
 
   /** v0.0.3: Diagnostic report format + the installed-only tracked-app tally. */

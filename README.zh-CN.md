@@ -2,17 +2,16 @@
 
 [한국어](README.md) | [English](README.en.md) | 简体中文 | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [更新日志](CHANGELOG.md) · [v0.0.4 发布说明](docs/releases/v0.0.4.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [更新日志](CHANGELOG.md) · [v0.0.5 发布说明](docs/releases/v0.0.5.md)
 
-> **`v0.0.4` 实用性打磨 · 审计** — ① 只读的 ColorOS **快速冻结（`com.oplus.athena`）状态标签**（仅在有 su 时读取 `pm list packages -d/-e` → **已启用 / 已停用 / 未确认**，绝不自动更改），② 追踪列表 **JSON 备份与恢复**（`TrackerBackup`，复制粘贴，合并 / 覆盖），③ 每个应用的 **“通知检查全部完成”徽章** 与 **全部 / 需要检查** 筛选，以及审计修复：损坏 APK 的 `InstallCheck.CORRUPT` 清理、`REQUEST_INSTALL_PACKAGES` 往返顺序、磁贴感知外部 ADB 更改（`refreshFromSuIfStale`）、360dp 图标名称换行、统一的“需要检查”规则与仅统计已安装应用的总数。
+> **`v0.0.5` 基准 · 精确审计** — ① 一条批量 **PC-ADB 电池优化豁免命令**（`BatteryWhitelist`：为仍需设置的追踪应用生成 `adb shell dumpsys deviceidle whitelist +<pkg>`，仅复制），② 备份 JSON 的 **`schema`/`exportedAt` 元字段**、具体拒绝原因、支持 UTF-8 BOM 与 1 MB 上限，以及审计修复：`parseDumpsysMax` 跳过非数字项、仅 ADB 与 su 切换都验证完整判定（含 DeviceConfig）、`CACHE_EPOCH` 防止磁贴探测覆盖切换后的新缓存、更新器 200 HTML 回退（`tagFromHtml`）、发布标签校验、`RootRunner` 20 MB stderr 洪流测试。
 
-## v0.0.4 变更
+## v0.0.5 变更
 
-- **只读的快速冻结（`com.oplus.athena`）状态标签**：`COLOROS TIPS` 卡片仅在有 su（临时 root）时读取 `pm list packages -d com.oplus.athena` / `pm list packages -e com.oplus.athena`，显示**已启用** / **已停用** / **未确认**。PadGuard 绝不自动启用或停用 Athena，关闭/恢复命令仍只提供复制按钮；没有 su 时显示**未确认**和说明。
-- **追踪应用列表 JSON 备份与恢复（`TrackerBackup`）**：[复制列表备份] 复制 `{"app":"PadGuard","type":"tracked_apps","version":1,"packages":[...]}`；粘贴到输入框并点按 [恢复粘贴的列表]，在不透明确认对话框中选择 [合并] 或 [覆盖]。支持 JSON 数组、换行/逗号列表和 `pm list packages` 输出；无效项会被跳过并计数。
-- **完成徽章 + 快速筛选**：同时满足电池优化豁免与通知允许的应用显示 `✓ 通知检查全部完成` 徽章；摘要标签下的 **[全部 N] / [需要检查 M]** 切换只显示仍需检查的应用。“需要检查”统一使用一条规则（`TrackerApps.needsAttention`：受限、被屏蔽或需确认），摘要总数只统计已安装的追踪应用。
-- **修复**：Android 无法解析的 APK（`getPackageArchiveInfo == null`）以前被当作“未知”直接交给安装器 → 现在为 `InstallCheck.CORRUPT`（删除文件、清空 pending 槽位并弹出说明）；`onResume` 先协调更新状态再检查 pending 安装；“最新版本”文案改用已安装版本与最新标签中较高者（`AppUpdater.upToDateVersion`）；熄屏时用 ADB 修改 `device_config` 后磁贴仍显示旧缓存 → 打开面板且缓存过期时进行只读 su 重新探测（`PhantomTileService.refreshFromSuIfStale`）；360dp 下俄语/泰语图标名称被截断 → 在窄 3 列网格中换成两行（`NarrowLayout.iconLabelWraps`）。
-- **验证**: `sh tests/run-tests.sh` ALL TESTS PASSED — 11,333 项检查。发布说明: [docs/releases/v0.0.4.md](docs/releases/v0.0.4.md)
+- **批量电池优化豁免 ADB 命令（`BatteryWhitelist`）**：追踪列表下方的 `NOTIFICATION GUARD` 卡片为每个已安装且仍开启电池优化的追踪应用显示一行可复制的 `adb shell dumpsys deviceidle whitelist +<pkg>`（与系统“不受限制”电池设置相同的 Doze 白名单；参考 Don't Kill My App / DKMA / appalive / Monik / Shizuku #237）。PadGuard 只复制、绝不执行；把 `+` 改成 `-` 可移除，ColorOS 重启或应用更新后请用[重新检查]再次确认。
+- **备份 JSON 元字段 + 详细恢复错误（`TrackerBackup`）**：导出格式变为 `{"app":"PadGuard","type":"tracked_apps","schema":2,"exportedAt":"2026-12-26T04:30:00+09:00","packages":[...]}`，恢复确认对话框显示备份时间；v0.0.4 备份（`"version":1`）仍可恢复，自动忽略 UTF-8 BOM，超过 1,000,000 字符（`MAX_INPUT_CHARS`）的粘贴会被提前拒绝，被拒绝的输入会说明具体原因（空、过大、JSON 损坏、缺少 packages、不支持 schema、空列表、无有效包名）。
+- **修复**：`parseDumpsysMax` 遇到第一个非数字项（如数字行之前的 `max_phantom_processes=null`）就停止 → 现在继续扫描；仅 ADB 的切换（`toggleDirect`）在全局开关已改但 DeviceConfig `max_phantom_processes` 仍决定判定时误报成功 → 直接与 su 路径都验证完整判定，`device_config` 命令失败时保留上次已知值（不再谎称已恢复默认）；打开面板的磁贴探测若在点击前开始会覆盖点击后的新缓存 → `CACHE_EPOCH`；更新器 200 响应 HTML 回退在闭合引号处失败 → `tagFromHtml`；`fallbackRelease` 拒绝非版本标签；`RootRunner` 的 16 MB 捕获上限由 20 MB stderr 洪流测试固定。
+- **验证**: `sh tests/run-tests.sh` ALL TESTS PASSED — 11,876 项检查（348 个键）。发布说明: [docs/releases/v0.0.5.md](docs/releases/v0.0.5.md)
 
 ## 功能
 
@@ -74,7 +73,7 @@
 
 ## 安装与使用
 
-1. 从 [最新发布](https://github.com/WaraGe/PadGuard/releases/latest) 下载 `PadGuard-0.0.4.apk` 并安装（可用 `.sha256` 校验）。
+1. 从 [最新发布](https://github.com/WaraGe/PadGuard/releases/latest) 下载 `PadGuard-0.0.5.apk` 并安装（可用 `.sha256` 校验）。
 2. 打开应用 → **[守护 · 磁贴]**，选择一种方式：
    - **ADB 授权（无需 root，一次）**
      ```bash
@@ -114,6 +113,8 @@
 - ColorOS 17 上 `pm list packages -d/-e com.oplus.athena` 的实际输出、打开面板时磁贴的 su 重新探测（`refreshFromSuIfStale`）、360dp 两行图标名称与新的筛选/备份界面、损坏 APK 与 `REQUEST_INSTALL_PACKAGES` 往返仍待真机确认。
 - `boot_count` 在 ColorOS 17 上是否每次重启递增、`device_config get_sync_disabled_for_tests` / `is_sync_disabled_for_tests` 的实际输出与 `set_sync_disabled_for_tests persistent` 重启后是否保持、`dumpsys activity settings | grep max_phantom_processes` 在 ColorOS 17 的输出格式、[全部重新检查] 进度与 `onResume` 行为、磁贴 `onTileAdded`·双击闸门、自动主题切换中的 recreate 延后仍需实机确认。
 
+- v0.0.5 同样尚未在真机验证：ColorOS 17 在 `adb shell dumpsys deviceidle whitelist +<pkg>` 后重启或更新是否重置、存在真实 DeviceConfig 覆盖时仅 ADB/su 切换的判定验证、`CACHE_EPOCH` 的磁贴探测与点击竞态，以及 360dp 下新白名单区块与详细备份原因布局。
+
 ## 构建与测试
 
 ```bash
@@ -125,13 +126,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- 包名 `dev.warage.padguard` · `versionName 0.0.4` · `versionCode 4` · minSdk 28 · targetSdk 35 · 纯 Java。
-- 测试：`PhantomProcessTest`（解析、判定、命令生成、超时/拒绝处理、磁贴映射、同步模式、开机时间戳/`boot_count`、按 SDK 的检查命令、`partialLiftOnly`、磁贴闸门、Athena 只读解析、`cacheFresh`、磁贴重新探测）· `TrackerTest`（追踪应用 CRUD、序列化、ColorOS 意图候选回退、`attentionFirst` 排序与删除索引映射、需要检查规则、`TrackerBackup` JSON 备份/恢复）· `LangTest`（6 种语言 334 键完整性、占位符一致、源键存在）· `UiModelTest`（标签、分区、`DIALOG_PERCENT=0`、中性背景、明暗对比、`dock_glass_pct 0/35/100` 与 `card_glass_pct 0/20/100` 对比、5 种图标一致、48dp 触控区域、5 个不透明对话框、7 个 README 链接一致、360/800dp 布局预算、`DeferredRecreate` 状态机）· `AppUpdaterTest`（403→302 回退、SHA-256、清单 3 个权限、损坏 APK `InstallCheck.CORRUPT`、`upToDateVersion`、pending 往返顺序）· `SliderTouchTest`（触控状态机、6dp 轨道）· `RootRunnerTest`（真实 `sh` 超时、孙进程管道、stdin 关闭）— 合计 **11,333 项检查**。
+- 包名 `dev.warage.padguard` · `versionName 0.0.5` · `versionCode 5` · minSdk 28 · targetSdk 35 · 纯 Java。
+- 测试：`PhantomProcessTest`（解析、判定、命令生成、超时/拒绝处理、磁贴映射、同步模式、开机时间戳/`boot_count`、按 SDK 的检查命令、`partialLiftOnly`、磁贴闸门、Athena 只读解析、`cacheFresh`、磁贴重新探测、dumpsys 跳过非数字、切换判定、`CACHE_EPOCH`）· `TrackerTest`（追踪应用 CRUD、序列化、ColorOS 意图候选回退、`attentionFirst` 排序与删除索引映射、需要检查规则、`TrackerBackup` JSON 备份/恢复（schema/exportedAt、BOM、原因）、`BatteryWhitelist` ADB 批量命令）· `LangTest`（6 种语言 348 键完整性、占位符一致、源键存在）· `UiModelTest`（标签、分区、`DIALOG_PERCENT=0`、中性背景、明暗对比、`dock_glass_pct 0/35/100` 与 `card_glass_pct 0/20/100` 对比、5 种图标一致、48dp 触控区域、5 个不透明对话框、7 个 README 链接一致、360/800dp 布局预算、`DeferredRecreate` 状态机）· `AppUpdaterTest`（403→302 回退、SHA-256、清单 3 个权限、损坏 APK `InstallCheck.CORRUPT`、`upToDateVersion`、pending 往返顺序、HTML 200 回退 `tagFromHtml`、标签校验）· `SliderTouchTest`（触控状态机、6dp 轨道）· `RootRunnerTest`（真实 `sh` 超时、孙进程管道、stdin 关闭、20 MB stderr 洪流）— 合计 **11,876 项检查**。
 - 签名：APK Signature Scheme **v3-only** 专用密钥（`/workspace/padguard-keystore`，非公开）。
 
 ## 文件
 
-- `docs/releases/v0.0.4.md` — 发布说明（大小、哈希、证书指纹、验证）
+- `docs/releases/v0.0.5.md` — 发布说明（大小、哈希、证书指纹、验证）
 - `CHANGELOG.md` — 版本变更历史
 - `docs/icon.png` — 默认图标预览
 

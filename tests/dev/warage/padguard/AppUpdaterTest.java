@@ -41,7 +41,7 @@ public final class AppUpdaterTest {
         "https://api.github.com/repos/WaraGe/PadGuard/releases/latest"
             .equals(AppUpdater.RELEASES_LATEST_API),
         "latest release API URL");
-    check("PadGuard/0.0.4".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.0.4");
+    check("PadGuard/0.0.5".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.0.5");
     // v1.1.9: only a manual check / check-then-install shows the busy state (busy line +
     // disabled update buttons); the silent daily auto check must not touch the UI state.
     check(!AppUpdater.checkShowsBusy(false, false),
@@ -104,6 +104,27 @@ public final class AppUpdaterTest {
     check(AppUpdater.tagFromReleaseLocation("https://x/releases/tag/v1%20bad") == null,
         "invalid characters rejected");
     check(AppUpdater.tagFromReleaseLocation(null) == null, "null location -> null");
+    // v0.0.5: the 200-response HTML fallback (proxy already resolved the redirect)
+    check("v0.0.5".equals(AppUpdater.tagFromHtml(
+            "<a href=\"/WaraGe/PadGuard/releases/tag/v0.0.5\">PadGuard v0.0.5</a>")),
+        "tagFromHtml reads a quoted href tag");
+    check("v0.0.5".equals(AppUpdater.tagFromHtml(
+            "<link rel=\"canonical\" href=\"https://github.com/WaraGe/PadGuard/releases/tag/v0.0.5\">")),
+        "tagFromHtml reads an absolute double-quoted href");
+    check("v0.0.5".equals(AppUpdater.tagFromHtml(
+            "<a href='/WaraGe/PadGuard/releases/tag/v0.0.5?x=1#top'>x</a>")),
+        "tagFromHtml accepts a quoted href with query/fragment");
+    check("v2.0.0-beta.1".equals(AppUpdater.tagFromHtml(
+            "href=\"/WaraGe/PadGuard/releases/tag/v2.0.0-beta.1/\"")),
+        "tagFromHtml keeps version characters and a trailing slash");
+    check("v0.0.5".equals(AppUpdater.tagFromHtml(
+            "<a href=\"/releases/tag/v1%20bad\">bad</a><a href=\"/releases/tag/v0.0.5\">good</a>")),
+        "tagFromHtml skips an opaque percent-encoded path and finds the next tag");
+    check(AppUpdater.tagFromHtml("<html><body>no release here</body></html>") == null,
+        "tagFromHtml without a release link -> null");
+    check(AppUpdater.tagFromHtml("href=\"/releases/tag/v1%20bad\"") == null,
+        "tagFromHtml rejects an opaque tag path when nothing else matches");
+    check(AppUpdater.tagFromHtml(null) == null, "tagFromHtml null -> null");
     check(AppUpdater.TIMEOUT_MS == 8000, "check timeout is 8 seconds");
     check(AppUpdater.MAX_NOTES_LINES == 6, "popup shows at most 6 changelog lines");
     check(AppUpdater.RELEASES_LATEST_API.startsWith("https://"), "API URL is https");
@@ -277,7 +298,7 @@ public final class AppUpdaterTest {
     // ---- 6. Static source checks: timeouts, User-Agent, no cleartext ----
     String updaterSrc = read("src/dev/warage/padguard/AppUpdater.java");
     for (String needle : new String[] {
-      "https://api.github.com/repos/", "PadGuard/0.0.4", "setConnectTimeout(connectTimeoutMs)",
+      "https://api.github.com/repos/", "PadGuard/0.0.5", "setConnectTimeout(connectTimeoutMs)",
       "setReadTimeout(readTimeoutMs)", "MessageDigest.getInstance(\"SHA-256\")",
       "setRequestProperty(\"User-Agent\", USER_AGENT)", "MAX_NOTES_LINES = 6", "TIMEOUT_MS = 8000"
     }) {
@@ -315,13 +336,27 @@ public final class AppUpdaterTest {
       fbThrew = true;
     }
     check(fbThrew, "fallbackRelease rejects blank tag");
+    check(AppUpdater.isVersionLike("1.2.0") && AppUpdater.isVersionLike("0.0.5-beta.1")
+            && AppUpdater.isVersionLike("1.2+3"), "isVersionLike accepts numeric versions");
+    check(!AppUpdater.isVersionLike(null) && !AppUpdater.isVersionLike("")
+            && !AppUpdater.isVersionLike("release-1.0") && !AppUpdater.isVersionLike("v1.2")
+            && !AppUpdater.isVersionLike("1.2/../../x"), "isVersionLike rejects non-version tags");
+    boolean badTag = false;
+    try {
+      AppUpdater.fallbackRelease("release-1.0");
+    } catch (IOException expected) {
+      badTag = true;
+    }
+    check(badTag, "fallbackRelease rejects a tag that is not a version");
+    check("1.2.0-beta.1".equals(AppUpdater.fallbackRelease("v1.2.0-beta.1").version),
+        "fallbackRelease keeps a pre-release version");
 
     // ---- 6c. API failure (403 rate limit) -> github.com redirect fallback (local HTTP server) ----
     try (ServerSocket ss = new ServerSocket(0)) {
       final int port = ss.getLocalPort();
       final String base = "http://127.0.0.1:" + port;
       Thread server = new Thread(() -> {
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < 12; i++) {
           try (Socket sock = ss.accept()) {
             InputStream in = sock.getInputStream();
             byte[] buf = new byte[1024];
@@ -336,6 +371,12 @@ public final class AppUpdaterTest {
             if (r.startsWith("GET /api403 ")) {
               out.write("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                   .getBytes(StandardCharsets.ISO_8859_1));
+            } else if (r.startsWith("GET /page200 ")) {
+              String html = "<!doctype html><html><head><link rel=\"canonical\" href=\"https://github.com/WaraGe/PadGuard/releases/tag/v1.3.0\"></head><body><a href=\"/WaraGe/PadGuard/releases/tag/v1.3.0\">latest</a></body></html>";
+              byte[] hb = html.getBytes(StandardCharsets.UTF_8);
+              out.write(("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: "
+                  + hb.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
+              out.write(hb);
             } else if (r.startsWith("GET /redirect ")) {
               out.write(("HTTP/1.1 302 Found\r\nLocation: https://github.com/WaraGe/PadGuard/releases/tag/v1.2.0\r\n"
                   + "Content-Length: 0\r\nConnection: close\r\n\r\n")
@@ -366,6 +407,14 @@ public final class AppUpdaterTest {
           AppUpdater.checkLatestFromUrls("v1.1.1", base + "/api403", base + "/noredirect");
       check(!bothFail.ok && bothFail.error.contains("403") && bothFail.error.contains("500"),
           "failure reports both the API and the fallback error");
+      // v0.0.5: the web fallback answered 200 HTML (proxy already resolved the redirect) — the
+      // quoted href / canonical link tag must be read instead of failing on the quote character.
+      AppUpdater.Result page = AppUpdater.checkLatestFromUrls("v1.1.1", base + "/api403", base + "/page200");
+      check(page.ok && page.updateAvailable && "v1.3.0".equals(page.release.tagName),
+          "403 + 200 HTML fallback page reads the quoted release tag");
+      AppUpdater.Result pageSame = AppUpdater.checkLatestFromUrls("1.3.0", base + "/api403", base + "/page200");
+      check(pageSame.ok && !pageSame.updateAvailable && "1.3.0".equals(pageSame.release.version),
+          "200 HTML fallback also decides up-to-date");
     }
 
     // ---- 6d. Pre-install compatibility rules (InstallCheck) ----
@@ -608,8 +657,8 @@ public final class AppUpdaterTest {
         "no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission");
     check(!manifest.contains("READ_LOGS") && !manifest.contains("BIND_ACCESSIBILITY_SERVICE"),
         "no log or accessibility permissions");
-    check(manifest.contains("android:versionName=\"0.0.4\""), "manifest versionName 0.0.4");
-    check(manifest.contains("android:versionCode=\"4\""), "manifest versionCode 4");
+    check(manifest.contains("android:versionName=\"0.0.5\""), "manifest versionName 0.0.5");
+    check(manifest.contains("android:versionCode=\"5\""), "manifest versionCode 5");
     check(manifest.contains("android:name=\".UpdateFileProvider\""), "UpdateFileProvider declared");
     check(manifest.contains("android:authorities=\"dev.warage.padguard.updates\""),
         "UpdateFileProvider authority");

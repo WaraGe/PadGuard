@@ -2,6 +2,25 @@
 
 PadGuard의 버전별 전체 변경점입니다. 최신 릴리스 요약과 다운로드는 [README.md](README.md) · [GitHub Releases](https://github.com/WaraGe/PadGuard/releases)를 참고하세요.
 
+## v0.0.5 (2026-12-26) — 벤치마크 · 정밀 감사 (정식)
+
+- **벤치마크**: Don't Kill My App(oppo), DKMA Monster, appalive, Monik(ColorOS Shizuku 도구), Shizuku #237, appstraction #34 등에서 배터리 최적화 제외의 표준 shell 경로 `adb shell dumpsys deviceidle whitelist +<pkg>`(제거 `-`, 조회 `=`)와 ColorOS가 재부팅·앱 업데이트 후 화이트리스트를 되돌릴 수 있다는 실기기 보고를 확인했습니다. OEM 자동 시작은 adb로도 바꿀 수 없어 계속 수동입니다 — 새 권한 없이 **복사 전용** 블록만 채택했습니다.
+- **① 배터리 최적화 제외 일괄 ADB 명령 (`BatteryWhitelist`, NEW, 순수 Java)**: NOTIFICATION GUARD 카드의 추적 목록 아래에서 **설치돼 있고 아직 배터리 최적화가 켜진** 추적 앱마다 `adb shell dumpsys deviceidle whitelist +<pkg>` 한 줄을 복사 블록으로 제공하고 [N개 ADB 명령 복사] 버튼으로 클립보드에 담습니다. PadGuard는 이 명령을 실행하지 않습니다(복사 전용 — 회귀 테스트). 제외가 필요한 앱이 없으면 안내 문구만 표시합니다.
+- **② 백업 JSON 메타 필드 + 상세 복원 오류 (`TrackerBackup`)**: 내보내기 형식이 `{"app":"PadGuard","type":"tracked_apps","schema":2,"exportedAt":"2026-12-26T04:30:00+09:00","packages":[...]}`로 바뀌고 복원 확인 다이얼로그에 백업 시각을 표시합니다. v0.0.4 백업(`"version":1`)도 복원됩니다. UTF-8 BOM 허용, 1,000,000자(`MAX_INPUT_CHARS`) 초과 거부, 중복 항목 제거, 그리고 거부 사유 7종(`empty`·`too_large`·`bad_json`·`no_packages`·`unsupported_schema`·`empty_list`·`no_valid_packages`)을 정확한 6개 언어 메시지로 안내합니다.
+- **버그 수정 — 정밀 감사**:
+  - **`parseDumpsysMax` 비숫자 항목에서 멈추던 문제 (`PhantomProcess`)**: `max_phantom_processes=null` 같은 먼저 나온 비숫자 줄 이후에 숫자 줄이 있어도 `-1`을 돌려주던 것을, 비숫자 항목을 건너뛰고 계속 스캔하도록 고쳤습니다.
+  - **ADB 전용 토글이 DeviceConfig 재정의를 무시하고 성공을 보고하던 문제 (`PhantomGuard.toggleDirect`/`toggle`)**: 전역 스위치만 바꾸고 값 일치만 확인해, DeviceConfig `max_phantom_processes`가 판정을 쥔 상태(예: `monitor=1` + 무제한)에서도 성공을 보고했습니다. 이제 `PhantomProcess.evaluate(after, cachedMax(c))`의 전체 판정이 목표 방향에 도달해야만 성공이며, 실패하면 su 경로(device_config 포함)로 넘어가고 타일은 앱 안내를 엽니다(타일 메인 스레드는 여전히 su 금지).
+  - **su 경로가 `device_config` 실패를 숨기던 문제 (`PhantomGuard.toggle`)**: `device_config` 명령 실패 시 캐시를 지워 기본값으로 되돌린 것처럼 보이던 것을, 직전에 알던 DeviceConfig 값을 유지(`prevMax`)하고 settings 값과 전체 판정 둘 다 검증하도록 고쳤습니다.
+  - **타일 프로브 vs 탭 전환 캐시 경합 (`PhantomGuard.CACHE_EPOCH`)**: 패널을 열 때 시작한 읽기 전용 su 프로브가 토글보다 늦게 캐시를 쓰면 토글의 새 값을 낡은 값으로 덮을 수 있던 문제를 `AtomicLong CACHE_EPOCH`로 막았습니다(epoch이 그대로일 때만 캐시 기록, 부정적 root 프로브도 epoch 증가).
+  - **업데이터 200 응답 HTML 폴백이 닫는 따옴표에서 실패하던 문제 (`AppUpdater.tagFromHtml`)**: 403 → `releases/latest` 폴백에서 프록시가 리다이렉트를 풀어 200 HTML을 주면 `href="…/releases/tag/v0.0.5"`의 따옴표를 거부해 실패했습니다. 구분자에서 태그를 끝내고 `v1%20bad` 같은 불투명 경로는 건너뜁니다.
+  - **`fallbackRelease` 태그 검증 (`AppUpdater.isVersionLike`)**: `release-1.0` 같은 비버전 태그를 거부하고 선행 릴리스(`1.2.0-beta.1`)는 허용합니다.
+  - **`RootRunner` stderr 폭주 상한 회귀 테스트**: 20 MB stderr 폭주가 파이프를 막지 않고 정상 종료하며 캡처가 16 MB(`MAX_CAPTURE_BYTES`)에서 멈추는 것과, 끝없는 stderr 출력이 타임아웃 후 빠르게 SIGKILL·회수되는 것을 실제 `sh` 테스트로 고정했습니다.
+- **문서·문자열**: 새 문자열 14개(6개 언어 × 14 = 84개 번역, 키 334 → 348, 자리표시자 일치), 7개 README(한국어 원본 + 6개 언어)를 v0.0.5 사실로 갱신하고 `UiModelTest.readmeLinks`로 고정했습니다.
+- **테스트**: `sh tests/run-tests.sh` 전체 통과 — `PhantomProcessTest` 643 · `TrackerTest` 486 · `LangTest` 9,073 · `UiModelTest` 1,297 · `AppUpdaterTest` 253 · `SliderTouchTest` 56 · `RootRunnerTest` 68 — 합계 **11,876체크**.
+- 버전: `v0.0.5` (`versionName="0.0.5"`, `versionCode="5"`) · UA `PadGuard/0.0.5` · 서명: 같은 전용 키 `612dfbf9…f32948c` v3-only · 권한 3개 유지(`INTERNET`, `REQUEST_INSTALL_PACKAGES`, `WRITE_SECURE_SETTINGS`).
+- 파일: `PadGuard-0.0.5.apk` 421,787 bytes · SHA-256 `56aa9b5de76713802660d30e7c06f1335ba8b6b9b9dddc5fe7e742f973f6ec4d`.
+- 릴리스 노트: [docs/releases/v0.0.5.md](docs/releases/v0.0.5.md)
+
 ## v0.0.4 (2026-12-26) — UX 다듬기 · Athena 상태 · 백업 · 감사 (정식)
 
 - **① ColorOS 빠른 동결(`com.oplus.athena`) 읽기 전용 상태 pill (`COLOROS TIPS`, `PhantomProcess`/`PhantomGuard`/`MainActivity`)**: su(임시 루트)가 있을 때만 `pm list packages -d com.oplus.athena` / `pm list packages -e com.oplus.athena`를 **읽기만** 해서 `활성`(WARN) / `비활성화됨`(OK) / `미확인`(INFO) pill로 보여 줍니다. 끄기/되돌리기 명령(`adb shell pm disable-user --user 0 com.oplus.athena` / `adb shell pm enable com.oplus.athena`)은 지금처럼 복사 버튼으로만 제공하며, PadGuard는 Athena를 절대 자동으로 바꾸지 않습니다(소스에 `disable-user`/`pm enable` 없음 — 회귀 테스트). su가 없으면 `미확인` + 안내 캡션, 같은 부팅 10초 캐시(`ATHENA_CACHE_MS`), 알림 점검 탭 진입·[전부 재점검]에서 갱신합니다. `notify_tips_summary`·`notify_footer_honest`·`guide_limit_body`를 새 사실에 맞게 고쳤습니다.

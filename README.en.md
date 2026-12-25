@@ -2,17 +2,16 @@
 
 [한국어](README.md) | English | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[Latest APK](https://github.com/WaraGe/PadGuard/releases/latest) · [Changelog](CHANGELOG.md) · [v0.0.4 release notes](docs/releases/v0.0.4.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[Latest APK](https://github.com/WaraGe/PadGuard/releases/latest) · [Changelog](CHANGELOG.md) · [v0.0.5 release notes](docs/releases/v0.0.5.md)
 
-> **`v0.0.4` practical polish · audit** — (1) a read-only ColorOS **fast-freeze (`com.oplus.athena`) status pill** (only `pm list packages -d/-e` through su → **Active / Disabled / Unconfirmed**, never auto-changed), (2) tracked-list **JSON backup & restore** (`TrackerBackup`, copy & paste, merge / replace), (3) a per-app **"All checks passed" badge** and an **All / Needs check** filter, plus audit fixes: corrupt APK `InstallCheck.CORRUPT` cleanup, `REQUEST_INSTALL_PACKAGES` round-trip order, tile detection of external ADB changes (`refreshFromSuIfStale`), 360 dp icon-label wrapping, and one shared needs-attention rule with an installed-only summary total.
+> **`v0.0.5` benchmark · precise audit** — (1) a batch **PC-ADB battery-exemption block** (`BatteryWhitelist`: `adb shell dumpsys deviceidle whitelist +<pkg>` for tracked apps still optimized, copy-only), (2) backup JSON **`schema`/`exportedAt` meta fields** with detailed rejection reasons, UTF-8 BOM tolerance and a 1 MB cap, plus audit fixes: `parseDumpsysMax` skips non-numeric occurrences, the ADB-only and su toggles verify the full verdict (DeviceConfig override), `CACHE_EPOCH` stops a concurrent tile probe from overwriting a toggle's cache, an updater 200-HTML fallback (`tagFromHtml`), release-tag validation, and a 20 MB stderr-flood test for `RootRunner`.
 
-## What changed in v0.0.4
+## What changed in v0.0.5
 
-- **Read-only fast-freeze (`com.oplus.athena`) status pill**: the `COLOROS TIPS` card reads `pm list packages -d com.oplus.athena` / `pm list packages -e com.oplus.athena` through su (temporary root) only and shows **Active** / **Disabled** / **Unconfirmed**. PadGuard never enables or disables Athena — the disable/re-enable commands stay a manual copy button. Without su the pill is **Unconfirmed** with a caption.
-- **Tracked-app list JSON backup & restore (`TrackerBackup`)**: [Copy list backup] copies `{"app":"PadGuard","type":"tracked_apps","version":1,"packages":[...]}`; paste it into the field and tap [Restore the pasted list] to pick [Merge] or [Replace] in an opaque confirm dialog. JSON arrays, newline/comma lists and `pm list packages` output are accepted; invalid entries are skipped and counted.
-- **Done badge + quick filter**: apps with both battery exemption and notifications allowed get a `✓ All checks passed` chip, and the **[All N] / [Needs check M]** toggle under the summary pill shows only apps that still need a check. "Needs check" is now one rule (`TrackerApps.needsAttention`: limited, blocked or check-needed), and the summary total counts installed tracked apps only.
-- **Fixes**: an APK Android cannot parse (`getPackageArchiveInfo == null`) used to pass as "unknown" into the installer → now `InstallCheck.CORRUPT` (file deleted, pending slot cleared, explanation dialog); `onResume` reconciles the update state before the pending-install check; "latest version" messages name the higher of the installed version and the latest tag (`AppUpdater.upToDateVersion`); the tile kept showing a stale cache after `device_config` was changed with ADB while the screen was off → a read-only su re-probe when the panel opens and the cache is stale (`PhantomTileService.refreshFromSuIfStale`); Russian/Thai icon labels were cut at 360 dp → they wrap to two lines in the narrow 3-column grid (`NarrowLayout.iconLabelWraps`).
-- **Verification**: `sh tests/run-tests.sh` ALL TESTS PASSED — 11,333 checks. Release notes: [docs/releases/v0.0.4.md](docs/releases/v0.0.4.md)
+- **Batch ADB commands for battery-optimization exemption (`BatteryWhitelist`)**: under the tracked list, the `NOTIFICATION GUARD` card shows a copyable block with one `adb shell dumpsys deviceidle whitelist +<pkg>` line for each installed tracked app whose battery optimization is still on (the same Doze allowlist as the system "Unrestricted" battery setting; benchmarked against Don't Kill My App / DKMA / appalive / Monik / Shizuku #237). PadGuard only copies the commands — it never runs them; change `+` to `-` to remove an entry, and re-check after a ColorOS reboot or app update.
+- **Backup JSON meta fields + detailed restore errors (`TrackerBackup`)**: export is now `{"app":"PadGuard","type":"tracked_apps","schema":2,"exportedAt":"2026-12-26T04:30:00+09:00","packages":[...]}`; the restore dialog shows the backup time, v0.0.4 backups (`"version":1`) still restore, a UTF-8 BOM is ignored, a paste over 1,000,000 chars (`MAX_INPUT_CHARS`) is rejected up front, and a rejected input names the exact reason (empty, too large, broken JSON, missing packages, unsupported schema, empty list, no valid packages) instead of one generic toast.
+- **Fixes**: `parseDumpsysMax` stopped at the first non-numeric occurrence (e.g. `max_phantom_processes=null` before a numeric line) → it now keeps scanning; the ADB-only toggle (`toggleDirect`) reported success when the global switch changed but a DeviceConfig `max_phantom_processes` override still carried the verdict → both the direct and su paths now verify the full verdict, and a failed `device_config` command keeps the last known value instead of claiming the default; a tile panel-open probe that started before a tap could overwrite the tap's fresh cache → `CACHE_EPOCH`; the updater's 200-response HTML fallback rejected real hrefs at the closing quote → `tagFromHtml`; `fallbackRelease` rejects non-version tags; `RootRunner`'s 16 MB capture cap is covered by a 20 MB stderr flood test.
+- **Verification**: `sh tests/run-tests.sh` ALL TESTS PASSED — 11,876 checks (348 string keys). Release notes: [docs/releases/v0.0.5.md](docs/releases/v0.0.5.md)
 
 ## What it does
 
@@ -74,7 +73,7 @@ Track only the apps you care about (installed suggestions: KakaoTalk `com.kakao.
 
 ## Install and use
 
-1. Download `PadGuard-0.0.4.apk` from [Latest release](https://github.com/WaraGe/PadGuard/releases/latest) and install it (check the `.sha256` if you like).
+1. Download `PadGuard-0.0.5.apk` from [Latest release](https://github.com/WaraGe/PadGuard/releases/latest) and install it (check the `.sha256` if you like).
 2. Open the app → **[Guard · Tile]** tab and pick one path:
    - **ADB permission (no root, once)**
      ```bash
@@ -114,6 +113,8 @@ Track only the apps you care about (installed suggestions: KakaoTalk `com.kakao.
 - On ColorOS 17 the real output of `pm list packages -d/-e com.oplus.athena`, the tile's su re-probe when the panel opens (`refreshFromSuIfStale`), the 360 dp two-line icon labels and the new filter/backup UI, and the corrupt-APK / `REQUEST_INSTALL_PACKAGES` round-trip still need an on-device check.
 - Whether `boot_count` really increments on every ColorOS 17 reboot, the real output of `device_config get_sync_disabled_for_tests` / `is_sync_disabled_for_tests` and persistence of `set_sync_disabled_for_tests persistent`, the ColorOS 17 format of `dumpsys activity settings | grep max_phantom_processes`, the [Re-check all] spinner / `onResume` behaviour, the tile `onTileAdded`/double-tap gate and the deferred auto-theme recreate still need an on-device check.
 
+- v0.0.5 is also unchecked on a device: whether ColorOS 17 keeps an `adb shell dumpsys deviceidle whitelist +<pkg>` entry after a reboot or app update, the ADB-only/su toggle verdict verification against a real DeviceConfig override, the `CACHE_EPOCH` tile probe-vs-tap race, and the new whitelist block / detailed backup-reason layout at 360 dp.
+
 ## Build and tests
 
 ```bash
@@ -125,13 +126,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- Package `dev.warage.padguard` · `versionName 0.0.4` · `versionCode 4` · minSdk 28 · targetSdk 35 · pure Java.
-- Test suites: `PhantomProcessTest` (parsing, verdicts, command generation, timeout/denial handling, tile mapping, sync mode, boot stamp/`boot_count`, SDK check commands, `partialLiftOnly`, tile gate, read-only Athena parsing, `cacheFresh`, tile re-probe) · `TrackerTest` (tracked-app CRUD, serialization, ColorOS intent candidate fallback, `attentionFirst` order and delete-index mapping, needs-attention rule, `TrackerBackup` JSON backup/restore) · `LangTest` (6-language 334-key integrity, placeholder parity, source keys exist) · `UiModelTest` (tabs, section separation, `DIALOG_PERCENT=0`, neutral background, light/dark contrast, `dock_glass_pct 0/35/100` and `card_glass_pct 0/20/100` contrast, five-icon consistency, 48dp touch targets, five opaque dialogs, seven README links, 360/800 dp layout budgets, `DeferredRecreate` state machine) · `AppUpdaterTest` (403→302 fallback, SHA-256, manifest's 3 permissions, corrupt APK `InstallCheck.CORRUPT`, `upToDateVersion`, pending round-trip order) · `SliderTouchTest` (touch state machine, 6dp track) · `RootRunnerTest` (real `sh` timeout, grandchild pipe, closed stdin) — **11,333 checks** total.
+- Package `dev.warage.padguard` · `versionName 0.0.5` · `versionCode 5` · minSdk 28 · targetSdk 35 · pure Java.
+- Test suites: `PhantomProcessTest` (parsing, verdicts, command generation, timeout/denial handling, tile mapping, sync mode, boot stamp/`boot_count`, SDK check commands, `partialLiftOnly`, tile gate, read-only Athena parsing, `cacheFresh`, tile re-probe, dumpsys skip-null, toggle verdict, `CACHE_EPOCH`) · `TrackerTest` (tracked-app CRUD, serialization, ColorOS intent candidate fallback, `attentionFirst` order and delete-index mapping, needs-attention rule, `TrackerBackup` JSON backup/restore (schema/exportedAt, BOM, reasons), `BatteryWhitelist` ADB batch script) · `LangTest` (6-language 348-key integrity, placeholder parity, source keys exist) · `UiModelTest` (tabs, section separation, `DIALOG_PERCENT=0`, neutral background, light/dark contrast, `dock_glass_pct 0/35/100` and `card_glass_pct 0/20/100` contrast, five-icon consistency, 48dp touch targets, five opaque dialogs, seven README links, 360/800 dp layout budgets, `DeferredRecreate` state machine) · `AppUpdaterTest` (403→302 fallback, SHA-256, manifest's 3 permissions, corrupt APK `InstallCheck.CORRUPT`, `upToDateVersion`, pending round-trip order, HTML 200 fallback `tagFromHtml`, tag validation) · `SliderTouchTest` (touch state machine, 6dp track) · `RootRunnerTest` (real `sh` timeout, grandchild pipe, closed stdin, 20 MB stderr flood) — **11,876 checks** total.
 - Signing: APK Signature Scheme **v3-only** dedicated key (`/workspace/padguard-keystore`, private).
 
 ## Files
 
-- `docs/releases/v0.0.4.md` — release notes (size, hash, certificate fingerprint, verification)
+- `docs/releases/v0.0.5.md` — release notes (size, hash, certificate fingerprint, verification)
 - `CHANGELOG.md` — version history
 - `docs/icon.png` — default icon preview
 

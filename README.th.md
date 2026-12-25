@@ -2,17 +2,16 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | ไทย
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[APK ล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) · [ประวัติการเปลี่ยนแปลง](CHANGELOG.md) · [บันทึกรีลีส v0.0.4](docs/releases/v0.0.4.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[APK ล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) · [ประวัติการเปลี่ยนแปลง](CHANGELOG.md) · [บันทึกรีลีส v0.0.5](docs/releases/v0.0.5.md)
 
-> **`v0.0.4` ปรับประสบการณ์ · ตรวจสอบ** — ① ป้ายสถานะ**หยุดแข็งเร็ว (`com.oplus.athena`) แบบอ่านอย่างเดียว** (อ่าน `pm list packages -d/-e` ผ่าน su เท่านั้น → **ทำงานอยู่ / ปิดใช้งานแล้ว / ยังไม่ยืนยัน** ไม่เปลี่ยนเองเด็ดขาด), ② **สำรอง/กู้คืนรายการแอปที่ติดตามเป็น JSON** (`TrackerBackup`, คัดลอก-วาง, รวม / เขียนทับ), ③ **ป้าย "ตรวจการแจ้งเตือนครบแล้ว"** ต่อแอป + ตัวกรอง **ทั้งหมด / ต้องตรวจสอบ** และการแก้ปัญหาจากการตรวจสอบ: ลบ APK ที่เสียหาย (`InstallCheck.CORRUPT`), ลำดับการวนกลับ `REQUEST_INSTALL_PACKAGES`, ไทล์ตรวจจับการเปลี่ยนผ่าน ADB ภายนอก (`refreshFromSuIfStale`), การตัดบรรทัดชื่อไอคอนที่ 360dp, กฎ "ต้องตรวจสอบ" เดียวกัน และยอดรวมที่นับเฉพาะแอปที่ติดตั้ง
+> **`v0.0.5` เกณฑ์เปรียบเทียบ · ตรวจสอบละเอียด** — ① **คำสั่ง PC-ADB แบบชุดสำหรับยกเว้นการปรับแต่งแบตเตอรี่** (`BatteryWhitelist`: `adb shell dumpsys deviceidle whitelist +<pkg>` สำหรับแอปที่ติดตามซึ่งยังต้องตั้งค่า คัดลอกเท่านั้น), ② ฟิลด์เมตา **`schema`/`exportedAt`** ในไฟล์สำรอง JSON พร้อมเหตุผลการปฏิเสธที่เจาะจง รองรับ UTF-8 BOM และขีดจำกัด 1 MB และการแก้จากการตรวจสอบ: `parseDumpsysMax` ข้ามรายการที่ไม่ใช่ตัวเลข, การสลับแบบ ADB และ su ตรวจสอบผลตัดสินทั้งหมด (รวม DeviceConfig), `CACHE_EPOCH` กันการตรวจไทล์ไปเขียนทับแคชใหม่หลังสลับ, HTML ฟอลแบ็กตอบ 200 (`tagFromHtml`), ตรวจสอบแท็กรีลีส, และทดสอบ `RootRunner` ด้วย stderr 20 MB
 
-## สิ่งที่เปลี่ยนใน v0.0.4
+## สิ่งที่เปลี่ยนใน v0.0.5
 
-- **ป้ายสถานะหยุดแข็งเร็ว (`com.oplus.athena`) แบบอ่านอย่างเดียว**: การ์ด `COLOROS TIPS` จะอ่าน `pm list packages -d com.oplus.athena` / `pm list packages -e com.oplus.athena` ผ่าน su (root ชั่วคราว) เท่านั้น แล้วแสดง **ทำงานอยู่** / **ปิดใช้งานแล้ว** / **ยังไม่ยืนยัน** PadGuard ไม่เปิดหรือปิด Athena เองเด็ดขาด คำสั่งปิด/คืนค่ายังเป็นปุ่มคัดลอกตามเดิม ถ้าไม่มี su จะแสดง **ยังไม่ยืนยัน** พร้อมคำอธิบาย
-- **สำรอง/กู้คืนรายการแอปที่ติดตามเป็น JSON (`TrackerBackup`)**: [คัดลอกสำรองรายการ] คัดลอก `{"app":"PadGuard","type":"tracked_apps","version":1,"packages":[...]}` วางในช่องแล้วแตะ [กู้คืนรายการที่วางไว้] เพื่อเลือก [รวม] หรือ [เขียนทับ] ในกล่องยืนยันแบบทึบ รองรับ JSON array รายการคั่นบรรทัด/จุลภาค และผลลัพธ์ `pm list packages` รายการที่ไม่ถูกต้องจะถูกข้ามและนับให้
-- **ป้ายตรวจครบ + ตัวกรองเร็ว**: แอปที่ยกเว้นการเพิ่มประสิทธิภาพแบตเตอรี่และอนุญาตการแจ้งเตือนครบจะได้ชิป `✓ ตรวจการแจ้งเตือนครบแล้ว` และปุ่ม **[ทั้งหมด N] / [ต้องตรวจสอบ M]** ใต้ป้ายสรุปจะแสดงเฉพาะแอปที่ยังต้องตรวจ "ต้องตรวจสอบ" ใช้กฎเดียว (`TrackerApps.needsAttention`: ถูกจำกัด ถูกบล็อก หรือต้องตรวจ) และยอดรวมนับเฉพาะแอปที่ติดตั้งแล้ว
-- **การแก้ไข**: APK ที่ Android อ่านไม่ได้ (`getPackageArchiveInfo == null`) เคยผ่านเป็น "ไม่ทราบ" เข้าตัวติดตั้ง → ตอนนี้เป็น `InstallCheck.CORRUPT` (ลบไฟล์ ล้างช่อง pending และแสดงกล่องอธิบาย); `onResume` ปรับสถานะอัปเดตก่อนตรวจ pending install; ข้อความ "เวอร์ชันล่าสุด" ใช้เวอร์ชันที่สูงกว่าระหว่างที่ติดตั้งกับแท็กล่าสุด (`AppUpdater.upToDateVersion`); ไทล์แสดงแคชเก่าหลังเปลี่ยน `device_config` ผ่าน ADB ขณะหน้าจอดับ → เมื่อเปิดแผงและแคชเก่าจะตรวจ su แบบอ่านอย่างเดียวใหม่ (`PhantomTileService.refreshFromSuIfStale`); ชื่อไอคอนรัสเซีย/ไทยถูกตัดที่ 360dp → ขึ้นบรรทัดที่สองในตาราง 3 คอลัมน์แคบ (`NarrowLayout.iconLabelWraps`)
-- **ตรวจสอบ**: `sh tests/run-tests.sh` ALL TESTS PASSED — 11,333 การตรวจสอบ บันทึกรีลีส: [docs/releases/v0.0.4.md](docs/releases/v0.0.4.md)
+- **คำสั่ง ADB แบบชุดสำหรับยกเว้นการปรับแต่งแบตเตอรี่ (`BatteryWhitelist`)**: ใต้รายการที่ติดตาม การ์ด `NOTIFICATION GUARD` แสดงบล็อกที่คัดลอกได้ โดยมีบรรทัด `adb shell dumpsys deviceidle whitelist +<pkg>` หนึ่งบรรทัดต่อแอปที่ติดตามและติดตั้งแล้วซึ่งยังเปิดการปรับแต่งแบตเตอรี่อยู่ (บัญชีอนุญาต Doze เดียวกับการตั้งค่าแบตเตอรี่ 'ไม่จำกัด' — เปรียบเทียบกับ Don't Kill My App / DKMA / appalive / Monik / Shizuku #237) PadGuard คัดลอกคำสั่งเท่านั้น ไม่รันเอง หากต้องการถอดให้เปลี่ยน `+` เป็น `-` และหลังรีบูต ColorOS หรืออัปเดตแอปให้ตรวจซ้ำด้วย [ตรวจสอบอีกครั้ง]
+- **ฟิลด์เมตาของไฟล์สำรอง JSON + ข้อผิดพลาดการกู้คืนโดยละเอียด (`TrackerBackup`)**: รูปแบบส่งออกเป็น `{"app":"PadGuard","type":"tracked_apps","schema":2,"exportedAt":"2026-12-26T04:30:00+09:00","packages":[...]}` และกล่องยืนยันการกู้คืนแสดงเวลาสำรอง ไฟล์สำรอง v0.0.4 (`"version":1`) กู้คืนได้เหมือนเดิม รองรับ UTF-8 BOM ข้อความที่วางเกิน 1,000,000 ตัวอักษร (`MAX_INPUT_CHARS`) ถูกปฏิเสธก่อน และข้อความที่ถูกปฏิเสธจะบอกรายละเอียดเหตุผล (ว่าง ใหญ่เกิน JSON เสีย ไม่มี packages schema ไม่รองรับ รายการว่าง ไม่มีแพ็กเกจที่ถูกต้อง)
+- **การแก้ไข**: `parseDumpsysMax` เคยหยุดที่รายการไม่ใช่ตัวเลขแรก (เช่น `max_phantom_processes=null` ก่อนบรรทัดตัวเลข) → ตอนนี้สแกนต่อ; การสลับแบบ ADB อย่างเดียว (`toggleDirect`) รายงานสำเร็จทั้งที่สวิตช์ globale เปลี่ยนแต่ DeviceConfig `max_phantom_processes` ยังเป็นตัวตัดสิน → ทั้งทางตรงและ su ตรวจสอบผลตัดสินทั้งหมด และถ้าคำสั่ง `device_config` ล้มเหลวจะเก็บค่าล่าสุดที่รู้ไว้ ไม่แกล้งบอกว่ากลับเป็นค่าเริ่มต้น; การตรวจไทล์ที่เปิดแผงก่อนการแตะอาจเขียนทับแคชใหม่ของการแตะ → `CACHE_EPOCH`; ฟอลแบ็ก HTML ของ updater ที่ตอบ 200 ล้มเหลวที่เครื่องหมายคำพูดปิด → `tagFromHtml`; `fallbackRelease` ปฏิเสธแท็กที่ไม่ใช่เวอร์ชัน; ขีดจำกัดแคป 16 MB ของ `RootRunner` ถูกตรึงด้วยการทดสอบ stderr 20 MB
+- **ตรวจสอบ**: `sh tests/run-tests.sh` ALL TESTS PASSED — 11,876 การตรวจสอบ (348 คีย์ข้อความ) บันทึกรีลีส: [docs/releases/v0.0.5.md](docs/releases/v0.0.5.md)
 
 ## ทำอะไรได้บ้าง
 
@@ -74,7 +73,7 @@
 
 ## ติดตั้งและใช้งาน
 
-1. ดาวน์โหลด `PadGuard-0.0.4.apk` จาก [รีลีสล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) แล้วติดตั้ง (ตรวจ `.sha256` ได้)
+1. ดาวน์โหลด `PadGuard-0.0.5.apk` จาก [รีลีสล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) แล้วติดตั้ง (ตรวจ `.sha256` ได้)
 2. เปิดแอป → แท็บ **[การ์ด · ไทล์]** แล้วเลือกวิธีใดวิธีหนึ่ง:
    - **สิทธิ์ ADB (ไม่ต้อง root ครั้งเดียว)**
      ```bash
@@ -114,6 +113,8 @@
 - ผลลัพธ์จริงของ `pm list packages -d/-e com.oplus.athena` บน ColorOS 17, การตรวจ su ใหม่ของไทล์เมื่อเปิดแผง (`refreshFromSuIfStale`), ชื่อไอคอนสองบรรทัดที่ 360dp กับ UI ตัวกรอง/สำรองใหม่ และการวนกลับ APK เสียกับ `REQUEST_INSTALL_PACKAGES` ยังต้องตรวจบนเครื่องจริง
 - `boot_count` เพิ่มทุกครั้งที่รีบูตบน ColorOS 17 หรือไม่, ผลจริงของ `device_config get_sync_disabled_for_tests` / `is_sync_disabled_for_tests` และการคงอยู่ของ `set_sync_disabled_for_tests persistent`, รูปแบบ `dumpsys activity settings | grep max_phantom_processes` บน ColorOS 17, ตัวหมุน [ตรวจสอบทั้งหมด] และพฤติกรรม `onResume`, เกต `onTileAdded`/แตะสองครั้งของไทล์ และการเลื่อน recreate ตอนสลับธีม ยังต้องตรวจบนอุปกรณ์จริง
 
+- v0.0.5 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: ColorOS 17 จะเก็บรายการ `adb shell dumpsys deviceidle whitelist +<pkg>` หลังรีบูตหรืออัปเดตแอปหรือไม่, การตรวจผลตัดสินของการสลับแบบ ADB/su เมื่อมี DeviceConfig override จริง, การแย่งกันระหว่างตรวจไทล์กับการแตะของ `CACHE_EPOCH`, และเลย์เอาต์บล็อกบัญชีอนุญาต/เหตุผลสำรองโดยละเอียดที่ 360dp
+
 ## สร้างและทดสอบ
 
 ```bash
@@ -125,13 +126,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- แพ็กเกจ `dev.warage.padguard` · `versionName 0.0.4` · `versionCode 4` · minSdk 28 · targetSdk 35 · Java ล้วน
-- ชุดทดสอบ: `PhantomProcessTest` (แกะค่า/ตัดสิน/สร้างคำสั่ง/จัดการหมดเวลาและปฏิเสธ/แมปไทล์/โหมดซิงก์/ตราประทับการบูต `boot_count`/คำสั่งตรวจตาม SDK/`partialLiftOnly`/เกตไทล์/แกะ Athena แบบอ่านอย่างเดียว/`cacheFresh`/ตรวจไทล์ใหม่) · `TrackerTest` (CRUD แอปที่ติดตาม/การ serialize/ทางถอยอินเทนต์ ColorOS/ลำดับ `attentionFirst` และการแมปอินเด็กซ์ลบ/กฎต้องตรวจสอบ/`TrackerBackup` สำรอง-กู้คืน JSON) · `LangTest` (ความครบถ้วน 334 คีย์ × 6 ภาษา/พอยต์เพลซโฮลเดอร์ตรงกัน/คีย์ในซอร์สมีจริง) · `UiModelTest` (แท็บ/แยกส่วน/`DIALOG_PERCENT=0`/พื้นหลังกลาง/คอนทราสต์สว่าง-มืด/คอนทราสต์ `dock_glass_pct 0/35/100` และ `card_glass_pct 0/20/100`/ไอคอน 5 แบบสอดคล้อง/พื้นที่แตะ 48dp/กล่องทึบ 5 กล่อง/ลิงก์ README 7 ไฟล์ตรงกัน/งบเลย์เอาต์ 360/800dp/สถานะ `DeferredRecreate`) · `AppUpdaterTest` (403→302/SHA-256/สิทธิ์ 3 อย่างในแมนิเฟสต์/APK เสีย `InstallCheck.CORRUPT`/`upToDateVersion`/ลำดับ pending) · `SliderTouchTest` (สถานะการแตะ/แทร็ก 6dp) · `RootRunnerTest` (หมดเวลา `sh` จริง/ไปป์หลาน/ปิด stdin) — รวม **11,333 การตรวจสอบ**
+- แพ็กเกจ `dev.warage.padguard` · `versionName 0.0.5` · `versionCode 5` · minSdk 28 · targetSdk 35 · Java ล้วน
+- ชุดทดสอบ: `PhantomProcessTest` (แกะค่า/ตัดสิน/สร้างคำสั่ง/จัดการหมดเวลาและปฏิเสธ/แมปไทล์/โหมดซิงก์/ตราประทับการบูต `boot_count`/คำสั่งตรวจตาม SDK/`partialLiftOnly`/เกตไทล์/แกะ Athena แบบอ่านอย่างเดียว/`cacheFresh`/ตรวจไทล์ใหม่/ข้ามรายการไม่ใช่ตัวเลขใน dumpsys/ผลตัดสินการสลับ/`CACHE_EPOCH`) · `TrackerTest` (CRUD แอปที่ติดตาม/การ serialize/ทางถอยอินเทนต์ ColorOS/ลำดับ `attentionFirst` และการแมปอินเด็กซ์ลบ/กฎต้องตรวจสอบ/`TrackerBackup` สำรอง-กู้คืน JSON (schema/exportedAt, BOM, เหตุผล), `BatteryWhitelist` คำสั่ง ADB แบบชุด) · `LangTest` (ความครบถ้วน 348 คีย์ × 6 ภาษา/พอยต์เพลซโฮลเดอร์ตรงกัน/คีย์ในซอร์สมีจริง) · `UiModelTest` (แท็บ/แยกส่วน/`DIALOG_PERCENT=0`/พื้นหลังกลาง/คอนทราสต์สว่าง-มืด/คอนทราสต์ `dock_glass_pct 0/35/100` และ `card_glass_pct 0/20/100`/ไอคอน 5 แบบสอดคล้อง/พื้นที่แตะ 48dp/กล่องทึบ 5 กล่อง/ลิงก์ README 7 ไฟล์ตรงกัน/งบเลย์เอาต์ 360/800dp/สถานะ `DeferredRecreate`) · `AppUpdaterTest` (403→302/SHA-256/สิทธิ์ 3 อย่างในแมนิเฟสต์/APK เสีย `InstallCheck.CORRUPT`/`upToDateVersion`/ลำดับ pending/HTML ฟอลแบ็ก 200 `tagFromHtml`/ตรวจสอบแท็ก) · `SliderTouchTest` (สถานะการแตะ/แทร็ก 6dp) · `RootRunnerTest` (หมดเวลา `sh` จริง/ไปป์หลาน/ปิด stdin/stderr 20 MB) — รวม **11,876 การตรวจสอบ**
 - ลายเซ็น: APK Signature Scheme **v3-only** คีย์เฉพาะ (`/workspace/padguard-keystore`, ไม่เปิดเผย)
 
 ## ไฟล์
 
-- `docs/releases/v0.0.4.md` — บันทึกรีลีส (ขนาด, แฮช, ลายนิ้วมือใบรับรอง, การตรวจสอบ)
+- `docs/releases/v0.0.5.md` — บันทึกรีลีส (ขนาด, แฮช, ลายนิ้วมือใบรับรอง, การตรวจสอบ)
 - `CHANGELOG.md` — ประวัติเวอร์ชัน
 - `docs/icon.png` — ตัวอย่างไอคอนเริ่มต้น
 

@@ -1513,6 +1513,8 @@ public final class MainActivity extends Activity {
       if (tracked.size() > 1) Views.caption(card, Lang.t("notify_sort_caption"));
       Views.divider(card);
       Views.caption(card, Lang.t("notify_tracked_caption"));
+      // v0.0.5: batch PC-ADB battery-exemption commands for the tracked apps still optimized.
+      buildWhitelistSection(card);
       // v0.0.4: JSON backup / restore of the tracked list (copy & paste).
       buildBackupSection(card);
     }
@@ -2006,10 +2008,47 @@ public final class MainActivity extends Activity {
     copyText(TrackerBackup.exportJson(tracked), Lang.t("backup_copied"));
   }
 
+  /**
+   * v0.0.5: batch PC-ADB battery-optimization exemption commands for the tracked apps that are
+   * installed and still optimized. Only copied to the clipboard (Android lets neither a normal app
+   * nor this one change another package's Doze allowlist) — PadGuard never runs these itself.
+   */
+  private void buildWhitelistSection(LinearLayout card) {
+    List<String> installedPkgs = new ArrayList<>();
+    List<String> exemptPkgs = new ArrayList<>();
+    for (String pkg : tracked) {
+      if (!AppCatalog.isInstalled(this, pkg)) continue;
+      installedPkgs.add(pkg);
+      if (AppStatus.batteryExempt(this, pkg)) exemptPkgs.add(pkg);
+    }
+    List<String> need = BatteryWhitelist.needWhitelist(tracked, installedPkgs, exemptPkgs);
+    Views.divider(card);
+    Views.subheading(card, Lang.t("notify_whitelist_title"));
+    if (need.isEmpty()) {
+      Views.caption(card, Lang.t("notify_whitelist_none"));
+      return;
+    }
+    final String script = BatteryWhitelist.adbScript(need);
+    Views.caption(card, Lang.f("notify_whitelist_caption", need.size()));
+    Views.output(card, script);
+    LinearLayout row = Views.actions(card);
+    Views.button(
+        row,
+        Lang.f("notify_whitelist_copy", need.size()),
+        () -> copyText(script, Lang.f("notify_whitelist_copied", need.size())));
+    Views.caption(card, Lang.t("notify_whitelist_hint"));
+  }
+
   private void onRestoreBackupClick(String text) {
     TrackerBackup.Result result = TrackerBackup.parse(text);
     if (!result.valid || result.packages.isEmpty()) {
-      Toast.makeText(this, Lang.t("backup_invalid"), Toast.LENGTH_LONG).show();
+      // v0.0.5: say exactly why the paste was rejected (empty, broken JSON, unsupported schema,
+      // too large, no valid packages) instead of one generic message.
+      Toast.makeText(
+              this,
+              Lang.f(TrackerBackup.reasonKey(result.reason), result.ignored),
+              Toast.LENGTH_LONG)
+          .show();
       return;
     }
     showRestoreConfirmDialog(result);
@@ -2031,6 +2070,9 @@ public final class MainActivity extends Activity {
     body.setLineSpacing(0, 1.18f);
     body.setPadding(0, dp(4), 0, dp(4));
     box.addView(body);
+    if (result.exportedAt != null && !result.exportedAt.isEmpty()) {
+      Views.caption(box, Lang.f("backup_dialog_exported", result.exportedAt));
+    }
     final AlertDialog[] holder = new AlertDialog[1];
     LinearLayout buttons = Views.buttonColumn(box);
     Views.primaryButton(

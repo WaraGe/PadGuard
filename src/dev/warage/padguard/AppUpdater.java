@@ -22,7 +22,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.0.4}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.0.5}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -43,7 +43,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.0.4";
+  public static final String USER_AGENT = "PadGuard/0.0.5";
   public static final int TIMEOUT_MS = 8000;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
   public static final long MAX_APK_BYTES = 64L * 1024L * 1024L;
@@ -261,14 +261,13 @@ public final class AppUpdater {
         return tag;
       }
       if (code == 200) {
-        // Some networks/proxies already resolve the redirect: look for /releases/tag/<tag> in the body.
+        // Some networks/proxies already resolve the redirect: look for /releases/tag/<tag> in the
+        // body. v0.0.5: an HTML href is followed by a quote or '>', so the tag ends at the first
+        // delimiter (the old code rejected every real HTML page as "invalid character").
         try (InputStream in = c.getInputStream()) {
           String body = readUtf8(in, 512 * 1024);
-          int i = body.indexOf("/releases/tag/");
-          if (i >= 0) {
-            String t = tagFromReleaseLocation("https://github.com" + body.substring(i));
-            if (t != null) return t;
-          }
+          String t = tagFromHtml(body);
+          if (t != null) return t;
         }
         throw new IOException("latest release tag not found in page");
       }
@@ -312,6 +311,55 @@ public final class AppUpdater {
   }
 
   /**
+   * v0.0.5: finds the latest release tag inside an HTML page (the 200-response fallback path used
+   * when a proxy already resolved {@code /releases/latest}). A real href ends at a delimiter
+   * (quote, angle bracket, '?', '#', '/', whitespace…); an opaque path such as
+   * {@code /releases/tag/v1%20bad} is skipped and the scan continues to the next link.
+   */
+  public static String tagFromHtml(String body) {
+    if (body == null) return null;
+    final String marker = "/releases/tag/";
+    int from = 0;
+    while (true) {
+      int i = body.indexOf(marker, from);
+      if (i < 0) return null;
+      int start = i + marker.length();
+      int p = start;
+      while (p < body.length() && isTagChar(body.charAt(p))) p++;
+      if (p > start) {
+        char next = p < body.length() ? body.charAt(p) : '\0';
+        boolean delimiter =
+            next == '\0'
+                || next == '"'
+                || next == '\''
+                || next == '<'
+                || next == '>'
+                || next == ')'
+                || next == '?'
+                || next == '#'
+                || next == '/'
+                || next == '&'
+                || Character.isWhitespace(next);
+        if (delimiter) {
+          String tag = tagFromReleaseLocation("https://github.com" + body.substring(i, p));
+          if (tag != null) return tag;
+        }
+      }
+      from = start;
+    }
+  }
+
+  private static boolean isTagChar(char ch) {
+    return (ch >= 'a' && ch <= 'z')
+        || (ch >= 'A' && ch <= 'Z')
+        || (ch >= '0' && ch <= '9')
+        || ch == '.'
+        || ch == '_'
+        || ch == '-'
+        || ch == '+';
+  }
+
+  /**
    * Builds a {@link Release} from just a tag using the repository's asset naming rule:
    * {@code https://github.com/WaraGe/PadGuard/releases/download/<tag>/PadGuard-<version>.apk} plus
    * {@code .sha256}. Release notes and the API digest are unavailable on this path (empty / null);
@@ -321,7 +369,10 @@ public final class AppUpdater {
     if (tag == null || tag.trim().isEmpty()) throw new IOException("no release tag");
     String t = tag.trim();
     String version = normalizeVersion(t);
-    if (version.isEmpty()) throw new IOException("bad release tag " + t);
+    // v0.0.5: only a version-like tag (digit first, version characters) yields an asset name.
+    if (version.isEmpty() || !isVersionLike(version)) {
+      throw new IOException("bad release tag " + t);
+    }
     String apkName = "PadGuard-" + version + ".apk";
     String base = RELEASES_DOWNLOAD_BASE + t + "/";
     return new Release(
@@ -574,6 +625,24 @@ public final class AppUpdater {
   }
 
   // ---------------------------------------------------------------- versions
+
+  /** True when a normalized version starts with a digit and uses only version characters. */
+  public static boolean isVersionLike(String version) {
+    if (version == null || version.isEmpty()) return false;
+    if (!Character.isDigit(version.charAt(0))) return false;
+    for (int i = 0; i < version.length(); i++) {
+      char ch = version.charAt(i);
+      boolean ok =
+          (ch >= '0' && ch <= '9')
+              || (ch >= 'a' && ch <= 'z')
+              || (ch >= 'A' && ch <= 'Z')
+              || ch == '.'
+              || ch == '-'
+              || ch == '+';
+      if (!ok) return false;
+    }
+    return true;
+  }
 
   /** Removes surrounding whitespace and a single leading "v"/"V". */
   public static String normalizeVersion(String value) {

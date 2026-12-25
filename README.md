@@ -2,17 +2,16 @@
 
 한국어 | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[최신 배포 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [변경 이력](CHANGELOG.md) · [v0.0.4 릴리스 노트](docs/releases/v0.0.4.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[최신 배포 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [변경 이력](CHANGELOG.md) · [v0.0.5 릴리스 노트](docs/releases/v0.0.5.md)
 
-> **`v0.0.4` 실사용 다듬기 · 감사** — ① ColorOS **빠른 동결(`com.oplus.athena`) 읽기 전용 상태 pill**(su가 있을 때 `pm list packages -d/-e`만 읽어 **활성 / 비활성화됨 / 미확인**, 절대 자동 변경 없음), ② 추적 앱 목록 **JSON 백업·복원**(`TrackerBackup`, 복사 & 붙여넣기, 합치기 / 덮어쓰기), ③ 앱별 **"전체 알림 체크 완료" 배지** + **전체 / 점검 필요만** 필터, 그리고 감사에서 찾은 **버그 수정**(손상 APK `InstallCheck.CORRUPT` 삭제·차단, `REQUEST_INSTALL_PACKAGES` 왕복 순서, 타일의 외부 ADB 변경 감지 `refreshFromSuIfStale`, 360dp 아이콘 이름 줄바꿈, 점검 필요 규칙 통일·요약 총계 수정).
+> **`v0.0.5` 벤치마크 · 정밀 감사** — ① 배터리 최적화 제외가 필요한 추적 앱의 **일괄 PC-ADB 명령**(`BatteryWhitelist`: `adb shell dumpsys deviceidle whitelist +<pkg>`, 복사 전용), ② 백업 JSON **`schema`/`exportedAt` 메타 필드** + 구체적 거부 사유·UTF-8 BOM 허용·1 MB 상한, 그리고 감사 수정: `parseDumpsysMax` 비숫자 항목 건너뜀, ADB 전용·su 토글이 DeviceConfig까지 포함한 전체 판정 검증, `CACHE_EPOCH`로 타일 프로브가 토글 캐시를 덮지 않게, 업데이터 200 HTML 폴백(`tagFromHtml`), 릴리스 태그 검증, `RootRunner` 20 MB stderr 폭주 시험.
 
-## v0.0.4 변경점
+## v0.0.5 변경점
 
-- **빠른 동결(`com.oplus.athena`) 읽기 전용 상태 pill**: `COLOROS TIPS` 카드가 su(임시 루트)가 있을 때만 `pm list packages -d com.oplus.athena` / `pm list packages -e com.oplus.athena`를 **읽기만** 해서 **활성** / **비활성화됨** / **미확인** pill을 표시합니다. 끄기/되돌리기 명령은 지금처럼 복사 버튼으로만 제공하고 PadGuard는 Athena를 자동으로 절대 바꾸지 않습니다. su가 없으면 `미확인` + 안내 캡션이 붙습니다.
-- **추적 앱 목록 JSON 백업·복원 (`TrackerBackup`)**: [목록 백업 복사]로 `{"app":"PadGuard","type":"tracked_apps","version":1,"packages":[...]}`를 복사하고, 붙여넣기 칸에 넣고 [붙여넣은 목록 복원]을 누르면 불투명 확인 다이얼로그에서 [합치기] / [덮어쓰기]를 고릅니다. JSON 배열·줄바꿈/쉼표 목록·`pm list packages` 출력까지 가져오고, 유효성 검사·중복 제거·건너뛴 개수를 정직하게 보여 줍니다.
-- **완료 배지 + 빠른 필터**: 배터리 최적화 제외 + 알림 허용이 모두 확인된 앱에 `✓ 전체 알림 체크 완료` 칩을 붙이고, 요약 pill 아래 **[전체 N] / [점검 필요 M]** 토글로 점검 필요한 앱만 볼 수 있습니다. "점검 필요"는 이제 제한·차단·`확인 필요`를 모두 포함하는 하나의 규칙(`TrackerApps.needsAttention`)을 쓰고, 요약 총계는 설치된 추적 앱만 셉니다.
-- **수정**: 손상된 APK가 `getPackageArchiveInfo == null`일 때 그대로 설치 화면으로 넘어가던 문제 → `InstallCheck.CORRUPT`로 분류해 파일 삭제·pending 슬롯 정리·안내 다이얼로그, `onResume`에서 `reconcileUpdateState()`를 pending 설치 확인보다 먼저 실행, 설치 버전이 GitHub 최신 태그보다 높을 때 "최신 버전" 문구가 낮은 태그를 말하던 문제(`AppUpdater.upToDateVersion`), 화면이 꺼진 사이 PC ADB로 `device_config`를 바꾸면 타일이 낡은 캐시를 보여 주던 문제 → 패널을 열 때 오래된 캐시면 읽기 전용 su 프로브(`PhantomTileService.refreshFromSuIfStale`)로 갱신, 360dp 좁은 화면에서 러시아어·태국어 아이콘 이름이 잘리던 문제 → 좁은 3열 그리드에서만 두 줄 줄바꿈(`NarrowLayout.iconLabelWraps`).
-- **검증**: `sh tests/run-tests.sh` ALL TESTS PASSED — 11,333체크. 릴리스 노트: [docs/releases/v0.0.4.md](docs/releases/v0.0.4.md)
+- **배터리 최적화 제외 일괄 ADB 명령 (`BatteryWhitelist`)**: 추적 목록 아래 `NOTIFICATION GUARD` 카드가 설치돼 있고 아직 배터리 최적화가 켜진 추적 앱마다 `adb shell dumpsys deviceidle whitelist +<pkg>` 한 줄씩을 복사 블록으로 보여 줍니다(시스템 '제한 없음' 배터리 설정과 같은 Doze 화이트리스트 — Don't Kill My App · DKMA · appalive · Monik · Shizuku #237 벤치마크). PadGuard는 이 명령을 **복사만** 하고 실행하지 않으며, 빼려면 `+`를 `-`로 바꿔 실행하고 ColorOS 재부팅·앱 업데이트 후에는 [다시 확인]으로 상태를 다시 봅니다.
+- **백업 JSON 메타 필드 + 상세 복원 오류 (`TrackerBackup`)**: 내보내기 형식이 `{"app":"PadGuard","type":"tracked_apps","schema":2,"exportedAt":"2026-12-26T04:30:00+09:00","packages":[...]}`가 되었고, 복원 확인 다이얼로그에 백업 시각을 보여 줍니다. v0.0.4 백업(`"version":1`)도 그대로 복원되고, UTF-8 BOM이 붙은 파일도 읽으며, 1,000,000자를 넘는 붙여넣기(`MAX_INPUT_CHARS`)는 미리 거부합니다. 거부된 입력은 빈 내용·너무 큼·깨진 JSON·packages 없음·지원하지 않는 schema·빈 목록·유효한 패키지 없음 중 정확한 사유를 알려 줍니다.
+- **수정**: `parseDumpsysMax`가 첫 비숫자 항목(`max_phantom_processes=null` 뒤의 숫자 줄)에서 멈추던 문제 → 계속 스캔; `toggleDirect`가 전역 스위치만 바뀌었는데 DeviceConfig `max_phantom_processes`가 판정을 쥐고 있을 때도 성공으로 보고하던 문제 → 직접·su 경로 모두 전체 판정을 검증하고, `device_config` 명령이 실패하면 마지막으로 알던 값을 유지합니다(기본값으로 되돌았다고 거짓 보고하지 않음); 패널을 연 타일 프로브가 탭보다 먼저 시작돼 토글의 새 캐시를 덮을 수 있던 경합 → `CACHE_EPOCH`; 업데이터의 200 응답 HTML 폴백이 따옴표에서 실패하던 문제 → `tagFromHtml`; `fallbackRelease`가 버전이 아닌 태그를 거부; `RootRunner`의 16 MB 캡처 상한을 20 MB stderr 폭주 시험으로 고정.
+- **검증**: `sh tests/run-tests.sh` ALL TESTS PASSED — 11,876체크 (문자열 348키). 릴리스 노트: [docs/releases/v0.0.5.md](docs/releases/v0.0.5.md)
 
 ## 무엇을 해 주나요?
 
@@ -44,6 +43,7 @@ iDroid처럼 자식 프로세스를 수백 개 띄우는 앱을 쓸 때만 Andro
 | 항목 | PadGuard가 하는 일 |
 |---|---|
 | 배터리 최적화 제외 | `PowerManager.isIgnoringBatteryOptimizations(pkg)` — **실제 값**을 읽어 "제외됨 / 제한 있음" 표시 |
+| 배터리 최적화 제외 일괄 ADB | 제외가 필요한 설치된 추적 앱마다 `adb shell dumpsys deviceidle whitelist +<pkg>` 한 줄을 복사 블록으로 제공(`BatteryWhitelist`, 복사 전용 — 자동 실행 없음) |
 | 알림 상태 | `AppOpsManager.checkOpNoThrow("android:post_notification")` — 허용 / 차단 / **확인 필요**(읽을 수 없을 때) |
 | 배터리 설정 | `IGNORE_BATTERY_OPTIMIZATION_SETTINGS` 목록 열기 → 실패 시 앱 정보 |
 | 자동 시작 | ColorOS/OPlus 내부 화면 후보 10개를 최신 패키지부터 시도 → 모두 실패하면 앱 정보로 이동(안내 토스트) |
@@ -74,7 +74,7 @@ iDroid처럼 자식 프로세스를 수백 개 띄우는 앱을 쓸 때만 Andro
 
 ## 설치하고 쓰는 방법
 
-1. [최신 릴리스](https://github.com/WaraGe/PadGuard/releases/latest)에서 `PadGuard-0.0.4.apk`를 받아 설치합니다. `.sha256`으로 무결성을 확인할 수 있습니다.
+1. [최신 릴리스](https://github.com/WaraGe/PadGuard/releases/latest)에서 `PadGuard-0.0.5.apk`를 받아 설치합니다. `.sha256`으로 무결성을 확인할 수 있습니다.
 2. 앱을 열고 **[보호 · 타일]** 탭에서 원하는 방법 하나를 고릅니다.
    - **ADB 권한 (루트 불필요, 1회)**
      ```bash
@@ -89,7 +89,7 @@ iDroid처럼 자식 프로세스를 수백 개 띄우는 앱을 쓸 때만 Andro
      adb shell settings put global settings_enable_monitor_phantom_procs 1
      ```
 3. **빠른 설정 타일 추가**: 알림 패널을 내려 편집(연필) → **PadGuard 자식 프로세스 제한** 타일을 길게 눌러 위로 끌어다 놓습니다. 이제 패널에서 바로 켜고 끕니다.
-4. **[알림 점검]** 탭에서 앱을 검색해 추가하고 **[배터리 설정] · [자동 시작] · [알림 설정]** 버튼으로 해당 화면을 열어 허용합니다.
+4. **[알림 점검]** 탭에서 앱을 검색해 추가하고 **[배터리 설정] · [자동 시작] · [알림 설정]** 버튼으로 해당 화면을 열어 허용합니다. PC ADB로 한 번에 배터리 최적화 제외를 걸려면 목록 아래 **[N개 ADB 명령 복사]** 블록을 붙여넣어 실행하세요(Doze 화이트리스트 — `adb shell dumpsys deviceidle whitelist +<pkg>`).
 
 > 임시 루팅은 완전 재부팅하면 풀립니다. PadGuard는 `su`가 있을 때만 `su` 경로를 쓰고, 없으면 ADB 권한 경로나 안내로 동작합니다.
 
@@ -114,6 +114,8 @@ iDroid처럼 자식 프로세스를 수백 개 띄우는 앱을 쓸 때만 Andro
 - ColorOS 17에서 `pm list packages -d/-e com.oplus.athena`의 실제 출력, 패널을 열 때의 타일 su 재프로브(`refreshFromSuIfStale`), 360dp 좁은 창의 2줄 아이콘 이름·새 필터/백업 UI, 손상 APK·`REQUEST_INSTALL_PACKAGES` 왕복의 실기기 동작은 아직 확인 전입니다.
 - `boot_count`가 ColorOS 17에서 재부팅마다 증가하는지, `device_config get_sync_disabled_for_tests` / `is_sync_disabled_for_tests`의 실제 출력과 `set_sync_disabled_for_tests persistent`의 재부팅 유지, `dumpsys activity settings | grep max_phantom_processes`의 ColorOS 17 출력 형식, [전부 재점검] 스피너·`onResume` 동작, 타일 `onTileAdded`·더블탭 게이트, 자동 테마 전환 중 recreate 지연은 실기기 확인이 남아 있습니다.
 
+- v0.0.5도 실기기에서는 아직 확인 전입니다: ColorOS 17이 `adb shell dumpsys deviceidle whitelist +<pkg>` 항목을 재부팅·앱 업데이트 후에도 유지하는지, 실제 DeviceConfig 재정의가 있을 때 ADB 전용/su 토글의 판정 검증, `CACHE_EPOCH`의 타일 프로브 vs 탭 경합, 360dp에서 새 배터리 화이트리스트 블록·상세 백업 사유 UI의 모양.
+
 ## 빌드와 테스트
 
 ```bash
@@ -125,13 +127,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- 패키지 `dev.warage.padguard` · `versionName 0.0.4` · `versionCode 4` · minSdk 28 · targetSdk 35 · 순수 Java.
-- 테스트 구성: `PhantomProcessTest`(상태 파싱·판정·명령 생성·타임아웃/거부 처리·타일 매핑·동기화 모드·부팅 스탬프/`boot_count`·SDK별 확인 명령·`partialLiftOnly`·타일 게이트·Athena 읽기 전용 파싱·`cacheFresh`·타일 재프로브) · `TrackerTest`(추적 앱 CRUD·직렬화·ColorOS 인텐트 후보 폴백·`attentionFirst` 정렬과 삭제 인덱스 매핑·점검 필요 규칙·`TrackerBackup` JSON 백업/복원) · `LangTest`(6개 언어 334키 무결성·자리표시자 일치·소스 키 존재) · `UiModelTest`(탭·섹션 분리·`DIALOG_PERCENT=0`·중성 배경·라이트/다크 대비·`dock_glass_pct 0/35/100` 및 `card_glass_pct 0/20/100` 대비·5종 아이콘 일관성·터치 영역 48dp·5개 다이얼로그 불투명·7개 README 링크 일치·360/800dp 레이아웃 예산·`DeferredRecreate` 상태 기계) · `AppUpdaterTest`(403→302 폴백·SHA-256·매니페스트 권한 3개·손상 APK `InstallCheck.CORRUPT`·`upToDateVersion`·pending 왕복 순서) · `SliderTouchTest`(터치 상태 기계·6dp 트랙) · `RootRunnerTest`(실제 `sh` 타임아웃·손자 파이프·stdin 닫힘) — 합계 **11,333체크**.
+- 패키지 `dev.warage.padguard` · `versionName 0.0.5` · `versionCode 5` · minSdk 28 · targetSdk 35 · 순수 Java.
+- 테스트 구성: `PhantomProcessTest`(상태 파싱·판정·명령 생성·타임아웃/거부 처리·타일 매핑·동기화 모드·부팅 스탬프/`boot_count`·SDK별 확인 명령·`partialLiftOnly`·타일 게이트·Athena 읽기 전용 파싱·`cacheFresh`·타일 재프로브·dumpsys 비숫자 건너뜀·토글 판정·`CACHE_EPOCH`) · `TrackerTest`(추적 앱 CRUD·직렬화·ColorOS 인텐트 후보 폴백·`attentionFirst` 정렬과 삭제 인덱스 매핑·점검 필요 규칙·`TrackerBackup` JSON 백업/복원(schema/exportedAt·BOM·사유), `BatteryWhitelist` ADB 일괄 명령) · `LangTest`(6개 언어 348키 무결성·자리표시자 일치·소스 키 존재) · `UiModelTest`(탭·섹션 분리·`DIALOG_PERCENT=0`·중성 배경·라이트/다크 대비·`dock_glass_pct 0/35/100` 및 `card_glass_pct 0/20/100` 대비·5종 아이콘 일관성·터치 영역 48dp·5개 다이얼로그 불투명·7개 README 링크 일치·360/800dp 레이아웃 예산·`DeferredRecreate` 상태 기계) · `AppUpdaterTest`(403→302 폴백·SHA-256·매니페스트 권한 3개·손상 APK `InstallCheck.CORRUPT`·`upToDateVersion`·pending 왕복 순서·HTML 200 폴백 `tagFromHtml`·태그 검증) · `SliderTouchTest`(터치 상태 기계·6dp 트랙) · `RootRunnerTest`(실제 `sh` 타임아웃·손자 파이프·stdin 닫힘·20 MB stderr 폭주) — 합계 **11,876체크**.
 - 서명: APK Signature Scheme **v3-only** 전용 키(`/workspace/padguard-keystore`, 비공개).
 
 ## 파일
 
-- `docs/releases/v0.0.4.md` — 릴리스 노트 (크기·해시·서명 지문·검증 내역)
+- `docs/releases/v0.0.5.md` — 릴리스 노트 (크기·해시·서명 지문·검증 내역)
 - `CHANGELOG.md` — 버전별 변경 이력
 - `docs/icon.png` — 기본 아이콘 미리보기
 

@@ -1,18 +1,29 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadGuard — pure-Java JSON backup / restore of the tracked-app list (v0.0.4). No Android imports
-// so copy/paste round-trips, format tolerance and validation are covered by the desktop JVM tests.
+// PadGuard — pure-Java JSON backup / restore of the tracked-app list (v0.0.4, extended v0.0.5).
+// No Android imports so copy/paste round-trips, format tolerance, schema metadata and validation
+// are covered by the desktop JVM tests.
 package dev.warage.padguard;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
+import java.util.TimeZone;
 
 /**
  * Backup and restore for the notification guard's tracked-app list, as a tiny JSON document the
  * user copies to the clipboard and pastes back after a reset or on another device:
  *
- * <pre>{"app":"PadGuard","type":"tracked_apps","version":1,"packages":["com.kakao.talk", ...]}</pre>
+ * <pre>{"app":"PadGuard","type":"tracked_apps","schema":2,"exportedAt":"2026-12-26T04:30:00+09:00","packages":["com.kakao.talk", ...]}</pre>
+ *
+ * <p>v0.0.5: the document carries {@code schema} (format version 2) and {@code exportedAt} (local
+ * ISO-8601 time) meta fields, a UTF-8 BOM in front of a pasted file is accepted, oversized pastes
+ * are rejected before parsing, and a rejected input reports a concrete reason code
+ * ({@link Result#reason}) so the screen can say what is wrong instead of one generic message.
+ * Backups from v0.0.4 ({@code "version":1}, no {@code schema}/{@code exportedAt}) still restore.
  *
  * <p>Restore is deliberately tolerant: the export above, a plain JSON array of package names, a
  * newline/comma/semicolon separated list, and even {@code pm list packages} lines
@@ -25,45 +36,101 @@ public final class TrackerBackup {
 
   public static final String APP = "PadGuard";
   public static final String TYPE = "tracked_apps";
-  public static final int VERSION = 1;
+  /** v0.0.5: schema version written into the {@code "schema"} meta field (was {@code "version":1}). */
+  public static final int VERSION = 2;
+  /** Largest pasted text accepted, in chars (about 1 MB); bigger pastes are rejected up front. */
+  public static final int MAX_INPUT_CHARS = 1_000_000;
   /** Key that starts the package array in {@link #exportJson(List)}. */
   public static final String PACKAGES_KEY = "\"packages\"";
+  /** v0.0.5 meta fields of the JSON document. */
+  public static final String SCHEMA_KEY = "\"schema\"";
+  public static final String EXPORTED_AT_KEY = "\"exportedAt\"";
+
+  // v0.0.5: concrete rejection reasons ({@link Result#reason}; "" when valid).
+  public static final String REASON_OK = "";
+  public static final String REASON_EMPTY = "empty";
+  public static final String REASON_TOO_LARGE = "too_large";
+  public static final String REASON_BAD_JSON = "bad_json";
+  public static final String REASON_NO_PACKAGES = "no_packages";
+  public static final String REASON_UNSUPPORTED_SCHEMA = "unsupported_schema";
+  public static final String REASON_EMPTY_LIST = "empty_list";
+  public static final String REASON_NO_VALID_PACKAGES = "no_valid_packages";
 
   /** Outcome of {@link #parse(String)}. */
   public static final class Result {
-    /** True when the text had a recognisable backup shape (JSON object/array or a package list). */
+    /** True when the text had a recognisable backup shape with at least one valid package. */
     public final boolean valid;
     /** Valid, de-duplicated package names in the order they appeared. */
     public final List<String> packages;
     /** Entries that looked like entries but failed package validation (or non-string JSON items). */
     public final int ignored;
+    /** {@code ""} when valid, otherwise one of the {@code REASON_*} codes. */
+    public final String reason;
+    /** Value of the {@code exportedAt} meta field ("" when absent, legacy or invalid). */
+    public final String exportedAt;
 
-    Result(boolean valid, List<String> packages, int ignored) {
+    Result(
+        boolean valid,
+        List<String> packages,
+        int ignored,
+        String reason,
+        String exportedAt) {
       this.valid = valid;
       this.packages = packages;
       this.ignored = ignored;
+      this.reason = reason == null ? REASON_OK : reason;
+      this.exportedAt = exportedAt == null ? "" : exportedAt;
     }
 
-    static Result invalid(int ignored) {
-      return new Result(false, new ArrayList<String>(), ignored);
+    static Result ok(List<String> packages, int ignored, String exportedAt) {
+      return new Result(true, packages, ignored, REASON_OK, exportedAt);
+    }
+
+    static Result invalid(String reason, int ignored) {
+      return new Result(false, new ArrayList<String>(), ignored, reason, "");
     }
   }
 
+  /** Lang key of the detailed "why was the backup rejected" message for a reason code. */
+  public static String reasonKey(String reason) {
+    if (REASON_EMPTY.equals(reason)) return "backup_invalid_empty";
+    if (REASON_TOO_LARGE.equals(reason)) return "backup_invalid_too_large";
+    if (REASON_BAD_JSON.equals(reason)) return "backup_invalid_bad_json";
+    if (REASON_NO_PACKAGES.equals(reason)) return "backup_invalid_no_packages";
+    if (REASON_UNSUPPORTED_SCHEMA.equals(reason)) return "backup_invalid_schema";
+    if (REASON_EMPTY_LIST.equals(reason)) return "backup_invalid_empty_list";
+    if (REASON_NO_VALID_PACKAGES.equals(reason)) return "backup_invalid_no_valid";
+    return "backup_invalid";
+  }
+
   /**
-   * Serializes the tracked list as one compact JSON line. Only valid package names are written
-   * (validated and de-duplicated in order); an empty list exports as {@code "packages":[]}.
+   * Serializes the tracked list as one compact JSON line with an {@code exportedAt} timestamp of
+   * now. Only valid package names are written (validated and de-duplicated in order); an empty
+   * list exports as {@code "packages":[]}.
    */
   public static String exportJson(List<String> packages) {
+    return exportJson(packages, isoNow());
+  }
+
+  /**
+   * Same as {@link #exportJson(List)} with an explicit {@code exportedAt} value (ISO-8601 local
+   * time, e.g. {@code 2026-12-26T04:30:00+09:00}); blank or unsafe values omit the field.
+   */
+  public static String exportJson(List<String> packages, String exportedAt) {
     StringBuilder sb = new StringBuilder();
     sb.append("{\"app\":\"")
         .append(APP)
         .append("\",\"type\":\"")
         .append(TYPE)
-        .append("\",\"version\":")
-        .append(VERSION)
-        .append(',')
-        .append(PACKAGES_KEY)
-        .append(":[");
+        .append("\",")
+        .append(SCHEMA_KEY)
+        .append(':')
+        .append(VERSION);
+    String at = sanitizeTimestamp(exportedAt);
+    if (!at.isEmpty()) {
+      sb.append(',').append(EXPORTED_AT_KEY).append(":\"").append(at).append('"');
+    }
+    sb.append(',').append(PACKAGES_KEY).append(":[");
     if (packages != null) {
       Set<String> seen = new LinkedHashSet<>();
       for (String p : packages) {
@@ -76,19 +143,57 @@ public final class TrackerBackup {
     return sb.toString();
   }
 
+  /** Current local time as ISO-8601 with its UTC offset, e.g. {@code 2026-12-26T04:30:00+09:00}. */
+  public static String isoNow() {
+    return isoTime(System.currentTimeMillis(), TimeZone.getDefault());
+  }
+
+  /** Formats {@code epochMs} in {@code tz} as ISO-8601 (UTC offset {@code Z} when zero). */
+  public static String isoTime(long epochMs, TimeZone tz) {
+    TimeZone zone = tz == null ? TimeZone.getTimeZone("UTC") : tz;
+    SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.ROOT);
+    fmt.setTimeZone(zone);
+    int offsetMin = zone.getOffset(epochMs) / 60000;
+    String suffix;
+    if (offsetMin == 0) {
+      suffix = "Z";
+    } else {
+      char sign = offsetMin > 0 ? '+' : '-';
+      int abs = Math.abs(offsetMin);
+      suffix = String.format(Locale.ROOT, "%c%02d:%02d", sign, abs / 60, abs % 60);
+    }
+    return fmt.format(new Date(epochMs)) + suffix;
+  }
+
   /**
    * Parses pasted backup text. JSON objects ({@code packages} array), JSON string arrays and plain
    * package lists (newline / comma / semicolon / blank separated, optionally with the
-   * {@code package:} prefix of {@code pm list packages}) are accepted. Duplicates are removed in
-   * order; entries that fail package validation are skipped and counted in
-   * {@link Result#ignored}. Text with no recognisable list is {@code valid == false}.
+   * {@code package:} prefix of {@code pm list packages}) are accepted; a leading UTF-8 BOM is
+   * ignored. Duplicates are removed in order; entries that fail package validation are skipped and
+   * counted in {@link Result#ignored}. Rejected text keeps a concrete {@link Result#reason}.
    */
   public static Result parse(String text) {
-    if (text == null) return Result.invalid(0);
-    String t = text.trim();
-    if (t.isEmpty()) return Result.invalid(0);
+    if (text == null) return Result.invalid(REASON_EMPTY, 0);
+    if (text.length() > MAX_INPUT_CHARS) return Result.invalid(REASON_TOO_LARGE, 0);
+    String t = stripBomAndSpace(text);
+    if (t.isEmpty()) return Result.invalid(REASON_EMPTY, 0);
     if (t.startsWith("{") || t.startsWith("[")) return parseJson(t);
     return parsePlain(t);
+  }
+
+  /** Trims surrounding whitespace and any UTF-8 BOM (U+FEFF) some editors put in front. */
+  private static String stripBomAndSpace(String text) {
+    int start = 0;
+    int end = text.length();
+    while (start < end
+        && (text.charAt(start) == '\uFEFF' || Character.isWhitespace(text.charAt(start)))) {
+      start++;
+    }
+    while (end > start
+        && (text.charAt(end - 1) == '\uFEFF' || Character.isWhitespace(text.charAt(end - 1)))) {
+      end--;
+    }
+    return text.substring(start, end);
   }
 
   /** Current list followed by every restored package that is not already tracked. */
@@ -111,17 +216,39 @@ public final class TrackerBackup {
   // ---------------------------------------------------------------- JSON
 
   private static Result parseJson(String t) {
+    boolean isArray = t.charAt(0) == '[';
     int open;
-    if (t.charAt(0) == '[') {
+    String exportedAt = "";
+    if (isArray) {
       open = 0;
     } else {
+      // v0.0.5: check the meta fields when present (legacy v0.0.4 backups have none of schema or
+      // version, only "version":1; both are accepted when they describe a compatible format).
+      String app = jsonStringField(t, "app");
+      if (app != null && !APP.equals(app)) return Result.invalid(REASON_UNSUPPORTED_SCHEMA, 0);
+      String type = jsonStringField(t, "type");
+      if (type != null && !TYPE.equals(type)) return Result.invalid(REASON_UNSUPPORTED_SCHEMA, 0);
+      String schemaTok = jsonScalarField(t, "schema");
+      if (schemaTok != null) {
+        int ver = parseSchemaVersion(schemaTok);
+        if (ver < 1 || ver > VERSION) return Result.invalid(REASON_UNSUPPORTED_SCHEMA, 0);
+      } else {
+        String legacyTok = jsonScalarField(t, "version");
+        if (legacyTok != null) {
+          int ver = parseSchemaVersion(legacyTok);
+          if (ver != 1) return Result.invalid(REASON_UNSUPPORTED_SCHEMA, 0);
+        }
+      }
+      String at = jsonStringField(t, "exportedAt");
+      exportedAt = at == null ? "" : sanitizeTimestamp(at);
       int key = t.indexOf(PACKAGES_KEY);
-      if (key < 0) return Result.invalid(0);
+      if (key < 0) return Result.invalid(REASON_NO_PACKAGES, 0);
       int colon = t.indexOf(':', key + PACKAGES_KEY.length());
-      if (colon < 0) return Result.invalid(0);
+      if (colon < 0) return Result.invalid(REASON_BAD_JSON, 0);
       int i = colon + 1;
       while (i < t.length() && Character.isWhitespace(t.charAt(i))) i++;
-      if (i >= t.length() || t.charAt(i) != '[') return Result.invalid(0);
+      if (i >= t.length()) return Result.invalid(REASON_BAD_JSON, 0);
+      if (t.charAt(i) != '[') return Result.invalid(REASON_NO_PACKAGES, 0);
       open = i;
     }
     List<String> raw = new ArrayList<>();
@@ -144,7 +271,7 @@ public final class TrackerBackup {
       }
       if (c == '"') {
         int end = stringEnd(t, i);
-        if (end < 0) return Result.invalid(ignored);
+        if (end < 0) return Result.invalid(REASON_BAD_JSON, ignored);
         raw.add(unescape(t.substring(i + 1, end)));
         i = end + 1;
         continue;
@@ -164,15 +291,16 @@ public final class TrackerBackup {
           break;
         } else if (ch == '"') {
           int end = stringEnd(t, i);
-          if (end < 0) return Result.invalid(ignored);
+          if (end < 0) return Result.invalid(REASON_BAD_JSON, ignored);
           i = end;
         }
         i++;
       }
-      if (i == start) return Result.invalid(ignored); // stuck on an unexpected '}' etc.
+      if (i == start) return Result.invalid(REASON_BAD_JSON, ignored); // stuck on an unexpected '}' etc.
       ignored++;
     }
-    if (!closed) return Result.invalid(ignored);
+    if (!closed) return Result.invalid(REASON_BAD_JSON, ignored);
+    if (raw.isEmpty() && ignored == 0) return Result.invalid(REASON_EMPTY_LIST, 0);
     List<String> out = new ArrayList<>();
     Set<String> seen = new LinkedHashSet<>();
     for (String s : raw) {
@@ -184,7 +312,83 @@ public final class TrackerBackup {
       }
       if (seen.add(p)) out.add(p);
     }
-    return new Result(true, out, ignored);
+    if (out.isEmpty()) {
+      return Result.invalid(ignored > 0 ? REASON_NO_VALID_PACKAGES : REASON_EMPTY_LIST, ignored);
+    }
+    return Result.ok(out, ignored, exportedAt);
+  }
+
+  /** Parses a schema/legacy version scalar: plain digits only (quoted or bare), else -1. */
+  private static int parseSchemaVersion(String token) {
+    if (token == null) return -1;
+    String s = token.trim();
+    if (s.isEmpty() || s.length() > 6) return -1;
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c < '0' || c > '9') return -1;
+    }
+    try {
+      return Integer.parseInt(s);
+    } catch (NumberFormatException e) {
+      return -1;
+    }
+  }
+
+  /** Index of the first value character of a {@code "name": ...} field, or -1 when absent. */
+  private static int jsonValueStart(String t, String name) {
+    String key = "\"" + name + "\"";
+    int k = t.indexOf(key);
+    if (k < 0) return -1;
+    int colon = t.indexOf(':', k + key.length());
+    if (colon < 0) return -1;
+    int v = colon + 1;
+    while (v < t.length() && Character.isWhitespace(t.charAt(v))) v++;
+    return v >= t.length() ? -1 : v;
+  }
+
+  /** String value of a JSON field; null when absent, "" when present but not a closed string. */
+  private static String jsonStringField(String t, String name) {
+    int v = jsonValueStart(t, name);
+    if (v < 0) return null;
+    if (t.charAt(v) != '"') return "";
+    int end = stringEnd(t, v);
+    if (end < 0) return "";
+    return unescape(t.substring(v + 1, end));
+  }
+
+  /** Bare or quoted scalar value of a JSON field; null when absent. */
+  private static String jsonScalarField(String t, String name) {
+    int v = jsonValueStart(t, name);
+    if (v < 0) return null;
+    if (t.charAt(v) == '"') {
+      int end = stringEnd(t, v);
+      if (end < 0) return "";
+      return unescape(t.substring(v + 1, end));
+    }
+    int p = v;
+    while (p < t.length()) {
+      char ch = t.charAt(p);
+      if (ch == ',' || ch == '}' || ch == ']' || Character.isWhitespace(ch)) break;
+      p++;
+    }
+    return t.substring(v, p);
+  }
+
+  /** Keeps the exportedAt meta value to safe timestamp characters, bounded to 40 chars. */
+  private static String sanitizeTimestamp(String value) {
+    if (value == null) return "";
+    String t = value.trim();
+    if (t.isEmpty() || t.length() > 40) return "";
+    for (int i = 0; i < t.length(); i++) {
+      char c = t.charAt(i);
+      boolean ok =
+          (c >= '0' && c <= '9')
+              || (c >= 'a' && c <= 'z')
+              || (c >= 'A' && c <= 'Z')
+              || c == ':' || c == '.' || c == '+' || c == '-';
+      if (!ok) return "";
+    }
+    return t;
   }
 
   /** Index of the closing quote of the JSON string starting at {@code quote}, or -1. */
@@ -256,7 +460,9 @@ public final class TrackerBackup {
       }
       if (seen.add(p)) out.add(p);
     }
-    if (out.isEmpty()) return Result.invalid(ignored);
-    return new Result(true, out, ignored);
+    if (out.isEmpty()) {
+      return Result.invalid(ignored > 0 ? REASON_NO_VALID_PACKAGES : REASON_EMPTY, ignored);
+    }
+    return Result.ok(out, ignored, "");
   }
 }

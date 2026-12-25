@@ -18,6 +18,7 @@ public final class RootRunnerTest {
     timeoutIsReportedAndKilled();
     grandchildHoldingThePipeDoesNotStallTheCaller();
     stdinIsClosed();
+    stderrFlood();
     sourceContracts();
     System.out.println("PASS: RootRunner JVM tests (" + checks + " checks)");
   }
@@ -112,6 +113,45 @@ public final class RootRunnerTest {
     check(ms < 3000, "cat returned right away (got " + ms + " ms)");
   }
 
+  /**
+   * v0.0.5 audit: a child flooding stderr (20 MB > the 16 MB cap, without newlines in the payload)
+   * must not deadlock on a full pipe, must be drained to completion, and the captured stderr is
+   * capped at MAX_CAPTURE_BYTES while the command still exits normally.
+   */
+  private static void stderrFlood() {
+    RootRunner runner = new RootRunner();
+    long t0 = System.nanoTime();
+    RootRunner.Result flood =
+        runner.sh("head -c 20000000 /dev/zero | tr '\\0' 'x' >&2", 20);
+    long ms = (System.nanoTime() - t0) / 1_000_000L;
+    check(flood.launched && flood.ok() && !flood.timedOut,
+        "20 MB stderr flood exits 0 without a timeout (got " + ms + " ms)");
+    check(flood.stderr.length() == RootRunner.MAX_CAPTURE_BYTES,
+        "captured stderr is capped at MAX_CAPTURE_BYTES (got " + flood.stderr.length() + ")");
+    check(flood.stdout.isEmpty(), "the stderr flood leaves stdout empty");
+    check(ms < 15000, "stderr flood completes promptly (got " + ms + " ms)");
+
+    // Continuous stderr output that runs into the timeout is still killed and reported honestly.
+    long t1 = System.nanoTime();
+    RootRunner.Result endless = runner.sh("yes flood >&2", 1);
+    long ms1 = (System.nanoTime() - t1) / 1_000_000L;
+    check(endless.timedOut && !endless.ok(), "endless stderr output hits the timeout");
+    check(ms1 >= 900 && ms1 < 5000, "endless stderr output is killed promptly after the timeout (got " + ms1 + " ms)");
+    check(endless.stderr.length() <= RootRunner.MAX_CAPTURE_BYTES,
+        "endless stderr capture never exceeds the cap (" + endless.stderr.length() + ")");
+    check(endless.stderr.length() > 0 && endless.stderr.charAt(0) == 'f',
+        "stderr produced before the timeout is kept");
+
+    // A stopped (SIGSTOP) child ignores SIGTERM; only SIGKILL (destroyForcibly) reaches it
+    // (PadCTS v1.2.4 lesson). The timeout must still kill and reap it promptly.
+    long t2 = System.nanoTime();
+    RootRunner.Result stopped = runner.sh("kill -STOP $$; sleep 30", 1);
+    long ms2 = (System.nanoTime() - t2) / 1_000_000L;
+    check(stopped.timedOut && !stopped.ok(), "a SIGSTOPped child is reported as a timeout");
+    check(ms2 >= 900 && ms2 < 5000,
+        "a SIGSTOPped child is killed with SIGKILL and reaped promptly (got " + ms2 + " ms)");
+  }
+
   private static void sourceContracts() throws IOException {
     String src = read("src/dev/warage/padguard/RootRunner.java");
     for (String needle : new String[] {
@@ -126,7 +166,10 @@ public final class RootRunnerTest {
       "private static String text(ByteArrayOutputStream sink)",
       "synchronized (sink)",
       "closeQuietly(p.getOutputStream());",
-      "t.setDaemon(true)"
+      "t.setDaemon(true)",
+      "static final int MAX_CAPTURE_BYTES = 16 * 1024 * 1024;",
+      "if (sink.size() < MAX_CAPTURE_BYTES)",
+      "Math.min(n, MAX_CAPTURE_BYTES - sink.size())"
     }) {
       check(src.contains(needle), "RootRunner v0.0.2 source has: " + needle);
     }

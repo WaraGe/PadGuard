@@ -27,7 +27,9 @@ import java.util.concurrent.TimeUnit;
  * </ul>
  */
 public class RootRunner {
-  private static final int MAX_CAPTURE_BYTES = 16 * 1024 * 1024;
+  /** Per-stream capture cap (16 MB); once reached, the drain keeps reading and discarding so the
+   *  child can never block on a full stderr/stdout pipe (v0.0.5: covered by a stderr-flood test). */
+  static final int MAX_CAPTURE_BYTES = 16 * 1024 * 1024;
 
   /** How long the drain threads may keep the caller waiting after a timeout kill. */
   static final long TIMEOUT_DRAIN_JOIN_MS = 300;
