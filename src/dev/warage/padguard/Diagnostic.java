@@ -70,6 +70,8 @@ public final class Diagnostic {
   public static final class Report {
     public String appVersion = "";
     public String time = "";
+    /** v0.1.11: when the Guard state was last checked successfully (blank = not shown). */
+    public String lastCheck = "";
     public String device = "";
     public String android = "";
     public int monitor = PhantomProcess.MONITOR_UNSET;
@@ -99,6 +101,9 @@ public final class Diagnostic {
     if (!ver.isEmpty() && !"unknown".equals(ver)) sb.append(' ').append(ver);
     sb.append(" diagnostic report\n");
     sb.append("time: ").append(text(x.time)).append('\n');
+    if (x.lastCheck != null && !x.lastCheck.trim().isEmpty()) {
+      sb.append("last check: ").append(text(x.lastCheck)).append('\n');
+    }
     sb.append("device: ").append(text(x.device)).append('\n');
     sb.append("android: ").append(text(x.android)).append('\n');
     sb.append("verdict: ").append(stateName(x.verdict)).append('\n');
@@ -199,6 +204,9 @@ public final class Diagnostic {
    */
   private static String text(String s) {
     if (s == null) return "unknown";
+    // v0.1.11: a support report must never leak an accidental token, a user path or a raw shell
+    // credential supplied in a field value; they are masked before the one-line folding below.
+    s = redactSensitive(s);
     StringBuilder sb = new StringBuilder();
     boolean pendingSpace = false;
     boolean cut = false;
@@ -229,5 +237,51 @@ public final class Diagnostic {
   private static boolean isBreakOrControl(char c) {
     return c < 0x20 || c == 0x7F || c == '\u0085' || c == '\u2028' || c == '\u2029'
         || Character.isWhitespace(c);
+  }
+
+  // ---------------------------------------------------------------- v0.1.11 sanitizer
+
+  private static final java.util.regex.Pattern URL_CREDS =
+      java.util.regex.Pattern.compile("(?i)([a-z][a-z0-9+.-]*://)[^/\\s@]+@");
+  private static final java.util.regex.Pattern AUTH_VALUE =
+      java.util.regex.Pattern.compile("(?i)\\b(bearer|basic)\\s+[A-Za-z0-9._~+/=-]{4,}");
+  private static final java.util.regex.Pattern TOKEN_VALUE =
+      java.util.regex.Pattern.compile(
+          "\\b(?:gh[pousr]_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{10,}|sk-[A-Za-z0-9_-]{8,}"
+              + "|AIza[0-9A-Za-z_\\-]{10,}|AKIA[0-9A-Z]{12,}|ASIA[0-9A-Z]{12,}"
+              + "|xox[abprs]-[A-Za-z0-9-]{8,}|eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}"
+              + "(?:\\.[A-Za-z0-9_-]+)?)");
+  private static final java.util.regex.Pattern SECRET_PAIR =
+      java.util.regex.Pattern.compile(
+          "(?i)\\b(token|password|passwd|pwd|secret|api[_-]?key|apikey|auth(?:orization)?"
+              + "|cookie|session(?:id)?|credential|private[_-]?key|su[_-]?pass(?:word)?)"
+              + "\\b\\s*[:=]\\s*(\"[^\"]*\"|'[^']*'|[^\\s,;]+)");
+  private static final java.util.regex.Pattern PIPE_SU =
+      java.util.regex.Pattern.compile("(?i)[^\\n]*\\|\\s*(?:su|sudo)\\b[^\\n]*");
+  private static final java.util.regex.Pattern SHELL_CMD =
+      java.util.regex.Pattern.compile("(?i)\\b(adb\\s+shell|su\\s+-c|sh\\s+-c|sudo\\s+-S)\\b[^\\n]*");
+  private static final java.util.regex.Pattern USER_PATH =
+      java.util.regex.Pattern.compile(
+          "(?i)(?:/(?:data|storage|sdcard|home|Users|mnt|media|var|system|proc|run/user|tmp|root)/"
+              + "[^\\s,;\"']+|[A-Za-z]:\\\\Users\\\\[^\\s,;\"']+"
+              + "|[A-Za-z]:/Users/[^\\s,;\"']+|~/[^\\s,;\"']+|%USERPROFILE%[^\\s,;\"']*)");
+
+  /**
+   * v0.1.11: masks accidental credentials before a value enters the shared support report:
+   * URL user-info, Authorization Bearer/Basic values, common API token prefixes, secret
+   * key=value/key:value pairs, raw shell commands/credentials ({@code adb shell}, {@code su -c},
+   * {@code | su}) and absolute file paths that carry a user identifier. Ordinary words such as a
+   * device model or the report's own {@code verdict:} lines are left untouched.
+   */
+  public static String redactSensitive(String value) {
+    if (value == null || value.isEmpty()) return value;
+    String out = URL_CREDS.matcher(value).replaceAll("$1[redacted]@");
+    out = AUTH_VALUE.matcher(out).replaceAll("$1 [redacted]");
+    out = TOKEN_VALUE.matcher(out).replaceAll("[redacted]");
+    out = SECRET_PAIR.matcher(out).replaceAll("$1=[redacted]");
+    out = PIPE_SU.matcher(out).replaceAll("[shell command]");
+    out = SHELL_CMD.matcher(out).replaceAll("[shell command]");
+    out = USER_PATH.matcher(out).replaceAll("[path]");
+    return out;
   }
 }

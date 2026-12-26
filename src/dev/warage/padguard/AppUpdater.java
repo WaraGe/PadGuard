@@ -28,7 +28,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.1.10}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.1.11}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -49,7 +49,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.1.10";
+  public static final String USER_AGENT = "PadGuard/0.1.11";
   public static final int TIMEOUT_MS = 8000;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
   public static final long MAX_APK_BYTES = 64L * 1024L * 1024L;
@@ -1673,6 +1673,48 @@ public final class AppUpdater {
     return downloadToFile(open(url, TIMEOUT_MS, DOWNLOAD_READ_TIMEOUT_MS), dst);
   }
 
+  /** v0.1.11: progress callback for the in-app update download (called on the worker thread). */
+  public interface ProgressListener {
+    /** Bytes received so far; {@code totalBytes} is -1 when Content-Length was not sent. */
+    void onProgress(long bytesRead, long totalBytes);
+
+    /** Called after the body is read and size-checked, just before the SHA-256 check runs. */
+    default void onVerifying() {}
+  }
+
+  /**
+   * v0.1.11: downloads an APK to {@code dst} through the verified {@code .part} path — the body
+   * is size-checked (Content-Length / expected asset size) and SHA-256-checked BEFORE the
+   * {@code .part} file atomically replaces any existing APK at {@code dst}. A failed download or
+   * a failed size/SHA-256 check deletes only {@code .part} and leaves the previously verified
+   * APK at {@code dst} untouched, so a retry can simply run again.
+   */
+  public static long downloadVerified(
+      String url, File dst, String expectedSha256, long expectedSize, ProgressListener listener)
+      throws IOException {
+    return downloadToFile(
+        open(url, TIMEOUT_MS, DOWNLOAD_READ_TIMEOUT_MS), dst, expectedSha256, expectedSize, listener);
+  }
+
+  /**
+   * Parses an HTTP {@code Content-Length} header: -1 when missing/blank/invalid/negative, else the
+   * byte count (0 is a valid empty body). Only ASCII digits are accepted.
+   */
+  public static long parseContentLength(String header) {
+    if (header == null) return -1L;
+    String s = header.trim();
+    if (s.isEmpty() || s.length() > 18) return -1L;
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c < '0' || c > '9') return -1L;
+    }
+    try {
+      return Long.parseLong(s);
+    } catch (NumberFormatException e) {
+      return -1L;
+    }
+  }
+
   /**
    * v0.1.3 audit: the {@code cache/updates} directory itself must be a real directory, never a
    * symbolic link. Every earlier guard looked at the files inside it ({@code dst}, {@code .part}),
@@ -1685,6 +1727,22 @@ public final class AppUpdater {
 
   /** Same as {@link #downloadToFile(String, File)} with a caller-supplied connection (test seam). */
   static long downloadToFile(HttpURLConnection c, File dst) throws IOException {
+    return downloadToFile(c, dst, null, 0L, null);
+  }
+
+  /**
+   * v0.1.11: the core download with optional progress, expected size and SHA-256 verification.
+   * Everything is written to {@code dst.part}; {@code dst} is replaced atomically only after the
+   * body is complete, matches the expected size (when known) and matches the expected SHA-256
+   * (when given). Any failure deletes only the {@code .part} file, preserving the previous APK.
+   */
+  static long downloadToFile(
+      HttpURLConnection c,
+      File dst,
+      String expectedSha256,
+      long expectedSize,
+      ProgressListener listener)
+      throws IOException {
     File parent = dst.getParentFile();
     if (parent != null) {
       // v0.1.3: refuse a symbolic link at the updates directory itself before anything is written.
@@ -1707,6 +1765,13 @@ public final class AppUpdater {
     try {
       int code = c.getResponseCode();
       if (code != 200) throw new IOException("HTTP " + code);
+      // v0.1.11: Content-Length (when the server sends it) is the progress total and the size
+      // bound; a missing/invalid header is -1 (indeterminate progress) and is never invented.
+      long contentLength = parseContentLength(c.getHeaderField("Content-Length"));
+      if (contentLength > MAX_APK_BYTES) throw new IOException("APK is larger than 64 MB");
+      if (expectedSize > 0 && contentLength > 0 && contentLength != expectedSize) {
+        throw new IOException("APK size mismatch");
+      }
       // v0.1.2: never open/write through a symbolic link (see the method note above).
       // v0.1.8: a HARD link planted at the .part path is not a symbolic link — NOFOLLOW_LINKS
       // does not stop it and opening it with TRUNCATE_EXISTING would wipe the file it points
@@ -1724,6 +1789,7 @@ public final class AppUpdater {
       if (isSymlink(dst) && !dst.delete() && isSymlink(dst)) {
         throw new IOException("unsafe dest file");
       }
+      notifyProgress(listener, 0L, contentLength);
       // v0.1.5: the .part file is opened with LinkOption.NOFOLLOW_LINKS — the kernel refuses a
       // symbolic link at open(2) time, closing the check-then-open TOCTOU window the isSymlink()
       // delete above leaves (a link planted after that check fails the open, never redirects).
@@ -1742,6 +1808,23 @@ public final class AppUpdater {
           total += n;
           if (total > MAX_APK_BYTES) throw new IOException("APK is larger than 64 MB");
           out.write(buf, 0, n);
+          notifyProgress(listener, total, contentLength);
+        }
+      }
+      // v0.1.11: the body must be complete and match the expected size before the .part file may
+      // replace the existing APK; a truncated body is a failure, not a partial install file.
+      if (contentLength >= 0 && total != contentLength) {
+        throw new IOException("download incomplete");
+      }
+      if (expectedSize > 0 && total != expectedSize) {
+        throw new IOException("APK size mismatch");
+      }
+      if (expectedSha256 != null) {
+        notifyVerifying(listener);
+        String want = expectedSha256.trim().toLowerCase(Locale.ROOT);
+        String got = sha256Hex(part);
+        if (want.isEmpty() || !want.equals(got)) {
+          throw new IOException("SHA-256 mismatch");
         }
       }
     } catch (Throwable t) {
@@ -1756,6 +1839,8 @@ public final class AppUpdater {
     }
     if (!part.renameTo(dst)) {
       // rename(2) replaces the destination atomically on Android; fall back only if refused.
+      // At this point the download and verification already succeeded, so the fallback only
+      // touches the old file when the atomic replace is unavailable.
       if (dst.exists()) {
         //noinspection ResultOfMethodCallIgnored
         dst.delete();
@@ -1767,6 +1852,22 @@ public final class AppUpdater {
       }
     }
     return total;
+  }
+
+  private static void notifyProgress(ProgressListener listener, long done, long total) {
+    if (listener == null) return;
+    try {
+      listener.onProgress(done, total);
+    } catch (RuntimeException ignored) {
+    }
+  }
+
+  private static void notifyVerifying(ProgressListener listener) {
+    if (listener == null) return;
+    try {
+      listener.onVerifying();
+    } catch (RuntimeException ignored) {
+    }
   }
 
   private static String readUtf8(InputStream in, int cap) throws IOException {

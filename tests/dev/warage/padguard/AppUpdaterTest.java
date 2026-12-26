@@ -41,7 +41,7 @@ public final class AppUpdaterTest {
         "https://api.github.com/repos/WaraGe/PadGuard/releases/latest"
             .equals(AppUpdater.RELEASES_LATEST_API),
         "latest release API URL");
-    check("PadGuard/0.1.10".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.1.10");
+    check("PadGuard/0.1.11".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.1.11");
     // v1.1.9: only a manual check / check-then-install shows the busy state (busy line +
     // disabled update buttons); the silent daily auto check must not touch the UI state.
     check(!AppUpdater.checkShowsBusy(false, false),
@@ -371,7 +371,7 @@ public final class AppUpdaterTest {
     // ---- 6. Static source checks: timeouts, User-Agent, no cleartext ----
     String updaterSrc = read("src/dev/warage/padguard/AppUpdater.java");
     for (String needle : new String[] {
-      "https://api.github.com/repos/", "PadGuard/0.1.10", "setConnectTimeout(connectTimeoutMs)",
+      "https://api.github.com/repos/", "PadGuard/0.1.11", "setConnectTimeout(connectTimeoutMs)",
       "setReadTimeout(readTimeoutMs)", "MessageDigest.getInstance(\"SHA-256\")",
       "setRequestProperty(\"User-Agent\", USER_AGENT)", "MAX_NOTES_LINES = 6", "TIMEOUT_MS = 8000",
       "MAX_JSON_DEPTH = 64", "private void enter() throws IOException", "JSON nesting too deep"
@@ -1113,8 +1113,8 @@ public final class AppUpdaterTest {
         "no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission");
     check(!manifest.contains("READ_LOGS") && !manifest.contains("BIND_ACCESSIBILITY_SERVICE"),
         "no log or accessibility permissions");
-    check(manifest.contains("android:versionName=\"0.1.10\""), "manifest versionName 0.1.10");
-    check(manifest.contains("android:versionCode=\"20\""), "manifest versionCode 20");
+    check(manifest.contains("android:versionName=\"0.1.11\""), "manifest versionName 0.1.11");
+    check(manifest.contains("android:versionCode=\"21\""), "manifest versionCode 21");
     check(manifest.contains("android:name=\".UpdateFileProvider\""), "UpdateFileProvider declared");
     check(manifest.contains("android:authorities=\"dev.warage.padguard.updates\""),
         "UpdateFileProvider authority");
@@ -1233,6 +1233,7 @@ public final class AppUpdaterTest {
     v018Audit();
     v019Audit();
     v0110Audit();
+    v0111Audit();
     System.out.println("PASS: AppUpdater + manifest JVM tests (" + checks + " checks)");
   }
 
@@ -1859,15 +1860,15 @@ public final class AppUpdaterTest {
 
     // --- 5. source contracts ---
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.10\";"), "User-Agent is PadGuard/0.1.10");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.11\";"), "User-Agent is PadGuard/0.1.11");
     check(updater.contains("private static boolean isShaLineBreak(char c)")
             && updater.contains("c == '\\n' || c == '\\r' || c == '\\u2028' || c == '\\u2029'")
             && updater.contains("if (ch <= 0x1F || (ch >= 0x7F && ch <= 0x9F)) return null;")
             && updater.contains("if (ch == '\\u2028' || ch == '\\u2029' || ch == '\\u3000' || ch == '\\uFEFF') {"),
         "parseSha256File uses the shared line-break helper and rejects control/invisible filename characters (v0.1.5 widened to C1)");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"20\"") && manifest.contains("android:versionName=\"0.1.10\""),
-        "manifest is bumped to versionCode 20 / versionName 0.1.10");
+    check(manifest.contains("android:versionCode=\"21\"") && manifest.contains("android:versionName=\"0.1.11\""),
+        "manifest is bumped to versionCode 21 / versionName 0.1.11");
   }
 
   /**
@@ -2066,9 +2067,9 @@ public final class AppUpdaterTest {
 
     // manifest / User-Agent pins for v0.1.5
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"20\"") && manifest.contains("android:versionName=\"0.1.10\""),
-        "manifest is bumped to versionCode 20 / versionName 0.1.10");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.10\";"), "User-Agent is PadGuard/0.1.10");
+    check(manifest.contains("android:versionCode=\"21\"") && manifest.contains("android:versionName=\"0.1.11\""),
+        "manifest is bumped to versionCode 21 / versionName 0.1.11");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.11\";"), "User-Agent is PadGuard/0.1.11");
   }
 
   /**
@@ -2292,9 +2293,9 @@ public final class AppUpdaterTest {
 
     // manifest / User-Agent pins for v0.1.6
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"20\"") && manifest.contains("android:versionName=\"0.1.10\""),
-        "manifest is bumped to versionCode 20 / versionName 0.1.10");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.10\";"), "User-Agent is PadGuard/0.1.10");
+    check(manifest.contains("android:versionCode=\"21\"") && manifest.contains("android:versionName=\"0.1.11\""),
+        "manifest is bumped to versionCode 21 / versionName 0.1.11");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.11\";"), "User-Agent is PadGuard/0.1.11");
   }
 
   /**
@@ -2523,9 +2524,9 @@ public final class AppUpdaterTest {
           "sha256Hex / verifySha256 / apkFileIntact still refuse a symbolic link through NOFOLLOW_LINKS");
     }
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"20\"") && manifest.contains("android:versionName=\"0.1.10\""),
-        "manifest is bumped to versionCode 20 / versionName 0.1.10");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.10\";"), "User-Agent is PadGuard/0.1.10");
+    check(manifest.contains("android:versionCode=\"21\"") && manifest.contains("android:versionName=\"0.1.11\""),
+        "manifest is bumped to versionCode 21 / versionName 0.1.11");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.11\";"), "User-Agent is PadGuard/0.1.11");
   }
 
   /**
@@ -2644,7 +2645,7 @@ public final class AppUpdaterTest {
         "apkFileIntact does a single NOFOLLOW_LINKS open with regularNoFollow checked before and after it");
     check(updater.contains("StandardOpenOption.CREATE_NEW,")
             && !updater.contains("StandardOpenOption.TRUNCATE_EXISTING")
-            && count(methodBody(updater, "static long downloadToFile(HttpURLConnection c, File dst)"), "existsNoFollow(part)") >= 3,
+            && count(methodBody(updater, "static long downloadToFile(\n      HttpURLConnection c,\n      File dst,\n      String expectedSha256,\n      long expectedSize,\n      ProgressListener listener)"), "existsNoFollow(part)") >= 3,
         "downloadToFile pre-deletes any .part entry, re-checks it and opens with CREATE_NEW (no TRUNCATE_EXISTING)");
 
     File root = new File(System.getProperty("java.io.tmpdir"), "padguard-v018-" + System.nanoTime());
@@ -2734,9 +2735,9 @@ public final class AppUpdaterTest {
 
     // --- 6. version pins ---
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"20\"") && manifest.contains("android:versionName=\"0.1.10\""),
-        "manifest is bumped to versionCode 20 / versionName 0.1.10");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.10\";"), "User-Agent is PadGuard/0.1.10");
+    check(manifest.contains("android:versionCode=\"21\"") && manifest.contains("android:versionName=\"0.1.11\""),
+        "manifest is bumped to versionCode 21 / versionName 0.1.11");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.11\";"), "User-Agent is PadGuard/0.1.11");
   }
 
   /**
@@ -2777,14 +2778,14 @@ public final class AppUpdaterTest {
     eq("PadGuard-0.1.9.apk", fb.apkName, "web fallback names PadGuard-0.1.9.apk");
     eq("https://github.com/WaraGe/PadGuard/releases/download/v0.1.9/PadGuard-0.1.9.apk",
         fb.apkUrl, "web fallback download URL points at the v0.1.9 tag");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.1.10"), "User-Agent is PadGuard/0.1.10");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.1.11"), "User-Agent is PadGuard/0.1.11");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"20\"") && manifest.contains("android:versionName=\"0.1.10\""),
-        "manifest is versionCode 20 / versionName 0.1.10");
+    check(manifest.contains("android:versionCode=\"21\"") && manifest.contains("android:versionName=\"0.1.11\""),
+        "manifest is versionCode 21 / versionName 0.1.11");
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.10\";"),
-        "USER_AGENT constant is PadGuard/0.1.10");
-    check(updater.contains("User-Agent: PadGuard/0.1.10"), "AppUpdater javadoc names PadGuard/0.1.10");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.11\";"),
+        "USER_AGENT constant is PadGuard/0.1.11");
+    check(updater.contains("User-Agent: PadGuard/0.1.11"), "AppUpdater javadoc names PadGuard/0.1.11");
   }
 
   /**
@@ -2827,15 +2828,15 @@ public final class AppUpdaterTest {
     eq("PadGuard-0.1.10.apk", fb.apkName, "web fallback names PadGuard-0.1.10.apk");
     eq("https://github.com/WaraGe/PadGuard/releases/download/v0.1.10/PadGuard-0.1.10.apk",
         fb.apkUrl, "web fallback download URL points at the v0.1.10 tag");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.1.10"), "User-Agent is PadGuard/0.1.10");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.1.11"), "User-Agent is PadGuard/0.1.11");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"20\"") && manifest.contains("android:versionName=\"0.1.10\""),
-        "manifest is versionCode 20 / versionName 0.1.10");
+    check(manifest.contains("android:versionCode=\"21\"") && manifest.contains("android:versionName=\"0.1.11\""),
+        "manifest is versionCode 21 / versionName 0.1.11");
     check(eq3(manifest, 3), "manifest still declares exactly three permissions");
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.10\";"),
-        "USER_AGENT constant is PadGuard/0.1.10");
-    check(updater.contains("User-Agent: PadGuard/0.1.10"), "AppUpdater javadoc names PadGuard/0.1.10");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.11\";"),
+        "USER_AGENT constant is PadGuard/0.1.11");
+    check(updater.contains("User-Agent: PadGuard/0.1.11"), "AppUpdater javadoc names PadGuard/0.1.11");
   }
 
   private static boolean eq3(String manifest, int want) {
@@ -2859,6 +2860,288 @@ public final class AppUpdaterTest {
    * linear on hostile pages (MAX_TAG_BYTES, comment cache); plus re-checks of the strict sha256sum
    * parser, the 64-level release JSON limit and the pending-install slot / cache pruning rules.
    */
+  /**
+   * v0.1.11 audit: progress formatting (known vs unknown Content-Length), .part size + SHA-256
+   * verification before the atomic replace, preserving the previous verified APK on every
+   * failure, and the one-tap retry UI wiring.
+   */
+  private static void v0111Audit() throws Exception {
+    // ---- 1. UpdateProgress formatting
+    check(!UpdateProgress.isDeterminate(0) && !UpdateProgress.isDeterminate(-1)
+            && UpdateProgress.isDeterminate(1) && UpdateProgress.isDeterminate(5_000_000),
+        "isDeterminate: only a positive total is known");
+    eq(-1, UpdateProgress.percent(50, 0), "unknown total -> -1 percent");
+    eq(-1, UpdateProgress.percent(50, -5), "negative total -> -1 percent");
+    eq(0, UpdateProgress.percent(0, 100), "0/100 -> 0%");
+    eq(50, UpdateProgress.percent(50, 100), "50/100 -> 50%");
+    eq(100, UpdateProgress.percent(100, 100), "100/100 -> 100%");
+    eq(100, UpdateProgress.percent(150, 100), "over total clamps to 100%");
+    eq(0, UpdateProgress.percent(-5, 100), "negative done clamps to 0%");
+    eq("0.0", UpdateProgress.megabytes(0), "0 bytes -> 0.0 MB");
+    eq("1.5", UpdateProgress.megabytes(1_572_864), "1.5 MB");
+    eq("0.0", UpdateProgress.megabytes(-9), "negative bytes -> 0.0 MB");
+    eq("0% · 0.0 / 1.0 MB", UpdateProgress.format(0, 1_048_576), "0% progress format");
+    eq("50% · 0.5 / 1.0 MB", UpdateProgress.format(524_288, 1_048_576), "50% progress format");
+    eq("100% · 1.0 / 1.0 MB", UpdateProgress.format(1_048_576, 1_048_576), "100% progress format");
+    eq("", UpdateProgress.format(10, 0), "unknown total -> empty known-format string");
+    eq("", UpdateProgress.format(10, -1), "unknown Content-Length -> empty known-format string");
+    check(UpdateProgress.format(1_048_576, 1_048_576).matches("\\d{1,3}% · \\d+\\.\\d / \\d+\\.\\d MB"),
+        "progress format matches 'XX% · X.X / Y.Y MB'");
+
+    // ---- 2. Content-Length parsing
+    eq(123L, AppUpdater.parseContentLength("123"), "parse Content-Length 123");
+    eq(42L, AppUpdater.parseContentLength(" 42 "), "trimmed Content-Length");
+    eq(0L, AppUpdater.parseContentLength("0"), "zero Content-Length is valid");
+    for (String bad : new String[] {null, "", "  ", "abc", "-5", "12,3", "12 3", "999999999999999999999"}) {
+      eq(-1L, AppUpdater.parseContentLength(bad), "invalid Content-Length -> -1: " + bad);
+    }
+
+    File root = new File(System.getProperty("java.io.tmpdir"), "padguard-v0111-" + System.nanoTime());
+    check(root.mkdirs() || root.isDirectory(), "scratch dir");
+    final byte[] newBytes = "NEW-APK".getBytes(StandardCharsets.UTF_8);
+    final String newSha = AppUpdater.sha256Hex(newBytes);
+    final String otherSha = AppUpdater.sha256Hex("OTHER".getBytes(StandardCharsets.UTF_8));
+
+    // ---- 3. public downloadVerified against a real local HTTP server (known Content-Length)
+    File dst = new File(root, "PadGuard-0.1.11.apk");
+    File part = new File(dst.getAbsolutePath() + ".part");
+    writeText(dst, "OLD-VERIFIED");
+    final List<long[]> events = new ArrayList<>();
+    final boolean[] verifying = {false};
+    AppUpdater.ProgressListener l =
+        new AppUpdater.ProgressListener() {
+          @Override public void onProgress(long done, long total) { events.add(new long[] {done, total}); }
+          @Override public void onVerifying() { verifying[0] = true; }
+        };
+    try (ServerSocket ss = new ServerSocket(0)) {
+      final int port = ss.getLocalPort();
+      Thread server = new Thread(() -> {
+        try (Socket sock = ss.accept()) {
+          InputStream in = sock.getInputStream();
+          byte[] buf = new byte[1024];
+          StringBuilder req = new StringBuilder();
+          int n;
+          while ((n = in.read(buf)) != -1) {
+            req.append(new String(buf, 0, n, StandardCharsets.ISO_8859_1));
+            if (req.indexOf("\r\n\r\n") >= 0) break;
+          }
+          OutputStream out = sock.getOutputStream();
+          out.write("HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\n"
+              .getBytes(StandardCharsets.ISO_8859_1));
+          out.write(newBytes);
+          out.flush();
+        } catch (IOException ignored) {
+        }
+      });
+      server.setDaemon(true);
+      server.start();
+      long got = AppUpdater.downloadVerified(
+          "http://127.0.0.1:" + port + "/apk", dst, newSha, newBytes.length, l);
+      check(got == 7 && "NEW-APK".equals(readText(dst)),
+          "downloadVerified verifies and atomically replaces the existing APK");
+      check(!part.exists(), "no .part file is left after a verified replace");
+      check(verifying[0], "onVerifying is called before the SHA-256 check");
+      check(!events.isEmpty() && events.get(0)[1] == 7 && events.get(events.size() - 1)[0] == 7
+              && events.get(events.size() - 1)[1] == 7,
+          "known Content-Length reports progress with total 7 and final 7/7");
+      check("100% · 0.0 / 0.0 MB".equals(UpdateProgress.format(7, 7)),
+          "final known progress formats as 100% · X.X / Y.Y MB");
+    }
+
+    // ---- 4. every failure keeps the previous verified APK and leaves no .part
+    final class H extends HttpURLConnection {
+      final int code;
+      final InputStream body;
+      final String contentLength;
+      H(int code, InputStream body, String contentLength) throws IOException {
+        super(new URL("http://127.0.0.1/fake"));
+        this.code = code;
+        this.body = body;
+        this.contentLength = contentLength;
+      }
+      @Override public String getHeaderField(String name) {
+        return "Content-Length".equalsIgnoreCase(name) ? contentLength : null;
+      }
+      @Override public void disconnect() {}
+      @Override public boolean usingProxy() { return false; }
+      @Override public void connect() {}
+      @Override public int getResponseCode() { return code; }
+      @Override public InputStream getInputStream() { return body; }
+    }
+
+    // SHA-256 mismatch: .part deleted, old APK untouched, verifying notified
+    writeText(dst, "OLD-VERIFIED");
+    final boolean[] v2 = {false};
+    final List<long[]> e2 = new ArrayList<>();
+    AppUpdater.ProgressListener l2 =
+        new AppUpdater.ProgressListener() {
+          @Override public void onProgress(long done, long total) { e2.add(new long[] {done, total}); }
+          @Override public void onVerifying() { v2[0] = true; }
+        };
+    boolean shaMismatch = false;
+    try {
+      AppUpdater.downloadToFile(
+          new H(200, new ByteArrayInputStream(newBytes), "7"), dst, otherSha, 7, l2);
+    } catch (IOException e) {
+      shaMismatch = e.getMessage() != null && e.getMessage().contains("SHA-256 mismatch");
+    }
+    check(shaMismatch && "OLD-VERIFIED".equals(readText(dst)) && !part.exists(),
+        "SHA-256 mismatch deletes only .part and preserves the previous verified APK");
+    check(v2[0], "verifying callback fired before the SHA-256 mismatch rejection");
+
+    // size mismatch (expected asset size): rejected before SHA, old APK kept
+    final boolean[] v3 = {false};
+    AppUpdater.ProgressListener l3 =
+        new AppUpdater.ProgressListener() {
+          @Override public void onProgress(long done, long total) {}
+          @Override public void onVerifying() { v3[0] = true; }
+        };
+    boolean sizeMismatch = false;
+    try {
+      AppUpdater.downloadToFile(
+          new H(200, new ByteArrayInputStream(newBytes), "7"), dst, newSha, 99, l3);
+    } catch (IOException e) {
+      sizeMismatch = e.getMessage() != null && e.getMessage().contains("APK size mismatch");
+    }
+    check(sizeMismatch && "OLD-VERIFIED".equals(readText(dst)) && !part.exists() && !v3[0],
+        "expected-size mismatch aborts before hashing and preserves the old APK");
+
+    // Content-Length says 10 but body ends at 7 -> incomplete download, old APK kept
+    boolean incomplete = false;
+    try {
+      AppUpdater.downloadToFile(
+          new H(200, new ByteArrayInputStream(newBytes), "10"), dst, null, 0, null);
+    } catch (IOException e) {
+      incomplete = e.getMessage() != null && e.getMessage().contains("incomplete");
+    }
+    check(incomplete && "OLD-VERIFIED".equals(readText(dst)) && !part.exists(),
+        "a body shorter than Content-Length is rejected as incomplete and keeps the old APK");
+
+    // Content-Length over 64 MB is refused before writing anything
+    boolean oversized = false;
+    try {
+      AppUpdater.downloadToFile(
+          new H(200, new ByteArrayInputStream(newBytes), String.valueOf(AppUpdater.MAX_APK_BYTES + 1)),
+          dst, null, 0, null);
+    } catch (IOException e) {
+      oversized = e.getMessage() != null && e.getMessage().contains("64 MB");
+    }
+    check(oversized && "OLD-VERIFIED".equals(readText(dst)) && !part.exists(),
+        "an oversized Content-Length is refused before writing and keeps the old APK");
+
+    // unknown Content-Length: indeterminate progress (total -1), still size+hash verified
+    File dstUnknown = new File(root, "PadGuard-unknown.apk");
+    final List<long[]> eUnknown = new ArrayList<>();
+    AppUpdater.ProgressListener lUnknown =
+        new AppUpdater.ProgressListener() {
+          @Override public void onProgress(long done, long total) { eUnknown.add(new long[] {done, total}); }
+        };
+    long unknownBytes = AppUpdater.downloadToFile(
+        new H(200, new ByteArrayInputStream(newBytes), null), dstUnknown, newSha, 7, lUnknown);
+    check(unknownBytes == 7 && "NEW-APK".equals(readText(dstUnknown)),
+        "unknown Content-Length still verifies and writes the APK");
+    check(!eUnknown.isEmpty() && eUnknown.get(eUnknown.size() - 1)[1] == -1
+            && !UpdateProgress.isDeterminate(eUnknown.get(0)[1])
+            && "".equals(UpdateProgress.format(eUnknown.get(0)[0], eUnknown.get(0)[1])),
+        "unknown Content-Length reports total -1 so the UI uses the indeterminate fallback");
+
+    // ---- 5. retry: failure keeps OLD, next attempt with the right hash replaces it
+    writeText(dst, "OLD-VERIFIED");
+    boolean firstFailed = false;
+    try {
+      AppUpdater.downloadToFile(
+          new H(200, new ByteArrayInputStream(newBytes), "7"), dst, otherSha, 7, null);
+    } catch (IOException e) {
+      firstFailed = true;
+    }
+    check(firstFailed && "OLD-VERIFIED".equals(readText(dst)), "retry fixture: first attempt fails, old APK kept");
+    long retried = AppUpdater.downloadToFile(
+        new H(200, new ByteArrayInputStream(newBytes), "7"), dst, newSha, 7, null);
+    check(retried == 7 && "NEW-APK".equals(readText(dst)) && !part.exists(),
+        "retrying the same destination with the correct hash replaces the old APK atomically");
+
+    // a failed download with no previous APK leaves neither dst nor .part
+    File fresh = new File(root, "PadGuard-fresh.apk");
+    boolean freshFailed = false;
+    try {
+      AppUpdater.downloadToFile(
+          new H(200, new ByteArrayInputStream(newBytes), "7"), fresh, otherSha, 7, null);
+    } catch (IOException e) {
+      freshFailed = true;
+    }
+    check(freshFailed && !fresh.exists() && !new File(fresh.getAbsolutePath() + ".part").exists(),
+        "a failed first download leaves neither the APK nor a .part file");
+
+    // ---- 6. MainActivity wiring: progress UI, throttling, retry button and persisted failure
+    String mainSrc = read("src/dev/warage/padguard/MainActivity.java");
+    String updaterSrc = read("src/dev/warage/padguard/AppUpdater.java");
+    check(updaterSrc.contains("public static long downloadVerified(")
+            && updaterSrc.indexOf("sha256Hex(part)") > 0
+            && updaterSrc.indexOf("sha256Hex(part)") < updaterSrc.lastIndexOf("part.renameTo(dst)")
+            && updaterSrc.contains("download incomplete") && updaterSrc.contains("APK size mismatch"),
+        "downloadVerified checks size and SHA-256 of .part before the atomic rename");
+    String startUpdate = methodBody(mainSrc, "private void startUpdate(final AppUpdater.Release rel)");
+    check(startUpdate.contains("AppUpdater.downloadVerified(rel.apkUrl, apk, expected, rel.apkSize, progress)")
+            && startUpdate.contains("pct == lastPct[0]")
+            && startUpdate.contains("now - lastPostMs[0] < 150L")
+            && startUpdate.indexOf("AppUpdater.verifySha256(apk, expected)")
+                < startUpdate.indexOf("AppUpdater.pruneUpdateDownloads(dir, apk.getName());"),
+        "startUpdate downloads through downloadVerified with throttled progress, verifies, then prunes");
+    String delivery = methodBody(mainSrc, "private UpdateDelivery updateDelivery()");
+    check(delivery.contains("UpdateProgress.format(done, total)")
+            && delivery.contains("update_progress_unknown")
+            && delivery.contains("updateFailed = !ok;"),
+        "updateDelivery formats known progress, falls back for unknown length and records failure");
+    String card = methodBody(mainSrc, "private void buildUpdateCard(LinearLayout page)");
+    check(card.contains("progress.setIndeterminate(false)")
+            && card.contains("progress.setIndeterminate(true)")
+            && card.contains("UpdateProgress.percent(updateProgressDone, updateProgressTotal)")
+            && card.contains("Views.primaryButton(retryRow, Lang.t(\"update_retry\"), this::onRetryUpdateClick)"),
+        "the update card shows determinate/indeterminate progress and the one-tap retry button");
+    String retry = methodBody(mainSrc, "private void onRetryUpdateClick()");
+    check(retry.contains("startUpdate(rel);") && retry.contains("checkThenInstall();"),
+        "retry restarts the known release download or check-then-install");
+    check(mainSrc.contains("private static final String P_UPDATE_FAILED = \"update_failed\";")
+            && mainSrc.contains("updateFailed = prefBool(p, P_UPDATE_FAILED, false);")
+            && mainSrc.contains(".putBoolean(P_UPDATE_FAILED, updateFailed)")
+            && mainSrc.contains("updateFailed = true;"),
+        "failure state is persisted so the retry button survives rotation/restart");
+    String ui = methodBody(mainSrc, "private void applyUpdateProgressUi()");
+    check(ui.contains("updateProgressBar.setProgress(UpdateProgress.percent(updateProgressDone, updateProgressTotal))")
+            && ui.contains("updateProgressBar.setIndeterminate(true)")
+            && ui.contains("updateStatusView.setText(updateStatusText())"),
+        "progress updates repaint the bar and status text in place");
+
+    // ---- 7. AppUpdater recognises the v0.1.11 release (API JSON + web fallback naming)
+    String apkSha = "b5b47d7cf532e0ca9ace4f8641b5692d683f08976ec55e09c77c040e92cefbb6";
+    String api =
+        "{\"tag_name\":\"v0.1.11\",\"name\":\"PadGuard v0.1.11\",\"draft\":false,\"prerelease\":false,"
+            + "\"html_url\":\"https://github.com/WaraGe/PadGuard/releases/tag/v0.1.11\","
+            + "\"body\":\"# PadGuard v0.1.11\\n\\n- Collapsible settings groups\\n\\n- Update retry\\n\","
+            + "\"assets\":[{\"name\":\"PadGuard-0.1.11.apk\",\"size\":466843,"
+            + "\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.1.11/PadGuard-0.1.11.apk\","
+            + "\"digest\":\"sha256:" + apkSha + "\"},"
+            + "{\"name\":\"PadGuard-0.1.11.apk.sha256\",\"size\":86,"
+            + "\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.1.11/PadGuard-0.1.11.apk.sha256\"}]}";
+    AppUpdater.Release rel11 = AppUpdater.parseLatestRelease(api);
+    eq("v0.1.11", rel11.tagName, "parses the v0.1.11 tag");
+    eq("0.1.11", rel11.version, "parses version 0.1.11");
+    eq("PadGuard-0.1.11.apk", rel11.apkName, "picks the v0.1.11 APK asset");
+    eq("PadGuard-0.1.11.apk.sha256", rel11.shaName, "picks the v0.1.11 .sha256 asset");
+    eq(apkSha, rel11.digestSha256, "reads the API digest for v0.1.11");
+    check(rel11.apkUrl.endsWith("/releases/download/v0.1.11/PadGuard-0.1.11.apk"),
+        "v0.1.11 download URL points at the v0.1.11 tag");
+    check(rel11.notes().contains("Collapsible"), "v0.1.11 release notes are summarized for the dialog");
+    check(AppUpdater.isNewer("0.1.10", rel11.tagName), "v0.1.11 is newer than v0.1.10 (offered to v0.1.10 users)");
+    check(!AppUpdater.isNewer("0.1.11", rel11.tagName), "v0.1.11 is not newer than itself");
+    eq("0.1.11", AppUpdater.upToDateVersion("0.1.11", "v0.1.11"), "upToDateVersion names 0.1.11");
+    AppUpdater.Release fb11 = AppUpdater.fallbackRelease("v0.1.11");
+    eq("PadGuard-0.1.11.apk", fb11.apkName, "web fallback names PadGuard-0.1.11.apk");
+    eq("https://github.com/WaraGe/PadGuard/releases/download/v0.1.11/PadGuard-0.1.11.apk",
+        fb11.apkUrl, "web fallback download URL points at the v0.1.11 tag");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.1.11"), "User-Agent is PadGuard/0.1.11");
+  }
+
   private static void v010Audit() throws Exception {
     // --- 1. a budget that stops inside a tag never yields a truncated tag (NextStop v0.0.9 bug) ---
     String page = "<html><body><a href=\"/releases/tag/v0.1.0\">x</a></body></html>";

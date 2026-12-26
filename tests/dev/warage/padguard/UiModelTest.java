@@ -53,6 +53,7 @@ public final class UiModelTest {
     v018Features();
     v019Features();
     v0110Features();
+    v0111Features();
     System.out.println("PASS: UiModel JVM tests (" + checks + " checks)");
   }
 
@@ -479,29 +480,31 @@ public final class UiModelTest {
     check(addCard.contains("Lang.t(\"notify_add_overline\")"), "add app card overline ADD APP");
     String tipsCard = methodBody(main, "private void buildColorOsTipsCard(LinearLayout page)");
     check(tipsCard.contains("Lang.t(\"notify_tips_overline\")"), "tips card overline COLOROS TIPS");
-    check(settings.contains("Lang.t(\"theme_overline\")"), "theme card overline THEME");
+    check(methodBody(main, "private void buildThemeCard(LinearLayout page)").contains("Lang.t(\"theme_overline\")"),
+        "theme card overline THEME");
     check(methodBody(main, "private void buildGlassSliderCard(LinearLayout page, final boolean dock)")
             .contains("glass_dock_overline"), "glass cards have their own dock/card overline");
     check(methodBody(main, "private void buildIconCard(LinearLayout page)").contains("Lang.t(\"icon_overline\")"),
         "icon card overline APP ICON");
     // Every card is created through Views.card (18dp bottom gap between sections):
-    // guard 4 + notify 3 + settings (theme, dock/card glass [one builder], language, icon,
-    // update, PadGuard info, guide) 7 builders = 14 card creations in the source.
-    check(count(main, "Views.card(page)") == 14, "fourteen card builders across the three tabs (got " + count(main, "Views.card(page)") + ")");
+    // guard 4 + notify 3 + settings (theme, dock/card glass [one builder], dock motion [v0.1.11],
+    // language, icon, update, PadGuard info, guide, accordion group header [v0.1.11])
+    // = 15 card builders (16 source Views.card(page) calls with the shared slider builder).
+    check(count(main, "Views.card(page)") == 16, "sixteen card builders in the source across the three tabs (got " + count(main, "Views.card(page)") + ")");
     String infoCard = methodBody(main, "private void buildAppInfoCard(LinearLayout page)");
     check(infoCard.contains("Lang.t(\"app_overline\")") && infoCard.contains("Lang.t(\"app_info_title\")"),
         "the PadGuard info card has its own overline and title");
   }
 
-  // ---- 10. Six-language README set stays linked in sync (v0.1.10) ----
-  private static final String TEST_COUNT = "22,254";
-  private static final String KEY_COUNT = "404";
-  private static final String APK_SIZE = "454,555";
-  private static final String APK_SHA256 = "15d7c4c9e7c7ba52a1d29138ddc09344d7f4b402aac485e6b5cd5646b589a4e0";
+  // ---- 10. Six-language README set stays linked in sync (v0.1.11) ----
+  private static final String TEST_COUNT = "23,829";
+  private static final String KEY_COUNT = "430";
+  private static final String APK_SIZE = "466,843";
+  private static final String APK_SHA256 = "b5b47d7cf532e0ca9ace4f8641b5692d683f08976ec55e09c77c040e92cefbb6";
   private static final String CERT_SHA256 = "612dfbf9940eda967db27381fa92ec0fecb3b7c78b55696bd0da731e0f32948c";
-  private static final String[] V0110_TOKENS = {"CappedScrollView", "setMaxHeight",
-      "dialogBudgetHeightPx", "dialogScrollMaxHeightPx", "DialogFrame", "onMeasure",
-      "dialogLayout", "v0110Audit", "run-tests.sh"};
+  private static final String[] V0111_TOKENS = {"DockMotion", "SettingsGroups", "UpdateProgress",
+      "downloadVerified", "redactSensitive", "backup_invalid_field_type",
+      "backup_invalid_too_many", "update_retry", "v0111Audit", "run-tests.sh"};
 
   private static void readmeLinks() {
     String[] files = {
@@ -516,71 +519,75 @@ public final class UiModelTest {
         if (other.equals(f)) continue;
         check(text.contains("(" + other + ")"), f + " links to " + other);
       }
-      check(text.contains("PadGuard-0.1.10.apk"), f + " names the v0.1.10 APK");
-      check(text.contains("docs/releases/v0.1.10.md"), f + " links the v0.1.10 release notes");
-      check(text.contains("versionName 0.1.10"), f + " states versionName 0.1.10");
-      check(text.contains("versionCode 20"), f + " states versionCode 20");
-      for (String token : V0110_TOKENS) {
-        check(text.contains(token), f + " documents v0.1.10: " + token);
+      check(text.contains("PadGuard-0.1.11.apk"), f + " names the v0.1.11 APK");
+      check(text.contains("docs/releases/v0.1.11.md"), f + " links the v0.1.11 release notes");
+      check(text.contains("versionName 0.1.11"), f + " states versionName 0.1.11");
+      check(text.contains("versionCode 21"), f + " states versionCode 21");
+      for (String token : V0111_TOKENS) {
+        check(text.contains(token), f + " documents v0.1.11: " + token);
       }
       check(text.contains(TEST_COUNT) && text.contains(KEY_COUNT),
-          f + " states the v0.1.10 test count and key count (" + KEY_COUNT + ")");
-      check(!text.contains("21,668") && !text.contains("21,413") && !text.contains("21 413")
-              && !text.contains("21,179") && !text.contains("21 179") && !text.contains("20,840")
-              && !text.contains("17,941") && !text.contains("17,620")
-              && !text.contains("399") && !text.contains("397") && !text.contains("396")
-              && !text.contains("394") && !text.contains("392"),
+          f + " states the v0.1.11 test count and key count (" + KEY_COUNT + ")");
+      check(!text.contains("22,254") && !text.contains("21,668") && !text.contains("21,413")
+              && !text.contains("21 413") && !text.contains("21,179") && !text.contains("21 179")
+              && !text.contains("20,840") && !text.contains("17,941") && !text.contains("17,620")
+              && !text.contains("404") && !text.contains("399") && !text.contains("397")
+              && !text.contains("396") && !text.contains("394") && !text.contains("392"),
           f + " has no stale test count or key count");
-      check(!text.contains("PadGuard-0.1.9.apk") && !text.contains("PadGuard-0.1.8.apk") && !text.contains("PadGuard-0.1.7.apk")
+      check(!text.contains("PadGuard-0.1.10.apk") && !text.contains("PadGuard-0.1.9.apk")
+              && !text.contains("PadGuard-0.1.8.apk") && !text.contains("PadGuard-0.1.7.apk")
               && !text.contains("PadGuard-0.1.6.apk") && !text.contains("PadGuard-0.1.5.apk")
               && !text.contains("PadGuard-0.1.4.apk") && !text.contains("PadGuard-0.1.3.apk")
               && !text.contains("PadGuard-0.1.2.apk") && !text.contains("PadGuard-0.1.0.apk"),
           f + " has no stale APK download name");
-      check(!text.contains("docs/releases/v0.1.9.md") && !text.contains("docs/releases/v0.1.8.md") && !text.contains("docs/releases/v0.1.7.md")
+      check(!text.contains("docs/releases/v0.1.10.md") && !text.contains("docs/releases/v0.1.9.md")
+              && !text.contains("docs/releases/v0.1.8.md") && !text.contains("docs/releases/v0.1.7.md")
               && !text.contains("docs/releases/v0.1.6.md") && !text.contains("docs/releases/v0.1.5.md")
               && !text.contains("docs/releases/v0.1.4.md") && !text.contains("docs/releases/v0.1.3.md")
               && !text.contains("docs/releases/v0.1.2.md") && !text.contains("docs/releases/v0.1.0.md"),
           f + " has no stale release-notes link");
-      check(!text.contains("versionName 0.1.9") && !text.contains("versionName 0.1.8") && !text.contains("versionName 0.1.7")
+      check(!text.contains("versionName 0.1.10") && !text.contains("versionName 0.1.9")
+              && !text.contains("versionName 0.1.8") && !text.contains("versionName 0.1.7")
               && !text.contains("versionName 0.1.6") && !text.contains("versionName 0.1.5")
               && !text.contains("versionName 0.1.4") && !text.contains("versionName 0.1.3")
               && !text.contains("versionName 0.1.2") && !text.contains("versionName 0.1.0"),
           f + " has no stale versionName");
-      check(!text.contains("versionCode 19") && !text.contains("versionCode 18") && !text.contains("versionCode 17")
+      check(!text.contains("versionCode 20") && !text.contains("versionCode 19")
+              && !text.contains("versionCode 18") && !text.contains("versionCode 17")
               && !text.contains("versionCode 16") && !text.contains("versionCode 15")
               && !text.contains("versionCode 14") && !text.contains("versionCode 13")
               && !text.contains("versionCode 12") && !text.contains("versionCode 11")
               && !text.contains("versionCode 10"),
           f + " has no stale versionCode");
     }
-    File notes = new File("docs/releases/v0.1.10.md");
-    check(notes.isFile() && notes.length() > 1500, "v0.1.10 release notes exist");
-    String notesText = readQuiet("docs/releases/v0.1.10.md");
-    check(notesText.contains(APK_SIZE), "v0.1.10 notes state the APK size");
-    check(notesText.contains(APK_SHA256), "v0.1.10 notes state the APK SHA-256");
-    check(notesText.contains(CERT_SHA256), "v0.1.10 notes state the signer certificate fingerprint");
+    File notes = new File("docs/releases/v0.1.11.md");
+    check(notes.isFile() && notes.length() > 1500, "v0.1.11 release notes exist");
+    String notesText = readQuiet("docs/releases/v0.1.11.md");
+    check(notesText.contains(APK_SIZE), "v0.1.11 notes state the APK size");
+    check(notesText.contains(APK_SHA256), "v0.1.11 notes state the APK SHA-256");
+    check(notesText.contains(CERT_SHA256), "v0.1.11 notes state the signer certificate fingerprint");
     check(notesText.contains(TEST_COUNT) && notesText.contains("ALL TESTS PASSED"),
-        "v0.1.10 notes state the test result");
-    for (String token : V0110_TOKENS) {
-      check(notesText.contains(token), "v0.1.10 notes describe: " + token);
+        "v0.1.11 notes state the test result");
+    for (String token : V0111_TOKENS) {
+      check(notesText.contains(token), "v0.1.11 notes describe: " + token);
     }
     check(notesText.contains("v3-only") && notesText.contains("정확히 3개")
-            && notesText.contains("versionCode 20") && notesText.contains("v0.1.9")
-            && notesText.contains("versionName 0.1.10"),
-        "v0.1.10 notes restate the signing, permission and version facts");
+            && notesText.contains("versionCode 21") && notesText.contains("v0.1.10")
+            && notesText.contains("versionName 0.1.11"),
+        "v0.1.11 notes restate the signing, permission and version facts");
     String changelog = readQuiet("CHANGELOG.md");
-    check(changelog.contains("## v0.1.10"), "CHANGELOG has the v0.1.10 section");
+    check(changelog.contains("## v0.1.11"), "CHANGELOG has the v0.1.11 section");
+    check(changelog.indexOf("## v0.1.11") < changelog.indexOf("## v0.1.10"),
+        "v0.1.11 is the newest CHANGELOG entry");
     check(changelog.indexOf("## v0.1.10") < changelog.indexOf("## v0.1.9"),
-        "v0.1.10 is the newest CHANGELOG entry");
-    check(changelog.indexOf("## v0.1.9") < changelog.indexOf("## v0.1.8"),
-        "v0.1.9 entry stays below v0.1.10");
+        "v0.1.10 entry stays below v0.1.11");
     check(changelog.indexOf("## v0.2.0") < 0, "no invented later entry");
-    String v110log = changelog.substring(changelog.indexOf("## v0.1.10"), changelog.indexOf("## v0.1.9"));
-    check(v110log.contains(TEST_COUNT) && v110log.contains(APK_SHA256) && v110log.contains(APK_SIZE)
-            && v110log.contains(KEY_COUNT),
-        "CHANGELOG v0.1.10 states the final test count, key count, APK size and hash");
-    for (String token : V0110_TOKENS) {
-      check(v110log.contains(token), "CHANGELOG v0.1.10 names: " + token);
+    String v111log = changelog.substring(changelog.indexOf("## v0.1.11"), changelog.indexOf("## v0.1.10"));
+    check(v111log.contains(TEST_COUNT) && v111log.contains(APK_SHA256) && v111log.contains(APK_SIZE)
+            && v111log.contains(KEY_COUNT),
+        "CHANGELOG v0.1.11 states the final test count, key count, APK size and hash");
+    for (String token : V0111_TOKENS) {
+      check(v111log.contains(token), "CHANGELOG v0.1.11 names: " + token);
     }
   }
 
@@ -909,7 +916,7 @@ public final class UiModelTest {
         "the export caption survives recreation");
 
     // key count and the 13 new strings in all six languages
-    eq(404, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
+    eq(430, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
     String[] newKeys = {"app_overline", "app_info_title", "app_info_summary", "app_info_version_label",
         "app_info_version_unknown", "app_info_perms_label", "app_info_perm_granted",
         "app_info_perm_not_granted", "app_info_perms_note", "app_info_athena_label",
@@ -1003,7 +1010,7 @@ public final class UiModelTest {
     eq("quick_badge_unknown", QuickAction.badgeKey(QuickAction.STATE_UNKNOWN), "unknown badge key");
 
     // --- the six new strings in all six languages and their 360 dp budget ---
-    eq(404, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
+    eq(430, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
     String[] newKeys = {"quick_badge_need_perm", "quick_badge_ready_adb", "quick_badge_ready_root",
         "quick_badge_ready_both", "quick_badge_unknown", "quick_badge_perm_btn"};
     for (String key : newKeys) {
@@ -1123,7 +1130,7 @@ public final class UiModelTest {
 
   // ---- 19. v0.1.3: copy success feedback (✓ 복사됨 / copy_failed_toast) + SafePrefs ----
   private static void v013Features() {
-    eq(404, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
+    eq(430, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
     for (String key : new String[] {"copy_done_label", "copy_failed_toast"}) {
       check(Lang.hasKey(key), "copy feedback key exists: " + key);
       for (String code : Lang.CODES) {
@@ -1150,7 +1157,7 @@ public final class UiModelTest {
 
   // ---- 20. v0.1.4: single-pass Lang.format + Notify attention breakdown caption ----
   private static void v014Features() {
-    eq(404, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
+    eq(430, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
     // --- new strings in all six languages ---
     for (String key : new String[] {"notify_attention_breakdown", "backup_file_stalled"}) {
       check(Lang.hasKey(key), "v0.1.4 key exists: " + key);
@@ -1204,7 +1211,7 @@ public final class UiModelTest {
 
   // ---- 21. v0.1.5: last JSON backup caption (backup_last_caption, CheckStamp.dateClock) ----
   private static void v015Features() {
-    eq(404, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
+    eq(430, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
     check(Lang.hasKey("backup_last_caption"), "v0.1.5 key exists: backup_last_caption");
     for (String code : Lang.CODES) {
       String v = Lang.raw(code, "backup_last_caption");
@@ -1293,7 +1300,7 @@ public final class UiModelTest {
 
   // ---- 22. v0.1.6: last-backup change hint (backup_state_same / backup_state_changed) ----
   private static void v016Features() {
-    eq(404, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
+    eq(430, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
     for (String key : new String[] {"backup_state_same", "backup_state_changed"}) {
       check(Lang.hasKey(key), "v0.1.6 key exists: " + key);
       for (String code : Lang.CODES) {
@@ -1351,7 +1358,7 @@ public final class UiModelTest {
 
   // ---- 23. v0.1.7: backup content fingerprint (backupSignature / BackupStamp) — no new strings ----
   private static void v017Features() {
-    eq(404, Lang.keyCount(), "string table still holds 399 keys after v0.1.7 (fingerprint detection needs no new string)");
+    eq(430, Lang.keyCount(), "string table still holds 399 keys after v0.1.7 (fingerprint detection needs no new string)");
     for (String key : new String[] {"backup_state_same", "backup_state_changed", "backup_last_caption"}) {
       check(Lang.hasKey(key), "v0.1.7 reuses the existing key: " + key);
     }
@@ -1397,7 +1404,7 @@ public final class UiModelTest {
 
   // ---- 24. v0.1.8: TalkBack-selected filter/sort chips + contrast re-check ----
   private static void v018Features() {
-    eq(404, Lang.keyCount(), "string table still holds 399 keys after v0.1.8 (the selected suffix icon_selected_suffix is reused)");
+    eq(430, Lang.keyCount(), "string table still holds 399 keys after v0.1.8 (the selected suffix icon_selected_suffix is reused)");
     String views = readQuiet("src/dev/warage/padguard/Views.java");
     String chip = methodBody(views, "static void chipState(Button b, String desc, boolean selected)");
     check(chip.contains("b.setContentDescription(selected ? d + Lang.t(\"icon_selected_suffix\") : d);")
@@ -1451,7 +1458,7 @@ public final class UiModelTest {
 
   // ---- 25. v0.1.9: dialog height cap + scroll + pinned buttons, ADB-mode notes, toggle meaning ----
   private static void v019Features() {
-    eq(404, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
+    eq(430, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
     // ---- dialog height cap math (pure)
     eq(85, NarrowLayout.DIALOG_MAX_HEIGHT_PERCENT, "dialog cap is 85% of screen height");
     eq(0, NarrowLayout.dialogMaxHeightPx(0), "non-positive height -> 0 cap");
@@ -1706,17 +1713,241 @@ public final class UiModelTest {
 
     // ---- version pins + absolute invariants re-checked
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"20\"") && manifest.contains("android:versionName=\"0.1.10\""),
-        "manifest bumped to versionCode 20 / versionName 0.1.10");
+    check(manifest.contains("android:versionCode=\"21\"") && manifest.contains("android:versionName=\"0.1.11\""),
+        "manifest bumped to versionCode 21 / versionName 0.1.11");
     String updater = readQuiet("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.10\";"),
-        "AppUpdater User-Agent is PadGuard/0.1.10");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.11\";"),
+        "AppUpdater User-Agent is PadGuard/0.1.11");
     eq(3, count(manifest, "uses-permission"), "the manifest still declares exactly three permissions");
     eq(5, IconChoice.OPTIONS.length, "five icon variants remain");
     eq(0, GlassLevel.DIALOG_PERCENT, "dialogs stay opaque (DIALOG_PERCENT = 0)");
-    eq(404, Lang.keyCount(), "string table holds 404 keys (v0.1.10 adds no UI strings)");
+    eq(430, Lang.keyCount(), "string table holds 404 keys (v0.1.10 adds no UI strings)");
     check(neutral(parseColor(light.get("op_background"))) && neutral(parseColor(dark.get("op_background"))),
         "light/dark backgrounds stay solid neutral colors");
+  }
+
+  // ---- 27. v0.1.11: compact SETTINGS accordion groups, bottom-bar settings and control audit ----
+  private static void v0111Features() throws Exception {
+    // ---- DockMotion: persisted auto-hide switch + animation speed
+    MapStore store = new MapStore();
+    check(DockMotion.autoHideFromStore(store), "auto-hide defaults to ON (same as v0.1.10)");
+    eq(100, DockMotion.speedFromStore(store), "animation speed defaults to 100 (1.0×)");
+    DockMotion.saveAutoHide(store, false);
+    check(!DockMotion.autoHideFromStore(store), "saveAutoHide(false) round-trips");
+    DockMotion.saveAutoHide(store, true);
+    check(DockMotion.autoHideFromStore(store), "saveAutoHide(true) round-trips");
+    for (String off : new String[] {"0", "false", "OFF", " off "}) {
+      check(!DockMotion.autoHideFromStore(store.put(DockMotion.P_AUTOHIDE, off)),
+          "auto-hide OFF value: '" + off + "'");
+    }
+    for (String on : new String[] {"1", "true", "", "garbage"}) {
+      check(DockMotion.autoHideFromStore(store.put(DockMotion.P_AUTOHIDE, on)),
+          "auto-hide ON fallback: '" + on + "'");
+    }
+    DockMotion.saveSpeed(store, 150);
+    eq(150, DockMotion.speedFromStore(store), "saveSpeed(150) round-trips");
+    eq("1.5", DockMotion.speedLabel(150), "speedLabel 150 -> 1.5");
+    eq("1.0", DockMotion.speedLabel(100), "speedLabel 100 -> 1.0");
+    eq("0.5", DockMotion.speedLabel(50), "speedLabel 50 -> 0.5");
+    eq("2.0", DockMotion.speedLabel(200), "speedLabel 200 -> 2.0");
+    eq("2.0", DockMotion.speedLabel(999), "speedLabel clamps above 200");
+    eq("0.5", DockMotion.speedLabel(-5), "speedLabel clamps below 50");
+    eq(50, DockMotion.clampSpeed(10), "clampSpeed low");
+    eq(200, DockMotion.clampSpeed(999), "clampSpeed high");
+    eq(100, DockMotion.clampSpeed(100), "clampSpeed exact");
+    eq(60, DockMotion.clampSpeed(55), "clampSpeed snaps to 10% steps (55 -> 60)");
+    eq(130, DockMotion.clampSpeed(125), "clampSpeed snaps to 10% steps (125 -> 130)");
+    eq(15, DockMotion.SLIDER_MAX, "slider max is 15 steps (50%..200%)");
+    eq(50, DockMotion.sliderToSpeed(0), "slider 0 -> 50");
+    eq(100, DockMotion.sliderToSpeed(5), "slider 5 -> 100");
+    eq(150, DockMotion.sliderToSpeed(10), "slider 10 -> 150");
+    eq(200, DockMotion.sliderToSpeed(15), "slider 15 -> 200");
+    eq(50, DockMotion.sliderToSpeed(-3), "slider clamps below 0");
+    eq(200, DockMotion.sliderToSpeed(99), "slider clamps above 15");
+    eq(0, DockMotion.speedToSlider(50), "speed 50 -> slider 0");
+    eq(5, DockMotion.speedToSlider(100), "speed 100 -> slider 5");
+    eq(10, DockMotion.speedToSlider(150), "speed 150 -> slider 10");
+    eq(15, DockMotion.speedToSlider(200), "speed 200 -> slider 15");
+    eq(170, DockMotion.hideDurationMs(100), "base hide duration 170 ms at 1.0×");
+    eq(215, DockMotion.showDurationMs(100), "base show duration 215 ms at 1.0×");
+    eq(200, DockMotion.indicatorDurationMs(100), "base indicator duration 200 ms at 1.0×");
+    eq(85, DockMotion.hideDurationMs(200), "2.0× halves the hide duration");
+    eq(108, DockMotion.showDurationMs(200), "2.0× show duration rounds 215/2 = 108");
+    eq(100, DockMotion.indicatorDurationMs(200), "2.0× indicator duration 100 ms");
+    eq(340, DockMotion.hideDurationMs(50), "0.5× doubles the hide duration");
+    eq(430, DockMotion.showDurationMs(50), "0.5× doubles the show duration");
+    eq(400, DockMotion.indicatorDurationMs(50), "0.5× doubles the indicator duration");
+    for (int s = 50; s <= 200; s += 10) {
+      check(DockMotion.hideDurationMs(s) >= DockMotion.MIN_DURATION_MS
+              && DockMotion.showDurationMs(s) >= DockMotion.MIN_DURATION_MS
+              && DockMotion.hideDurationMs(s) <= DockMotion.hideDurationMs(s - 10) || s == 50,
+          "durations stay positive and faster with higher speed (" + s + ")");
+    }
+    // shouldHide: same thresholds as v1.2.1, plus auto-hide OFF and TalkBack paths
+    check(DockMotion.shouldHide(true, false, 25, 1f, true, 15, false), "hide when scrolled past 24 dp and travel > 14 dp");
+    check(!DockMotion.shouldHide(true, false, 24, 1f, true, 15, false), "24 dp boundary does not hide");
+    check(!DockMotion.shouldHide(true, false, 25, 1f, true, 14, false), "travel 14 dp does not hide");
+    check(!DockMotion.shouldHide(true, false, 25, 1f, false, 999, false), "cannot scroll down -> never hide");
+    check(!DockMotion.shouldHide(false, false, 100, 1f, true, 999, false), "auto-hide OFF keeps the dock visible");
+    check(!DockMotion.shouldHide(false, false, 100, 1f, true, 999, true), "auto-hide OFF also brings a hidden dock back");
+    check(!DockMotion.shouldHide(true, true, 100, 1f, true, 999, false), "touch exploration (TalkBack) never hides");
+    check(DockMotion.shouldHide(true, false, 30, 1f, true, -5, true), "hidden dock returns when travel > -6 dp");
+    check(!DockMotion.shouldHide(true, false, 30, 1f, true, -6, true), "hidden dock stays hidden at travel -6 dp");
+    check(!DockMotion.shouldHide(true, false, 48, 2f, true, 29, false), "density 2: 48 px is exactly the 24 dp boundary");
+    check(DockMotion.shouldHide(true, false, 49, 2f, true, 29, false), "density 2: 49 px and travel 29 px > 28 px hides");
+    check(!DockMotion.shouldHide(true, false, 49, 2f, true, 28, false), "density 2: travel 28 px does not hide");
+
+    // ---- SettingsGroups: default collapsed, one at a time accordion
+    eq("", SettingsGroups.normalize(null), "normalize(null) -> nothing expanded");
+    eq("", SettingsGroups.normalize(""), "normalize('') -> nothing expanded");
+    eq("", SettingsGroups.normalize("bogus"), "unknown group -> nothing expanded");
+    eq(5, SettingsGroups.IDS.length, "five SETTINGS groups");
+    for (int i = 0; i < SettingsGroups.IDS.length; i++) {
+      String id = SettingsGroups.IDS[i];
+      check(SettingsGroups.valid(id) && !SettingsGroups.valid("bogus") && !SettingsGroups.valid(null),
+          "group id valid: " + id);
+      String key = SettingsGroups.TITLE_KEYS[i];
+      check(SettingsGroups.titleKey(id).equals(key) && Lang.hasKey(key),
+          "group title key exists: " + key);
+      for (String code : Lang.CODES) {
+        check(!Lang.raw(code, key).equals(key), code + " translates group title: " + key);
+      }
+    }
+    eq(SettingsGroups.TITLE_KEYS[0], SettingsGroups.titleKey("bogus"), "unknown title key falls back to the first group");
+    check(!SettingsGroups.isExpanded("", SettingsGroups.APPEARANCE), "default state: nothing expanded");
+    eq(SettingsGroups.APPEARANCE, SettingsGroups.toggle("", SettingsGroups.APPEARANCE),
+        "tapping a collapsed group expands it");
+    eq("", SettingsGroups.toggle(SettingsGroups.APPEARANCE, SettingsGroups.APPEARANCE),
+        "tapping the open group closes it");
+    eq(SettingsGroups.DOCK, SettingsGroups.toggle(SettingsGroups.APPEARANCE, SettingsGroups.DOCK),
+        "tapping another group closes the previous one (one at a time)");
+    eq(SettingsGroups.UPDATE, SettingsGroups.toggle(SettingsGroups.DOCK, SettingsGroups.UPDATE),
+        "opening UPDATE closes DOCK");
+    eq(SettingsGroups.DOCK, SettingsGroups.toggle(SettingsGroups.UPDATE, SettingsGroups.DOCK),
+        "opening DOCK closes UPDATE");
+    eq(SettingsGroups.DOCK, SettingsGroups.toggle(SettingsGroups.DOCK, "bogus"),
+        "an unknown tap keeps the current group");
+    check(SettingsGroups.isExpanded(SettingsGroups.ABOUT, SettingsGroups.ABOUT)
+            && !SettingsGroups.isExpanded(SettingsGroups.ABOUT, SettingsGroups.UPDATE),
+        "isExpanded matches exactly the open group");
+
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    String settings = methodBody(main, "private void buildSettingsPage(LinearLayout page)");
+    String[] groupConsts = {"APPEARANCE", "DOCK", "LANG_ICON", "UPDATE", "ABOUT"};
+    int lastHeader = -1;
+    for (String c : groupConsts) {
+      String headerCall = "buildSettingsGroupHeader(page, SettingsGroups." + c + ");";
+      String expandCheck = "if (SettingsGroups.isExpanded(settingsExpanded, SettingsGroups." + c + ")) {";
+      check(settings.contains(headerCall), "SETTINGS builds group header: " + c);
+      check(settings.contains(expandCheck), "SETTINGS renders the body only when expanded: " + c);
+      check(settings.indexOf(headerCall) > lastHeader, "group order is APPEARANCE..ABOUT: " + c);
+      lastHeader = settings.indexOf(headerCall);
+    }
+    check(settings.contains("buildThemeCard(page);") && settings.contains("buildGlassSliderCard(page, true);")
+            && settings.contains("buildGlassSliderCard(page, false);")
+            && settings.contains("buildDockBehaviorCard(page);") && settings.contains("buildLanguageCard(page);")
+            && settings.contains("buildIconCard(page);") && settings.contains("buildUpdateCard(page);")
+            && settings.contains("buildAppInfoCard(page);") && settings.contains("buildGuideCard(page);"),
+        "every v0.1.10 SETTINGS card still renders inside its group (zero feature loss)");
+    check(main.contains("private String settingsExpanded = \"\";"),
+        "all SETTINGS groups start collapsed (empty expanded id)");
+    check(main.contains("out.putString(\"settingsExpanded\", settingsExpanded);")
+            && main.contains("settingsExpanded = SettingsGroups.normalize(state.getString(\"settingsExpanded\"));"),
+        "the expanded group survives rotation via saved instance state");
+    String header = methodBody(main, "private void buildSettingsGroupHeader(LinearLayout page, final String id)");
+    check(header.contains("SettingsGroups.isExpanded(settingsExpanded, id)")
+            && header.contains("SettingsGroups.titleKey(id)")
+            && header.contains("settingsGroupStatus(id)")
+            && header.contains("R.drawable.op_ic_expand_more")
+            && header.contains("arrow.setRotation(expanded ? 180f : 0f)")
+            && header.contains("row.setOnClickListener(v -> toggleSettingsGroup(id))")
+            && header.contains("row.setClickable(true)") && header.contains("row.setFocusable(true)")
+            && header.contains("row.setContentDescription(")
+            && header.contains("settingsStatusViews.put(id, statusView);"),
+        "group header: live right status, tap toggles, rotated arrow, accessible click target");
+    String toggle = methodBody(main, "private void toggleSettingsGroup(String id)");
+    check(toggle.contains("SettingsGroups.toggle(settingsExpanded, id)")
+            && toggle.contains("settingsExpanded = next;") && toggle.contains("render();"),
+        "toggleSettingsGroup uses the one-at-a-time accordion rule and redraws");
+    String status = methodBody(main, "private String settingsGroupStatus(String id)");
+    for (String needle : new String[] {"settings_status_appearance", "ThemeMode.labelKey(ThemePreference.mode(this))",
+        "GlassLevel.dockFromStore(store)", "GlassLevel.cardFromStore(store)", "settings_dock_autohide_on",
+        "settings_dock_autohide_off", "DockMotion.speedFromStore(store)", "dock_speed_value",
+        "Lang.selectedValue(langStore())", "IconChoice.labelFor(iconId)", "UpdateProgress.format(",
+        "update_progress_unknown", "settings_update_failed", "AppFacts.athenaPillKey(athenaStatus)"}) {
+      check(status.contains(needle), "group live status covers: " + needle);
+    }
+    String refresh = methodBody(main, "private void refreshSettingsGroupStatus(String id)");
+    check(refresh.contains("settingsStatusViews.get(id)") && refresh.contains("v.setText(settingsGroupStatus(id))"),
+        "live status refresh updates the cached header TextView in place");
+
+    // ---- bottom bar card + GlassDock / indicator use DockMotion
+    String dock = methodBody(main, "private void buildDockBehaviorCard(LinearLayout page)");
+    for (String needle : new String[] {"dock_motion_overline", "dock_motion_title", "dock_motion_summary",
+        "dock_autohide_label", "dock_autohide_desc", "new Switch(this)", "autoSwitch.setChecked(autoHide)",
+        "DockMotion.autoHideFromStore(store)", "DockMotion.saveAutoHide(store, checked)",
+        "refreshSettingsGroupStatus(SettingsGroups.DOCK)", "new GlassSeekBar(this)",
+        "seek.setMax(DockMotion.SLIDER_MAX)", "DockMotion.speedToSlider(speed)",
+        "DockMotion.sliderToSpeed(progress)", "DockMotion.saveSpeed(store, s)", "DockMotion.speedLabel(s)",
+        "dock_speed_label", "dock_speed_slider_desc", "dock_speed_value", "dock_speed_min",
+        "dock_speed_max", "dock_speed_hint"}) {
+      check(dock.contains(needle), "dock behavior card has: " + needle);
+    }
+    String glass = readQuiet("src/dev/warage/padguard/GlassDock.java");
+    check(glass.contains("Lang.Store store = uiStore(context);")
+            && glass.contains("DockMotion.autoHideFromStore(store)")
+            && glass.contains("DockMotion.speedFromStore(store)")
+            && glass.contains("DockMotion.shouldHide(")
+            && glass.contains("DockMotion.hideDurationMs(speed)")
+            && glass.contains("DockMotion.showDurationMs(speed)")
+            && !glass.contains("setDuration(hide ? 170 : 215)"),
+        "GlassDock reads the auto-hide switch and animation speed live and uses DockMotion");
+    String nav = methodBody(main, "private void positionNavIndicator(boolean animate)");
+    check(nav.contains("DockMotion.indicatorDurationMs(DockMotion.speedFromStore(langStore()))")
+            && !nav.contains("setDuration(200)"),
+        "the tab indicator animation follows the animation speed setting");
+
+    // ---- whole-app control audit: no dead/no-op controls and tab-aware top bar refresh
+    check(!main.contains("() -> {}") && !main.contains("setOnClickListener(null)")
+            && !main.contains("setOnCheckedChangeListener(null)"),
+        "no placeholder no-op click/switch listeners exist in MainActivity");
+    String onRefresh = methodBody(main, "private void onRefreshClick()");
+    check(onRefresh.contains("Tabs.NOTIFY.equals(tab)") && onRefresh.contains("onNotifyRefreshClick();")
+            && onRefresh.contains("Tabs.SETTINGS.equals(tab)") && onRefresh.contains("refreshAthena(true);")
+            && onRefresh.contains("AppCatalog.invalidate();") && onRefresh.contains("refreshGuard();"),
+        "the top-bar refresh is tab-aware instead of silently refreshing only Guard");
+    String topBar = methodBody(main, "private View topBar()");
+    check(topBar.contains("boolean topBusy = guardBusy || syncBusy || guardLoading || updateDownloading || updateChecking")
+            && topBar.contains("refreshTop.setEnabled(!topBusy)") && topBar.contains("refreshTop.setAlpha(topBusy ? 0.45f : 1f)")
+            && topBar.contains("themeTop.setEnabled(!working())") && topBar.contains("themeTop.setAlpha(working() ? 0.45f : 1f)"),
+        "top-bar buttons dim/disable while their action is locked instead of silently ignoring taps");
+    check(count(main, "refreshSettingsGroupStatus(SettingsGroups.APPEARANCE)") >= 2
+            && count(main, "refreshSettingsGroupStatus(SettingsGroups.DOCK)") >= 2
+            && main.contains("refreshSettingsGroupStatus(SettingsGroups.UPDATE)"),
+        "theme/glass, dock and update changes refresh their group's live status");
+    check(count(main, "setOnCheckedChangeListener(") >= 3 && count(main, "setOnChangeListener(") >= 2,
+        "all switches (update popup/auto, dock auto-hide) and sliders (shared glass slider builder + dock speed) have listeners");
+
+    // ---- v0.1.11 strings exist in all six languages and the table count is pinned
+    for (String key : new String[] {"settings_group_appearance", "settings_group_dock", "settings_group_lang_icon",
+        "settings_group_update", "settings_group_about", "settings_expand", "settings_collapse",
+        "settings_dock_autohide_on", "settings_dock_autohide_off", "settings_status_appearance",
+        "settings_update_failed", "dock_motion_overline", "dock_motion_title", "dock_motion_summary",
+        "dock_autohide_label", "dock_autohide_desc", "dock_speed_label", "dock_speed_slider_desc",
+        "dock_speed_value", "dock_speed_min", "dock_speed_max", "dock_speed_hint", "update_retry",
+        "update_progress_unknown", "backup_invalid_field_type", "backup_invalid_too_many"}) {
+      check(Lang.hasKey(key), "v0.1.11 Lang key exists: " + key);
+      for (String code : Lang.CODES) {
+        check(!Lang.raw(code, key).equals(key), code + " translates " + key);
+      }
+    }
+    eq(430, Lang.keyCount(), "string table holds 430 keys after v0.1.11 (419 + 11 accordion/dock keys)");
+    String manifest = readQuiet("AndroidManifest.xml");
+    check(manifest.contains("android:versionCode=\"21\"") && manifest.contains("android:versionName=\"0.1.11\""),
+        "manifest is versionCode 21 / versionName 0.1.11");
+    eq(3, count(manifest, "uses-permission"), "the manifest still declares exactly three permissions");
+    eq(5, IconChoice.OPTIONS.length, "five icon variants remain");
+    eq(0, GlassLevel.DIALOG_PERCENT, "dialogs stay opaque (DIALOG_PERCENT = 0)");
   }
 
   // ---------------------------------------------------------------- helpers

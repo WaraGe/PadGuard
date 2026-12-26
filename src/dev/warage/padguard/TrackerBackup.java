@@ -67,6 +67,12 @@ public final class TrackerBackup {
   public static final String REASON_NO_VALID_PACKAGES = "no_valid_packages";
   /** v0.0.9 audit: JSON nested deeper than {@link #MAX_JSON_DEPTH} (an object, array or field value). */
   public static final String REASON_TOO_DEEP = "too_deep";
+  /** v0.1.11: a backup field has the wrong JSON type (for example packages is not an array). */
+  public static final String REASON_FIELD_TYPE = "field_type";
+  /** v0.1.11: more than {@link #MAX_PACKAGES} entries would be restored. */
+  public static final String REASON_TOO_MANY = "too_many";
+  /** v0.1.11: largest number of packages one backup may restore. */
+  public static final int MAX_PACKAGES = 10000;
 
   // v0.0.9: internal results of the top-level field scanner (a non-negative value is a start index).
   private static final int FIELD_ABSENT = -1;
@@ -85,26 +91,38 @@ public final class TrackerBackup {
     public final String reason;
     /** Value of the {@code exportedAt} meta field ("" when absent, legacy or invalid). */
     public final String exportedAt;
+    /**
+     * v0.1.11: the failing field/entry when {@link #reason} is a field rule ("packages",
+     * "packages[3]", "schema", "app" …); "" otherwise. Shown in the rejection message so the
+     * user knows exactly which part of the backup failed validation.
+     */
+    public final String field;
 
     Result(
         boolean valid,
         List<String> packages,
         int ignored,
         String reason,
-        String exportedAt) {
+        String exportedAt,
+        String field) {
       this.valid = valid;
       this.packages = packages;
       this.ignored = ignored;
       this.reason = reason == null ? REASON_OK : reason;
       this.exportedAt = exportedAt == null ? "" : exportedAt;
+      this.field = field == null ? "" : field;
     }
 
     static Result ok(List<String> packages, int ignored, String exportedAt) {
-      return new Result(true, packages, ignored, REASON_OK, exportedAt);
+      return new Result(true, packages, ignored, REASON_OK, exportedAt, "");
     }
 
     static Result invalid(String reason, int ignored) {
-      return new Result(false, new ArrayList<String>(), ignored, reason, "");
+      return invalid(reason, ignored, "");
+    }
+
+    static Result invalid(String reason, int ignored, String field) {
+      return new Result(false, new ArrayList<String>(), ignored, reason, "", field);
     }
   }
 
@@ -118,7 +136,26 @@ public final class TrackerBackup {
     if (REASON_EMPTY_LIST.equals(reason)) return "backup_invalid_empty_list";
     if (REASON_NO_VALID_PACKAGES.equals(reason)) return "backup_invalid_no_valid";
     if (REASON_TOO_DEEP.equals(reason)) return "backup_invalid_too_deep";
+    if (REASON_FIELD_TYPE.equals(reason)) return "backup_invalid_field_type";
+    if (REASON_TOO_MANY.equals(reason)) return "backup_invalid_too_many";
     return "backup_invalid";
+  }
+
+  /**
+   * v0.1.11: the human-readable rejection message for a failed parse. Field-rule reasons name the
+   * failing field/entry ({@code field}), the entry limit names {@link #MAX_PACKAGES}, and the
+   * older reasons keep their skipped-entry count formatting.
+   */
+  public static String rejectionMessage(Result result) {
+    if (result == null) return Lang.f("backup_invalid", 0);
+    String key = reasonKey(result.reason);
+    if (REASON_FIELD_TYPE.equals(result.reason)) {
+      return Lang.f(key, result.field.isEmpty() ? "?" : result.field);
+    }
+    if (REASON_TOO_MANY.equals(result.reason)) {
+      return Lang.f(key, String.valueOf(MAX_PACKAGES));
+    }
+    return Lang.f(key, result.ignored);
   }
 
   /**
@@ -328,6 +365,10 @@ public final class TrackerBackup {
 
   private static Result parseJson(String t) {
     boolean isArray = t.charAt(0) == '[';
+    // v0.1.11: an object document is the official PadGuard backup format, so its fields and
+    // package entries are validated strictly; a bare JSON string array stays tolerant like the
+    // plain-text list (old pastes with a stray bad entry still restore the good ones).
+    boolean strict = !isArray;
     int open;
     String exportedAt = "";
     if (isArray) {
@@ -342,41 +383,62 @@ public final class TrackerBackup {
       // v0.0.9 audit: fields are read from the TOP LEVEL of the document only — a key that merely
       // appears inside a nested object/string ({"meta":{"app":"X"},"app":"PadGuard"}) is ignored,
       // and a nested value deeper than MAX_JSON_DEPTH is rejected as too_deep.
+      // v0.1.11: field types are checked strictly — app/type/exportedAt must be strings and
+      // schema/version a number (a numeric string stays accepted for older hand-edited backups),
+      // and a wrong JSON type names the failing field instead of a vague unsupported_schema.
       String[] out = new String[1];
-      String scan = scanStringField(t, "app", out);
-      if (!REASON_OK.equals(scan)) return Result.invalid(scan, 0);
-      if (out[0] != null && !APP.equals(out[0])) return Result.invalid(REASON_UNSUPPORTED_SCHEMA, 0);
-      scan = scanStringField(t, "type", out);
-      if (!REASON_OK.equals(scan)) return Result.invalid(scan, 0);
-      if (out[0] != null && !TYPE.equals(out[0])) return Result.invalid(REASON_UNSUPPORTED_SCHEMA, 0);
-      scan = scanScalarField(t, "schema", out);
-      if (!REASON_OK.equals(scan)) return Result.invalid(scan, 0);
+      int vApp = topLevelValueStart(t, "app");
+      if (vApp == FIELD_TOO_DEEP) return Result.invalid(REASON_TOO_DEEP, 0, "app");
+      if (vApp == FIELD_MALFORMED) return Result.invalid(REASON_BAD_JSON, 0, "app");
+      if (vApp != FIELD_ABSENT) {
+        if (t.charAt(vApp) != '"') return Result.invalid(REASON_FIELD_TYPE, 0, "app");
+        if (!APP.equals(stringFieldAt(t, vApp))) {
+          return Result.invalid(REASON_UNSUPPORTED_SCHEMA, 0, "app");
+        }
+      }
+      int vType = topLevelValueStart(t, "type");
+      if (vType == FIELD_TOO_DEEP) return Result.invalid(REASON_TOO_DEEP, 0, "type");
+      if (vType == FIELD_MALFORMED) return Result.invalid(REASON_BAD_JSON, 0, "type");
+      if (vType != FIELD_ABSENT) {
+        if (t.charAt(vType) != '"') return Result.invalid(REASON_FIELD_TYPE, 0, "type");
+        if (!TYPE.equals(stringFieldAt(t, vType))) {
+          return Result.invalid(REASON_UNSUPPORTED_SCHEMA, 0, "type");
+        }
+      }
+      String scan = scanVersionField(t, "schema", out);
+      if (REASON_FIELD_TYPE.equals(scan)) return Result.invalid(scan, 0, "schema");
+      if (!REASON_OK.equals(scan)) return Result.invalid(scan, 0, "schema");
       String schemaTok = out[0];
       if (schemaTok != null) {
         int ver = parseSchemaVersion(schemaTok);
-        if (ver < 1 || ver > VERSION) return Result.invalid(REASON_UNSUPPORTED_SCHEMA, 0);
+        if (ver < 1 || ver > VERSION) return Result.invalid(REASON_UNSUPPORTED_SCHEMA, 0, "schema");
       } else {
-        scan = scanScalarField(t, "version", out);
-        if (!REASON_OK.equals(scan)) return Result.invalid(scan, 0);
+        scan = scanVersionField(t, "version", out);
+        if (REASON_FIELD_TYPE.equals(scan)) return Result.invalid(scan, 0, "version");
+        if (!REASON_OK.equals(scan)) return Result.invalid(scan, 0, "version");
         String legacyTok = out[0];
         if (legacyTok != null) {
           int ver = parseSchemaVersion(legacyTok);
-          if (ver != 1) return Result.invalid(REASON_UNSUPPORTED_SCHEMA, 0);
+          if (ver != 1) return Result.invalid(REASON_UNSUPPORTED_SCHEMA, 0, "version");
         }
       }
-      scan = scanStringField(t, "exportedAt", out);
-      if (!REASON_OK.equals(scan)) return Result.invalid(scan, 0);
-      String at = out[0];
-      exportedAt = at == null ? "" : sanitizeTimestamp(at);
+      int vAt = topLevelValueStart(t, "exportedAt");
+      if (vAt == FIELD_TOO_DEEP) return Result.invalid(REASON_TOO_DEEP, 0, "exportedAt");
+      if (vAt == FIELD_MALFORMED) return Result.invalid(REASON_BAD_JSON, 0, "exportedAt");
+      if (vAt != FIELD_ABSENT) {
+        if (t.charAt(vAt) != '"') return Result.invalid(REASON_FIELD_TYPE, 0, "exportedAt");
+        exportedAt = sanitizeTimestamp(stringFieldAt(t, vAt));
+      }
       int i = topLevelValueStart(t, "packages");
-      if (i == FIELD_TOO_DEEP) return Result.invalid(REASON_TOO_DEEP, 0);
-      if (i == FIELD_MALFORMED) return Result.invalid(REASON_BAD_JSON, 0);
-      if (i == FIELD_ABSENT) return Result.invalid(REASON_NO_PACKAGES, 0);
-      if (t.charAt(i) != '[') return Result.invalid(REASON_NO_PACKAGES, 0);
+      if (i == FIELD_TOO_DEEP) return Result.invalid(REASON_TOO_DEEP, 0, "packages");
+      if (i == FIELD_MALFORMED) return Result.invalid(REASON_BAD_JSON, 0, "packages");
+      if (i == FIELD_ABSENT) return Result.invalid(REASON_NO_PACKAGES, 0, "packages");
+      if (t.charAt(i) != '[') return Result.invalid(REASON_FIELD_TYPE, 0, "packages");
       open = i;
     }
     List<String> raw = new ArrayList<>();
     int ignored = 0;
+    int itemIndex = 0;
     boolean closed = false;
     int i = open + 1;
     while (i < t.length()) {
@@ -395,21 +457,28 @@ public final class TrackerBackup {
       }
       if (c == '"') {
         int end = stringEnd(t, i);
-        if (end < 0) return Result.invalid(REASON_BAD_JSON, ignored);
-        raw.add(unescape(t.substring(i + 1, end)));
+        if (end < 0) return Result.invalid(REASON_BAD_JSON, ignored, "packages[" + itemIndex + "]");
+        String entry = unescape(t.substring(i + 1, end));
+        // v0.1.11: invalid package names keep the tolerant rule (skipped and counted in
+        // Result.ignored, valid entries still listed); the validation is the stricter
+        // TrackerApps.isValidPackage() rule applied below and the whole result stays empty when
+        // nothing valid remains, so a rejected restore never overwrites anything partially.
+        raw.add(entry);
+        itemIndex++;
         i = end + 1;
         continue;
       }
-      // A non-string element (number, object, array, true/false/null): skip it to the next
-      // separator at this level and count it as ignored. v0.0.9 audit: a nested element deeper
-      // than MAX_JSON_DEPTH (for example 100k nested arrays) is refused as too_deep right away.
+      // A non-string element (number, object, array, true/false/null): scan it to the next
+      // separator at this level. v0.0.9 audit: a nested element deeper than MAX_JSON_DEPTH (for
+      // example 100k nested arrays) is refused as too_deep right away. v0.1.11: in a strict
+      // object backup a non-string entry is a field-type rejection naming the entry index.
       int depth = 0;
       int start = i;
       while (i < t.length()) {
         char ch = t.charAt(i);
         if (ch == '[' || ch == '{') {
           depth++;
-          if (depth > MAX_JSON_DEPTH) return Result.invalid(REASON_TOO_DEEP, ignored);
+          if (depth > MAX_JSON_DEPTH) return Result.invalid(REASON_TOO_DEEP, ignored, "packages[" + itemIndex + "]");
         } else if (ch == ']' || ch == '}') {
           if (depth == 0) break;
           depth--;
@@ -417,15 +486,19 @@ public final class TrackerBackup {
           break;
         } else if (ch == '"') {
           int end = stringEnd(t, i);
-          if (end < 0) return Result.invalid(REASON_BAD_JSON, ignored);
+          if (end < 0) return Result.invalid(REASON_BAD_JSON, ignored, "packages[" + itemIndex + "]");
           i = end;
         }
         i++;
       }
-      if (i == start) return Result.invalid(REASON_BAD_JSON, ignored); // stuck on an unexpected '}' etc.
+      if (i == start) return Result.invalid(REASON_BAD_JSON, ignored, "packages[" + itemIndex + "]"); // stuck on an unexpected '}' etc.
+      if (strict) {
+        return Result.invalid(REASON_FIELD_TYPE, ignored, "packages[" + itemIndex + "]");
+      }
       ignored++;
+      itemIndex++;
     }
-    if (!closed) return Result.invalid(REASON_BAD_JSON, ignored);
+    if (!closed) return Result.invalid(REASON_BAD_JSON, ignored, "packages");
     if (raw.isEmpty() && ignored == 0) return Result.invalid(REASON_EMPTY_LIST, 0);
     List<String> out = new ArrayList<>();
     Set<String> seen = new LinkedHashSet<>();
@@ -442,12 +515,53 @@ public final class TrackerBackup {
         ignored++;
         continue;
       }
-      if (seen.add(p)) out.add(p);
+      if (seen.add(p)) {
+        out.add(p);
+        if (out.size() > MAX_PACKAGES) return Result.invalid(REASON_TOO_MANY, ignored, "packages");
+      }
     }
     if (out.isEmpty()) {
       return Result.invalid(ignored > 0 ? REASON_NO_VALID_PACKAGES : REASON_EMPTY_LIST, ignored);
     }
     return Result.ok(out, ignored, exportedAt);
+  }
+
+  /**
+   * v0.1.11: reads a schema/version field strictly. Returns {@link #REASON_FIELD_TYPE} when the
+   * value is a JSON boolean/null/object/array (a wrong type); a quoted or bare token is returned
+   * in {@code out[0]} for {@link #parseSchemaVersion(String)} so non-numeric strings stay an
+   * unsupported-schema rejection like before.
+   */
+  private static String scanVersionField(String t, String name, String[] out) {
+    int v = topLevelValueStart(t, name);
+    if (v == FIELD_MALFORMED) return REASON_BAD_JSON;
+    if (v == FIELD_TOO_DEEP) return REASON_TOO_DEEP;
+    if (v == FIELD_ABSENT) {
+      out[0] = null;
+      return REASON_OK;
+    }
+    char c = t.charAt(v);
+    if (c == '{' || c == '[') {
+      out[0] = null;
+      return REASON_FIELD_TYPE;
+    }
+    if (c == '"') {
+      out[0] = stringFieldAt(t, v);
+      return REASON_OK;
+    }
+    int p = v;
+    while (p < t.length()) {
+      char ch = t.charAt(p);
+      if (ch == ',' || ch == '}' || ch == ']' || isJsonWs(ch)) break;
+      p++;
+    }
+    String tok = t.substring(v, p).trim();
+    if ("true".equals(tok) || "false".equals(tok) || "null".equals(tok)) {
+      out[0] = null;
+      return REASON_FIELD_TYPE;
+    }
+    out[0] = tok;
+    return REASON_OK;
   }
 
   /**
@@ -774,7 +888,10 @@ public final class TrackerBackup {
         ignored++;
         continue;
       }
-      if (seen.add(p)) out.add(p);
+      if (seen.add(p)) {
+        out.add(p);
+        if (out.size() > MAX_PACKAGES) return Result.invalid(REASON_TOO_MANY, ignored, "packages");
+      }
     }
     if (out.isEmpty()) {
       return Result.invalid(ignored > 0 ? REASON_NO_VALID_PACKAGES : REASON_EMPTY, ignored);

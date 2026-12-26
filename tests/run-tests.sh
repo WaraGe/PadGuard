@@ -37,6 +37,9 @@ mkdir -p build/test-classes
   src/dev/warage/padguard/QuickAction.java \
   src/dev/warage/padguard/RootRunner.java \
   src/dev/warage/padguard/AppUpdater.java \
+  src/dev/warage/padguard/UpdateProgress.java \
+  src/dev/warage/padguard/DockMotion.java \
+  src/dev/warage/padguard/SettingsGroups.java \
   src/dev/warage/padguard/InstallCheck.java \
   tests/dev/warage/padguard/PhantomProcessTest.java \
   tests/dev/warage/padguard/TrackerTest.java \

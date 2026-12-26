@@ -2,15 +2,19 @@
 
 한국어 | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[최신 배포 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [변경 이력](CHANGELOG.md) · [v0.1.10 릴리스 노트](docs/releases/v0.1.10.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[최신 배포 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [변경 이력](CHANGELOG.md) · [v0.1.11 릴리스 노트](docs/releases/v0.1.11.md)
 
-> **`v0.1.10` 태블릿 가로모드 업데이트 팝업 글자 수정 — `CappedScrollView` + 결정적 높이 예산(`setMaxHeight` · `dialogBudgetHeightPx` · `dialogScrollMaxHeightPx`) · `DialogFrame` `onMeasure` LayoutParams 무변조** — v0.1.9의 `weight=1`/`height=0` `ScrollView` LayoutParams 토글이 태블릿 가로모드에서 스크롤 영역을 0 px로 접어 팝업 글자를 숨기던 문제를 고쳤습니다. 이제 푸터(버튼)를 먼저 잰 뒤 `scrollMax = max(72dp, budget − chrome)`를 `CappedScrollView.setMaxHeight`로 넘기고 `super.onMeasure(AT_MOST(budget))` 한 번으로 배치합니다.
+> **`v0.1.11` 설정 화면 접이식 그룹(`SettingsGroups`) + 하단 바 자동 숨김·애니메이션 속도(`DockMotion`) + 엄격한 백업 검증(`backup_invalid_field_type` · `backup_invalid_too_many`) + 민감 정보 마스킹 진단 로그(`redactSensitive`) + 업데이트 진행률·재시도(`UpdateProgress` · `downloadVerified` · `update_retry`)** — 길게 늘어진 설정 화면을 5개 접이식 그룹으로 정리하고(기본 접힘, 오른쪽 실시간 상태, 한 번에 하나만 펼침), 모든 버튼·토글·설정을 전수 감사해 막힌 컨트롤의 무반응·오해 문구를 고쳤습니다.
 
-## v0.1.10 변경점
+## v0.1.11 변경점
 
-- **태블릿 가로모드 업데이트 팝업 글자 안 보임 수정 (`DialogFrame` · `CappedScrollView` · `onMeasure` · `setMaxHeight`)**: `DialogFrame.onMeasure`가 매번 현재 화면 높이로 `budget = max(240dp, min(85% 화면 높이, window 높이))`(`dialogBudgetHeightPx`)를 구하고, 고정 푸터를 먼저 재서 `chrome`을 구한 뒤 `scrollMax = max(72dp, budget − chrome)`(`dialogScrollMaxHeightPx`)를 `CappedScrollView.setMaxHeight`로 넘깁니다. `CappedScrollView.onMeasure`는 heightMeasureSpec을 `AT_MOST(min(maxHeightPx, specSize))`로 잘라 짧은 내용은 자연 높이로, 긴 내용은 `scrollMax` 안에서 스크롤합니다. 새 다이얼로그 레이아웃(`dialogLayout`)은 측정 중 LayoutParams(`weight`/`height`)를 절대 바꾸지 않습니다.
-- **5개 다이얼로그 재점검 + 회전 재측정**: 텍스트 색은 불투명 테마 색(`op_text` · `op_text_secondary` · `op_text_muted` · `op_primary`)으로 `op_surface` 위 라이트·다크 4.5:1 이상이고, `restyleActiveDialog()`는 90%·520dp 폭과 함께 `requestLayout()`으로 새 방향의 높이 예산을 다시 계산합니다. 예산: 480dp 가로 스크롤 326dp · 600dp 428dp · 800px(1280×800) 598dp · 360dp 가로 3버튼 104dp · 최소 72dp 바닥.
-- **검증**: `sh tests/run-tests.sh` ALL TESTS PASSED — 22,254체크 (문자열 404키 · v0110Audit). 릴리스 노트: [docs/releases/v0.1.10.md](docs/releases/v0.1.10.md)
+- **설정 탭 접이식 그룹 (`SettingsGroups`, `toggleSettingsGroup`, `buildSettingsGroupHeader`)**: `화면 · 유리` / `하단 바` / `언어 · 아이콘` / `업데이트` / `앱 정보 · 가이드` 5개 그룹이 기본 접힌 상태로 오른쪽에 실시간 상태(테마·유리 %, 자동 숨김·배속, 언어·아이콘, 버전·업데이트 상태, 버전·Athena)를 보여주고, 탭하면 한 번에 하나만 펼쳐집니다. 기존 카드 빌더는 전부 그룹 안에 그대로 남아 기능 손실이 없습니다.
+- **하단 바 자동 숨김 ON/OFF + 애니메이션 속도 (`DockMotion`, `GlassDock`, `GlassSeekBar`)**: 스크롤 시 자동 숨김을 켜고 끄며, 숨김·표시와 탭 표시 이동 애니메이션 속도를 0.5×~2.0×(기본 1.0×)로 조절합니다(접근성 탐색 중에는 자동 숨김 안 함).
+- **백업 파일 검증 강화 (`TrackerBackup`, `backup_invalid_field_type`, `backup_invalid_too_many`)**: JSON 필드 타입을 엄격히 검사해 실패한 필드(`packages[3]`, `schema`, `app` …)를 사람이 읽는 사유로 알려주고, 최대 10,000개 상한·1M 문자·64단계 깊이를 지키며, 거절된 복원은 어떤 항목도 부분 반영하지 않습니다.
+- **민감 정보 제거 진단 로그 (`Diagnostic`, `redactSensitive`)**: `진단 로그 복사`/공유 보고서가 토큰·Bearer·URL 자격 증명·비밀번호 키/값·`adb shell`/`su -c`/`| su` 셸 자격 증명·사용자 경로(`/data`, `/storage`, `/home`, `C:\Users` …)를 `[redacted]`/`[path]`/`[shell command]`로 가리고, 앱 버전·SDK·ADB/su·phantom 설정·Athena·추적 앱 수·마지막 점검 시각을 남깁니다.
+- **업데이트 진행률·재시도 (`UpdateProgress`, `downloadVerified`)**: 다운로드 중 `XX% · X.X / Y.Y MB`(Content-Length 없으면 중립 진행 표시)와 진행 바를 보여주고, `.part`를 크기·SHA-256 검증한 뒤에만 기존 APK를 원자적으로 교체해 실패 시 이전 검증 APK를 보존합니다. 실패하면 `update_retry`(`다시 시도`) 버튼이 나타납니다.
+- **전체 컨트롤 감사**: 상단 새로고침이 보이는 탭에 맞춰 동작하고(알림 점검·설정에서도), 작업 중 잠긴 상단 버튼은 흐리게 비활성화되며, 그룹 상태 문구와 슬라이더·스위치가 즉시 갱신됩니다.
+- **검증**: `sh tests/run-tests.sh` ALL TESTS PASSED — 23,829체크 (문자열 430키 · `v0111Audit`). 릴리스 노트: [docs/releases/v0.1.11.md](docs/releases/v0.1.11.md)
 
 ## 무엇을 해 주나요?
 
@@ -73,7 +77,7 @@ iDroid처럼 자식 프로세스를 수백 개 띄우는 앱을 쓸 때만 Andro
 
 ## 설치하고 쓰는 방법
 
-1. [최신 릴리스](https://github.com/WaraGe/PadGuard/releases/latest)에서 `PadGuard-0.1.10.apk`를 받아 설치합니다. `.sha256`으로 무결성을 확인할 수 있습니다.
+1. [최신 릴리스](https://github.com/WaraGe/PadGuard/releases/latest)에서 `PadGuard-0.1.11.apk`를 받아 설치합니다. `.sha256`으로 무결성을 확인할 수 있습니다.
 2. 앱을 열고 **[보호 · 타일]** 탭에서 원하는 방법 하나를 고릅니다.
    - **ADB 권한 (루트 불필요, 1회)**
      ```bash
@@ -118,6 +122,7 @@ iDroid처럼 자식 프로세스를 수백 개 띄우는 앱을 쓸 때만 Andro
 - v0.0.6도 실기기에서는 아직 확인 전입니다: 되돌리기(-) 명령이 ColorOS 17의 Doze 화이트리스트에서 실제로 항목을 빼는지, 큰 200 HTML 폴백·`readHtmlTag`가 실제 프록시 환경에서 동작하는지, 새 비텍스트 3:1 색이 실기기 디스플레이에서 구분되는지, 360dp에서 되돌리기 토글·캡션의 줄바꿈.
 - v0.0.7도 실기기에서는 아직 확인 전입니다: 한글/일본어 IME 조합 중 검색 필터 갱신과 키보드 유지, 200개 목록 스크롤·타이핑 체감 성능, 제외 현황 배지의 360dp 줄바꿈, `presentDialog` 교체와 `onDestroy` 정리, 타일 해제 후 늦은 콜백·음성 root 프로브의 `setRootStateIfEpoch` 경합, Unicode 구분자(`U+3000`·`、` 등) 클립보드 복원.
 - v0.0.9도 실기기에서는 아직 확인 전입니다: SAF 파일 선택 화면이 ColorOS 17에서 뜨는지와 제안 이름, 고른 문서 Uri 쓰기/읽기, 파일 선택 중 회전·복귀, 360dp에서 새 파일 버튼 두 개와 "방금 점검" 캡션 줄바꿈, 4 MB 상한 파일의 메모리 체감.
+- v0.1.11도 실기기에서는 아직 확인 전입니다: OPD2515·ColorOS 17에서 접이식 설정 그룹 펼침·접힘과 360dp 폭 말줄임, 하단 바 자동 숨김 OFF와 속도 슬라이더의 실제 애니메이션 체감, 스마트폰·태블릿에서 설정 한 화면 배치, 다운로드 진행 바·`다시 시도` 버튼과 실패 후 이전 APK 보존, 진단 로그의 실제 공유 화면.
 - v0.1.10도 실기기에서는 아직 확인 전입니다: OPPO Pad Mini(OPD2515) 가로모드에서 업데이트 팝업의 제목·버전 줄·릴리스 노트가 보이고 스크롤되는지, 연 채 가로↔세로 회전 시 폭(90%·최대 520dp)과 높이 예산이 다시 계산되는지, 나머지 4개 다이얼로그의 가로모드 표시.
 - v0.1.9도 실기기에서는 아직 확인 전입니다: ADB 권한만 준 ADB 모드 OPD2515에서 [제한 해제하기] → `settings_enable_monitor_phantom_procs=0` 표시와 `guard_note_max32` 문구, Windows CMD에서 따옴표 dumpsys 명령 실행과 `findstr` 대안, 360dp 폰·가로 회전·태블릿에서 다섯 다이얼로그의 스크롤과 하단 버튼 표시(특히 업데이트 노트가 긴 경우), 열린 다이얼로그에서 회전 시 폭 재계산.
 - v0.1.8도 실기기에서는 아직 확인 전입니다: TalkBack이 활성 필터/정렬 칩을 `…, 선택됨`으로 읽는지(실제 발화), `cache/updates`의 링크·하드 링크 교체 시 `apkFileIntact`/`UpdateFileProvider.openFile`/`downloadToFile`의 실제 Android 거부·정리, 태그 이름에 `=`·따옴표가 든 깨진 태그 뒤의 canonical 링크, 손상된 `backup_last_ms`의 2100-01-01 제한.
@@ -140,13 +145,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- 패키지 `dev.warage.padguard` · `versionName 0.1.10` · `versionCode 20` · minSdk 28 · targetSdk 35 · 순수 Java.
-- 테스트 구성: `PhantomProcessTest`(상태 파싱·판정·명령 생성·타임아웃/거부 처리·타일 매핑·동기화 모드·부팅 스탬프/`boot_count`·SDK별 확인 명령·`partialLiftOnly`·타일 게이트·Athena 읽기 전용 파싱·`cacheFresh`·타일 재프로브·dumpsys 비숫자 건너뜀·토글 판정·`CACHE_EPOCH`) · `TrackerTest`(추적 앱 CRUD·직렬화·ColorOS 인텐트 후보 폴백·`attentionFirst` 정렬과 삭제 인덱스 매핑·점검 필요 규칙·`TrackerBackup` JSON 백업/복원(schema/exportedAt·BOM·사유), `BatteryWhitelist` ADB 일괄 명령) · `LangTest`(6개 언어 404키 무결성·자리표시자 일치·소스 키 존재) · `UiModelTest`(탭·섹션 분리·`DIALOG_PERCENT=0`·중성 배경·라이트/다크 대비·`dock_glass_pct 0/35/100` 및 `card_glass_pct 0/20/100` 대비·5종 아이콘 일관성·터치 영역 48dp·5개 다이얼로그 불투명·7개 README 링크 일치·360/800dp 레이아웃 예산·`DeferredRecreate` 상태 기계) · `AppUpdaterTest`(403→302 폴백·SHA-256·매니페스트 권한 3개·손상 APK `InstallCheck.CORRUPT`·`upToDateVersion`·pending 왕복 순서·HTML 200 폴백 `tagFromHtml`·태그 검증) · `SliderTouchTest`(터치 상태 기계·6dp 트랙) · `RootRunnerTest`(실제 `sh` 타임아웃·손자 파이프·stdin 닫힘·20 MB stderr 폭주) — 합계 **22,254체크**.
+- 패키지 `dev.warage.padguard` · `versionName 0.1.11` · `versionCode 21` · minSdk 28 · targetSdk 35 · 순수 Java.
+- 테스트 구성: `PhantomProcessTest`(상태 파싱·판정·명령 생성·타임아웃/거부 처리·타일 매핑·동기화 모드·부팅 스탬프/`boot_count`·SDK별 확인 명령·`partialLiftOnly`·타일 게이트·Athena 읽기 전용 파싱·`cacheFresh`·타일 재프로브·dumpsys 비숫자 건너뜀·토글 판정·`CACHE_EPOCH`) · `TrackerTest`(추적 앱 CRUD·직렬화·ColorOS 인텐트 후보 폴백·`attentionFirst` 정렬과 삭제 인덱스 매핑·점검 필요 규칙·`TrackerBackup` JSON 백업/복원(schema/exportedAt·BOM·사유), `BatteryWhitelist` ADB 일괄 명령) · `LangTest`(6개 언어 430키 무결성·자리표시자 일치·소스 키 존재) · `UiModelTest`(탭·섹션 분리·`DIALOG_PERCENT=0`·중성 배경·라이트/다크 대비·`dock_glass_pct 0/35/100` 및 `card_glass_pct 0/20/100` 대비·5종 아이콘 일관성·터치 영역 48dp·5개 다이얼로그 불투명·7개 README 링크 일치·360/800dp 레이아웃 예산·`DeferredRecreate` 상태 기계) · `AppUpdaterTest`(403→302 폴백·SHA-256·매니페스트 권한 3개·손상 APK `InstallCheck.CORRUPT`·`upToDateVersion`·pending 왕복 순서·HTML 200 폴백 `tagFromHtml`·태그 검증) · `SliderTouchTest`(터치 상태 기계·6dp 트랙) · `RootRunnerTest`(실제 `sh` 타임아웃·손자 파이프·stdin 닫힘·20 MB stderr 폭주) — 합계 **23,829체크**.
 - 서명: APK Signature Scheme **v3-only** 전용 키(`/workspace/padguard-keystore`, 비공개).
 
 ## 파일
 
-- `docs/releases/v0.1.10.md` — 릴리스 노트 (크기·해시·서명 지문·검증 내역)
+- `docs/releases/v0.1.11.md` — 릴리스 노트 (크기·해시·서명 지문·검증 내역)
 - `CHANGELOG.md` — 버전별 변경 이력
 - `docs/icon.png` — 기본 아이콘 미리보기
 

@@ -2,15 +2,19 @@
 
 [한국어](README.md) | [English](README.en.md) | 简体中文 | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [更新日志](CHANGELOG.md) · [v0.1.10 发布说明](docs/releases/v0.1.10.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [更新日志](CHANGELOG.md) · [v0.1.11 发布说明](docs/releases/v0.1.11.md)
 
-> **`v0.1.10` 修复平板横屏更新弹窗文字消失 — `CappedScrollView` + 确定性高度预算（`setMaxHeight` · `dialogBudgetHeightPx` · `dialogScrollMaxHeightPx`）· `DialogFrame` `onMeasure` 不再改写 LayoutParams** — v0.1.9 的 weight=1 / height=0 ScrollView LayoutParams 切换在较矮的横屏平板窗口中把滚动区压成 0 px，弹窗文字全部消失。现在先测量固定的底部按钮区，再把 `scrollMax = max(72dp, budget − chrome)` 交给 `CappedScrollView.setMaxHeight`，用一次 `super.onMeasure(AT_MOST(budget))` 完成布局。
+> **`v0.1.11` 设置页可折叠分组（`SettingsGroups`）+ 底部栏自动隐藏与动画速度（`DockMotion`）+ 严格备份校验（`backup_invalid_field_type` · `backup_invalid_too_many`）+ 移除敏感信息的诊断日志（`redactSensitive`）+ 更新进度与重试（`UpdateProgress` · `downloadVerified` · `update_retry`）** — 把很长的设置页整理为 5 个可折叠分组（默认收起、右侧实时状态、一次只展开一个），并逐个审计所有按钮、开关和设置，修复无响应控件与误导文案。
 
-## v0.1.10 变更
+## v0.1.11 变更
 
-- **平板横屏更新弹窗文字修复（`DialogFrame` · `CappedScrollView` · `onMeasure` · `setMaxHeight`）**：`DialogFrame.onMeasure` 每次测量都用当前屏幕高度计算 `budget = max(240dp, min(85% 屏幕高度, 窗口高度))`（`dialogBudgetHeightPx`），先测量固定底部按钮得到 `chrome`，再把 `scrollMax = max(72dp, budget − chrome)`（`dialogScrollMaxHeightPx`）交给 `CappedScrollView.setMaxHeight`。`CappedScrollView.onMeasure` 把高度规格截到 `AT_MOST(min(maxHeightPx, specSize))`，短内容按其自然高度收拢，长内容在 `scrollMax` 内滚动。新的 `dialogLayout` 在测量过程中绝不改写 LayoutParams（`weight`/`height`）。
-- **五个对话框重新检查 + 旋转重测**：文字颜色都是不透明的主题色（`op_text` · `op_text_secondary` · `op_text_muted` · `op_primary`），在 `op_surface` 上亮/暗对比度均 ≥ 4.5:1；`restyleActiveDialog()` 重新应用 90%·520dp 宽度并调用 `requestLayout()`，让新的方向重新计算高度预算。预算：480dp 横屏滚动 326dp · 600dp 428dp · 800px（1280×800）598dp · 360dp 横屏三按钮 104dp · 最低 72dp。
-- **验证**：`sh tests/run-tests.sh` ALL TESTS PASSED — 22,254 项检查（404 个字符串键 · v0110Audit）。发布说明：[docs/releases/v0.1.10.md](docs/releases/v0.1.10.md)
+- **设置页可折叠分组（`SettingsGroups`、`toggleSettingsGroup`、`buildSettingsGroupHeader`）**：`外观 · 玻璃` / `底部栏` / `语言 · 图标` / `更新` / `应用信息 · 指南` 5 个分组默认收起，右侧显示实时状态（主题·玻璃 %、自动隐藏·速度、语言·图标、版本·更新状态、版本·Athena），点按一次只展开一个。原有卡片构建器全部保留在分组内，功能零损失。
+- **底部栏自动隐藏开关 + 动画速度（`DockMotion`、`GlassDock`、`GlassSeekBar`）**：可开关滚动时的自动隐藏，并把隐藏/显示和标签指示器动画速度调为 0.5×~2.0×（默认 1.0×；无障碍触摸浏览时不自动隐藏）。
+- **加强备份文件校验（`TrackerBackup`、`backup_invalid_field_type`、`backup_invalid_too_many`）**：严格检查 JSON 字段类型，以可读消息指出失败字段（`packages[3]`、`schema`、`app` …），并保持 10,000 个上限、1M 字符、64 层深度保护；被拒绝的恢复不会部分导入任何条目。
+- **敏感信息诊断日志（`Diagnostic`、`redactSensitive`）**：复制日志/分享报告会把令牌、Bearer、URL 凭据、密钥键值、原始 shell 凭据（`adb shell`、`su -c`、`| su`）和含用户标识的路径（`/data`、`/storage`、`/home`、`C:\Users` …）替换为 `[redacted]`/`[path]`/`[shell command]`，同时保留应用版本、SDK、ADB/su 模式、phantom 设置状态、Athena 状态、追踪应用数和最后检查时间。
+- **更新进度与重试（`UpdateProgress`、`downloadVerified`）**：下载时显示 `XX% · X.X / Y.Y MB`（没有 Content-Length 时使用不确定进度）和进度条；在大小与 SHA-256 校验通过后才原子替换 APK（失败时保留之前已验证的 APK），失败后显示一键 `update_retry`（重试）按钮。
+- **全应用控件审计**：顶部刷新按当前标签页工作（通知检查/设置也生效），被锁定的顶部按钮会变灰禁用而不是忽略点击，分组状态文字与滑块/开关变化立即刷新。
+- **验证**：`sh tests/run-tests.sh` ALL TESTS PASSED — 23,829 项检查（430 个字符串键 · `v0111Audit`）。发布说明：[docs/releases/v0.1.11.md](docs/releases/v0.1.11.md)
 
 ## 功能
 
@@ -72,7 +76,7 @@
 
 ## 安装与使用
 
-1. 从 [最新发布](https://github.com/WaraGe/PadGuard/releases/latest) 下载 `PadGuard-0.1.10.apk` 并安装（可用 `.sha256` 校验）。
+1. 从 [最新发布](https://github.com/WaraGe/PadGuard/releases/latest) 下载 `PadGuard-0.1.11.apk` 并安装（可用 `.sha256` 校验）。
 2. 打开应用 → **[守护 · 磁贴]**，选择一种方式：
    - **ADB 授权（无需 root，一次）**
      ```bash
@@ -118,6 +122,7 @@
 - v0.0.7 同样尚未在真机验证：韩文/日文输入法组合输入时的搜索过滤与键盘保持、200 个应用的滚动与输入体验、360dp 下徽章换行、`presentDialog` 替换与 `onDestroy` 清理、磁贴解绑后的迟到回调与负向 root 探测的 `setRootStateIfEpoch` 竞态、Unicode 分隔符（`U+3000`、`、` 等）的剪贴板恢复。
 - v0.0.9 同样尚未在真机验证：ColorOS 17 上的 SAF 文件选择界面与建议文件名、所选文档 Uri 的写入/读取、文件选择中旋转与返回、360dp 下两个新文件按钮和“刚刚检查”说明的换行、读取 4 MB 文件的体感。
 - v0.1.0 同样尚未在真机验证：设置页 PadGuard 信息卡片的版本 pill、三个权限标签（360dp 换行）与 Athena 只读 pill，备份文件导出后的“已保存备份 · 追踪应用 N 个”提示条与说明（重建后保留），日夜切换时已打开对话框背景/文字/按钮颜色的即时变化，以及真实 GitHub 发布 HTML 上的注释与引号属性处理。
+- v0.1.11 也尚未在实机上验证：OPD2515 · ColorOS 17 上设置分组展开/收起与 360dp 文字省略，底部栏自动隐藏 OFF 与速度滑块的实际动画手感，手机/平板上的单屏设置布局，下载进度条/重试按钮及失败后保留旧 APK，以及诊断日志的实际分享界面。
 - v0.1.10 也尚未在实机上验证：OPD2515 横屏时更新弹窗的标题、版本行和发布说明可见且可滚动，打开弹窗旋转时宽度（90%·最大 520dp）与高度预算重新计算，以及其余四个对话框的横屏显示。
 - v0.1.9 也尚未在实机上验证：在只有 ADB 权限的 OPD2515 上点[解除限制]后的 `settings_enable_monitor_phantom_procs=0` 显示与 `guard_note_max32` 文案、Windows CMD 中带引号的 dumpsys 命令与 `findstr` 替代、360dp 手机·横屏·平板上五个对话框的滚动与底部按钮可见性（尤其更新说明较长时）、已打开的对话框旋转后宽度重算。
 - v0.1.8 也尚未在实机上验证：TalkBack 将启用的筛选/排序芯片读作“……，已选择”（实际朗读）、`cache/updates` 中链接/硬链接被 `apkFileIntact`/`UpdateFileProvider.openFile`/`downloadToFile` 拒绝并清理、标签名含 `=` 或引号的畸形标签之后的 canonical 链接、损坏的 `backup_last_ms` 被限制为 2100-01-01。
@@ -140,13 +145,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- 包名 `dev.warage.padguard` · `versionName 0.1.10` · `versionCode 20` · minSdk 28 · targetSdk 35 · 纯 Java。
-- 测试：`PhantomProcessTest`（解析、判定、命令生成、超时/拒绝处理、磁贴映射、同步模式、开机时间戳/`boot_count`、按 SDK 的检查命令、`partialLiftOnly`、磁贴闸门、Athena 只读解析、`cacheFresh`、磁贴重新探测、dumpsys 跳过非数字、切换判定、`CACHE_EPOCH`）· `TrackerTest`（追踪应用 CRUD、序列化、ColorOS 意图候选回退、`attentionFirst` 排序与删除索引映射、需要检查规则、`TrackerBackup` JSON 备份/恢复（schema/exportedAt、BOM、原因）、`BatteryWhitelist` ADB 批量命令）· `LangTest`（6 种语言 404 键完整性、占位符一致、源键存在）· `UiModelTest`（标签、分区、`DIALOG_PERCENT=0`、中性背景、明暗对比、`dock_glass_pct 0/35/100` 与 `card_glass_pct 0/20/100` 对比、5 种图标一致、48dp 触控区域、5 个不透明对话框、7 个 README 链接一致、360/800dp 布局预算、`DeferredRecreate` 状态机）· `AppUpdaterTest`（403→302 回退、SHA-256、清单 3 个权限、损坏 APK `InstallCheck.CORRUPT`、`upToDateVersion`、pending 往返顺序、HTML 200 回退 `tagFromHtml`、标签校验）· `SliderTouchTest`（触控状态机、6dp 轨道）· `RootRunnerTest`（真实 `sh` 超时、孙进程管道、stdin 关闭、20 MB stderr 洪流）— 合计 **22,254 项检查**。
+- 包名 `dev.warage.padguard` · `versionName 0.1.11` · `versionCode 21` · minSdk 28 · targetSdk 35 · 纯 Java。
+- 测试：`PhantomProcessTest`（解析、判定、命令生成、超时/拒绝处理、磁贴映射、同步模式、开机时间戳/`boot_count`、按 SDK 的检查命令、`partialLiftOnly`、磁贴闸门、Athena 只读解析、`cacheFresh`、磁贴重新探测、dumpsys 跳过非数字、切换判定、`CACHE_EPOCH`）· `TrackerTest`（追踪应用 CRUD、序列化、ColorOS 意图候选回退、`attentionFirst` 排序与删除索引映射、需要检查规则、`TrackerBackup` JSON 备份/恢复（schema/exportedAt、BOM、原因）、`BatteryWhitelist` ADB 批量命令）· `LangTest`（6 种语言 430 键完整性、占位符一致、源键存在）· `UiModelTest`（标签、分区、`DIALOG_PERCENT=0`、中性背景、明暗对比、`dock_glass_pct 0/35/100` 与 `card_glass_pct 0/20/100` 对比、5 种图标一致、48dp 触控区域、5 个不透明对话框、7 个 README 链接一致、360/800dp 布局预算、`DeferredRecreate` 状态机）· `AppUpdaterTest`（403→302 回退、SHA-256、清单 3 个权限、损坏 APK `InstallCheck.CORRUPT`、`upToDateVersion`、pending 往返顺序、HTML 200 回退 `tagFromHtml`、标签校验）· `SliderTouchTest`（触控状态机、6dp 轨道）· `RootRunnerTest`（真实 `sh` 超时、孙进程管道、stdin 关闭、20 MB stderr 洪流）— 合计 **23,829 项检查**。
 - 签名：APK Signature Scheme **v3-only** 专用密钥（`/workspace/padguard-keystore`，非公开）。
 
 ## 文件
 
-- `docs/releases/v0.1.10.md` — 发布说明（大小、哈希、证书指纹、验证）
+- `docs/releases/v0.1.11.md` — 发布说明（大小、哈希、证书指纹、验证）
 - `CHANGELOG.md` — 版本变更历史
 - `docs/icon.png` — 默认图标预览
 

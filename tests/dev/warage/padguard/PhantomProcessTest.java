@@ -44,6 +44,7 @@ public final class PhantomProcessTest {
     v017Audit();
     v018Recheck();
     v019Audit();
+    v0111Audit();
     diagnosticReport();
     System.out.println("PASS: PhantomProcess JVM tests (" + checks + " checks)");
   }
@@ -2947,6 +2948,132 @@ public final class PhantomProcessTest {
     String toggleCard = methodBody(main, "private void buildGuardToggleCard(LinearLayout page)");
     check(toggleCard.contains("Views.caption(card, Lang.t(\"guard_toggle_tip\"));"),
         "the toggle card shows the lift=unlimited/on=default-32 caption");
+  }
+
+  /**
+   * v0.1.11 audit: the diagnostic support report strips accidental tokens, user-identifying file
+   * paths and raw shell credentials, keeps the safe support facts, and includes the last check
+   * time only when a real check ran.
+   */
+  private static void v0111Audit() throws Exception {
+    String[] tokens = {
+      "ghp_ABCDEFGHIJKLMNOPQRSTUVWX1234567890",
+      "github_pat_11ABCDEFG_0123456789abcdefghij",
+      "sk-proj-ABCdef1234567890",
+      "AIzaSyA1234567890abcdefghijklmnop",
+      "AKIAIOSFODNN7EXAMPLE",
+      "xoxb-1234567890-abcdefghij",
+      "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc123def456"
+    };
+    for (String sec : tokens) {
+      String out = Diagnostic.redactSensitive("dev " + sec + " end");
+      check(out.contains("[redacted]") && !out.contains(sec), "token masked: " + sec);
+    }
+    String bearer = Diagnostic.redactSensitive("Authorization: Bearer ABCdef1234567890");
+    check(bearer.contains("[redacted]") && !bearer.contains("ABCdef1234567890"),
+        "Authorization Bearer credential masked");
+    String urlCreds = Diagnostic.redactSensitive("https://alice:hunter2@example.com/release");
+    check(urlCreds.contains("[redacted]@") && !urlCreds.contains("hunter2") && !urlCreds.contains("alice:"),
+        "URL user-info credential masked");
+    for (String pair : new String[] {"password=hunter2", "token: abc123", "api_key=XYZ999",
+        "cookie=session123", "secret = topsecret", "pwd=pass"}) {
+      int sep = pair.indexOf('=');
+      if (sep < 0) sep = pair.indexOf(':');
+      String rawValue = pair.substring(sep + 1).trim();
+      String out = Diagnostic.redactSensitive("cfg " + pair);
+      check(out.contains("=[redacted]") && !out.contains(rawValue),
+          "secret key/value pair masked: " + pair + " -> " + out);
+    }
+    for (String cmd : new String[] {"adb shell settings put global x 1", "su -c id", "sh -c whoami",
+        "echo hunter2 | su", "sudo -S id"}) {
+      String out = Diagnostic.redactSensitive("cmd " + cmd);
+      check(out.contains("[shell command]") && !out.contains("hunter2") && !out.contains("settings put"),
+          "raw shell command/credential masked: " + cmd);
+    }
+    for (String path : new String[] {"/data/user/0/dev.warage.padguard/shared_prefs/ui.xml",
+        "/storage/emulated/0/Download/secret.apk", "/sdcard/secret.txt", "/home/alice/.ssh/id_rsa",
+        "/Users/alice/Library/x", "C:\\Users\\alice\\AppData\\x", "~/secret.txt",
+        "%USERPROFILE%\\secret.txt"}) {
+      String out = Diagnostic.redactSensitive("file " + path + " ok");
+      check(out.contains("[path]") && !out.contains("alice") && !out.contains("secret.apk")
+              && !out.contains("dev.warage"),
+          "user-identifying path masked: " + path);
+    }
+    for (String plain : new String[] {"OPPO OPD2515", "Android 16 (SDK 36)",
+        "verdict: LIFTED source: SETTINGS", "v0.1.11", "2026-12-27 01:36",
+        "PadGuard 0.1.11 diagnostic report"}) {
+      eq(plain, Diagnostic.redactSensitive(plain), "ordinary report text is untouched: " + plain);
+    }
+    check(Diagnostic.redactSensitive(null) == null && "".equals(Diagnostic.redactSensitive("")),
+        "redactSensitive is null/empty safe");
+
+    // ---- report with secrets/paths inside field values: all safe facts preserved, nothing leaks
+    Diagnostic.Report r = new Diagnostic.Report();
+    r.appVersion = "0.1.11";
+    r.time = "2026-12-27 01:36";
+    r.lastCheck = "2026-12-27 01:30";
+    r.device = "OPPO /data/user/0/dev.warage.padguard token=ghp_ABCDEFGHIJ1234567890";
+    r.android = "Android 16 (SDK 36) Bearer ABCdef1234567890 password=hunter2";
+    r.monitor = 1;
+    r.maxPhantom = PhantomProcess.UNLIMITED_MAX;
+    r.verdict = PhantomProcess.VERDICT_LIFTED;
+    r.source = PhantomProcess.SOURCE_DEVICE_CONFIG;
+    r.sync = PhantomProcess.SYNC_UNTIL_REBOOT;
+    r.athena = PhantomProcess.ATHENA_DISABLED;
+    r.bootCount = 42;
+    r.adbGranted = true;
+    r.rootCached = false;
+    r.trackedTotal = 5;
+    r.trackedBatteryExempt = 4;
+    r.trackedNotifAllowed = 4;
+    r.trackedNeedsAttention = 1;
+    r.backupSchema = 2;
+    String out = Diagnostic.build(r);
+    for (String banned : new String[] {"ghp_", "ABCdef1234567890", "hunter2", "/data/user",
+        "dev.warage", "password=hunter2", "token=ghp", "alice"}) {
+      check(!out.contains(banned), "report leaks no secret/path: " + banned);
+    }
+    for (String keep : new String[] {"PadGuard 0.1.11 diagnostic report\n",
+        "time: 2026-12-27 01:36\n", "last check: 2026-12-27 01:30\n",
+        "android: Android 16 (SDK 36)", "verdict: LIFTED\n",
+        "settings_enable_monitor_phantom_procs: 1 (on)\n",
+        "device_config sync_disabled_for_tests: until_reboot\n",
+        "athena fast freeze: disabled\n", "WRITE_SECURE_SETTINGS: granted\n",
+        "su (cached root): not available\n",
+        "tracked apps: total=5 battery_exempt=4 battery_exempt_needed=1 notifications_allowed=4 needs_attention=1\n",
+        "backup schema: 2\n"}) {
+      check(out.contains(keep), "report keeps safe support fact: " + keep.trim());
+    }
+    Diagnostic.Report plain = new Diagnostic.Report();
+    String pout = Diagnostic.build(plain);
+    check(!pout.contains("last check:") && pout.split("\n").length == 15,
+        "default report still has the fixed 15-line layout (no blank last check line)");
+    Diagnostic.Report blankLast = new Diagnostic.Report();
+    blankLast.lastCheck = " \n\t ";
+    check(!Diagnostic.build(blankLast).contains("last check:"),
+        "a blank lastCheck omits the last check line");
+    Diagnostic.Report badLast = new Diagnostic.Report();
+    badLast.lastCheck = "2026-12-27 adb shell rm -rf /data/user/0/x";
+    String badLastOut = Diagnostic.build(badLast);
+    check(badLastOut.contains("last check: 2026-12-27 [shell command]")
+            && !badLastOut.contains("/data/user"),
+        "the last check value is sanitized like every other field");
+    String diag = read("src/dev/warage/padguard/Diagnostic.java");
+    check(diag.contains("s = redactSensitive(s);") && diag.contains("last check: ")
+            && !diag.contains("import android.") && !diag.contains("new File("),
+        "Diagnostic applies redactSensitive in text() and prints the optional last check line (pure Java)");
+    String main = read("src/dev/warage/padguard/MainActivity.java");
+    String dr = methodBody(main, "private Diagnostic.Report diagnosticReport()");
+    check(dr.contains("r.lastCheck = lastGuardCheckMs > 0 ? formatCheckTime(lastGuardCheckMs) : \"\";"),
+        "diagnosticReport feeds the real last Guard check time (blank when never checked)");
+    check(main.contains("copyText(Diagnostic.build(diagnosticReport()), Lang.t(\"diag_copied\"))")
+            && main.contains("final String report = Diagnostic.build(diagnosticReport());"),
+        "both the copy and share buttons use the sanitized Diagnostic.build report");
+    for (String code : Lang.CODES) {
+      String copy = Lang.raw(code, "diag_btn_copy");
+      check(copy != null && !copy.isEmpty() && !copy.equals("diag_btn_copy"),
+          code + " has the diagnostic copy button label");
+    }
   }
 
   private static void diagnosticReport() {

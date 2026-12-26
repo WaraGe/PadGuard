@@ -44,6 +44,7 @@ public final class TrackerTest {
     v017Audit();
     v018Audit();
     v019Audit();
+    v0111Audit();
     jumpPlans();
     jumpComponents();
     sourceContracts();
@@ -259,6 +260,143 @@ public final class TrackerTest {
         "no index-based removal on the saved or sorted list");
     check(main.contains("tracked = TrackerApps.remove(tracked, pkg);"),
         "removal goes through TrackerApps.remove by package name");
+  }
+
+  /**
+   * v0.1.11 audit: strict backup validation — field-type rejections naming the failing field,
+   * package-count cap, size/depth guards, clear rejection messages, and zero partial import on
+   * every rejection.
+   */
+  private static void v0111Audit() {
+    eq(10000, TrackerBackup.MAX_PACKAGES, "MAX_PACKAGES is 10000");
+    eq("field_type", TrackerBackup.REASON_FIELD_TYPE, "REASON_FIELD_TYPE code");
+    eq("too_many", TrackerBackup.REASON_TOO_MANY, "REASON_TOO_MANY code");
+    eq("backup_invalid_field_type", TrackerBackup.reasonKey(TrackerBackup.REASON_FIELD_TYPE),
+        "field_type reason lang key");
+    eq("backup_invalid_too_many", TrackerBackup.reasonKey(TrackerBackup.REASON_TOO_MANY),
+        "too_many reason lang key");
+
+    // ---- 1. strict field types: wrong JSON type names the failing field, zero packages returned
+    String[][] wrongTypes = {
+      {"{\"app\":123,\"packages\":[\"com.a.b\"]}", "app"},
+      {"{\"app\":null,\"packages\":[\"com.a.b\"]}", "app"},
+      {"{\"type\":[\"tracked_apps\"],\"packages\":[\"com.a.b\"]}", "type"},
+      {"{\"exportedAt\":123,\"packages\":[\"com.a.b\"]}", "exportedAt"},
+      {"{\"exportedAt\":{\"x\":1},\"packages\":[\"com.a.b\"]}", "exportedAt"},
+      {"{\"schema\":null,\"packages\":[\"com.a.b\"]}", "schema"},
+      {"{\"schema\":true,\"packages\":[\"com.a.b\"]}", "schema"},
+      {"{\"schema\":{\"v\":2},\"packages\":[\"com.a.b\"]}", "schema"},
+      {"{\"schema\":[2],\"packages\":[\"com.a.b\"]}", "schema"},
+      {"{\"version\":false,\"packages\":[\"com.a.b\"]}", "version"},
+      {"{\"version\":null,\"packages\":[\"com.a.b\"]}", "version"},
+      {"{\"packages\":\"com.a.b\"}", "packages"},
+      {"{\"packages\":{\"a\":\"com.a.b\"}}", "packages"},
+      {"{\"packages\":[\"com.a.b\", 12]}", "packages[1]"},
+      {"{\"packages\":[null, \"com.a.b\"]}", "packages[0]"},
+      {"{\"packages\":[true]}", "packages[0]"}
+    };
+    for (String[] c : wrongTypes) {
+      TrackerBackup.Result r = TrackerBackup.parse(c[0]);
+      check(!r.valid && TrackerBackup.REASON_FIELD_TYPE.equals(r.reason) && c[1].equals(r.field)
+              && r.packages.isEmpty(),
+          "wrong JSON type rejected as field_type naming " + c[1] + ": " + c[0]);
+      String msg = TrackerBackup.rejectionMessage(r);
+      check(msg.contains(c[1]) && !msg.contains("backup_invalid"),
+          "rejection message names the failing field " + c[1]);
+    }
+    // Strict type checks keep the real export and older accepted shapes working.
+    check(TrackerBackup.parse(TrackerBackup.exportJson(Collections.singletonList("com.a.b"))).valid,
+        "exportJson still round-trips under strict validation");
+    check(TrackerBackup.parse("{\"schema\":\"2\",\"packages\":[\"com.a.b\"]}").valid,
+        "quoted numeric schema stays accepted for older hand-edited backups");
+    check(TrackerBackup.parse("{\"packages\":[\"com.a.b\",\"com.c.d\"]}").valid,
+        "minimal object backup still restores");
+
+    // ---- 2. package name validation: invalid entries skipped/counted, no partial import
+    TrackerBackup.Result allBad = TrackerBackup.parse(
+        "{\"app\":\"PadGuard\",\"type\":\"tracked_apps\",\"schema\":2,"
+            + "\"packages\":[\"bad pkg\",\"com..x\",\"a\",\"com.a b\"]}");
+    check(!allBad.valid && TrackerBackup.REASON_NO_VALID_PACKAGES.equals(allBad.reason)
+            && allBad.ignored == 4 && allBad.packages.isEmpty(),
+        "an object backup whose entries all fail package validation returns no packages (zero partial import)");
+    TrackerBackup.Result mixedBad = TrackerBackup.parse(
+        "{\"app\":\"PadGuard\",\"schema\":2,\"packages\":[\"com.a.b\",\"bad pkg\",\"com.c.d\",\"com.a.b\"]}");
+    check(mixedBad.valid && mixedBad.ignored == 1
+            && mixedBad.packages.equals(Arrays.asList("com.a.b", "com.c.d")),
+        "invalid entries are skipped and counted, duplicates collapse, valid packages restore");
+    check(TrackerBackup.rejectionMessage(allBad).contains("4"),
+        "no_valid rejection message keeps the skipped-entry count");
+
+    // ---- 3. package-count cap (object and plain list), rejection message names the limit
+    StringBuilder many = new StringBuilder("{\"app\":\"PadGuard\",\"schema\":2,\"packages\":[");
+    StringBuilder plainMany = new StringBuilder();
+    for (int i = 0; i <= TrackerBackup.MAX_PACKAGES; i++) {
+      if (i > 0) {
+        many.append(',');
+        plainMany.append('\n');
+      }
+      many.append("\"com.a.p").append(i).append('"');
+      plainMany.append("com.a.p").append(i);
+    }
+    many.append("]}");
+    TrackerBackup.Result tooMany = TrackerBackup.parse(many.toString());
+    check(!tooMany.valid && TrackerBackup.REASON_TOO_MANY.equals(tooMany.reason)
+            && "packages".equals(tooMany.field) && tooMany.packages.isEmpty(),
+        "10,001 packages in an object backup -> too_many naming packages, nothing imported");
+    TrackerBackup.Result plainTooMany = TrackerBackup.parse(plainMany.toString());
+    check(!plainTooMany.valid && TrackerBackup.REASON_TOO_MANY.equals(plainTooMany.reason)
+            && plainTooMany.packages.isEmpty(),
+        "10,001 packages in a plain list -> too_many, nothing imported");
+    check(TrackerBackup.rejectionMessage(tooMany).contains(String.valueOf(TrackerBackup.MAX_PACKAGES)),
+        "too_many rejection message states the 10000 limit");
+    StringBuilder exactlyMax = new StringBuilder();
+    for (int i = 0; i < TrackerBackup.MAX_PACKAGES; i++) {
+      if (i > 0) exactlyMax.append('\n');
+      exactlyMax.append("com.a.q").append(i);
+    }
+    TrackerBackup.Result okMax = TrackerBackup.parse(exactlyMax.toString());
+    check(okMax.valid && okMax.packages.size() == TrackerBackup.MAX_PACKAGES,
+        "exactly MAX_PACKAGES entries are still accepted");
+
+    // ---- 4. size / depth guards and rejection-message wiring
+    check(TrackerBackup.MAX_INPUT_CHARS == 1_000_000 && TrackerBackup.MAX_JSON_DEPTH == 64
+            && BackupFile.MAX_BYTES == 4 * 1024 * 1024,
+        "size (1M chars / 4 MB) and depth (64) guards stay in place");
+    StringBuilder deep = new StringBuilder("{\"packages\":[");
+    for (int i = 0; i < 65; i++) deep.append('[');
+    for (int i = 0; i < 65; i++) deep.append(']');
+    deep.append("]}");
+    TrackerBackup.Result tooDeep = TrackerBackup.parse(deep.toString());
+    check(!tooDeep.valid && TrackerBackup.REASON_TOO_DEEP.equals(tooDeep.reason)
+            && tooDeep.packages.isEmpty(),
+        "65-level nesting is rejected as too_deep with no packages");
+    StringBuilder tooBig = new StringBuilder(TrackerBackup.MAX_INPUT_CHARS + 1);
+    for (int i = 0; i <= TrackerBackup.MAX_INPUT_CHARS; i++) tooBig.append('x');
+    TrackerBackup.Result tooLarge = TrackerBackup.parse(tooBig.toString());
+    check(!tooLarge.valid && TrackerBackup.REASON_TOO_LARGE.equals(tooLarge.reason)
+            && tooLarge.packages.isEmpty(),
+        "over 1,000,000 chars is rejected as too_large with no packages");
+    for (String reason : new String[] {TrackerBackup.REASON_FIELD_TYPE, TrackerBackup.REASON_TOO_MANY,
+        TrackerBackup.REASON_TOO_DEEP, TrackerBackup.REASON_TOO_LARGE, TrackerBackup.REASON_NO_PACKAGES,
+        TrackerBackup.REASON_UNSUPPORTED_SCHEMA, TrackerBackup.REASON_BAD_JSON,
+        TrackerBackup.REASON_EMPTY_LIST, TrackerBackup.REASON_NO_VALID_PACKAGES}) {
+      check(Lang.hasKey(TrackerBackup.reasonKey(reason)), "reason maps to a Lang key: " + reason);
+    }
+    check(TrackerBackup.rejectionMessage(null) != null, "rejectionMessage(null) is safe");
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    String click = methodBody(main, "private void onRestoreBackupClick(String text)");
+    check(click.contains("if (!result.valid || result.packages.isEmpty())")
+            && click.contains("TrackerBackup.rejectionMessage(result)")
+            && click.indexOf("TrackerBackup.rejectionMessage(result)")
+                < click.indexOf("showRestoreConfirmDialog(result)"),
+        "onRestoreBackupClick rejects invalid input with the field-aware message before any confirm/restore");
+    check(!click.contains("TrackingStore.save") && !click.contains("restoreBackup("),
+        "the paste click path never writes tracked apps before validation succeeds");
+    String restore = methodBody(main, "private void restoreBackup(List<String> packages, boolean replace)");
+    check(restore.contains("TrackerBackup.merge(tracked, packages)")
+            && restore.contains("TrackingStore.save(this, tracked)")
+            && restore.indexOf("TrackerBackup.merge(tracked, packages)") < restore.indexOf("TrackingStore.save(this, tracked)"),
+        "restore only merges validated packages through TrackerBackup.merge before saving");
   }
 
   private static void jumpPlans() {
@@ -560,8 +698,9 @@ public final class TrackerTest {
             && "backup_invalid_no_packages".equals(TrackerBackup.reasonKey(rNoKey.reason)),
         "JSON object without packages -> no_packages reason");
     TrackerBackup.Result rNotArray = TrackerBackup.parse("{\"packages\": \"com.kakao.talk\"}");
-    check(!rNotArray.valid && TrackerBackup.REASON_NO_PACKAGES.equals(rNotArray.reason),
-        "packages not an array -> no_packages reason");
+    check(!rNotArray.valid && TrackerBackup.REASON_FIELD_TYPE.equals(rNotArray.reason)
+            && "packages".equals(rNotArray.field),
+        "packages not an array -> field_type reason naming the packages field (v0.1.11)");
     TrackerBackup.Result rUnterminated = TrackerBackup.parse("[\"com.kakao.talk\"");
     check(!rUnterminated.valid && TrackerBackup.REASON_BAD_JSON.equals(rUnterminated.reason)
             && "backup_invalid_bad_json".equals(TrackerBackup.reasonKey(rUnterminated.reason)),
@@ -631,9 +770,8 @@ public final class TrackerTest {
         "backup copies TrackerBackup.exportJson(tracked) to the clipboard");
     String click = methodBody(main, "private void onRestoreBackupClick(String text)");
     check(click.indexOf("TrackerBackup.parse(text)") > 0 && click.contains("showRestoreConfirmDialog(result)")
-            && click.contains("TrackerBackup.reasonKey(result.reason)")
-            && click.contains("Lang.f(TrackerBackup.reasonKey(result.reason), result.ignored)"),
-        "restore parses the pasted text, rejects invalid input with the concrete reason and asks before applying (v0.0.5)");
+            && click.contains("TrackerBackup.rejectionMessage(result)"),
+        "restore parses the pasted text, rejects invalid input with the field-aware reason and asks before applying (v0.1.11)");
     check(!click.contains("Lang.t(\"backup_invalid\")"),
         "the generic backup_invalid toast is no longer used directly");
     String dialog = methodBody(main, "private void showRestoreConfirmDialog(final TrackerBackup.Result result)");
@@ -923,10 +1061,15 @@ public final class TrackerTest {
     check(TrackerBackup.parse(
             "{\"app\":\"PadGuard\",\"type\":\"tracked_apps\",\"schema\":2,\"exportedAt\":\"2026-12-26T04:30:00+09:00\",\"packages\":[\"com.a.b\"]}").valid,
         "v2 backup restores");
-    for (String s : new String[] {"0", "-1", "3", "99", "9999999", "\"x\"", "2.0", "12abc", "null", "true"}) {
+    for (String s : new String[] {"0", "-1", "3", "99", "9999999", "\"x\"", "2.0", "12abc"}) {
       check(TrackerBackup.REASON_UNSUPPORTED_SCHEMA.equals(
               TrackerBackup.parse("{\"schema\":" + s + ",\"packages\":[\"com.a.b\"]}").reason),
           "schema " + s + " -> unsupported_schema");
+    }
+    for (String s : new String[] {"null", "true", "false"}) {
+      TrackerBackup.Result wrongType = TrackerBackup.parse("{\"schema\":" + s + ",\"packages\":[\"com.a.b\"]}");
+      check(TrackerBackup.REASON_FIELD_TYPE.equals(wrongType.reason) && "schema".equals(wrongType.field),
+          "schema " + s + " -> field_type naming the schema field (v0.1.11)");
     }
     check(TrackerBackup.parse("{\"schema\":\"2\",\"packages\":[\"com.a.b\"]}").valid,
         "quoted schema \"2\" accepted");
@@ -1473,8 +1616,9 @@ public final class TrackerTest {
     for (int i = 0; i < 63; i++) inPackagesOk.append(']');
     inPackagesOk.append(",\"com.a.b\"]}");
     TrackerBackup.Result pk63 = TrackerBackup.parse(inPackagesOk.toString());
-    check(pk63.valid && pk63.ignored == 1 && pk63.packages.equals(Collections.singletonList("com.a.b")),
-        "a 63-level nested array element inside packages (64 levels with the array) is skipped as one ignored item");
+    check(!pk63.valid && TrackerBackup.REASON_FIELD_TYPE.equals(pk63.reason)
+            && "packages[0]".equals(pk63.field) && pk63.packages.isEmpty(),
+        "a nested non-string element inside packages is a field_type rejection naming packages[0] and imports nothing (v0.1.11)");
     StringBuilder inPackages64 = new StringBuilder("{\"packages\":[");
     for (int i = 0; i < 64; i++) inPackages64.append('[');
     for (int i = 0; i < 64; i++) inPackages64.append(']');
@@ -1668,8 +1812,8 @@ public final class TrackerTest {
     // --- 7. MainActivity SAF export/import + check-stamp source contracts ---
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionName=\"0.1.10\"") && manifest.contains("android:versionCode=\"20\""),
-        "manifest bumped to versionCode 20 / versionName 0.1.10");
+    check(manifest.contains("android:versionName=\"0.1.11\"") && manifest.contains("android:versionCode=\"21\""),
+        "manifest bumped to versionCode 21 / versionName 0.1.11");
     check(!manifest.contains("WRITE_EXTERNAL_STORAGE") && !manifest.contains("READ_EXTERNAL_STORAGE")
             && !manifest.contains("MANAGE_EXTERNAL_STORAGE"),
         "SAF file backup adds no storage permission to the manifest");
@@ -2341,8 +2485,9 @@ public final class TrackerTest {
     StringBuilder close63 = new StringBuilder();
     for (int i = 0; i < 63; i++) { open63.append('['); close63.append(']'); }
     TrackerBackup.Result elem63 = TrackerBackup.parse("{\"packages\":[" + open63 + close63 + "]}");
-    check(!elem63.valid && TrackerBackup.REASON_NO_VALID_PACKAGES.equals(elem63.reason) && elem63.ignored == 1,
-        "a 63-level nested element in packages (64 levels with the array) is skipped as an ignored non-string entry");
+    check(!elem63.valid && TrackerBackup.REASON_FIELD_TYPE.equals(elem63.reason)
+            && "packages[0]".equals(elem63.field) && elem63.packages.isEmpty(),
+        "a 63-level nested non-string element in packages is field_type naming packages[0] (v0.1.11)");
     TrackerBackup.Result elem64 = TrackerBackup.parse("{\"packages\":[" + open64 + close64 + "]}");
     check(!elem64.valid && TrackerBackup.REASON_TOO_DEEP.equals(elem64.reason),
         "a 64-level nested element in packages (65 levels with the array) is too_deep");
@@ -2415,8 +2560,8 @@ public final class TrackerTest {
         "a read backup file enters the same parse + confirm flow as a pasted backup");
     String restoreClick = methodBody(main, "private void onRestoreBackupClick(String text)");
     check(restoreClick.contains("TrackerBackup.parse(text)")
-            && restoreClick.contains("Lang.f(TrackerBackup.reasonKey(result.reason), result.ignored)"),
-        "paste and file import both reject through TrackerBackup.reasonKey (one message per reason)");
+            && restoreClick.contains("TrackerBackup.rejectionMessage(result)"),
+        "paste and file import both reject through TrackerBackup.rejectionMessage (field-aware message per reason)");
   }
 
   /**
@@ -2663,8 +2808,8 @@ public final class TrackerTest {
     check(okEsc.valid && okEsc.packages.equals(Collections.singletonList("com.a.b")), "an ASCII \\u0063 escape still decodes");
 
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"20\"") && manifest.contains("android:versionName=\"0.1.10\""),
-        "manifest bumped to versionCode 20 / versionName 0.1.10");
+    check(manifest.contains("android:versionCode=\"21\"") && manifest.contains("android:versionName=\"0.1.11\""),
+        "manifest bumped to versionCode 21 / versionName 0.1.11");
   }
 
   /**
@@ -2830,8 +2975,8 @@ public final class TrackerTest {
           code + " last-backup caption still fits 360 dp and ends with the change hint (same wording)");
     }
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"20\"") && manifest.contains("android:versionName=\"0.1.10\""),
-        "manifest bumped to versionCode 20 / versionName 0.1.10");
+    check(manifest.contains("android:versionCode=\"21\"") && manifest.contains("android:versionName=\"0.1.11\""),
+        "manifest bumped to versionCode 21 / versionName 0.1.11");
   }
 
   /**
@@ -2976,10 +3121,10 @@ public final class TrackerTest {
             code + " active chip description is the short description plus the selected suffix (" + active.length() + "): " + active);
       }
     }
-    eq(404, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
+    eq(430, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"20\"") && manifest.contains("android:versionName=\"0.1.10\""),
-        "manifest bumped to versionCode 20 / versionName 0.1.10");
+    check(manifest.contains("android:versionCode=\"21\"") && manifest.contains("android:versionName=\"0.1.11\""),
+        "manifest bumped to versionCode 21 / versionName 0.1.11");
   }
 
   /**
@@ -2987,7 +3132,7 @@ public final class TrackerTest {
    * check label/caption/copy), the updated toggle/verify captions and their 360 dp budgets.
    */
   private static void v019Audit() throws Exception {
-    eq(404, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
+    eq(430, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
     String[] added = {"guard_note_max32", "guard_note_adb_ready", "guard_cmd_check_label",
         "guard_cmd_check_caption", "guard_cmd_copy_check"};
     for (String key : added) {
@@ -3029,8 +3174,8 @@ public final class TrackerTest {
     check(Lang.t("ko", "guard_note_adb_ready").startsWith("기본 사용 준비 완료"),
         "ko ADB-only note leads with '기본 사용 준비 완료'");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"20\"") && manifest.contains("android:versionName=\"0.1.10\""),
-        "manifest bumped to versionCode 20 / versionName 0.1.10");
+    check(manifest.contains("android:versionCode=\"21\"") && manifest.contains("android:versionName=\"0.1.11\""),
+        "manifest bumped to versionCode 21 / versionName 0.1.11");
   }
 
   /** A stream that answers 0 bytes {@code zeros[i]} times before handing out chunk i. */

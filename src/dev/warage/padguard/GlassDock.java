@@ -3,6 +3,7 @@ package dev.warage.padguard;
 
 import android.content.Context;
 import android.graphics.*;
+
 import android.os.Build;
 import android.view.View;
 import android.view.ViewGroup;
@@ -23,6 +24,7 @@ final class GlassDock {
       dock.addView(new Backdrop(page, d * insetDp), -1, -1);
     }
     dock.addView(bar, -1, -1);
+    final Context context = page.getContext();
     page.setOnScrollChangeListener(new View.OnScrollChangeListener() {
       int travel;
       boolean hidden;
@@ -33,19 +35,41 @@ final class GlassDock {
         travel += delta;
         boolean accessible = v.getContext().getSystemService(
             android.view.accessibility.AccessibilityManager.class).isTouchExplorationEnabled();
-        boolean hide = !accessible && y > 24*d && v.canScrollVertically(1)
-            && (hidden ? travel > -6*d : travel > 14*d);
+        // v0.1.11: the auto-hide switch and animation speed are read live from the shared "ui"
+        // preferences, so changing them in Settings applies without restarting the screen.
+        Lang.Store store = uiStore(context);
+        boolean autoHide = DockMotion.autoHideFromStore(store);
+        int speed = DockMotion.speedFromStore(store);
+        boolean hide = DockMotion.shouldHide(
+            autoHide, accessible, y, d, v.canScrollVertically(1), travel, hidden);
         if (hide == hidden || dock.getHeight() == 0) return;
         hidden = hide;
         travel = 0;
         dock.getChildAt(0).invalidate();
         dock.animate().translationY(hide ? dock.getHeight()+32*d : 0)
-            .setDuration(hide ? 170 : 215)
+            .setDuration(hide ? DockMotion.hideDurationMs(speed) : DockMotion.showDurationMs(speed))
             .setInterpolator(new android.view.animation.DecelerateInterpolator())
             .setUpdateListener(a -> dock.getChildAt(0).invalidate()).start();
       }
     });
     return dock;
+  }
+
+  /** v0.1.11: shared "ui" preferences exposed through the pure-Java DockMotion store seam. */
+  private static Lang.Store uiStore(final Context c) {
+    final android.content.SharedPreferences p =
+        c.getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE);
+    return new Lang.Store() {
+      @Override
+      public String read(String key, String fallback) {
+        return SafePrefs.text(p, key, fallback);
+      }
+
+      @Override
+      public void write(String key, String value) {
+        p.edit().putString(key, value).apply();
+      }
+    };
   }
 
   /** Live-updates the dock backdrop blur while the dock transparency slider is dragged. */

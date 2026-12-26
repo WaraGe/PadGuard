@@ -95,6 +95,8 @@ public final class MainActivity extends Activity {
   private static final String P_UPDATE_PROMPTED = "update_prompted";
   private static final String P_UPDATE_PENDING = "update_pending_apk";
   private static final String P_UPDATE_ACTIVE = "update_active";
+  /** v0.1.11: last check/download failed — shows the one-tap retry button. */
+  private static final String P_UPDATE_FAILED = "update_failed";
   /**
    * v0.1.5: last successful JSON backup (clipboard copy or file export) — when and how many
    * tracked apps were written. Stored in "ui" prefs so the backup section's one-line caption
@@ -130,6 +132,8 @@ public final class MainActivity extends Activity {
   }
 
   private interface UpdateDelivery {
+    void onProgress(long done, long total);
+
     void onVerifying();
 
     void onDownloaded(boolean ok, File apk, String message, boolean toast);
@@ -252,6 +256,10 @@ public final class MainActivity extends Activity {
   private String iconId = IconChoice.DEFAULT_ID;
   private String iconError;
   private String tab = Tabs.DEFAULT_ID;
+  /** v0.1.11: which SETTINGS accordion group is open ("" = all collapsed, the default). */
+  private String settingsExpanded = "";
+  /** v0.1.11: live right-subtitle views of the SETTINGS group headers (keyed by group id). */
+  private final Map<String, TextView> settingsStatusViews = new HashMap<>();
   private FrameLayout navBar;
   private View navIndicator;
   private final List<ImageView> navIcons = new ArrayList<>();
@@ -262,6 +270,13 @@ public final class MainActivity extends Activity {
   private boolean launchPopup = true;
   private boolean updateChecking;
   private boolean updateDownloading;
+  /** v0.1.11: last update check/download failed; the card shows [다시 시도]. */
+  private boolean updateFailed;
+  /** v0.1.11: live download progress (done/total bytes; total -1 when Content-Length is unknown). */
+  private long updateProgressDone = -1L;
+  private long updateProgressTotal = -1L;
+  private ProgressBar updateProgressBar;
+  private TextView updateStatusView;
   private String updateMessage = "";
   private long lastUpdateCheckMs;
   private String lastUpdateTag = "";
@@ -366,6 +381,7 @@ public final class MainActivity extends Activity {
     out.putString("notifyListQuery", notifyListQuery);
     out.putBoolean("notifySortByName", notifySortByName);
     out.putString("backupExportNotice", backupExportNotice);
+    out.putString("settingsExpanded", settingsExpanded);
     out.putLong("guardCheckMs", lastGuardCheckMs);
     // v0.1.4: keep the last successful Guard state across rotation, so the status card does not
     // fall back to "확인 필요" while the fresh post-rotation read (su, up to 8 s) is still running.
@@ -396,6 +412,7 @@ public final class MainActivity extends Activity {
     notifySortByName = state.getBoolean("notifySortByName", false);
     String notice = state.getString("backupExportNotice");
     backupExportNotice = notice == null ? "" : notice;
+    settingsExpanded = SettingsGroups.normalize(state.getString("settingsExpanded"));
     lastGuardCheckMs = state.getLong("guardCheckMs", 0L);
     if (state.getBoolean("guardStateSaved", false)) {
       guardState =
@@ -901,6 +918,7 @@ public final class MainActivity extends Activity {
     styleSystemBars();
     frame.setBackgroundColor(ink(R.color.op_background));
     frame.removeAllViews();
+    settingsStatusViews.clear();
 
     // Pure neutral single-colour backdrop: #F5F6F8 (light) / #0E1014 (dark). No gradient, no orbs.
     frame.addView(
@@ -947,6 +965,7 @@ public final class MainActivity extends Activity {
       return;
     }
     LinearLayout page = Views.page(this, 140);
+    settingsStatusViews.clear();
     buildPage(page);
     scroll.removeAllViews();
     scroll.addView(page, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_HORIZONTAL));
@@ -1044,7 +1063,11 @@ public final class MainActivity extends Activity {
     navIndicator.setLayoutParams(lp);
     float targetX = Tabs.indexOf(tab) * (float) cellWidth;
     if (animate) {
-      navIndicator.animate().translationX(targetX).setDuration(200).start();
+      // v0.1.11: the tab indicator follows the bottom bar's animation speed setting.
+      navIndicator.animate()
+          .translationX(targetX)
+          .setDuration(DockMotion.indicatorDurationMs(DockMotion.speedFromStore(langStore())))
+          .start();
     } else {
       navIndicator.animate().cancel();
       navIndicator.setTranslationX(targetX);
@@ -1112,11 +1135,18 @@ public final class MainActivity extends Activity {
     brand.setTypeface(Views.medium());
     brand.setTextColor(ink(R.color.op_text));
     bar.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
-    bar.addView(
+    // v0.1.11 audit: the top-bar buttons visually dim while their action is locked instead of
+    // accepting a tap and silently doing nothing.
+    boolean topBusy = guardBusy || syncBusy || guardLoading || updateDownloading || updateChecking
+        || (Tabs.NOTIFY.equals(tab) && notifyLoading);
+    ImageButton refreshTop =
         Views.iconButton(
-            this, R.drawable.op_ic_refresh, Lang.t("refresh_desc"), this::onRefreshClick));
+            this, R.drawable.op_ic_refresh, Lang.t("refresh_desc"), this::onRefreshClick);
+    refreshTop.setEnabled(!topBusy);
+    refreshTop.setAlpha(topBusy ? 0.45f : 1f);
+    bar.addView(refreshTop);
     final boolean dark = ThemePreference.dark(this);
-    bar.addView(
+    ImageButton themeTop =
         Views.iconButton(
             this,
             dark ? R.drawable.op_ic_light_mode : R.drawable.op_ic_dark_mode,
@@ -1125,7 +1155,10 @@ public final class MainActivity extends Activity {
               if (working()) return;
               ThemePreference.setDark(this, !dark);
               recreate();
-            }));
+            });
+    themeTop.setEnabled(!working());
+    themeTop.setAlpha(working() ? 0.45f : 1f);
+    bar.addView(themeTop);
     return bar;
   }
 
@@ -1830,6 +1863,8 @@ public final class MainActivity extends Activity {
     } catch (RuntimeException e) {
       r.time = "";
     }
+    // v0.1.11: the sanitized support report includes when the Guard state was last checked.
+    r.lastCheck = lastGuardCheckMs > 0 ? formatCheckTime(lastGuardCheckMs) : "";
     String maker = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.trim();
     String model = Build.MODEL == null ? "" : Build.MODEL.trim();
     r.device = (maker + " " + model).trim();
@@ -3135,11 +3170,9 @@ public final class MainActivity extends Activity {
     if (!result.valid || result.packages.isEmpty()) {
       // v0.0.5: say exactly why the paste was rejected (empty, broken JSON, unsupported schema,
       // too large, no valid packages) instead of one generic message.
-      Toast.makeText(
-              this,
-              Lang.f(TrackerBackup.reasonKey(result.reason), result.ignored),
-              Toast.LENGTH_LONG)
-          .show();
+      // v0.1.11: the rejection names the failing field/entry (packages[3], schema, app …) or
+      // the entry limit, not just a generic reason code.
+      Toast.makeText(this, TrackerBackup.rejectionMessage(result), Toast.LENGTH_LONG).show();
       return;
     }
     showRestoreConfirmDialog(result);
@@ -3220,7 +3253,148 @@ public final class MainActivity extends Activity {
   private void buildSettingsPage(LinearLayout page) {
     Views.header(page, Lang.t("page_settings_title"), Lang.t("page_settings_summary"), null);
 
-    // ---- Section: THEME ----
+    // v0.1.11: compact collapsible groups — every group starts collapsed with a live status on
+    // the right, tapping expands exactly one group at a time, and every original card builder
+    // still renders inside its expanded group (zero feature loss).
+    buildSettingsGroupHeader(page, SettingsGroups.APPEARANCE);
+    if (SettingsGroups.isExpanded(settingsExpanded, SettingsGroups.APPEARANCE)) {
+      buildThemeCard(page);
+      buildGlassSliderCard(page, true);
+      buildGlassSliderCard(page, false);
+    }
+
+    buildSettingsGroupHeader(page, SettingsGroups.DOCK);
+    if (SettingsGroups.isExpanded(settingsExpanded, SettingsGroups.DOCK)) {
+      buildDockBehaviorCard(page);
+    }
+
+    buildSettingsGroupHeader(page, SettingsGroups.LANG_ICON);
+    if (SettingsGroups.isExpanded(settingsExpanded, SettingsGroups.LANG_ICON)) {
+      buildLanguageCard(page);
+      buildIconCard(page);
+    }
+
+    buildSettingsGroupHeader(page, SettingsGroups.UPDATE);
+    if (SettingsGroups.isExpanded(settingsExpanded, SettingsGroups.UPDATE)) {
+      buildUpdateCard(page);
+    }
+
+    buildSettingsGroupHeader(page, SettingsGroups.ABOUT);
+    if (SettingsGroups.isExpanded(settingsExpanded, SettingsGroups.ABOUT)) {
+      buildAppInfoCard(page);
+      buildGuideCard(page);
+    }
+
+    footer(page);
+  }
+
+  /** v0.1.11: one SETTINGS accordion header card — title, live right-side status, expand arrow. */
+  private void buildSettingsGroupHeader(LinearLayout page, final String id) {
+    final boolean expanded = SettingsGroups.isExpanded(settingsExpanded, id);
+    String title = Lang.t(SettingsGroups.titleKey(id));
+    String status = settingsGroupStatus(id);
+    LinearLayout card = Views.card(page);
+    card.setPadding(dp(18), dp(13), dp(18), dp(13));
+    LinearLayout row = new LinearLayout(this);
+    row.setOrientation(LinearLayout.HORIZONTAL);
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    row.setMinimumHeight(dp(46));
+    row.setClickable(true);
+    row.setFocusable(true);
+    row.setContentDescription(
+        title + ", " + status + ", " + Lang.t(expanded ? "settings_collapse" : "settings_expand"));
+    row.setBackground(
+        new RippleDrawable(
+            ColorStateList.valueOf(ink(R.color.op_outline)),
+            null,
+            Views.rounded(this, 0xFFFFFFFF, 12)));
+    row.setOnClickListener(v -> toggleSettingsGroup(id));
+    TextView titleView = new TextView(this);
+    titleView.setText(title);
+    titleView.setTextSize(Views.TITLE);
+    titleView.setTypeface(Views.medium());
+    titleView.setTextColor(ink(R.color.op_text));
+    titleView.setSingleLine(true);
+    titleView.setEllipsize(TextUtils.TruncateAt.END);
+    row.addView(titleView, new LinearLayout.LayoutParams(-2, -2));
+    TextView statusView = new TextView(this);
+    statusView.setText(status);
+    statusView.setTextSize(Views.CAPTION + 1);
+    statusView.setTextColor(ink(R.color.op_text_secondary));
+    statusView.setGravity(Gravity.END);
+    statusView.setSingleLine(true);
+    statusView.setEllipsize(TextUtils.TruncateAt.END);
+    LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, -2, 1f);
+    slp.setMargins(dp(10), 0, dp(8), 0);
+    row.addView(statusView, slp);
+    ImageView arrow = new ImageView(this);
+    arrow.setImageResource(R.drawable.op_ic_expand_more);
+    arrow.setImageTintList(ColorStateList.valueOf(ink(R.color.op_primary)));
+    arrow.setRotation(expanded ? 180f : 0f);
+    row.addView(arrow, new LinearLayout.LayoutParams(dp(22), dp(22)));
+    card.addView(row, new LinearLayout.LayoutParams(-1, -2));
+    settingsStatusViews.put(id, statusView);
+  }
+
+  /** v0.1.11: repaints one group header's live status without rebuilding the screen. */
+  private void refreshSettingsGroupStatus(String id) {
+    TextView v = settingsStatusViews.get(id);
+    if (v != null && v.isAttachedToWindow()) v.setText(settingsGroupStatus(id));
+  }
+
+  /** v0.1.11: opens one group (closing any other) or closes the open group, then redraws. */
+  private void toggleSettingsGroup(String id) {
+    String next = SettingsGroups.toggle(settingsExpanded, id);
+    if (next.equals(settingsExpanded)) return;
+    settingsExpanded = next;
+    render();
+  }
+
+  /** v0.1.11: crisp live right-side status for each collapsed SETTINGS group. */
+  private String settingsGroupStatus(String id) {
+    if (SettingsGroups.APPEARANCE.equals(id)) {
+      String theme = Lang.t(ThemeMode.labelKey(ThemePreference.mode(this)));
+      Lang.Store store = langStore();
+      return Lang.f(
+          "settings_status_appearance",
+          theme,
+          Lang.f("glass_value", GlassLevel.dockFromStore(store)),
+          Lang.f("glass_value", GlassLevel.cardFromStore(store)));
+    }
+    if (SettingsGroups.DOCK.equals(id)) {
+      Lang.Store store = langStore();
+      boolean autoHide = DockMotion.autoHideFromStore(store);
+      int speed = DockMotion.speedFromStore(store);
+      return Lang.t(autoHide ? "settings_dock_autohide_on" : "settings_dock_autohide_off")
+          + " · "
+          + Lang.f("dock_speed_value", DockMotion.speedLabel(speed));
+    }
+    if (SettingsGroups.LANG_ICON.equals(id)) {
+      String selected = Lang.selectedValue(langStore());
+      String lang = Lang.AUTO.equals(selected) ? Lang.t("lang_auto") : Lang.nativeName(selected);
+      if (lang == null || lang.isEmpty()) lang = Lang.t("lang_auto");
+      return lang + " · " + IconChoice.labelFor(iconId);
+    }
+    String ver = AppFacts.versionLabel(versionLabel());
+    if (ver.isEmpty()) ver = Lang.t("app_info_version_unknown");
+    if (SettingsGroups.UPDATE.equals(id)) {
+      if (updateDownloading) {
+        return UpdateProgress.isDeterminate(updateProgressTotal)
+            ? UpdateProgress.format(updateProgressDone, updateProgressTotal)
+            : Lang.f(
+                "update_progress_unknown",
+                UpdateProgress.megabytes(Math.max(0L, updateProgressDone)));
+      }
+      String status = ver;
+      if (lastUpdateHadNewer && !lastUpdateTag.isEmpty()) status += " → " + lastUpdateTag;
+      if (updateFailed) status += " · " + Lang.t("settings_update_failed");
+      return status;
+    }
+    return ver + " · " + Lang.t(AppFacts.athenaPillKey(athenaStatus));
+  }
+
+  /** v0.1.11: theme buttons card (moved out of buildSettingsPage for the APPEARANCE group). */
+  private void buildThemeCard(LinearLayout page) {
     LinearLayout themeCard = Views.card(page);
     Views.cardHeader(
         themeCard, Lang.t("theme_overline"), Lang.t("theme_title"), Lang.t("theme_summary"));
@@ -3250,27 +3424,6 @@ public final class MainActivity extends Activity {
     darkBtn.setAlpha(locked ? 0.5f : 1f);
     lightBtn.setAlpha(locked ? 0.5f : 1f);
     Views.caption(themeCard, Lang.t("theme_auto_hint"));
-
-    // ---- Section: LIQUID GLASS (two independent sliders: dock / card) ----
-    buildGlassSliderCard(page, true);
-    buildGlassSliderCard(page, false);
-
-    // ---- Section: LANGUAGE ----
-    buildLanguageCard(page);
-
-    // ---- Section: APP ICON (five selectable icons) ----
-    buildIconCard(page);
-
-    // ---- Section: UPDATE ----
-    buildUpdateCard(page);
-
-    // ---- Section: PADGUARD INFO (v0.1.0: version · three permissions · read-only Athena) ----
-    buildAppInfoCard(page);
-
-    // ---- Section: GUIDE ----
-    buildGuideCard(page);
-
-    footer(page);
   }
 
   private void buildGlassSliderCard(LinearLayout page, final boolean dock) {
@@ -3353,6 +3506,7 @@ public final class MainActivity extends Activity {
               if (GlassLevel.cardFromStore(store) != p) GlassLevel.saveCard(store, p);
               applyCardPercentLive(p);
             }
+            refreshSettingsGroupStatus(SettingsGroups.APPEARANCE);
           }
 
           @Override
@@ -3369,9 +3523,123 @@ public final class MainActivity extends Activity {
               GlassLevel.saveCard(store, p);
               applyCardPercentLive(p);
             }
+            refreshSettingsGroupStatus(SettingsGroups.APPEARANCE);
           }
         });
     Views.caption(card, Lang.t(dock ? "glass_dock_hint" : "glass_card_hint"));
+  }
+
+  /**
+   * v0.1.11: bottom navigation bar auto-hide switch and animation speed slider, stored in the
+   * shared "ui" preferences through {@link DockMotion} (default auto-hide ON, speed 1.0×).
+   */
+  private void buildDockBehaviorCard(LinearLayout page) {
+    final Lang.Store store = langStore();
+    final boolean autoHide = DockMotion.autoHideFromStore(store);
+    final int speed = DockMotion.speedFromStore(store);
+    LinearLayout card = Views.card(page);
+    Views.cardHeader(
+        card,
+        Lang.t("dock_motion_overline"),
+        Lang.t("dock_motion_title"),
+        Lang.t("dock_motion_summary"));
+
+    Switch autoSwitch = new Switch(this);
+    autoSwitch.setText(Lang.t("dock_autohide_label"));
+    autoSwitch.setTextSize(Views.BODY);
+    autoSwitch.setTextColor(ink(R.color.op_text));
+    autoSwitch.setChecked(autoHide);
+    autoSwitch.setPadding(0, dp(10), 0, dp(4));
+    autoSwitch.setOnCheckedChangeListener(
+        (btn, checked) -> {
+          DockMotion.saveAutoHide(store, checked);
+          // Turning auto-hide off rebuilds the dock so it is shown again immediately; turning it
+          // back on updates the group's live status subtitle in place.
+          if (!checked) render();
+          else refreshSettingsGroupStatus(SettingsGroups.DOCK);
+        });
+    card.addView(autoSwitch);
+    Views.caption(card, Lang.t("dock_autohide_desc"));
+
+    LinearLayout valueRow = new LinearLayout(this);
+    valueRow.setOrientation(LinearLayout.HORIZONTAL);
+    valueRow.setGravity(Gravity.CENTER_VERTICAL);
+    valueRow.setPadding(0, dp(12), 0, 0);
+    TextView label = new TextView(this);
+    label.setText(Lang.t("dock_speed_label"));
+    label.setTextSize(Views.CAPTION + 1);
+    label.setTextColor(ink(R.color.op_text_secondary));
+    label.setMaxLines(2);
+    LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(0, -2, 1f);
+    labelLp.setMargins(0, 0, dp(10), 0);
+    valueRow.addView(label, labelLp);
+    final TextView value = new TextView(this);
+    value.setText(Lang.f("dock_speed_value", DockMotion.speedLabel(speed)));
+    value.setTextSize(Views.TITLE);
+    value.setTypeface(Views.medium());
+    value.setTextColor(ink(R.color.op_primary));
+    value.setGravity(Gravity.END);
+    value.setSingleLine(true);
+    value.setIncludeFontPadding(false);
+    value.setMinWidth(dp(64));
+    value.setContentDescription(Lang.t("dock_speed_slider_desc"));
+    valueRow.addView(value, new LinearLayout.LayoutParams(-2, -2));
+    card.addView(valueRow, new LinearLayout.LayoutParams(-1, -2));
+
+    final GlassSeekBar seek = new GlassSeekBar(this);
+    seek.setMax(DockMotion.SLIDER_MAX);
+    seek.setProgress(DockMotion.speedToSlider(speed));
+    seek.setContentDescription(Lang.t("dock_speed_slider_desc"));
+    seek.setColors(
+        ink(R.color.op_slider_track),
+        ink(R.color.op_primary),
+        ink(R.color.op_surface),
+        ink(R.color.op_primary));
+    boolean locked = working();
+    seek.setEnabled(!locked);
+    seek.setAlpha(locked ? 0.5f : 1f);
+    LinearLayout.LayoutParams seekLp = new LinearLayout.LayoutParams(-1, -2);
+    seekLp.setMargins(0, dp(2), 0, 0);
+    card.addView(seek, seekLp);
+
+    LinearLayout ends = new LinearLayout(this);
+    ends.setOrientation(LinearLayout.HORIZONTAL);
+    ends.setGravity(Gravity.CENTER_VERTICAL);
+    TextView endMin = new TextView(this);
+    endMin.setText(Lang.t("dock_speed_min"));
+    endMin.setTextSize(Views.CAPTION);
+    endMin.setTextColor(ink(R.color.op_text_muted));
+    ends.addView(endMin, new LinearLayout.LayoutParams(0, -2, 1f));
+    TextView endMax = new TextView(this);
+    endMax.setText(Lang.t("dock_speed_max"));
+    endMax.setTextSize(Views.CAPTION);
+    endMax.setTextColor(ink(R.color.op_text_muted));
+    endMax.setGravity(Gravity.END);
+    ends.addView(endMax, new LinearLayout.LayoutParams(-2, -2));
+    card.addView(ends, new LinearLayout.LayoutParams(-1, -2));
+
+    seek.setOnChangeListener(
+        new GlassSeekBar.OnChangeListener() {
+          @Override
+          public void onProgressChanged(GlassSeekBar bar, int progress, boolean fromUser) {
+            int s = DockMotion.sliderToSpeed(progress);
+            value.setText(Lang.f("dock_speed_value", DockMotion.speedLabel(s)));
+            if (DockMotion.speedFromStore(store) != s) DockMotion.saveSpeed(store, s);
+            refreshSettingsGroupStatus(SettingsGroups.DOCK);
+          }
+
+          @Override
+          public void onStartTrackingTouch(GlassSeekBar bar) {}
+
+          @Override
+          public void onStopTrackingTouch(GlassSeekBar bar) {
+            int s = DockMotion.sliderToSpeed(bar.getProgress());
+            value.setText(Lang.f("dock_speed_value", DockMotion.speedLabel(s)));
+            DockMotion.saveSpeed(store, s);
+            refreshSettingsGroupStatus(SettingsGroups.DOCK);
+          }
+        });
+    Views.caption(card, Lang.t("dock_speed_hint"));
   }
 
   private void chooseTheme(String mode) {
@@ -3463,6 +3731,33 @@ public final class MainActivity extends Activity {
       installBtn.setAlpha(running ? 0.5f : 1f);
     }
 
+    updateProgressBar = null;
+    updateStatusView = null;
+    // v0.1.11: progress bar — determinate XX% when the size is known, indeterminate otherwise.
+    if (updateDownloading) {
+      ProgressBar progress =
+          new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+      progress.setMax(100);
+      int accent = ink(R.color.op_primary);
+      progress.setProgressTintList(ColorStateList.valueOf(accent));
+      progress.setIndeterminateTintList(ColorStateList.valueOf(accent));
+      if (UpdateProgress.isDeterminate(updateProgressTotal)) {
+        progress.setIndeterminate(false);
+        progress.setProgress(UpdateProgress.percent(updateProgressDone, updateProgressTotal));
+      } else {
+        progress.setIndeterminate(true);
+      }
+      LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, dp(6));
+      plp.setMargins(0, dp(10), 0, 0);
+      upCard.addView(progress, plp);
+      updateProgressBar = progress;
+    }
+    // v0.1.11: one-tap retry after a failed check / download / SHA-256 verification.
+    if (updateFailed && !running) {
+      LinearLayout retryRow = Views.actions(upCard);
+      Views.primaryButton(retryRow, Lang.t("update_retry"), this::onRetryUpdateClick);
+    }
+
     TextView stateView = new TextView(this);
     stateView.setText(updateStatusText());
     stateView.setTextSize(Views.CAPTION + 1);
@@ -3470,6 +3765,7 @@ public final class MainActivity extends Activity {
     stateView.setLineSpacing(0, 1.15f);
     stateView.setPadding(0, dp(10), 0, 0);
     upCard.addView(stateView);
+    updateStatusView = stateView;
   }
 
   /**
@@ -3792,6 +4088,17 @@ public final class MainActivity extends Activity {
 
   private void onRefreshClick() {
     if (guardBusy || syncBusy || guardLoading) return;
+    // v0.1.11 audit: the top-bar refresh follows the visible tab instead of quietly refreshing
+    // only the Guard tab while Notify/Settings is on screen.
+    if (Tabs.NOTIFY.equals(tab)) {
+      onNotifyRefreshClick();
+      return;
+    }
+    if (Tabs.SETTINGS.equals(tab)) {
+      render();
+      refreshAthena(true);
+      return;
+    }
     AppCatalog.invalidate();
     refreshGuard();
   }
@@ -3827,6 +4134,9 @@ public final class MainActivity extends Activity {
     lastUpdateTag = prefStr(p, P_UPDATE_TAG, "");
     lastUpdateHadNewer = prefBool(p, P_UPDATE_NEWER, false);
     promptedVersion = prefStr(p, P_UPDATE_PROMPTED, "");
+    updateFailed = prefBool(p, P_UPDATE_FAILED, false);
+    updateProgressDone = -1L;
+    updateProgressTotal = -1L;
     pendingInstall = null;
     // v0.1.3: a symbolic link at cache/updates itself is never trusted — pending files are
     // neither read nor deleted through it, and orphaned partial downloads older than six hours
@@ -3866,7 +4176,9 @@ public final class MainActivity extends Activity {
           || Lang.t("update_verifying").equals(updateMessage)) {
         updateMessage = "";
       }
-      p.edit().putBoolean(P_UPDATE_ACTIVE, false).apply();
+      // v0.1.11: an interrupted download kept the previous verified APK, so offer a retry.
+      updateFailed = true;
+      p.edit().putBoolean(P_UPDATE_ACTIVE, false).putBoolean(P_UPDATE_FAILED, true).apply();
     }
   }
 
@@ -3879,6 +4191,7 @@ public final class MainActivity extends Activity {
         .putBoolean(P_UPDATE_NEWER, lastUpdateHadNewer)
         .putString(P_UPDATE_PROMPTED, promptedVersion == null ? "" : promptedVersion)
         .putBoolean(P_UPDATE_ACTIVE, updateDownloading)
+        .putBoolean(P_UPDATE_FAILED, updateFailed)
         .apply();
   }
 
@@ -3938,6 +4251,24 @@ public final class MainActivity extends Activity {
     checkThenInstall();
   }
 
+  /**
+   * v0.1.11: one-tap retry from the failure state. When the release of the failed download is
+   * still known it restarts that download (its previous APK was preserved); otherwise it runs
+   * check-then-install again. Manual so the busy state and any error stay visible.
+   */
+  private void onRetryUpdateClick() {
+    if (updateChecking || updateDownloading) return;
+    AppUpdater.Release rel = pendingRelease;
+    if (rel != null
+        && rel.apkUrl != null
+        && rel.apkName != null
+        && AppUpdater.isNewer(versionLabel(), rel.tagName)) {
+      startUpdate(rel);
+      return;
+    }
+    checkThenInstall();
+  }
+
   private void checkThenInstall() {
     startCheck(true, true);
   }
@@ -3947,6 +4278,7 @@ public final class MainActivity extends Activity {
     if (AppUpdater.checkShowsBusy(manual, installAfter)) {
       updateChecking = true;
       updateMessage = "";
+      updateFailed = false;
       if (Tabs.SETTINGS.equals(tab)) render();
     }
     checkManual = manual;
@@ -3996,6 +4328,7 @@ public final class MainActivity extends Activity {
             pendingRelease = res.release;
             lastUpdateTag = res.release.displayTag();
             lastUpdateHadNewer = true;
+            updateFailed = false;
             updateMessage = Lang.f("update_available_status", res.release.version);
             saveUpdateState();
             if (Tabs.SETTINGS.equals(tab)) render();
@@ -4006,12 +4339,14 @@ public final class MainActivity extends Activity {
             pendingRelease = null;
             lastUpdateTag = res.release.displayTag();
             lastUpdateHadNewer = false;
+            updateFailed = false;
             clearPendingInstall();
             updateMessage =
                 Lang.f(
                     "update_up_to_date",
                     AppUpdater.upToDateVersion(current, res.release.displayTag()));
           } else {
+            updateFailed = true;
             updateMessage = Lang.f("update_failed", res.error);
           }
           saveUpdateState();
@@ -4022,6 +4357,7 @@ public final class MainActivity extends Activity {
           lastUpdateTag = res.release.displayTag();
           lastUpdateHadNewer = res.updateAvailable;
           pendingRelease = res.updateAvailable ? res.release : null;
+          updateFailed = false;
           if (!res.updateAvailable) clearPendingInstall();
           updateMessage =
               res.updateAvailable
@@ -4030,6 +4366,7 @@ public final class MainActivity extends Activity {
                       "update_up_to_date",
                       AppUpdater.upToDateVersion(current, res.release.displayTag()));
         } else {
+          updateFailed = true;
           updateMessage = Lang.f("update_failed", res.error);
         }
         saveUpdateState();
@@ -4102,6 +4439,7 @@ public final class MainActivity extends Activity {
     if (updateChecking || updateDownloading) return;
     if (rel == null || rel.apkUrl == null || rel.apkName == null
         || !UpdateFileProvider.safeApkName(rel.apkName)) {
+      updateFailed = true;
       updateMessage = Lang.t("update_no_asset");
       saveUpdateState();
       if (Tabs.SETTINGS.equals(tab)) render();
@@ -4119,6 +4457,9 @@ public final class MainActivity extends Activity {
     final String digest = rel.digestSha256;
     final String apkName = rel.apkName;
     updateDownloading = true;
+    updateFailed = false;
+    updateProgressDone = -1L;
+    updateProgressTotal = -1L;
     updateMessage = Lang.t("update_downloading");
     saveUpdateState();
     if (Tabs.SETTINGS.equals(tab)) render();
@@ -4159,12 +4500,42 @@ public final class MainActivity extends Activity {
             String expected = assetSha != null ? assetSha : digest;
             if (expected == null) throw new IOException(Lang.t("update_no_asset"));
 
-            AppUpdater.downloadToFile(rel.apkUrl, apk);
-            final UpdateDelivery running = UPDATE_DOWNLOAD.peek();
-            UPDATE_MAIN.post(
-                () -> {
-                  if (running != null) running.onVerifying();
-                });
+            // v0.1.11: progress posts are throttled on the worker (every percentage point when
+            // the total is known, at most ~6/s when Content-Length is unknown) and delivered
+            // through UPDATE_DOWNLOAD.peek() so a recreated screen keeps receiving them. The
+            // .part file is size- and SHA-256-verified before it atomically replaces any old APK.
+            final long[] lastPostMs = {0L};
+            final int[] lastPct = {-1};
+            AppUpdater.ProgressListener progress =
+                new AppUpdater.ProgressListener() {
+                  @Override
+                  public void onProgress(long done, long total) {
+                    int pct = UpdateProgress.percent(done, total);
+                    long now = System.currentTimeMillis();
+                    if (UpdateProgress.isDeterminate(total)) {
+                      if (pct == lastPct[0]) return;
+                      lastPct[0] = pct;
+                    } else if (now - lastPostMs[0] < 150L) {
+                      return;
+                    }
+                    lastPostMs[0] = now;
+                    UPDATE_MAIN.post(
+                        () -> {
+                          UpdateDelivery t = UPDATE_DOWNLOAD.peek();
+                          if (t != null) t.onProgress(done, total);
+                        });
+                  }
+
+                  @Override
+                  public void onVerifying() {
+                    UPDATE_MAIN.post(
+                        () -> {
+                          UpdateDelivery t = UPDATE_DOWNLOAD.peek();
+                          if (t != null) t.onVerifying();
+                        });
+                  }
+                };
+            AppUpdater.downloadVerified(rel.apkUrl, apk, expected, rel.apkSize, progress);
             if (!AppUpdater.verifySha256(apk, expected)) {
               //noinspection ResultOfMethodCallIgnored
               apk.delete();
@@ -4177,7 +4548,11 @@ public final class MainActivity extends Activity {
               ok = true;
             }
           } catch (Throwable t) {
-            msg = Lang.f("update_download_failed", message(t));
+            String detail = message(t);
+            msg =
+                "SHA-256 mismatch".equals(detail)
+                    ? Lang.t("update_verify_failed")
+                    : Lang.f("update_download_failed", detail);
             apk = null;
             ok = false;
           }
@@ -4205,6 +4580,19 @@ public final class MainActivity extends Activity {
   private UpdateDelivery updateDelivery() {
     return new UpdateDelivery() {
       @Override
+      public void onProgress(long done, long total) {
+        if (isDestroyed() || isFinishing()) return;
+        if (!updateDownloading) return;
+        updateProgressDone = done;
+        updateProgressTotal = total;
+        updateMessage =
+            UpdateProgress.isDeterminate(total)
+                ? UpdateProgress.format(done, total)
+                : Lang.f("update_progress_unknown", UpdateProgress.megabytes(done));
+        if (Tabs.SETTINGS.equals(tab)) applyUpdateProgressUi();
+      }
+
+      @Override
       public void onVerifying() {
         if (isDestroyed() || isFinishing()) return;
         updateMessage = Lang.t("update_verifying");
@@ -4215,6 +4603,7 @@ public final class MainActivity extends Activity {
       public void onDownloaded(boolean ok, File apk, String message, boolean toast) {
         if (isDestroyed() || isFinishing()) return;
         updateDownloading = false;
+        updateFailed = !ok;
         updateMessage = message == null ? "" : message;
         saveUpdateState();
         if (Tabs.SETTINGS.equals(tab)) render();
@@ -4226,6 +4615,23 @@ public final class MainActivity extends Activity {
         applyDeferredThemeRecreate();
       }
     };
+  }
+
+  /** v0.1.11: updates the progress bar and status text in place during a download. */
+  private void applyUpdateProgressUi() {
+    if (updateProgressBar != null && updateProgressBar.isAttachedToWindow()) {
+      if (UpdateProgress.isDeterminate(updateProgressTotal)) {
+        updateProgressBar.setIndeterminate(false);
+        updateProgressBar.setProgress(UpdateProgress.percent(updateProgressDone, updateProgressTotal));
+      } else {
+        updateProgressBar.setIndeterminate(true);
+      }
+      updateProgressBar.setVisibility(View.VISIBLE);
+    }
+    if (updateStatusView != null && updateStatusView.isAttachedToWindow()) {
+      updateStatusView.setText(updateStatusText());
+    }
+    refreshSettingsGroupStatus(SettingsGroups.UPDATE);
   }
 
   private String installCompatibility(File apk) {
