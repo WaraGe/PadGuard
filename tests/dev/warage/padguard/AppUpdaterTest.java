@@ -41,7 +41,7 @@ public final class AppUpdaterTest {
         "https://api.github.com/repos/WaraGe/PadGuard/releases/latest"
             .equals(AppUpdater.RELEASES_LATEST_API),
         "latest release API URL");
-    check("PadGuard/0.1.3".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.1.3");
+    check("PadGuard/0.1.4".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.1.4");
     // v1.1.9: only a manual check / check-then-install shows the busy state (busy line +
     // disabled update buttons); the silent daily auto check must not touch the UI state.
     check(!AppUpdater.checkShowsBusy(false, false),
@@ -371,7 +371,7 @@ public final class AppUpdaterTest {
     // ---- 6. Static source checks: timeouts, User-Agent, no cleartext ----
     String updaterSrc = read("src/dev/warage/padguard/AppUpdater.java");
     for (String needle : new String[] {
-      "https://api.github.com/repos/", "PadGuard/0.1.3", "setConnectTimeout(connectTimeoutMs)",
+      "https://api.github.com/repos/", "PadGuard/0.1.4", "setConnectTimeout(connectTimeoutMs)",
       "setReadTimeout(readTimeoutMs)", "MessageDigest.getInstance(\"SHA-256\")",
       "setRequestProperty(\"User-Agent\", USER_AGENT)", "MAX_NOTES_LINES = 6", "TIMEOUT_MS = 8000",
       "MAX_JSON_DEPTH = 64", "private void enter() throws IOException", "JSON nesting too deep"
@@ -1113,8 +1113,8 @@ public final class AppUpdaterTest {
         "no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission");
     check(!manifest.contains("READ_LOGS") && !manifest.contains("BIND_ACCESSIBILITY_SERVICE"),
         "no log or accessibility permissions");
-    check(manifest.contains("android:versionName=\"0.1.3\""), "manifest versionName 0.1.3");
-    check(manifest.contains("android:versionCode=\"13\""), "manifest versionCode 13");
+    check(manifest.contains("android:versionName=\"0.1.4\""), "manifest versionName 0.1.4");
+    check(manifest.contains("android:versionCode=\"14\""), "manifest versionCode 14");
     check(manifest.contains("android:name=\".UpdateFileProvider\""), "UpdateFileProvider declared");
     check(manifest.contains("android:authorities=\"dev.warage.padguard.updates\""),
         "UpdateFileProvider authority");
@@ -1226,6 +1226,7 @@ public final class AppUpdaterTest {
     v011Audit();
     v012Audit();
     v013Audit();
+    v014Audit();
     System.out.println("PASS: AppUpdater + manifest JVM tests (" + checks + " checks)");
   }
 
@@ -1772,6 +1773,94 @@ public final class AppUpdaterTest {
     }) {
       check(mainSrc.contains(needle), "MainActivity v0.1.3 updates-dir guard has: " + needle);
     }
+  }
+
+  /**
+   * v0.1.4 audit: the strict sha256 text parser splits CR / U+2028 / U+2029 lines and rejects
+   * full-width spaces, NUL and invisible filename characters; the HTML5 comment/CDATA/DOCTYPE
+   * boundary matrix is re-run at every chunk boundary; the User-Agent carries 0.1.4.
+   */
+  private static void v014Audit() throws Exception {
+    String h = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    // --- 1. line separators: LF, CR, CRLF, U+2028 (LINE SEPARATOR), U+2029 (PARAGRAPH SEPARATOR) ---
+    eq(h, AppUpdater.parseSha256File(h + "\rsecond"), "lone CR ends the first line");
+    eq(h, AppUpdater.parseSha256File(h + "\r\nsecond"), "CRLF ends the first line");
+    eq(h, AppUpdater.parseSha256File(h + "\n" + h), "second line ignored as before");
+    eq(h, AppUpdater.parseSha256File(h + "\u2028second"), "U+2028 ends the first line");
+    eq(h, AppUpdater.parseSha256File(h + "\u2029second"), "U+2029 ends the first line");
+    eq(h, AppUpdater.parseSha256File(h + "  PadGuard-0.1.4.apk\u2028second line"),
+        "a filename after two spaces followed by U+2028 is still a clean first line");
+    eq(h, AppUpdater.parseSha256File(h + " *PadGuard-0.1.4.apk\u2029x"), "binary-mode star filename + U+2029 line end");
+    eq(h, AppUpdater.parseSha256File("sha256:" + h + "\u2028extra"), "sha256: digest followed by U+2028");
+    eq(h, AppUpdater.parseSha256File(h + "  \u2028filename"), "trailing blanks before U+2028 are trimmed");
+    check(AppUpdater.parseSha256File("\u2028" + h) == null, "a leading U+2028 leaves an empty first line (rejected)");
+    check(AppUpdater.parseSha256File("\u2029" + h) == null, "a leading U+2029 leaves an empty first line (rejected)");
+    check(AppUpdater.parseSha256File("\r" + h) == null, "a leading CR leaves an empty first line (rejected)");
+
+    // --- 2. full-width space (U+3000), NBSP and NUL are never blank for this format ---
+    check(AppUpdater.parseSha256File("\u3000" + h) == null, "full-width space before the hash is rejected");
+    check(AppUpdater.parseSha256File(h + "\u3000") == null, "full-width space after the hash is rejected");
+    check(AppUpdater.parseSha256File(h + "\u3000PadGuard.apk") == null, "full-width space as separator is rejected");
+    check(AppUpdater.parseSha256File(h + " \u3000PadGuard.apk") == null, "full-width space in the filename is rejected");
+    check(AppUpdater.parseSha256File(h + "\u00A0  PadGuard.apk") == null, "NBSP as separator is rejected");
+    check(AppUpdater.parseSha256File("\u0000" + h) == null, "NUL before the hash is rejected");
+    check(AppUpdater.parseSha256File(h + "\u0000") == null, "NUL right after the hash is rejected");
+    check(AppUpdater.parseSha256File(h + "\u0000 PadGuard.apk") == null, "NUL as separator is rejected");
+    check(AppUpdater.parseSha256File(h + "  PadGuard\u0000.apk") == null, "NUL inside the filename is rejected");
+
+    // --- 3. invisible filename characters are rejected (U+2028/U+2029 end the line before the name) ---
+    for (char bad : new char[] {'\u0085', '\u3000', '\uFEFF'}) {
+      check(AppUpdater.parseSha256File(h + "  PadGuard" + bad + ".apk") == null,
+          "filename with invisible char U+" + Integer.toHexString(bad) + " is rejected");
+    }
+    eq(h, AppUpdater.parseSha256File(h + "  PadGuard-0.1.4.apk\u2028.apk"),
+        "U+2028 ends the line first, so the clean name before it is kept");
+    check(AppUpdater.parseSha256File(h + "  PadGuard\t.apk") == null, "a tab inside the filename is a control character and rejected");
+    eq(h, AppUpdater.parseSha256File("\uFEFF" + h + "  PadGuard-0.1.4.apk"), "leading BOM is still ignored");
+
+    // --- 4. HTML5 boundary matrix re-checked at every chunk boundary (v0.1.4) ---
+    String real = "<link rel=\"canonical\" href=\"/releases/tag/v0.1.4\">";
+    String fake = "<link rel=\"canonical\" href=\"/releases/tag/v9.9.9\">";
+    String linkReal = "<a href=\"/releases/tag/v0.1.4\">x</a>";
+    String[] pages = {
+      "<!-- c1 --!><!--><!--->" + real,
+      "<!--><!---><!-- x --!><![CDATA[ a > " + fake + " ]]]><!DOCTYPE html [ <!ENTITY e \"a]>\"> " + fake + " ]>" + real,
+      "<!doctype HTML [ <!ELEMENT x (#PCDATA) > " + fake + " ]>" + real,
+      "<!-- <!--> -->" + real,
+      "<!-- <!-- -->" + real,
+      "<!--><!---><![CDATA[ /releases/tag/v9.9.9 ]]>" + linkReal
+    };
+    int badCuts = 0;
+    for (String page : pages) {
+      final byte[] pb = page.getBytes(StandardCharsets.UTF_8);
+      for (int cut = 1; cut < pb.length; cut++) {
+        if (!"v0.1.4".equals(AppUpdater.readHtmlTag(chunkedStream(pb, cut), 65536))) badCuts++;
+      }
+    }
+    check(badCuts == 0, "HTML5 --!>/empty-comment/CDATA/DOCTYPE matrix holds at every chunk boundary (bad=" + badCuts + ")");
+    String[] swallow = {"<!--!>" + real, "<!-- x --!->" + real, "<![CDATA[ " + real, "<!DOCTYPE html [ " + real};
+    int badSwallow = 0;
+    for (String page : swallow) {
+      final byte[] pb = page.getBytes(StandardCharsets.UTF_8);
+      for (int cut = 1; cut < pb.length; cut++) {
+        if (AppUpdater.readHtmlTag(chunkedStream(pb, cut), 65536) != null) badSwallow++;
+      }
+    }
+    check(badSwallow == 0, "unclosed constructs still swallow the link at every chunk boundary (bad=" + badSwallow + ")");
+    assertEqualsHtml("v0.1.4", "<!DOCTYPE html [ <!ENTITY x \"a]>b\"> " + fake + " ]>" + real,
+        "a quoted > inside a DOCTYPE subset stays inside the subset");
+    assertEqualsHtml(null, "<![CDATA[ " + real + " ]]", "CDATA needs the full ]]> to end (a lone ]] hides the link)");
+
+    // --- 5. source contracts ---
+    String updater = read("src/dev/warage/padguard/AppUpdater.java");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.4\";"), "User-Agent is PadGuard/0.1.4");
+    check(updater.contains("private static boolean isShaLineBreak(char c)")
+            && updater.contains("c == '\\n' || c == '\\r' || c == '\\u2028' || c == '\\u2029'")
+            && updater.contains("if (ch == '\\u0085' || ch == '\\u2028' || ch == '\\u2029' || ch == '\\u3000' || ch == '\\uFEFF') {"),
+        "parseSha256File uses the shared line-break helper and rejects invisible filename characters");
+    String manifest = read("AndroidManifest.xml");
+    check(manifest.contains("android:versionCode=\"14\"") && manifest.contains("android:versionName=\"0.1.4\""),
+        "manifest is bumped to versionCode 14 / versionName 0.1.4");
   }
 
   private static void assertEqualsHtml(String want, String page, String label) throws IOException {

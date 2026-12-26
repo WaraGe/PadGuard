@@ -297,4 +297,36 @@ public final class TrackerApps {
     }
     return out;
   }
+
+  /**
+   * v0.1.4: at-a-glance tally of why the installed tracked apps need attention. The Notify tab
+   * feeds it the per-render snapshot it already read (one battery + notification check per app,
+   * no extra binder call) and shows the counters as one caption under the summary pill, so the
+   * number of apps still needing a battery-optimization exemption (and how many have alerts
+   * blocked or unreadable) is visible without scrolling down to the whitelist block. The
+   * counters follow the one shared rule {@link #needsAttention(boolean, int)}: every installed
+   * app counted in {@link #attention} is counted by at least one cause, and an app can appear
+   * in more than one cause column on purpose (battery limited AND alerts blocked).
+   */
+  public static final class AttentionBreakdown {
+    /** Installed tracked apps looked at. */
+    public int installed;
+    /** Installed apps failing at least one readable check ({@link #needsAttention}). */
+    public int attention;
+    /** Installed apps whose battery optimization is still on (exemption needed). */
+    public int batteryLimited;
+    /** Installed apps whose notifications are blocked. */
+    public int notifBlocked;
+    /** Installed apps whose notification state could not be read (확인 필요). */
+    public int notifUnknown;
+
+    /** Adds one installed tracked app's live checks (uninstalled apps are never added). */
+    public void add(boolean batteryExempt, int notifState) {
+      installed++;
+      if (!batteryExempt) batteryLimited++;
+      if (notifState == NOTIF_BLOCKED) notifBlocked++;
+      else if (notifState == NOTIF_UNKNOWN) notifUnknown++;
+      if (needsAttention(batteryExempt, notifState)) attention++;
+    }
+  }
 }

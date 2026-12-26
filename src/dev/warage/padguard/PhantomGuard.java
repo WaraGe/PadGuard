@@ -595,6 +595,9 @@ final class PhantomGuard {
       return new ToggleResult(false, METHOD_PERMISSION, false, Lang.t("guard_err_verify"));
     } catch (Throwable t) {
       String msg = t.getMessage() == null ? t.toString() : t.getMessage();
+      // v0.1.4: an exception message is folded onto one bounded line like shell output, so a
+      // control character or line break can never garble the problem callout.
+      msg = PhantomProcess.oneLine(msg, PhantomProcess.MAX_DETAIL_CHARS);
       return new ToggleResult(false, METHOD_PERMISSION, false, Lang.f("guard_err_failed", msg));
     }
   }

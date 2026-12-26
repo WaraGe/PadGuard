@@ -52,7 +52,6 @@ public final class BackupFile {
   public static final String STALLED = "backup stream stalled";
   /** Consecutive empty reads tolerated before a stream is treated as stalled. */
   public static final int MAX_ZERO_READS = 64;
-
   /** Default save-picker name for {@code epochMs} in {@code tz}: PadGuard-backup-20261226-0630.json. */
   public static String suggestedName(long epochMs, TimeZone tz) {
     TimeZone zone = tz == null ? TimeZone.getTimeZone("UTC") : tz;
@@ -82,7 +81,9 @@ public final class BackupFile {
    * {@link IOException} with the {@link #TOO_LARGE} message; the stream is left to the caller
    * (try-with-resources) to close. v0.1.2: a stream that answers 0 for
    * {@link #MAX_ZERO_READS} reads in a row is refused with {@link #STALLED} instead of spinning
-   * forever.
+   * forever. v0.1.4: the bound has the same meaning as {@code AppUpdater.MAX_ZERO_READS} — up to
+   * 64 consecutive 0-byte reads are tolerated and the 65th in a row fails (a non-zero read
+   * resets the count).
    */
   public static byte[] readBounded(InputStream in, int maxBytes) throws IOException {
     if (in == null) throw new IOException("no input stream");
@@ -94,7 +95,7 @@ public final class BackupFile {
     int n;
     while ((n = in.read(buf)) != -1) {
       if (n == 0) {
-        if (++emptyReads >= MAX_ZERO_READS) throw new IOException(STALLED);
+        if (++emptyReads > MAX_ZERO_READS) throw new IOException(STALLED);
         continue;
       }
       emptyReads = 0;
@@ -115,6 +116,16 @@ public final class BackupFile {
     Throwable cur = t;
     for (int i = 0; cur != null && i < 4; i++) {
       if (TOO_LARGE.equals(cur.getMessage())) return true;
+      cur = cur.getCause();
+    }
+    return false;
+  }
+
+  /** v0.1.4: true when {@code t} is the {@link #STALLED} read refusal (directly or as its cause). */
+  public static boolean isStalled(Throwable t) {
+    Throwable cur = t;
+    for (int i = 0; cur != null && i < 4; i++) {
+      if (STALLED.equals(cur.getMessage())) return true;
       cur = cur.getCause();
     }
     return false;

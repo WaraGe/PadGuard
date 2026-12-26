@@ -38,6 +38,7 @@ public final class TrackerTest {
     v010Audit();
     v012Audit();
     v013Audit();
+    v014Audit();
     jumpPlans();
     jumpComponents();
     sourceContracts();
@@ -1662,8 +1663,8 @@ public final class TrackerTest {
     // --- 7. MainActivity SAF export/import + check-stamp source contracts ---
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionName=\"0.1.3\"") && manifest.contains("android:versionCode=\"13\""),
-        "manifest bumped to versionCode 13 / versionName 0.1.3");
+    check(manifest.contains("android:versionName=\"0.1.4\"") && manifest.contains("android:versionCode=\"14\""),
+        "manifest bumped to versionCode 14 / versionName 0.1.4");
     check(!manifest.contains("WRITE_EXTERNAL_STORAGE") && !manifest.contains("READ_EXTERNAL_STORAGE")
             && !manifest.contains("MANAGE_EXTERNAL_STORAGE"),
         "SAF file backup adds no storage permission to the manifest");
@@ -1705,11 +1706,17 @@ public final class TrackerTest {
             && result.contains("BackupFile.readText(in, BackupFile.MAX_BYTES)")
             && result.contains("BackupFile.isTooLarge(t)")
             && result.contains("Lang.t(\"backup_invalid_too_large\")")
-            && result.contains("postUi(() -> onRestoreBackupClick(text))"),
+            && result.contains("postBackupImportText(text)"),
         "import reads the picked file bounded to 4 MB, refuses an oversized one and reuses the confirm flow");
     check(count(result, "catch (RejectedExecutionException ignored)") == 2,
         "a picker result arriving after onDestroy is dropped instead of crashing the shut-down worker");
-    check(count(result, "postUi(") >= 3, "every file result is posted through postUi (destroyed-activity guard)");
+    // v0.1.4: every file result goes through the process-wide backup delivery (shows on the
+    // current activity, or parks for the recreated one across a rotation).
+    check(result.contains("final String saved = Lang.f(\"backup_file_exported_count\", exported);")
+            && result.contains("postBackupExportResult(saved)")
+            && result.contains("postBackupToast(Lang.f(\"backup_file_export_failed\", detail), true)")
+            && result.contains("postBackupToast(toastText, true)"),
+        "every file result is delivered through the rotation-safe backup helpers");
     check(result.indexOf("worker.submit(") > 0,
         "file reads/writes run on the worker thread, never on the main thread");
     String backupSection = methodBody(main, "private void buildBackupSection(LinearLayout card)");
@@ -1906,10 +1913,13 @@ public final class TrackerTest {
         "the backup block shows the last export caption (e.g. 백업 파일 저장됨 · 추적 앱 3개)");
     String restore = methodBody(main, "private void restoreBackup(List<String> packages, boolean replace)");
     check(restore.contains("backupExportNotice = \"\";"), "a restore clears the stale export caption");
+    // v0.1.4: the counted snack + caption + redraw live in deliverBackupFeedback (reached through
+    // postBackupExportResult, so a rotation still delivers the result exactly once).
+    String deliverExport = methodBody(main, "private void deliverBackupFeedback(final String saved)");
     check(result.contains("String saved = Lang.f(\"backup_file_exported_count\", exported);")
-            && result.contains("backupExportNotice = saved;")
-            && result.contains("Toast.makeText(this, saved, Toast.LENGTH_SHORT).show();")
-            && result.contains("if (Tabs.NOTIFY.equals(tab)) render();"),
+            && deliverExport.contains("backupExportNotice = saved;")
+            && deliverExport.contains("Toast.makeText(this, saved, Toast.LENGTH_SHORT).show();")
+            && deliverExport.contains("if (Tabs.NOTIFY.equals(tab)) render();"),
         "a finished export shows the counted snack, stores the caption and redraws the notify tab");
 
     // --- 5. AppFacts matches the manifest and formats labels ---
@@ -2217,6 +2227,191 @@ public final class TrackerTest {
           code + " copy_failed_toast is one plain sentence: " + failed);
     }
     eq("✓ 복사됨", Lang.t("ko", "copy_done_label"), "ko copy confirmation text");
+  }
+
+  /**
+   * v0.1.4 audit: Unicode line breaks (U+2028/U+2029/U+0085) cannot forge lines in a backup, the
+   * 0-byte stream guard matches AppUpdater's semantics (64 tolerated, the 65th consecutive fails),
+   * inner-BOM tolerance and the 64/65 nesting boundary hold, corrupted-backup messages are the
+   * same for paste and file import, and the Notify attention breakdown follows the shared rule.
+   */
+  private static void v014Audit() throws Exception {
+    // --- 1. BackupFile: 0-byte stream boundary ---
+    eq(64, BackupFile.MAX_ZERO_READS, "MAX_ZERO_READS is 64");
+    InputStream zeros64 = new InputStream() {
+      private int zeros = 0;
+      @Override public int read() { return 'x'; }
+      @Override public int read(byte[] b, int off, int len) {
+        if (zeros < 64) { zeros++; return 0; }
+        if (zeros == 64) { zeros = 65; b[off] = 'o'; b[off + 1] = 'k'; return 2; }
+        return -1;
+      }
+    };
+    eq("ok", BackupFile.decodeUtf8(BackupFile.readBounded(zeros64, 16)),
+        "64 consecutive 0-byte reads followed by data still succeed");
+    InputStream zeros64eof = new InputStream() {
+      private int zeros = 0;
+      @Override public int read() { return -1; }
+      @Override public int read(byte[] b, int off, int len) { return zeros++ < 64 ? 0 : -1; }
+    };
+    eq(0, BackupFile.readBounded(zeros64eof, 16).length, "64 consecutive 0-byte reads then EOF -> empty file");
+    InputStream zeros65 = new InputStream() {
+      private int zeros = 0;
+      @Override public int read() { return 0; }
+      @Override public int read(byte[] b, int off, int len) { return ++zeros <= 65 ? 0 : -1; }
+    };
+    boolean stalled65 = false;
+    try {
+      BackupFile.readBounded(zeros65, 16);
+    } catch (IOException e) {
+      stalled65 = BackupFile.STALLED.equals(e.getMessage()) && BackupFile.isStalled(e);
+    }
+    check(stalled65, "the 65th consecutive 0-byte read is refused with STALLED");
+    InputStream reset = new InputStream() {
+      private int zeros = 0;
+      private int served = 0;
+      @Override public int read() { return 'a'; }
+      @Override public int read(byte[] b, int off, int len) {
+        if (served >= 2) return -1;
+        if (zeros < 60) { zeros++; return 0; }
+        zeros = 0;
+        b[off] = served == 0 ? (byte) 'a' : (byte) 'b';
+        served++;
+        return 1;
+      }
+    };
+    eq("ab", BackupFile.decodeUtf8(BackupFile.readBounded(reset, 16)),
+        "a data chunk resets the consecutive empty-read counter (60 zeros + a + 60 zeros + b)");
+    check(BackupFile.isStalled(new IOException(BackupFile.STALLED))
+            && BackupFile.isStalled(new IOException("wrap", new IOException(BackupFile.STALLED)))
+            && !BackupFile.isStalled(new IOException(BackupFile.TOO_LARGE))
+            && !BackupFile.isStalled(null),
+        "isStalled recognises the STALLED refusal directly and as a cause, never TOO_LARGE");
+    check(BackupFile.isTooLarge(new IOException(BackupFile.TOO_LARGE))
+            && !BackupFile.isTooLarge(new IOException(BackupFile.STALLED)),
+        "isTooLarge and isStalled never claim each other's refusal");
+
+    // --- 2. TrackerBackup: Unicode line breaks cannot forge or glue lines ---
+    for (String br : new String[] {"\u2028", "\u2029", "\u0085"}) {
+      TrackerBackup.Result raw = TrackerBackup.parse("{\"packages\":[\"com.a.b" + br + "com.c.d\"]}");
+      check(!raw.valid && TrackerBackup.REASON_BAD_JSON.equals(raw.reason),
+          "a raw U+" + Integer.toHexString(br.charAt(0)) + " inside a JSON string is bad_json, not one glued line");
+      TrackerBackup.Result escaped = TrackerBackup.parse(
+          "{\"packages\":[\"com.a.b\\u" + String.format("%04x", (int) br.charAt(0)) + "com.c.d\"]}");
+      check(!escaped.valid && TrackerBackup.REASON_NO_VALID_PACKAGES.equals(escaped.reason) && escaped.ignored == 1,
+          "an escaped U+" + Integer.toHexString(br.charAt(0)) + " in an entry is ignored, never a package name");
+      TrackerBackup.Result plain = TrackerBackup.parse("com.a.b" + br + "com.c.d");
+      check(plain.valid && plain.packages.equals(Arrays.asList("com.a.b", "com.c.d")) && plain.ignored == 0,
+          "U+" + Integer.toHexString(br.charAt(0)) + " separates entries in a plain list");
+      TrackerBackup.Result ts = TrackerBackup.parse(
+          "{\"exportedAt\":\"2026-12-26T04:30:00+09:00\\u" + String.format("%04x", (int) br.charAt(0))
+              + "evil\",\"packages\":[\"com.a.b\"]}");
+      check(ts.valid && ts.exportedAt.isEmpty(),
+          "an exportedAt value carrying U+" + Integer.toHexString(br.charAt(0)) + " is dropped, not printed");
+    }
+    TrackerBackup.Result nelWs = TrackerBackup.parse("{\"app\":\"PadGuard\",\u0085\"packages\":[\"com.a.b\"]}");
+    check(nelWs.valid && nelWs.packages.size() == 1, "U+0085 between members counts as JSON whitespace");
+    TrackerBackup.Result innerBom = TrackerBackup.parse("{\"packages\":[\"com.a.b\",\uFEFF\"com.c.d\"]}");
+    check(innerBom.valid && innerBom.ignored == 0 && innerBom.packages.size() == 2,
+        "an inner BOM before an array element is still tolerated (v0.1.2 rule kept)");
+
+    // --- 3. JSON nesting 64/65 boundary in skipped values and package-array elements ---
+    StringBuilder open64 = new StringBuilder();
+    StringBuilder close64 = new StringBuilder();
+    for (int i = 0; i < 64; i++) { open64.append('['); close64.append(']'); }
+    StringBuilder open65 = new StringBuilder(open64);
+    StringBuilder close65 = new StringBuilder(close64);
+    open65.append('[');
+    close65.append(']');
+    TrackerBackup.Result field64 = TrackerBackup.parse(
+        "{\"note\":" + open64 + close64 + ",\"packages\":[\"com.a.b\"]}");
+    check(field64.valid && field64.packages.equals(Collections.singletonList("com.a.b")),
+        "64-level nesting in a skipped top-level field is accepted");
+    TrackerBackup.Result field65 = TrackerBackup.parse(
+        "{\"note\":" + open65 + close65 + ",\"packages\":[\"com.a.b\"]}");
+    check(!field65.valid && TrackerBackup.REASON_TOO_DEEP.equals(field65.reason),
+        "65-level nesting in a skipped top-level field is too_deep");
+    // The packages array itself is level 1: a 63-level nested element is 64 levels in total.
+    StringBuilder open63 = new StringBuilder();
+    StringBuilder close63 = new StringBuilder();
+    for (int i = 0; i < 63; i++) { open63.append('['); close63.append(']'); }
+    TrackerBackup.Result elem63 = TrackerBackup.parse("{\"packages\":[" + open63 + close63 + "]}");
+    check(!elem63.valid && TrackerBackup.REASON_NO_VALID_PACKAGES.equals(elem63.reason) && elem63.ignored == 1,
+        "a 63-level nested element in packages (64 levels with the array) is skipped as an ignored non-string entry");
+    TrackerBackup.Result elem64 = TrackerBackup.parse("{\"packages\":[" + open64 + close64 + "]}");
+    check(!elem64.valid && TrackerBackup.REASON_TOO_DEEP.equals(elem64.reason),
+        "a 64-level nested element in packages (65 levels with the array) is too_deep");
+    TrackerBackup.Result bracketsInString = TrackerBackup.parse(
+        "{\"note\":\"" + open65 + "\",\"packages\":[\"com.a.b\"]}");
+    check(bracketsInString.valid && bracketsInString.packages.size() == 1,
+        "brackets inside a string are not nesting");
+
+    // --- 4. AttentionBreakdown follows the one shared needs-attention rule ---
+    TrackerApps.AttentionBreakdown all = new TrackerApps.AttentionBreakdown();
+    eq(0, all.installed, "empty breakdown installed=0");
+    eq(0, all.attention, "empty breakdown attention=0");
+    int[][] matrix = {{1, 1}, {1, 0}, {1, -1}, {0, 1}, {0, 0}, {0, -1}};
+    for (int[] c : matrix) {
+      boolean exempt = c[0] == 1;
+      int ns = c[1];
+      TrackerApps.AttentionBreakdown one = new TrackerApps.AttentionBreakdown();
+      one.add(exempt, ns);
+      eq(1, one.installed, "one installed app counted");
+      eq(TrackerApps.needsAttention(exempt, ns) ? 1 : 0, one.attention, "attention follows needsAttention");
+      eq(exempt ? 0 : 1, one.batteryLimited, "batteryLimited counts only non-exempt apps");
+      eq(ns == TrackerApps.NOTIF_BLOCKED ? 1 : 0, one.notifBlocked, "notifBlocked counts blocked alerts");
+      eq(ns == TrackerApps.NOTIF_UNKNOWN ? 1 : 0, one.notifUnknown, "notifUnknown counts unreadable alerts");
+      all.add(exempt, ns);
+    }
+    eq(6, all.installed, "6 matrix apps installed");
+    eq(5, all.attention, "5 of the 6 combinations need attention");
+    eq(3, all.batteryLimited, "3 apps still need a battery exemption");
+    eq(2, all.notifBlocked, "2 apps have blocked alerts");
+    eq(2, all.notifUnknown, "2 apps have unreadable alerts");
+    check(all.attention <= all.batteryLimited + all.notifBlocked + all.notifUnknown,
+        "every app needing attention is counted by at least one cause column");
+    TrackerApps.AttentionBreakdown ok = new TrackerApps.AttentionBreakdown();
+    ok.add(true, TrackerApps.NOTIF_ALLOWED);
+    ok.add(true, TrackerApps.NOTIF_ALLOWED);
+    eq(2, ok.installed, "two clean apps");
+    eq(0, ok.attention, "clean apps need no attention");
+    eq(0, ok.batteryLimited + ok.notifBlocked + ok.notifUnknown, "clean apps tally no cause");
+
+    // --- 5. Corrupted-backup messages: paste and file import share the same path ---
+    for (String reason : new String[] {TrackerBackup.REASON_EMPTY, TrackerBackup.REASON_TOO_LARGE,
+        TrackerBackup.REASON_BAD_JSON, TrackerBackup.REASON_NO_PACKAGES,
+        TrackerBackup.REASON_UNSUPPORTED_SCHEMA, TrackerBackup.REASON_EMPTY_LIST,
+        TrackerBackup.REASON_NO_VALID_PACKAGES, TrackerBackup.REASON_TOO_DEEP}) {
+      String key = TrackerBackup.reasonKey(reason);
+      check(Lang.hasKey(key), "rejection reason has a Lang key: " + reason + " -> " + key);
+    }
+    check(Lang.hasKey("backup_file_stalled"), "stalled backup-file message key exists");
+    for (String code : Lang.CODES) {
+      String stalled = Lang.t(code, "backup_file_stalled");
+      check(stalled != null && !stalled.isEmpty() && !stalled.equals("backup_file_stalled")
+              && stalled.indexOf('\n') < 0 && !stalled.contains("%"),
+          code + " backup_file_stalled is one plain localized sentence: " + stalled);
+      String brk = Lang.raw(code, "notify_attention_breakdown");
+      check(brk != null && brk.contains("%1$d") && brk.contains("%2$d") && brk.contains("%3$d")
+              && brk.indexOf('\n') < 0 && brk.length() <= 120,
+          code + " notify_attention_breakdown takes three counts on one caption line (" + (brk == null ? 0 : brk.length()) + ")");
+    }
+    String main = read("src/dev/warage/padguard/MainActivity.java");
+    String result = methodBody(main, "protected void onActivityResult(int requestCode, int resultCode, Intent data)");
+    check(result.contains("BackupFile.isTooLarge(t)")
+            && result.contains("Lang.t(\"backup_invalid_too_large\")")
+            && result.contains("BackupFile.isStalled(t)")
+            && result.contains("Lang.t(\"backup_file_stalled\")")
+            && result.contains("Lang.f(\"backup_file_read_failed\", message(t))")
+            && result.contains("postBackupImportText(text)"),
+        "a picked file with a stalled/corrupt read reports the same localized reasons as a paste (no raw English stream text)");
+    String postImport = methodBody(main, "private static void postBackupImportText(final String text)");
+    check(postImport.contains("host.onRestoreBackupClick(text)"),
+        "a read backup file enters the same parse + confirm flow as a pasted backup");
+    String restoreClick = methodBody(main, "private void onRestoreBackupClick(String text)");
+    check(restoreClick.contains("TrackerBackup.parse(text)")
+            && restoreClick.contains("Lang.f(TrackerBackup.reasonKey(result.reason), result.ignored)"),
+        "paste and file import both reject through TrackerBackup.reasonKey (one message per reason)");
   }
 
   private static String stripComments(String src) {

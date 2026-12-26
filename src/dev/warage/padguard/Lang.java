@@ -463,6 +463,9 @@ public final class Lang {
       {"quick_badge_ready_both", "바로 조치 가능 · ADB + su", "Ready · ADB + su", "可操作 · ADB + su", "操作可能 · ADB + su", "Готово · ADB + su", "พร้อมจัดการ · ADB + su"},
       {"quick_badge_unknown", "상태 미확인 · 다시 점검 필요", "State unknown · re-check needed", "状态未确认 · 需要重新检查", "状態未確認 · 再確認が必要", "Состояние неизвестно · проверьте", "ไม่ทราบสถานะ · ต้องตรวจสอบอีกครั้ง"},
       {"quick_badge_perm_btn", "권한 안내 보기", "Permission guide", "查看权限指南", "権限ガイドを見る", "Как выдать доступ", "ดูวิธีอนุญาต"},
+      // ---- v0.1.4: attention-cause breakdown caption + stalled backup-file message ----
+      {"notify_attention_breakdown", "원인별 · 배터리 제외 필요 %1$d · 알림 차단 %2$d · 알림 확인 불가 %3$d", "By cause · battery exemption needed %1$d · alerts blocked %2$d · alerts unreadable %3$d", "按原因 · 需要免除电池优化 %1$d · 通知被屏蔽 %2$d · 通知无法确认 %3$d", "原因別 · バッテリー除外が必要 %1$d · 通知ブロック %2$d · 通知確認不可 %3$d", "По причине · нужно исключение батареи %1$d · уведомления заблокированы %2$d · уведомления не читаются %3$d", "ตามสาเหตุ · ต้องยกเว้นแบตเตอรี่ %1$d · การแจ้งเตือนถูกบล็อก %2$d · อ่านสถานะการแจ้งเตือนไม่ได้ %3$d"},
+      {"backup_file_stalled", "파일을 끝까지 읽지 못했어요(저장소 응답 없음). 파일을 다시 골라 주세요.", "The file could not be read to the end (the storage provider stopped responding). Pick the file again.", "无法读完文件（存储提供程序无响应）。请重新选择文件。", "ファイルを最後まで読み取れませんでした（ストレージの応答なし）。ファイルをもう一度選んでください。", "Не удалось дочитать файл до конца (хранилище не отвечает). Выберите файл заново.", "อ่านไฟล์จนจบไม่ได้ (ที่จัดเก็บไม่ตอบสนอง) กรุณาเลือกไฟล์อีกครั้ง"},
   };
 
   private static final Map<String, String[]> ROWS_BY_KEY;
@@ -602,15 +605,60 @@ public final class Lang {
     return format(active, key, args);
   }
 
-  /** Formats a translated pattern for an explicit language. Never throws on bad placeholders. */
+  /**
+   * Formats a translated pattern for an explicit language. Never throws on bad placeholders.
+   *
+   * <p>v0.1.4: the substitution is a <b>single pass</b> over the pattern. Only this table's own
+   * positional tokens ({@code %N$s} / {@code %N$d}, 1-based) and {@code %%} are recognised, and
+   * each argument is appended verbatim the moment its token is read — the appended text is never
+   * scanned again, so an argument that itself looks like a placeholder ({@code %2$s}, {@code {2}})
+   * stays literal instead of being substituted a second time. No {@link String#format}
+   * format-specifier exception can escape: a token whose argument index is out of range returns
+   * the pattern unchanged (the honest fallback the UI already relied on), and any other '%' is
+   * kept as plain text.
+   */
   public static String format(String lang, String key, Object... args) {
     String pattern = t(lang, key);
     if (args == null || args.length == 0) return pattern;
-    try {
-      return String.format(Locale.ROOT, pattern, args);
-    } catch (RuntimeException e) {
-      return pattern;
+    StringBuilder sb = new StringBuilder(pattern.length() + 16);
+    int n = pattern.length();
+    int i = 0;
+    while (i < n) {
+      char c = pattern.charAt(i);
+      if (c != '%') {
+        sb.append(c);
+        i++;
+        continue;
+      }
+      if (i + 1 < n && pattern.charAt(i + 1) == '%') {
+        sb.append('%');
+        i += 2;
+        continue;
+      }
+      int j = i + 1;
+      int index = 0;
+      int digits = 0;
+      while (j < n && pattern.charAt(j) >= '0' && pattern.charAt(j) <= '9') {
+        if (digits < 6) index = index * 10 + (pattern.charAt(j) - '0');
+        digits++;
+        j++;
+      }
+      char spec = j < n ? pattern.charAt(j) : '\0';
+      boolean token =
+          digits > 0 && digits <= 6 && spec == '$' && j + 1 < n
+              && (pattern.charAt(j + 1) == 's' || pattern.charAt(j + 1) == 'd');
+      if (!token) {
+        // Not one of this table's tokens (a stray '%' in a caption): keep it verbatim.
+        sb.append('%');
+        i++;
+        continue;
+      }
+      if (index < 1 || index > args.length) return pattern;
+      Object arg = args[index - 1];
+      sb.append(arg == null ? "null" : String.valueOf(arg));
+      i = j + 2;
     }
+    return sb.toString();
   }
 
   /** Raw table value for a language (null when the key or language is unknown). Test helper. */

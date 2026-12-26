@@ -128,6 +128,41 @@ public final class LangTest {
     check(Lang.format("ko", "update_failed", 50).contains("50")
             || Lang.t("ko", "update_failed").contains("%1$s"),
         "bad placeholder type never throws");
+
+    // ---- v0.1.4: single-pass substitution — an inserted argument is never scanned again ----
+    eq("지금 v%2$s {2} → 새 버전 v0.1.4",
+        Lang.format("ko", "update_dialog_versions", "%2$s {2}", "0.1.4"),
+        "an argument containing %2$s / {2} stays literal (no second substitution)");
+    eq("지금 v{2} → 새 버전 v{1}", Lang.format("ko", "update_dialog_versions", "{2}", "{1}"),
+        "brace placeholders in arguments are plain text");
+    eq("현재 버전: {2}", Lang.format("ko", "update_current", "{2}"), "{2} in an argument is kept literal");
+    eq("업데이트 확인 실패: 50% {2} %1$s",
+        Lang.format("ko", "update_failed", "50% {2} %1$s"),
+        "percent signs and placeholder text inside an argument are kept literal");
+    eq(Lang.t("ko", "update_dialog_versions"),
+        Lang.format("ko", "update_dialog_versions", "ONLY_ONE"),
+        "a missing argument index returns the pattern unchanged (honest fallback)");
+    eq(Lang.t("ko", "guard_cmd_direct_output"),
+        Lang.format("ko", "guard_cmd_direct_output", "ONE"),
+        "an out-of-range positional argument never throws or half-formats");
+    eq("35%", Lang.format("ko", "glass_value", 35), "%% still prints as a single percent");
+    eq("전체 7", Lang.format("ko", "notify_filter_all", "7"), "%d prints the argument text");
+    eq("diag_fallback", Lang.format("ko", "diag_fallback", (Object) null), "unknown key with args passes through");
+    // Every table pattern formats identically to String.format for correct argument types,
+    // so the single-pass rewrite changes no existing caption (396 keys × 6 languages).
+    for (String key : Lang.allKeys()) {
+      for (String code : Lang.CODES) {
+        String pattern = Lang.raw(code, key);
+        String want;
+        try {
+          want = String.format(java.util.Locale.ROOT, pattern, 11, 22, 33);
+        } catch (RuntimeException e) {
+          want = pattern;
+        }
+        eq(want, Lang.format(code, key, 11, 22, 33),
+            code + " single-pass format matches String.format: " + key);
+      }
+    }
   }
 
   private static void keySpecifics() {

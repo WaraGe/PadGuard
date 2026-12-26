@@ -46,6 +46,7 @@ public final class UiModelTest {
     v011Features();
     v012Features();
     v013Features();
+    v014Features();
     System.out.println("PASS: UiModel JVM tests (" + checks + " checks)");
   }
 
@@ -481,11 +482,12 @@ public final class UiModelTest {
         "the PadGuard info card has its own overline and title");
   }
 
-  // ---- 10. Six-language README set stays linked in sync (v0.1.3) ----
-  private static final String TEST_COUNT = "17,941";
-  private static final String KEY_COUNT = "394";
+  // ---- 10. Six-language README set stays linked in sync (v0.1.4) ----
+  private static final String TEST_COUNT = "20,592";
+  private static final String KEY_COUNT = "396";
   private static final String APK_SIZE = "446,363";
-  private static final String APK_SHA256 = "fcfaccd3eda5dc4b5b57d0076a8f1cac9c678735c013aff62c34499c5326ce3e";
+  private static final String APK_SHA256 = "9d8c9ee25cc706b6ff193e65e5b5a609f408ba102fdde03eb7b7637487484b60";
+  private static final String CERT_SHA256 = "612dfbf9940eda967db27381fa92ec0fecb3b7c78b55696bd0da731e0f32948c";
 
   private static void readmeLinks() {
     String[] files = {
@@ -500,69 +502,74 @@ public final class UiModelTest {
         if (other.equals(f)) continue;
         check(text.contains("(" + other + ")"), f + " links to " + other);
       }
-      check(text.contains("PadGuard-0.1.3.apk"), f + " names the v0.1.3 APK");
-      check(text.contains("docs/releases/v0.1.3.md"), f + " links the v0.1.3 release notes");
-      check(text.contains("versionName 0.1.3"), f + " states versionName 0.1.3");
-      check(text.contains("versionCode 13"), f + " states versionCode 13");
-      for (String token : new String[] {"SafePrefs", "copy_done_label", "copy_failed_toast",
-          "copyFromButton", "copyButton", "COPY_FEEDBACK_MS", "updatesDirSafe", "pruneOrphanParts",
-          "ORPHAN_PART_MAX_AGE_MS", "isOrphanPartStale", "MAX_ZERO_READS", "response stalled",
-          "download stalled", "unsafe updates dir", "oneLine", "MAX_DETAIL_CHARS",
-          "MAX_PACKAGE_CHARS", "MAX_COMPONENT_CHARS", "--!>", "CDATA", "DOCTYPE",
-          "v013Audit", "run-tests.sh"}) {
-        check(text.contains(token), f + " documents v0.1.3: " + token);
+      check(text.contains("PadGuard-0.1.4.apk"), f + " names the v0.1.4 APK");
+      check(text.contains("docs/releases/v0.1.4.md"), f + " links the v0.1.4 release notes");
+      check(text.contains("versionName 0.1.4"), f + " states versionName 0.1.4");
+      check(text.contains("versionCode 14"), f + " states versionCode 14");
+      for (String token : new String[] {"notify_attention_breakdown", "backup_file_stalled",
+          "AttentionBreakdown", "isShaLineBreak", "isStalled", "postBackupExportResult",
+          "postBackupImportText", "postBackupToast", "adoptParkedBackupResult", "guardStateSaved",
+          "BACKUP_MAIN", "U+2028", "U+2029", "Lang.format", "--!>", "CDATA", "DOCTYPE",
+          "v014Audit", "run-tests.sh"}) {
+        check(text.contains(token), f + " documents v0.1.4: " + token);
       }
       check(text.contains(TEST_COUNT) && text.contains(KEY_COUNT),
-          f + " states the v0.1.3 test count and key count (" + KEY_COUNT + ")");
-      check(!text.contains("17,620") && !text.contains("17,398") && !text.contains("16,921")
-              && !text.contains("392") && !text.contains("391"),
+          f + " states the v0.1.4 test count and key count (" + KEY_COUNT + ")");
+      check(!text.contains("17,941") && !text.contains("17,620") && !text.contains("17,398")
+              && !text.contains("16,921") && !text.contains("394") && !text.contains("392")
+              && !text.contains("391"),
           f + " has no stale test count or key count");
-      check(!text.contains("PadGuard-0.1.2.apk") && !text.contains("PadGuard-0.1.1.apk")
-              && !text.contains("PadGuard-0.1.0.apk") && !text.contains("PadGuard-0.0.9.apk"),
+      check(!text.contains("PadGuard-0.1.3.apk") && !text.contains("PadGuard-0.1.2.apk")
+              && !text.contains("PadGuard-0.1.1.apk") && !text.contains("PadGuard-0.1.0.apk")
+              && !text.contains("PadGuard-0.0.9.apk"),
           f + " has no stale APK download name");
-      check(!text.contains("docs/releases/v0.1.2.md") && !text.contains("docs/releases/v0.1.1.md")
-              && !text.contains("docs/releases/v0.1.0.md") && !text.contains("docs/releases/v0.0.9.md"),
+      check(!text.contains("docs/releases/v0.1.3.md") && !text.contains("docs/releases/v0.1.2.md")
+              && !text.contains("docs/releases/v0.1.1.md") && !text.contains("docs/releases/v0.1.0.md")
+              && !text.contains("docs/releases/v0.0.9.md"),
           f + " has no stale release-notes link");
-      check(!text.contains("versionName 0.1.2") && !text.contains("versionName 0.1.1")
-              && !text.contains("versionName 0.1.0") && !text.contains("versionName 0.0.9"),
+      check(!text.contains("versionName 0.1.3") && !text.contains("versionName 0.1.2")
+              && !text.contains("versionName 0.1.1") && !text.contains("versionName 0.1.0")
+              && !text.contains("versionName 0.0.9"),
           f + " has no stale versionName");
-      check(!text.contains("versionCode 12") && !text.contains("versionCode 11")
-              && !text.contains("versionCode 10") && !text.contains("versionCode 9 "),
+      check(!text.contains("versionCode 13") && !text.contains("versionCode 12")
+              && !text.contains("versionCode 11") && !text.contains("versionCode 10")
+              && !text.contains("versionCode 9 "),
           f + " has no stale versionCode");
     }
-    File notes = new File("docs/releases/v0.1.3.md");
-    check(notes.isFile() && notes.length() > 1500, "v0.1.3 release notes exist");
-    String notesText = readQuiet("docs/releases/v0.1.3.md");
-    check(notesText.contains(APK_SIZE), "v0.1.3 notes state the APK size");
-    check(notesText.contains(APK_SHA256), "v0.1.3 notes state the APK SHA-256");
-    check(notesText.contains("612dfbf9940eda967db27381fa92ec0fecb3b7c78b55696bd0da731e0f32948c"),
-        "v0.1.3 notes state the signer certificate fingerprint");
+    File notes = new File("docs/releases/v0.1.4.md");
+    check(notes.isFile() && notes.length() > 1500, "v0.1.4 release notes exist");
+    String notesText = readQuiet("docs/releases/v0.1.4.md");
+    check(notesText.contains(APK_SIZE), "v0.1.4 notes state the APK size");
+    check(notesText.contains(APK_SHA256), "v0.1.4 notes state the APK SHA-256");
+    check(notesText.contains(CERT_SHA256), "v0.1.4 notes state the signer certificate fingerprint");
     check(notesText.contains(TEST_COUNT) && notesText.contains("ALL TESTS PASSED"),
-        "v0.1.3 notes state the test result");
-    for (String token : new String[] {"SafePrefs", "copy_done_label", "copy_failed_toast",
-        "copyFromButton", "COPY_FEEDBACK_MS", "updatesDirSafe", "pruneOrphanParts",
-        "ORPHAN_PART_MAX_AGE_MS", "isOrphanPartStale", "MAX_ZERO_READS", "oneLine",
-        "MAX_DETAIL_CHARS", "MAX_PACKAGE_CHARS", "MAX_COMPONENT_CHARS", "v013Audit"}) {
-      check(notesText.contains(token), "v0.1.3 notes describe: " + token);
+        "v0.1.4 notes state the test result");
+    for (String token : new String[] {"notify_attention_breakdown", "backup_file_stalled",
+        "AttentionBreakdown", "isShaLineBreak", "isStalled", "postBackupExportResult",
+        "postBackupImportText", "postBackupToast", "adoptParkedBackupResult", "guardStateSaved",
+        "BACKUP_MAIN", "U+2028", "U+2029", "v014Audit", "Lang.format"}) {
+      check(notesText.contains(token), "v0.1.4 notes describe: " + token);
     }
     check(notesText.contains("v3-only") && notesText.contains("정확히 3개")
-            && notesText.contains("versionCode 13") && notesText.contains("v0.1.2"),
-        "v0.1.3 notes restate the signing, permission and version facts");
+            && notesText.contains("versionCode 14") && notesText.contains("v0.1.3")
+            && notesText.contains("versionName 0.1.4"),
+        "v0.1.4 notes restate the signing, permission and version facts");
     String changelog = readQuiet("CHANGELOG.md");
-    check(changelog.contains("## v0.1.3"), "CHANGELOG has the v0.1.3 section");
+    check(changelog.contains("## v0.1.4"), "CHANGELOG has the v0.1.4 section");
+    check(changelog.indexOf("## v0.1.4") < changelog.indexOf("## v0.1.3"),
+        "v0.1.4 is the newest CHANGELOG entry");
     check(changelog.indexOf("## v0.1.3") < changelog.indexOf("## v0.1.2"),
-        "v0.1.3 is the newest CHANGELOG entry");
-    check(changelog.indexOf("## v0.1.2") < changelog.indexOf("## v0.1.1"),
-        "v0.1.2 entry stays below v0.1.3");
-    check(changelog.indexOf("## v0.1.4") < 0, "no invented later entry");
-    String v13 = changelog.substring(changelog.indexOf("## v0.1.3"), changelog.indexOf("## v0.1.2"));
-    check(v13.contains(TEST_COUNT) && v13.contains(APK_SHA256) && v13.contains(APK_SIZE)
-            && v13.contains(KEY_COUNT),
-        "CHANGELOG v0.1.3 states the final test count, key count, APK size and hash");
-    for (String token : new String[] {"SafePrefs", "copy_done_label", "copy_failed_toast",
-        "copyFromButton", "updatesDirSafe", "pruneOrphanParts", "ORPHAN_PART_MAX_AGE_MS",
-        "MAX_ZERO_READS", "oneLine", "MAX_DETAIL_CHARS", "v013Audit"}) {
-      check(v13.contains(token), "CHANGELOG v0.1.3 names: " + token);
+        "v0.1.3 entry stays below v0.1.4");
+    check(changelog.indexOf("## v0.1.5") < 0, "no invented later entry");
+    String v14 = changelog.substring(changelog.indexOf("## v0.1.4"), changelog.indexOf("## v0.1.3"));
+    check(v14.contains(TEST_COUNT) && v14.contains(APK_SHA256) && v14.contains(APK_SIZE)
+            && v14.contains(KEY_COUNT),
+        "CHANGELOG v0.1.4 states the final test count, key count, APK size and hash");
+    for (String token : new String[] {"notify_attention_breakdown", "backup_file_stalled",
+        "AttentionBreakdown", "isShaLineBreak", "isStalled", "postBackupExportResult",
+        "postBackupImportText", "postBackupToast", "adoptParkedBackupResult", "guardStateSaved",
+        "BACKUP_MAIN", "v014Audit"}) {
+      check(v14.contains(token), "CHANGELOG v0.1.4 names: " + token);
     }
   }
 
@@ -890,7 +897,7 @@ public final class UiModelTest {
         "the export caption survives recreation");
 
     // key count and the 13 new strings in all six languages
-    eq(394, Lang.keyCount(), "string table now holds 394 keys (392 at v0.1.2 + 2 v0.1.3 copy-feedback keys)");
+    eq(396, Lang.keyCount(), "string table now holds 396 keys (394 at v0.1.3 + 2 v0.1.4 keys)");
     String[] newKeys = {"app_overline", "app_info_title", "app_info_summary", "app_info_version_label",
         "app_info_version_unknown", "app_info_perms_label", "app_info_perm_granted",
         "app_info_perm_not_granted", "app_info_perms_note", "app_info_athena_label",
@@ -984,7 +991,7 @@ public final class UiModelTest {
     eq("quick_badge_unknown", QuickAction.badgeKey(QuickAction.STATE_UNKNOWN), "unknown badge key");
 
     // --- the six new strings in all six languages and their 360 dp budget ---
-    eq(394, Lang.keyCount(), "string table holds 394 keys after v0.1.3 (392 + copy_done_label + copy_failed_toast)");
+    eq(396, Lang.keyCount(), "string table holds 396 keys after v0.1.4 (394 + notify_attention_breakdown + backup_file_stalled)");
     String[] newKeys = {"quick_badge_need_perm", "quick_badge_ready_adb", "quick_badge_ready_root",
         "quick_badge_ready_both", "quick_badge_unknown", "quick_badge_perm_btn"};
     for (String key : newKeys) {
@@ -1104,7 +1111,7 @@ public final class UiModelTest {
 
   // ---- 19. v0.1.3: copy success feedback (✓ 복사됨 / copy_failed_toast) + SafePrefs ----
   private static void v013Features() {
-    eq(394, Lang.keyCount(), "string table holds 394 keys after v0.1.3 (392 + 2 copy-feedback keys)");
+    eq(396, Lang.keyCount(), "string table holds 396 keys after v0.1.4 (394 + 2 v0.1.4 keys)");
     for (String key : new String[] {"copy_done_label", "copy_failed_toast"}) {
       check(Lang.hasKey(key), "copy feedback key exists: " + key);
       for (String code : Lang.CODES) {
@@ -1127,6 +1134,60 @@ public final class UiModelTest {
             && safePrefs.contains("static int integer(") && safePrefs.contains("static long number(")
             && safePrefs.contains("static String text("),
         "SafePrefs centralizes all four typed SharedPreferences reads");
+  }
+
+  // ---- 20. v0.1.4: single-pass Lang.format + Notify attention breakdown caption ----
+  private static void v014Features() {
+    eq(396, Lang.keyCount(), "string table holds 396 keys after v0.1.4 (394 + notify_attention_breakdown + backup_file_stalled)");
+    // --- new strings in all six languages ---
+    for (String key : new String[] {"notify_attention_breakdown", "backup_file_stalled"}) {
+      check(Lang.hasKey(key), "v0.1.4 key exists: " + key);
+      for (String code : Lang.CODES) {
+        String v = Lang.raw(code, key);
+        check(v != null && !v.trim().isEmpty() && !v.equals(key), code + " translates " + key);
+        check(!v.contains("\n"), code + " " + key + " stays on one line");
+        check(!v.startsWith(" ") && !v.endsWith(" "), code + " " + key + " has no outer spaces");
+      }
+    }
+    eq("원인별 · 배터리 제외 필요 2 · 알림 차단 1 · 알림 확인 불가 0",
+        Lang.format("ko", "notify_attention_breakdown", 2, 1, 0), "ko attention breakdown caption");
+    eq("By cause · battery exemption needed 2 · alerts blocked 1 · alerts unreadable 0",
+        Lang.format("en", "notify_attention_breakdown", 2, 1, 0), "en attention breakdown caption");
+    for (String code : Lang.CODES) {
+      String cap = Lang.format(code, "notify_attention_breakdown", 12, 12, 12);
+      check(!cap.contains("%1$") && !cap.contains("%2$") && !cap.contains("%3$")
+              && cap.contains("12") && cap.length() <= 120,
+          code + " attention breakdown formats its three counts and fits a wrapped caption (" + cap.length() + ")");
+    }
+    // --- MainActivity wiring: caption right under the summary pill / checked-at caption ---
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    String trackedCard = methodBody(main, "private void buildTrackedListCard(LinearLayout page)");
+    check(trackedCard.contains("TrackerApps.AttentionBreakdown breakdown = new TrackerApps.AttentionBreakdown();")
+            && trackedCard.contains("breakdown.add(exempt, ns);"),
+        "the Notify tab tallies the attention breakdown from the same per-render snapshot (no extra binder call)");
+    int checkedAt = trackedCard.indexOf("Lang.f(\"notify_checked_at\", CheckStamp.clock(lastNotifyCheckMs))");
+    int breakdown = trackedCard.indexOf("Lang.f(\n                \"notify_attention_breakdown\"");
+    int filterRow = trackedCard.indexOf("LinearLayout filterRow = pairRow(card);");
+    check(checkedAt > 0 && breakdown > checkedAt && filterRow > breakdown,
+        "the breakdown caption sits under the summary + checked-at caption and above the 전체/점검 필요 filter buttons");
+    check(trackedCard.contains("if (needs > 0) {\n        Views.caption("),
+        "the breakdown caption is only shown when some app needs attention");
+    check(trackedCard.contains("breakdown.batteryLimited,\n                breakdown.notifBlocked,\n                breakdown.notifUnknown"),
+        "the caption prints battery-limited, alerts-blocked and alerts-unreadable counts in order");
+    check(!trackedCard.contains("new AppStatus") && !trackedCard.contains("checkSelfPermission("),
+        "the breakdown adds no extra permission or live check");
+    // --- Lang.format is a hand-written single pass (no String.format, inserted text never re-scanned) ---
+    String langSrc = readQuiet("src/dev/warage/padguard/Lang.java");
+    String format = methodBody(langSrc, "public static String format(String lang, String key, Object... args)");
+    check(!format.contains("String.format("), "Lang.format no longer delegates to String.format");
+    check(format.contains("while (i < n) {") && format.contains("sb.append(arg == null ? \"null\" : String.valueOf(arg));")
+            && format.contains("i = j + 2;"),
+        "Lang.format walks the pattern once and appends each argument without rescanning it");
+    check(format.contains("if (index < 1 || index > args.length) return pattern;"),
+        "an out-of-range argument index returns the pattern unchanged (never throws)");
+    check(format.contains("if (i + 1 < n && pattern.charAt(i + 1) == '%')"), "%% is handled in the same single pass");
+    // --- backup stalled message + single-pass formatting of the caption args ---
+    eq("✓ 복사됨", Lang.t("ko", "copy_done_label"), "copy confirmation unchanged");
   }
 
   // ---------------------------------------------------------------- helpers

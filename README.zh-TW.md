@@ -2,17 +2,18 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | 繁體中文 | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [變更記錄](CHANGELOG.md) · [v0.1.3 版本說明](docs/releases/v0.1.3.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [變更記錄](CHANGELOG.md) · [v0.1.4 版本說明](docs/releases/v0.1.4.md)
 
-> **`v0.1.3` ADB 指令複製成功提示 · SafePrefs 全面整理 · 符號連結的 `updates` 目錄/孤兒 `.part` · HTML 邊界複驗** — ① ADB 指令複製成功時按鈕變為 **`✓ 복사됨`**（`copy_done_label`，`copyFromButton`，`COPY_FEEDBACK_MS` 1800 ms），失敗時以 `copy_failed_toast` 如實提示，② 所有 `SharedPreferences` 型別讀取集中到 **`SafePrefs`**（其他檔案零直接呼叫），③ `AppUpdater` 拒絕停滯的回應串流（`MAX_ZERO_READS` 64，`response stalled`/`download stalled`）、符號連結的 `updates` 目錄（`updatesDirSafe`、`unsafe updates dir`、`UpdateFileProvider`），並在超過六小時邊界後清理孤兒 `.part`（`ORPHAN_PART_MAX_AGE_MS`、`pruneOrphanParts`、`isOrphanPartStale`），④ 在每個分塊邊界複驗 HTML5 `--!>`、空註解、CDATA、DOCTYPE 子集邊界，並加固 `RootRunner` 執行時例外邊界與單行 shell 輸出（`oneLine`、`MAX_DETAIL_CHARS` 240）。
+> **`v0.1.4` 按原因彙總說明 · 單次掃描 `Lang.format` · `.sha256` `U+2028`/`U+2029` · 0 位元組串流 64/65 邊界 · 旋轉保留** — ① 通知檢查分頁在摘要下新增 **「按原因 · 需要免除電池最佳化 N · 通知被封鎖 N · 通知無法確認 N」**（`notify_attention_breakdown`、`TrackerApps.AttentionBreakdown`）說明，② `Lang.format` 改為手寫的**單次掃描**格式化器，參數內的 `{2}`、`%2$s` 不會被再次替換，③ `AppUpdater.parseSha256File` 在 CR、`U+2028`、`U+2029` 結束第一行並拒絕全形空白、NBSP 與 NUL（`isShaLineBreak`），④ `Diagnostic` 與 `TrackerBackup` 折疊/拒絕 `U+2028`/`U+2029`/U+0085 偽造換行，`BackupFile` 的 0 位元組串流邊界統一為容忍 64 次、第 65 次 `STALLED`（`isStalled`），停住的匯入顯示 `backup_file_stalled`，⑤ Guard 最後狀態與備份結果在旋轉後仍保留且只顯示一次（`guardStateSaved`、`postBackupExportResult`、`postBackupToast`、`adoptParkedBackupResult`、`BACKUP_MAIN`）。
 
-## v0.1.3 變更
+## v0.1.4 變更
 
-- **ADB 指令複製成功提示（`copy_done_label`, `copy_failed_toast`, `copyFromButton`, `copyButton`, `COPY_FEEDBACK_MS`）**: `copyText` 現在回傳剪貼簿寫入是否成功，只有真正複製成功時才顯示成功提示。成功時按鈕文字變為 **`✓ 복사됨`** 並保持 1800 ms 後恢復；失敗時按鈕不變，以 `copy_failed_toast`（「長按文字框手動複製」）提示。套用於 [保護 · 磚] `ADB / ROOT` 卡片的 6 個複製按鈕、權限說明對話框、`COLOROS TIPS` 的快速凍結指令、[通知檢查] 的電池最佳化豁免/還原指令。
-- **`SafePrefs` 全面整理**: 新的 `SafePrefs`（`bool`、`integer`、`number`、`text`）允許 null 並在型別不符（`ClassCastException`）時回傳預設值。`MainActivity`、`PhantomGuard`、`TrackingStore`、`ThemePreference`、`GlassDock`、`LiquidGlassDrawable`、`Views.disclosure` 的直接讀取均已遷移，`SafePrefs.java` 之外直接呼叫 `SharedPreferences.getString/getInt/getLong/getBoolean` 的地方為 **0**（`TrackerTest.v013Audit` 全原始碼掃描固定）。
-- **`AppUpdater` — HTML 邊界複驗 · 停滯串流 · 符號連結 `updates` 目錄 · 六小時孤兒 `.part`**: 混合 `--!>`、空註解（`<!-->`、`<!--->`）、CDATA（`]]]>`）、DOCTYPE 內部子集與 HTML5 巢狀註解錯誤路徑在所有分塊邊界上複驗。連續超過 `MAX_ZERO_READS`（64）次回傳 0 位元組的串流以 `response stalled`/`download stalled` 拒絕。`updatesDirSafe` 在 `downloadToFile`（`unsafe updates dir`）、`pruneUpdateDownloads`、`pruneOrphanParts`、`UpdateFileProvider.resolveApk` 和 `MainActivity`（`loadUpdateState`、`startUpdate`、`beginInstall` → `InstallCheck.CORRUPT`）中拒絕符號連結的 `cache/updates`。`ORPHAN_PART_MAX_AGE_MS`（6 小時）配合 `pruneOrphanParts`/`isOrphanPartStale` 只刪除**嚴格超過**六小時的 `PadGuard-*.apk.part`，保留恰好六小時、新檔案、無關 `*.part`、完成的 APK 與真實子目錄。
-- **`RootRunner` · `PhantomProcess` · 磚 · 套件名稱**: `RootRunner.exec` 在啟動、stdin、排空、`waitFor`、`exitValue`、`killHard` 的 `RuntimeException` 均以 `Result` 回傳；`PhantomProcess.oneLine`（`MAX_DETAIL_CHARS` 240）把 shell 輸出的控制字元/空白折疊為一個空格，超過 240 字時保留末尾 239 字加 `…`（用於 `failureDetail` 與 `classify` 詳情）。`TrackerApps.MAX_PACKAGE_CHARS`（255）、`SettingsJumps.MAX_COMPONENT_CHARS`（255）及控制字元拒絕、磚 3×2 副標題/狀態對應、`updateTile`、`onClick`、`redrawAfterChange` 契約由 `v013Audit` 再次固定。
-- **驗證**: `sh tests/run-tests.sh` ALL TESTS PASSED — 17,941 項檢查（394 個鍵）。版本說明: [docs/releases/v0.1.3.md](docs/releases/v0.1.3.md)
+- **通知檢查分頁 — 按原因彙總（`TrackerApps.AttentionBreakdown`、`notify_attention_breakdown`）**：在摘要膠囊與「剛剛檢查」說明下新增 **「按原因 · 需要免除電池最佳化 N · 通知被封鎖 N · 通知無法確認 N」** 說明。它重用本次繪製已讀取的追蹤應用快照，不增加查詢，一鍵「僅需檢查」時一眼就能看出有多少應用被標記、為什麼，以及有多少應用仍需免除電池最佳化。
+- **`Lang.format` 單次掃描替換**：不再委派 `String.format`，只辨識 `%N$s` / `%N$d` / `%%` 的手寫單次掃描格式化器，參數內的 `{2}`、`%2$s` 保持原樣。新增回歸測試將 396 個鍵 × 6 種語言與 `String.format` 結果逐一比較。
+- **`AppUpdater.parseSha256File` — CR/`U+2028`/`U+2029` 分行 · 拒絕全形空白/NUL**：`isShaLineBreak` 在 LF、CR、`U+2028`、`U+2029` 結束第一行，並拒絕全形空白（U+3000）、NBSP、NUL 以及檔名中的不可見字元。HTML5 `--!>`、空註解、CDATA、DOCTYPE 子集邊界也在所有分塊邊界重新驗證。
+- **`Diagnostic` · `TrackerBackup` · `BackupFile`**：`U+2028`/`U+2029`/U+0085 無法再在共享報告或備份中偽造換行。`BackupFile.readBounded` 容忍連續 64 次 0 位元組讀取、第 65 次以 `STALLED` 拒絕（`isStalled`）；儲存停住時讀檔失敗改用 `backup_file_stalled`，與其他在地化的備份拒絕提示一致。
+- **旋轉保留 · 無重複提示**：最後成功的 Guard 狀態儲存到實例狀態（`guardStateSaved`），旋轉後在 su 重新讀取期間仍顯示真實判定。備份匯出/匯入結果改為行程級傳遞（`postBackupExportResult`、`postBackupImportText`、`postBackupToast`、`adoptParkedBackupResult`、`BACKUP_MAIN`），旋轉中也只顯示一次；重新整理與全部重新檢查只顯示狀態，不彈提示。
+- **驗證**: `sh tests/run-tests.sh` ALL TESTS PASSED — 20,592 項檢查（396 個鍵 · v014Audit）。版本說明: [docs/releases/v0.1.4.md](docs/releases/v0.1.4.md)
 
 ## 功能
 
@@ -74,7 +75,7 @@
 
 ## 安裝與使用
 
-1. 從 [最新發行](https://github.com/WaraGe/PadGuard/releases/latest) 下載 `PadGuard-0.1.3.apk` 並安裝（可用 `.sha256` 驗證）。
+1. 從 [最新發行](https://github.com/WaraGe/PadGuard/releases/latest) 下載 `PadGuard-0.1.4.apk` 並安裝（可用 `.sha256` 驗證）。
 2. 開啟 App → **[守護 · 磚]**，選擇一種方式：
    - **ADB 授權（不需 root，一次）**
      ```bash
@@ -119,6 +120,7 @@
 - v0.0.7 同樣尚未在真機驗證：韓文/日文輸入法組字時的搜尋篩選與鍵盤維持、200 個 App 的捲動與輸入體驗、360dp 下徽章換行、`presentDialog` 替換與 `onDestroy` 清理、磚解除繫結後延遲的回呼與負向 root 探測的 `setRootStateIfEpoch` 競態、Unicode 分隔符（`U+3000`、`、` 等）的剪貼簿還原。
 - v0.0.9 同樣尚未在真機驗證：ColorOS 17 上的 SAF 檔案選擇介面與建議檔名、所選文件 Uri 的寫入/讀取、檔案選擇中旋轉與返回、360dp 下兩個新檔案按鈕和「剛剛檢查」說明的換行、讀取 4 MB 檔案的體感。
 - v0.1.0 同樣尚未在真機驗證：設定頁 PadGuard 資訊卡片的版本 pill、三個權限標籤（360dp 換行）與 Athena 唯讀 pill，備份檔案匯出後的「已儲存備份 · 追蹤應用 N 個」提示條與說明（重建後保留），日夜切換時已開啟對話框背景/文字/按鈕顏色的即時變化，以及真實 GitHub 發布 HTML 上的註解與引號屬性處理。
+- v0.1.4 同樣尚未在真機驗證：按原因彙總說明在 360dp 下的換行、旋轉後 Guard 狀態保持與旋轉中備份結果只顯示一次、儲存停住時的 `backup_file_stalled` 提示。
 - v0.1.3 同樣尚未在真機驗證：複製按鈕變為 `✓ 복사됨` 並在 1.8 秒後恢復、剪貼簿真正失敗時的 `copy_failed_toast`、`cache/updates` 為符號連結時拒絕下載/安裝/清理、超過六小時的孤兒 `.part` 的實際清理，以及與 Android 13+ 系統剪貼簿提示的疊顯。
 - v0.1.2 同樣尚未在真機驗證：Guard 狀態卡片的最近檢查說明（顯示、旋轉保留、六種語言 360dp 換行）、su 切換期間關閉再開啟面板時 `redrawAfterChange` 是否刷新新實例的標籤/副標題，以及停住的串流、內部 BOM 檔案與真實 GitHub 頁面上的 `--!>` 註解。
 - v0.1.1 同樣尚未在真機驗證：Guard 單行快速檢查徽章（兩個按鈕分別開啟權限對話框 / 重新檢查、六種語言在 360dp 的換行）、真實 GitHub 發布頁（代理 200 HTML）上的空註解/CDATA/DOCTYPE 子集處理，以及含有錯誤型別值的偏好檔案在啟動時不再崩潰。
@@ -134,13 +136,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- 套件 `dev.warage.padguard` · `versionName 0.1.3` · `versionCode 13` · minSdk 28 · targetSdk 35 · 純 Java。
-- 測試：`PhantomProcessTest`（解析、判定、指令產生、逾時/拒絕處理、磚對應、同步模式、開機時間戳/`boot_count`、依 SDK 的檢查指令、`partialLiftOnly`、磚閘門、Athena 唯讀解析、`cacheFresh`、磚重新探測、dumpsys 略過非數字、切換判定、`CACHE_EPOCH`）· `TrackerTest`（追蹤 App CRUD、序列化、ColorOS 意圖候選回退、`attentionFirst` 排序與刪除索引對應、需要檢查規則、`TrackerBackup` JSON 備份/還原（schema/exportedAt、BOM、原因）、`BatteryWhitelist` ADB 批次指令）· `LangTest`（6 種語言 394 鍵完整性、佔位符一致、來源鍵存在）· `UiModelTest`（分頁、分區、`DIALOG_PERCENT=0`、中性背景、明暗對比、`dock_glass_pct 0/35/100` 與 `card_glass_pct 0/20/100` 對比、5 種圖示一致、48dp 觸控區域、5 個不透明對話框、7 個 README 連結一致、360/800dp 版面預算、`DeferredRecreate` 狀態機）· `AppUpdaterTest`（403→302 回退、SHA-256、清單 3 個權限、損壞 APK `InstallCheck.CORRUPT`、`upToDateVersion`、pending 往返順序、HTML 200 回退 `tagFromHtml`、標籤驗證）· `SliderTouchTest`（觸控狀態機、6dp 軌道）· `RootRunnerTest`（真實 `sh` 逾時、孫行程管線、stdin 關閉、20 MB stderr 洪流）— 合計 **17,941 項檢查**。
+- 套件 `dev.warage.padguard` · `versionName 0.1.4` · `versionCode 14` · minSdk 28 · targetSdk 35 · 純 Java。
+- 測試：`PhantomProcessTest`（解析、判定、指令產生、逾時/拒絕處理、磚對應、同步模式、開機時間戳/`boot_count`、依 SDK 的檢查指令、`partialLiftOnly`、磚閘門、Athena 唯讀解析、`cacheFresh`、磚重新探測、dumpsys 略過非數字、切換判定、`CACHE_EPOCH`）· `TrackerTest`（追蹤 App CRUD、序列化、ColorOS 意圖候選回退、`attentionFirst` 排序與刪除索引對應、需要檢查規則、`TrackerBackup` JSON 備份/還原（schema/exportedAt、BOM、原因）、`BatteryWhitelist` ADB 批次指令）· `LangTest`（6 種語言 396 鍵完整性、佔位符一致、來源鍵存在）· `UiModelTest`（分頁、分區、`DIALOG_PERCENT=0`、中性背景、明暗對比、`dock_glass_pct 0/35/100` 與 `card_glass_pct 0/20/100` 對比、5 種圖示一致、48dp 觸控區域、5 個不透明對話框、7 個 README 連結一致、360/800dp 版面預算、`DeferredRecreate` 狀態機）· `AppUpdaterTest`（403→302 回退、SHA-256、清單 3 個權限、損壞 APK `InstallCheck.CORRUPT`、`upToDateVersion`、pending 往返順序、HTML 200 回退 `tagFromHtml`、標籤驗證）· `SliderTouchTest`（觸控狀態機、6dp 軌道）· `RootRunnerTest`（真實 `sh` 逾時、孫行程管線、stdin 關閉、20 MB stderr 洪流）— 合計 **20,592 項檢查**。
 - 簽章：APK Signature Scheme **v3-only** 專用金鑰（`/workspace/padguard-keystore`，非公開）。
 
 ## 檔案
 
-- `docs/releases/v0.1.3.md` — 版本說明（大小、雜湊、憑證指紋、驗證）
+- `docs/releases/v0.1.4.md` — 版本說明（大小、雜湊、憑證指紋、驗證）
 - `CHANGELOG.md` — 版本變更歷史
 - `docs/icon.png` — 預設圖示預覽
 

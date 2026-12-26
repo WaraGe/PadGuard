@@ -645,7 +645,9 @@ public final class PhantomProcess {
     boolean pendingSpace = false;
     for (int i = 0; i < raw.length(); i++) {
       char c = raw.charAt(i);
-      if (c < 0x20 || c == 0x7F || Character.isWhitespace(c)) {
+      // v0.1.4: U+0085 (NEXT LINE) is a line break too; CR/LF and U+2028/U+2029 are covered
+      // by Character.isWhitespace.
+      if (c < 0x20 || c == 0x7F || c == '\u0085' || Character.isWhitespace(c)) {
         if (sb.length() > 0) pendingSpace = true;
         continue;
       }

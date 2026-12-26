@@ -578,12 +578,15 @@ public final class TrackerBackup {
         // newline makes the string (and the document) malformed instead of swallowing the line.
         if (i + 1 >= t.length()) return -1;
         char e = t.charAt(i + 1);
-        if (e == '\n' || e == '\r') return -1;
+        if (isLineBreak(e)) return -1;
         i += 2;
         continue;
       }
       if (c == '"') return i;
-      if (c == '\n' || c == '\r') return -1;
+      // v0.1.4: a raw line break inside a string (LF, CR, U+2028, U+2029, U+0085) is malformed —
+      // a document that uses a Unicode separator to fake its line structure is rejected, never
+      // silently read as one long line.
+      if (isLineBreak(c)) return -1;
       i++;
     }
     return -1;
@@ -632,8 +635,16 @@ public final class TrackerBackup {
     for (int i = 0; i < s.length(); i++) {
       char c = s.charAt(i);
       if (c < 0x20 || c == 0x7F) return true;
+      // v0.1.4: Unicode line breaks are folded/rejected like CR/LF so no entry or timestamp can
+      // carry a line break that a viewer or chat app would draw as a new line.
+      if (c == '\u0085' || c == '\u2028' || c == '\u2029') return true;
     }
     return false;
+  }
+
+  /** v0.1.4: a line break character in pasted JSON text (CR, LF, U+0085, U+2028, U+2029). */
+  private static boolean isLineBreak(char c) {
+    return c == '\n' || c == '\r' || c == '\u0085' || c == '\u2028' || c == '\u2029';
   }
 
   // ---------------------------------------------------------------- plain text
@@ -682,7 +693,7 @@ public final class TrackerBackup {
    * even though a BOM at the start or end of the text was already ignored.
    */
   private static boolean isJsonWs(char c) {
-    return Character.isWhitespace(c) || c == '\uFEFF';
+    return Character.isWhitespace(c) || c == '\uFEFF' || c == '\u0085';
   }
 
   /** Trims whitespace and stray U+FEFF around an entry (v0.1.2). */
@@ -705,6 +716,9 @@ public final class TrackerBackup {
     return Character.isWhitespace(c)
         || c == ','
         || c == ';'
+        || c == '\u0085'
+        || c == '\u2028'
+        || c == '\u2029'
         || c == '\u00A0'
         || c == '\uFEFF'
         || c == '\u200B'

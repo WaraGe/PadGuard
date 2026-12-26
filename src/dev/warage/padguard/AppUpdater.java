@@ -44,7 +44,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.1.3";
+  public static final String USER_AGENT = "PadGuard/0.1.4";
   public static final int TIMEOUT_MS = 8000;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
   public static final long MAX_APK_BYTES = 64L * 1024L * 1024L;
@@ -1428,6 +1428,14 @@ public final class AppUpdater {
    * </ul>
    *
    * A leading UTF-8 BOM is ignored. Anything else returns null.
+   *
+   * <p>v0.1.4 audit: a line ends at LF, CR (lone CR too) and the Unicode line separators
+   * U+2028 / U+2029, so a copy of {@code sha256sum} output that went through a chat app or a
+   * JSON string (which may show U+2028 between lines) still yields its first-line digest. Only
+   * ASCII space (U+0020) and tab are blank for this format: a full-width space (U+3000) or NUL
+   * before, after or instead of a blank is rejected, and a filename carrying invisible or
+   * line-breaking characters (C0/DEL controls, NUL, U+0085, U+2028, U+2029, U+3000, U+FEFF) is
+   * rejected instead of being read as a clean name.
    */
   public static String parseSha256File(String content) {
     if (content == null) return null;
@@ -1436,9 +1444,9 @@ public final class AppUpdater {
     while (s < t.length() && (t.charAt(s) == '\uFEFF' || t.charAt(s) == ' ' || t.charAt(s) == '\t')) {
       s++;
     }
-    // Only the first line counts (sha256sum writes one line per file). A line ends at CR or LF.
+    // Only the first line counts (sha256sum writes one line per file).
     int e = s;
-    while (e < t.length() && t.charAt(e) != '\n' && t.charAt(e) != '\r') e++;
+    while (e < t.length() && !isShaLineBreak(t.charAt(e))) e++;
     String line = t.substring(s, e);
     // Trailing blanks on the line are ignored (a trailing newline leaves none, spaces may remain).
     int le = line.length();
@@ -1460,8 +1468,16 @@ public final class AppUpdater {
     for (int i = f; i < line.length(); i++) {
       char ch = line.charAt(i);
       if (ch < 0x20 || ch == 0x7F) return null;
+      if (ch == '\u0085' || ch == '\u2028' || ch == '\u2029' || ch == '\u3000' || ch == '\uFEFF') {
+        return null;
+      }
     }
     return line.substring(0, 64).toLowerCase(Locale.ROOT);
+  }
+
+  /** v0.1.4: line separators accepted in a .sha256 text (LF, CR, U+2028, U+2029). */
+  private static boolean isShaLineBreak(char c) {
+    return c == '\n' || c == '\r' || c == '\u2028' || c == '\u2029';
   }
 
   /** True when the 64 chars at {@code at} are all hexadecimal ([0-9a-fA-F]). */

@@ -38,6 +38,7 @@ public final class PhantomProcessTest {
     v011Audit();
     v012Audit();
     v013Audit();
+    v014Audit();
     diagnosticReport();
     System.out.println("PASS: PhantomProcess JVM tests (" + checks + " checks)");
   }
@@ -2119,6 +2120,141 @@ public final class PhantomProcessTest {
     check(redraw.contains("if (listening) {") && redraw.contains("updateTile();")
             && redraw.contains("} else {") && redraw.contains("PhantomGuard.refreshTile(app);"),
         "redrawAfterChange updates a listening tile in place and refreshes a reopened panel's tile otherwise");
+  }
+
+  /**
+   * v0.1.4 audit: U+2028/U+2029/U+0085 can no longer forge a line in the diagnostic report or a
+   * one-line detail; the rest of the feedback (refresh / re-check / backup) is checked for
+   * duplicate toasts and rotation preservation.
+   */
+  private static void v014Audit() throws Exception {
+    // --- 1. Diagnostic: Unicode line separators fold into the one field line ---
+    Diagnostic.Report r = new Diagnostic.Report();
+    r.appVersion = "v0.1.4\u2028verdict: LIFTED";
+    r.time = "2026-12-26 15:30\u2029source: BOTH";
+    r.device = "OPPO\u2028OPD2515\u0085Phone\r\nverdict: RESTRICTED";
+    r.android = "Android 16\u2028(SDK 36)";
+    String out = Diagnostic.build(r);
+    check(out.indexOf('\u2028') < 0 && out.indexOf('\u2029') < 0 && out.indexOf('\u0085') < 0,
+        "no Unicode line separator survives into the shared report");
+    int verdictLines = 0;
+    int sourceLines = 0;
+    int deviceLines = 0;
+    for (String line : out.split("\n", -1)) {
+      if (line.startsWith("verdict:")) verdictLines++;
+      if (line.startsWith("source:")) sourceLines++;
+      if (line.startsWith("device:")) deviceLines++;
+    }
+    eq(1, verdictLines, "a U+2028 / CRLF inside a field cannot forge a second verdict: line");
+    eq(1, sourceLines, "a U+2029 inside a field cannot forge a second source: line");
+    eq(1, deviceLines, "the device value stays on exactly one device: line");
+    check(out.contains("device: OPPO OPD2515 Phone verdict: RESTRICTED\n"),
+        "the forged text is folded onto the device line with single spaces");
+    {
+      StringBuilder longDevice = new StringBuilder();
+      for (int i = 0; i < 120; i++) longDevice.append(i % 10 == 0 ? '\u2028' : 'x');
+      r.device = longDevice.toString();
+      String capped = Diagnostic.build(r);
+      for (String line : capped.split("\n", -1)) {
+        if (line.startsWith("device: ")) {
+          check(line.length() <= "device: ".length() + Diagnostic.MAX_FIELD_CHARS,
+              "a line-separator-packed device value is still capped at MAX_FIELD_CHARS (" + line.length() + ")");
+        }
+      }
+    }
+
+    // --- 2. oneLine folds U+0085 as well (U+2028/U+2029 via isWhitespace) ---
+    eq("a b c d", PhantomProcess.oneLine("a\u2028b\u2029c\u0085d", 40),
+        "oneLine folds U+2028, U+2029 and U+0085 into single spaces");
+    eq("x y", PhantomProcess.oneLine("x\u0085\u0085\u0085y", 40), "consecutive U+0085 collapse to one space");
+    {
+      RootRunner.Result res =
+          new RootRunner.Result(false, "boom\u2028verdict: LIFTED", -1, false, "", "");
+      String fd = res.failureDetail();
+      check(fd.indexOf('\u2028') < 0 && fd.indexOf('\n') < 0, "a launch error with U+2028 is folded into one line: " + fd);
+      PhantomProcess.Outcome oc = PhantomProcess.classify(true, false, 1, "", "denied\u2028now");
+      check(oc.detail.indexOf('\u2028') < 0, "classify's brief detail folds U+2028 too: " + oc.detail);
+    }
+
+    // --- 3. exception messages shown as feedback are folded to one bounded line ---
+    String runner = read("src/dev/warage/padguard/RootRunner.java");
+    check(runner.contains("PhantomProcess.oneLine(msg, PhantomProcess.MAX_DETAIL_CHARS)"),
+        "RootRunner.detailOf folds exception messages");
+    String guard = read("src/dev/warage/padguard/PhantomGuard.java");
+    String direct = methodBody(guard, "static ToggleResult toggleDirect(Context c, boolean lift)");
+    check(direct.contains("msg = PhantomProcess.oneLine(msg, PhantomProcess.MAX_DETAIL_CHARS);"),
+        "toggleDirect's exception message is folded onto one bounded line before guard_err_failed");
+    String main = read("src/dev/warage/padguard/MainActivity.java");
+    String msg = methodBody(main, "private static String message(Throwable t)");
+    check(msg.contains("t.getMessage() == null ? t.toString() : t.getMessage()")
+            && msg.contains("return PhantomProcess.oneLine(raw, PhantomProcess.MAX_DETAIL_CHARS);"),
+        "MainActivity.message folds every exception detail to one bounded line");
+
+    // --- 4. Guard refresh / Notify re-check feedback: no duplicate toast, rotation keeps state ---
+    String refreshGuard = methodBody(main, "private void refreshGuard()");
+    check(!refreshGuard.contains("Toast.makeText"), "refreshGuard gives state feedback only (pill + disabled button), no toast to duplicate");
+    check(refreshGuard.contains("guardLoading = true;") && refreshGuard.contains("guardError = null;")
+            && refreshGuard.contains("if (guardBusy) return;"),
+        "refreshGuard is single-flight (guardBusy gate) and clears the old error when a fresh read starts");
+    String notifyRefresh = methodBody(main, "private void onNotifyRefreshClick()");
+    check(!notifyRefresh.contains("Toast.makeText") && notifyRefresh.contains("if (notifyLoading) return;"),
+        "the Notify re-check shows its spinner/busy row only (one flight, no toast)");
+    check(main.contains("out.putBoolean(\"guardStateSaved\", true);")
+            && main.contains("out.putInt(\"guardMonitor\", guardState.monitor);")
+            && main.contains("out.putLong(\"guardMax\", guardState.maxPhantom);")
+            && main.contains("out.putInt(\"guardVerdict\", guardState.verdict);")
+            && main.contains("out.putInt(\"guardSource\", guardState.source);")
+            && main.contains("out.putInt(\"guardSync\", guardState.sync);")
+            && main.contains("if (state.getBoolean(\"guardStateSaved\", false)) {"),
+        "the last successful Guard state is saved in the instance state");
+    String restore = methodBody(main, "private void restoreState(Bundle state)");
+    check(restore.contains("guardState =\n          new PhantomProcess.State(")
+            && restore.indexOf("state.getInt(\"guardMonitor\"") < restore.indexOf("state.getInt(\"guardVerdict\"")
+            && restore.indexOf("state.getInt(\"guardVerdict\"") < restore.indexOf("state.getInt(\"guardSync\""),
+        "restoreState rebuilds the exact PhantomProcess.State after rotation");
+    // the restored state is shown right away while the post-rotation re-read runs
+    String status = methodBody(main, "private void buildGuardStatusCard(LinearLayout page)");
+    check(status.contains("boolean loading = st == null && guardLoading;")
+            && status.contains("boolean canSync = PhantomGuard.rootCached(this) && !guardBusy && !syncBusy && !guardLoading;"),
+        "a restored state is drawn as the real verdict while the fresh read is still listed as loading");
+    check(main.contains("guardNotice = state.getString(\"guardNotice\");")
+            && main.contains("guardProblem = state.getString(\"guardProblem\");")
+            && main.contains("backupExportNotice = notice == null ? \"\" : notice;"),
+        "guard notice/problem and the backup export caption still survive rotation");
+
+    // --- 5. Backup feedback: delivered once, across rotation too ---
+    check(main.contains("private static final Handler BACKUP_MAIN = new Handler(Looper.getMainLooper());"),
+        "backup results use a process-wide main handler (not cleared by a dying activity's onDestroy)");
+    String onCreate = methodBody(main, "protected void onCreate(Bundle state)");
+    check(onCreate.contains("backupHost = this;") && onCreate.contains("adoptParkedBackupResult(state != null);")
+            && onCreate.indexOf("adoptParkedBackupResult(state != null);") > onCreate.indexOf("restoreState(state);"),
+        "onCreate registers the host and adopts a result parked during rotation after restoreState");
+    String onDestroy = methodBody(main, "protected void onDestroy()");
+    check(onDestroy.contains("if (backupHost == this) backupHost = null;"),
+        "onDestroy detaches the host so a late result is parked, not shown on a dead window");
+    String deliverFeedback = methodBody(main, "private void deliverBackupFeedback(final String saved)");
+    check(count(deliverFeedback, "Toast.makeText") == 1
+            && deliverFeedback.contains("backupExportNotice = saved;")
+            && deliverFeedback.contains("if (Tabs.NOTIFY.equals(tab)) render();"),
+        "a finished export shows exactly one toast, stores the caption and redraws the Notify tab");
+    String adopt = methodBody(main, "private void adoptParkedBackupResult(boolean recreated)");
+    check(adopt.indexOf("parkedBackupNotice = \"\";") < adopt.indexOf("if (!recreated) return;")
+            && adopt.indexOf("parkedBackupToast = \"\";") < adopt.indexOf("if (!recreated) return;")
+            && adopt.indexOf("parkedBackupImportText = null;") < adopt.indexOf("if (!recreated) return;"),
+        "the parked result is taken and cleared before delivery, so it can never be shown twice");
+    check(adopt.contains("if (importText != null) onRestoreBackupClick(importText);")
+            && adopt.contains("Toast.makeText(this, toast, toastLong ? Toast.LENGTH_LONG : Toast.LENGTH_SHORT).show();"),
+        "a parked import re-enters the restore flow and a parked toast is shown once on the recreated screen");
+    String postExport = methodBody(main, "private static void postBackupExportResult(final String saved)");
+    check(postExport.contains("BACKUP_MAIN.post(") && postExport.contains("host.deliverBackupFeedback(saved);")
+            && postExport.contains("parkedBackupNotice = saved;") && postExport.contains("parkedBackupToast = saved;"),
+        "an export result goes to the live host or is parked; the toast duration stays SHORT");
+    String postToast = methodBody(main, "private static void postBackupToast(final String toast, final boolean longDuration)");
+    check(count(postToast, "Toast.makeText") == 1 && postToast.contains("parkedBackupToastLong = longDuration;"),
+        "a backup failure toast is shown once or parked with its duration");
+    String result = methodBody(main, "protected void onActivityResult(int requestCode, int resultCode, Intent data)");
+    check(!result.contains("Toast.makeText"),
+        "onActivityResult itself shows no toast (every result goes through the single delivery path)");
   }
 
   private static void diagnosticReport() {

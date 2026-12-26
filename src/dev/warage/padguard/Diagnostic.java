@@ -192,6 +192,10 @@ public final class Diagnostic {
    * any other supplied value can never forge an extra "verdict:" / "source:" line in the shared
    * report; values longer than {@link #MAX_FIELD_CHARS} are cut with an ellipsis and blank values
    * still print as "unknown".
+   *
+   * <p>v0.1.4 audit: the Unicode line/paragraph separators U+2028 and U+2029 and the next-line
+   * control U+0085 are folded like CR/LF too — some viewers and chat apps break a line on them,
+   * so a device value containing them can no longer forge a report line either.
    */
   private static String text(String s) {
     if (s == null) return "unknown";
@@ -200,7 +204,7 @@ public final class Diagnostic {
     boolean cut = false;
     for (int i = 0; i < s.length(); i++) {
       char c = s.charAt(i);
-      if (c < 0x20 || c == 0x7F || Character.isWhitespace(c)) {
+      if (isBreakOrControl(c)) {
         if (sb.length() > 0) pendingSpace = true;
         continue;
       }
@@ -219,5 +223,11 @@ public final class Diagnostic {
       return t + "…";
     }
     return t;
+  }
+
+  /** v0.1.4: C0/DEL controls, whitespace and the Unicode line breaks (U+0085, U+2028, U+2029). */
+  private static boolean isBreakOrControl(char c) {
+    return c < 0x20 || c == 0x7F || c == '\u0085' || c == '\u2028' || c == '\u2029'
+        || Character.isWhitespace(c);
   }
 }

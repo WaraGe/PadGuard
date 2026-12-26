@@ -200,6 +200,21 @@ public final class MainActivity extends Activity {
   private String backupInput = "";
   /** v0.1.0: result caption of the last backup-file export ("백업 파일 저장됨 · 추적 앱 N개"). */
   private String backupExportNotice = "";
+  /**
+   * v0.1.4: rotation-safe delivery of a finished backup export/import result. The worker posts
+   * to a process-wide main handler and the result goes to the activity that is on screen right
+   * now ({@link #backupHost}); when the screen was being recreated at that moment the result is
+   * parked here in process memory and taken once by the recreated activity in onCreate. On a
+   * fresh launch (no saved instance state) parked values are dropped — an old export outcome is
+   * never replayed on the next app start.
+   */
+  private static final Handler BACKUP_MAIN = new Handler(Looper.getMainLooper());
+  private static final Object BACKUP_FEEDBACK_LOCK = new Object();
+  private static MainActivity backupHost;
+  private static String parkedBackupNotice = "";
+  private static String parkedBackupToast = "";
+  private static boolean parkedBackupToastLong = false;
+  private static String parkedBackupImportText;
   /** v0.0.4: read-only ColorOS Athena fast-freeze status (활성 / 비활성화됨 / 미확인). */
   private int athenaStatus = PhantomProcess.ATHENA_UNKNOWN;
   private boolean athenaLoading;
@@ -240,6 +255,9 @@ public final class MainActivity extends Activity {
   @Override
   protected void onCreate(Bundle state) {
     super.onCreate(state);
+    synchronized (BACKUP_FEEDBACK_LOCK) {
+      backupHost = this;
+    }
     applyLanguage();
     GlassLevel.migrate(langStore());
     iconId = enabledIconFromPackage();
@@ -267,6 +285,8 @@ public final class MainActivity extends Activity {
     if (state != null) restoreState(state);
     render();
     refreshGuard();
+    // v0.1.4: a backup result parked while the screen was rotating is shown now (once).
+    adoptParkedBackupResult(state != null);
     maybeAutoCheckUpdate();
     if (handleIntentExtras(getIntent())) render();
     // v0.1.0: the SETTINGS tab's PadGuard info card also shows the read-only Athena pill.
@@ -317,6 +337,16 @@ public final class MainActivity extends Activity {
     out.putBoolean("notifySortByName", notifySortByName);
     out.putString("backupExportNotice", backupExportNotice);
     out.putLong("guardCheckMs", lastGuardCheckMs);
+    // v0.1.4: keep the last successful Guard state across rotation, so the status card does not
+    // fall back to "확인 필요" while the fresh post-rotation read (su, up to 8 s) is still running.
+    if (guardState != null) {
+      out.putBoolean("guardStateSaved", true);
+      out.putInt("guardMonitor", guardState.monitor);
+      out.putLong("guardMax", guardState.maxPhantom);
+      out.putInt("guardVerdict", guardState.verdict);
+      out.putInt("guardSource", guardState.source);
+      out.putInt("guardSync", guardState.sync);
+    }
   }
 
   private void restoreState(Bundle state) {
@@ -337,6 +367,15 @@ public final class MainActivity extends Activity {
     String notice = state.getString("backupExportNotice");
     backupExportNotice = notice == null ? "" : notice;
     lastGuardCheckMs = state.getLong("guardCheckMs", 0L);
+    if (state.getBoolean("guardStateSaved", false)) {
+      guardState =
+          new PhantomProcess.State(
+              state.getInt("guardMonitor", PhantomProcess.MONITOR_UNSET),
+              state.getLong("guardMax", -1L),
+              state.getInt("guardVerdict", PhantomProcess.VERDICT_UNKNOWN),
+              state.getInt("guardSource", PhantomProcess.SOURCE_NONE),
+              state.getInt("guardSync", PhantomProcess.SYNC_UNKNOWN));
+    }
   }
 
   /**
@@ -486,6 +525,9 @@ public final class MainActivity extends Activity {
   @Override
   protected void onDestroy() {
     super.onDestroy();
+    synchronized (BACKUP_FEEDBACK_LOCK) {
+      if (backupHost == this) backupHost = null;
+    }
     // v0.0.7 audit: drop queued UI callbacks (they capture this activity) and dismiss the active
     // dialog window before the instance goes away; then let in-flight su work finish cleanly.
     main.removeCallbacksAndMessages(null);
@@ -962,8 +1004,14 @@ public final class MainActivity extends Activity {
     return b;
   }
 
+  /**
+   * v0.1.4: a Throwable message folded onto one bounded line with the same rule shell output uses
+   * ({@code PhantomProcess.oneLine}, 240 chars), so an exception message with CR/LF/U+2028/NUL
+   * can never garble a callout or toast or forge a second line.
+   */
   private static String message(Throwable t) {
-    return t.getMessage() == null ? t.toString() : t.getMessage();
+    String raw = t == null ? "" : (t.getMessage() == null ? t.toString() : t.getMessage());
+    return PhantomProcess.oneLine(raw, PhantomProcess.MAX_DETAIL_CHARS);
   }
 
   // ---------------------------------------------------------------- GUARD tab
@@ -1765,6 +1813,7 @@ public final class MainActivity extends Activity {
       Map<String, TrackedRow> rows = new LinkedHashMap<>();
       Map<String, String> labels = new HashMap<>();
       Set<String> attention = new HashSet<>();
+      TrackerApps.AttentionBreakdown breakdown = new TrackerApps.AttentionBreakdown();
       int installedCount = 0;
       for (String pkg : tracked) {
         if (pkg == null || rows.containsKey(pkg)) continue;
@@ -1778,6 +1827,8 @@ public final class MainActivity extends Activity {
         if (!isInstalled) continue;
         installedCount++;
         if (TrackerApps.needsAttention(exempt, ns)) attention.add(pkg);
+        // v0.1.4: tally the causes from the same snapshot (no extra binder call).
+        breakdown.add(exempt, ns);
       }
       trackedRows = rows;
       lastNotifyCheckMs = System.currentTimeMillis();
@@ -1791,6 +1842,17 @@ public final class MainActivity extends Activity {
           needs > 0 ? Readiness.Level.WARN : Readiness.Level.OK);
       // v0.0.9: the live checks above were read just now — say when (HH:mm).
       Views.caption(card, Lang.f("notify_checked_at", CheckStamp.clock(lastNotifyCheckMs)));
+      // v0.1.4: at-a-glance cause breakdown under the summary — how many installed tracked apps
+      // still need a battery exemption, have alerts blocked, or have unreadable alerts.
+      if (needs > 0) {
+        Views.caption(
+            card,
+            Lang.f(
+                "notify_attention_breakdown",
+                breakdown.batteryLimited,
+                breakdown.notifBlocked,
+                breakdown.notifUnknown));
+      }
       LinearLayout filterRow = pairRow(card);
       Button allBtn =
           notifyOnlyAttention
@@ -2479,22 +2541,13 @@ public final class MainActivity extends Activity {
                   out.write(BackupFile.encodeUtf8(json));
                   out.flush();
                 }
-                postUi(
-                    () -> {
-                      String saved = Lang.f("backup_file_exported_count", exported);
-                      backupExportNotice = saved;
-                      Toast.makeText(this, saved, Toast.LENGTH_SHORT).show();
-                      if (Tabs.NOTIFY.equals(tab)) render();
-                    });
+                // v0.1.4: delivered through the process-wide handler so a rotation during the
+                // write still shows the caption and toast once, on the recreated screen.
+                final String saved = Lang.f("backup_file_exported_count", exported);
+                postBackupExportResult(saved);
               } catch (Throwable t) {
                 final String detail = message(t);
-                postUi(
-                    () ->
-                        Toast.makeText(
-                                this,
-                                Lang.f("backup_file_export_failed", detail),
-                                Toast.LENGTH_LONG)
-                            .show());
+                postBackupToast(Lang.f("backup_file_export_failed", detail), true);
               }
             });
       } catch (RejectedExecutionException ignored) {
@@ -2511,13 +2564,17 @@ public final class MainActivity extends Activity {
                 if (in == null) throw new IOException("no input stream");
                 text = BackupFile.readText(in, BackupFile.MAX_BYTES);
               }
-              postUi(() -> onRestoreBackupClick(text));
+              postBackupImportText(text);
             } catch (Throwable t) {
+              // v0.1.4: the same localized reasons as a pasted backup — too large, a stalled
+              // storage stream (its own reason, no English exception text), or a read error.
               final String toastText =
                   BackupFile.isTooLarge(t)
                       ? Lang.t("backup_invalid_too_large")
-                      : Lang.f("backup_file_read_failed", message(t));
-              postUi(() -> Toast.makeText(this, toastText, Toast.LENGTH_LONG).show());
+                      : BackupFile.isStalled(t)
+                          ? Lang.t("backup_file_stalled")
+                          : Lang.f("backup_file_read_failed", message(t));
+              postBackupToast(toastText, true);
             }
           });
     } catch (RejectedExecutionException ignored) {
@@ -2526,6 +2583,101 @@ public final class MainActivity extends Activity {
 
   private void copyTrackerBackup() {
     copyText(TrackerBackup.exportJson(tracked), Lang.t("backup_copied"));
+  }
+
+  // ---------------------------------------------------------------- v0.1.4 backup feedback delivery
+
+  /**
+   * Posts the export result to the process-wide main handler: the activity on screen shows it
+   * once (caption + one toast), and when the screen is being recreated the same result is parked
+   * for the recreated activity instead of being lost with the destroyed instance's callbacks.
+   */
+  private static void postBackupExportResult(final String saved) {
+    BACKUP_MAIN.post(
+        () -> {
+          MainActivity host;
+          synchronized (BACKUP_FEEDBACK_LOCK) {
+            host = backupHost;
+            if (host == null || host.isDestroyed() || host.isFinishing()) {
+              parkedBackupNotice = saved;
+              parkedBackupToast = saved;
+              parkedBackupToastLong = false;
+              return;
+            }
+          }
+          host.deliverBackupFeedback(saved);
+        });
+  }
+
+  /** Posts imported backup text to the current activity (parks it across a rotation). */
+  private static void postBackupImportText(final String text) {
+    BACKUP_MAIN.post(
+        () -> {
+          MainActivity host;
+          synchronized (BACKUP_FEEDBACK_LOCK) {
+            host = backupHost;
+            if (host == null || host.isDestroyed() || host.isFinishing()) {
+              parkedBackupImportText = text;
+              return;
+            }
+          }
+          host.onRestoreBackupClick(text);
+        });
+  }
+
+  /** Posts a backup failure message to the current activity (parks it across a rotation). */
+  private static void postBackupToast(final String toast, final boolean longDuration) {
+    BACKUP_MAIN.post(
+        () -> {
+          MainActivity host;
+          synchronized (BACKUP_FEEDBACK_LOCK) {
+            host = backupHost;
+            if (host == null || host.isDestroyed() || host.isFinishing()) {
+              parkedBackupToast = toast;
+              parkedBackupToastLong = longDuration;
+              return;
+            }
+          }
+          Toast.makeText(host, toast, longDuration ? Toast.LENGTH_LONG : Toast.LENGTH_SHORT).show();
+        });
+  }
+
+  /** One delivery of a finished export: the saved-file caption plus exactly one toast. */
+  private void deliverBackupFeedback(final String saved) {
+    backupExportNotice = saved;
+    Toast.makeText(this, saved, Toast.LENGTH_SHORT).show();
+    if (Tabs.NOTIFY.equals(tab)) render();
+  }
+
+  /**
+   * v0.1.4: shows a backup result parked while the screen rotated, exactly once, right after
+   * onCreate's restore + first render. A fresh launch (not recreated) discards whatever was
+   * parked so an old outcome can never pop up on the next app start.
+   */
+  private void adoptParkedBackupResult(boolean recreated) {
+    String notice;
+    String toast;
+    boolean toastLong;
+    String importText;
+    synchronized (BACKUP_FEEDBACK_LOCK) {
+      notice = parkedBackupNotice;
+      toast = parkedBackupToast;
+      toastLong = parkedBackupToastLong;
+      importText = parkedBackupImportText;
+      parkedBackupNotice = "";
+      parkedBackupToast = "";
+      parkedBackupToastLong = false;
+      parkedBackupImportText = null;
+    }
+    if (!recreated) return;
+    if (importText != null) onRestoreBackupClick(importText);
+    if (notice != null && !notice.isEmpty()) {
+      backupExportNotice = notice;
+      if (Tabs.NOTIFY.equals(tab)) render();
+    }
+    if (toast != null && !toast.isEmpty()) {
+      Toast.makeText(this, toast, toastLong ? Toast.LENGTH_LONG : Toast.LENGTH_SHORT).show();
+    }
   }
 
   /**
