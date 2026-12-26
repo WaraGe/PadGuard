@@ -26,6 +26,15 @@ public final class BackupStamp {
   /** SHA-256 hex digest length ({@link TrackerBackup#backupSignature}). */
   public static final int SIGNATURE_CHARS = 64;
 
+  /**
+   * v0.1.8: upper bound of the backup time — 2100-01-01T00:00:00Z in epoch ms. A hand-edited or
+   * corrupted {@code backup_last_ms} pref (for example {@code Long.MAX_VALUE}) used to flow
+   * straight into {@link CheckStamp#dateClock(long)}, which would render an absurd far-future
+   * date such as year 292278994. Every realistic clock is far below this bound, so anything
+   * above it is clamped to {@link #MAX_AT_MS} and can never reach the caption.
+   */
+  public static final long MAX_AT_MS = 4_102_444_800_000L;
+
   /** Backup time in epoch ms (0 = no backup yet; the caption is hidden). */
   public final long whenMs;
   /** Tracked-app count written into the backup (valid, de-duplicated). */
@@ -34,7 +43,7 @@ public final class BackupStamp {
   public final String signature;
 
   public BackupStamp(long whenMs, int count, String signature) {
-    this.whenMs = Math.max(0L, whenMs);
+    this.whenMs = Math.min(MAX_AT_MS, Math.max(0L, whenMs));
     this.count = Math.max(0, count);
     this.signature = normalizeSignature(signature);
   }

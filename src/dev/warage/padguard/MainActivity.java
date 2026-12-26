@@ -1958,7 +1958,8 @@ public final class MainActivity extends Activity {
                   filterRow,
                   "✓ " + Lang.f("notify_filter_all", tracked.size()),
                   () -> setNotifyFilter(false));
-      allBtn.setContentDescription(Lang.t("notify_filter_all_desc"));
+      // v0.1.8: TalkBack announces which filter / sort chip is active (", 선택됨").
+      Views.chipState(allBtn, Lang.t("notify_filter_all_desc"), !notifyOnlyAttention);
       Button attnBtn =
           notifyOnlyAttention
               ? Views.primaryButton(
@@ -1967,7 +1968,7 @@ public final class MainActivity extends Activity {
                   () -> setNotifyFilter(true))
               : Views.button(
                   filterRow, Lang.f("notify_filter_attention", needs), () -> setNotifyFilter(true));
-      attnBtn.setContentDescription(Lang.t("notify_filter_attention_desc"));
+      Views.chipState(attnBtn, Lang.t("notify_filter_attention_desc"), notifyOnlyAttention);
       if (tracked.size() > 1) {
         // v0.0.8: one-line sort toggle — 점검 필요 우선 (attention first, the v0.0.2 order) or
         // 이름순 (by app name). Display only: the saved list order never changes.
@@ -1978,13 +1979,13 @@ public final class MainActivity extends Activity {
                     sortRow, Lang.t("notify_sort_attention"), () -> setNotifySort(false))
                 : Views.primaryButton(
                     sortRow, "✓ " + Lang.t("notify_sort_attention"), () -> setNotifySort(false));
-        attnSort.setContentDescription(Lang.t("notify_sort_attention_desc"));
+        Views.chipState(attnSort, Lang.t("notify_sort_attention_desc"), !notifySortByName);
         Button nameSort =
             notifySortByName
                 ? Views.primaryButton(
                     sortRow, "✓ " + Lang.t("notify_sort_name"), () -> setNotifySort(true))
                 : Views.button(sortRow, Lang.t("notify_sort_name"), () -> setNotifySort(true));
-        nameSort.setContentDescription(Lang.t("notify_sort_name_desc"));
+        Views.chipState(nameSort, Lang.t("notify_sort_name_desc"), notifySortByName);
       }
       List<String> ordered =
           TrackerApps.sortedForDisplay(tracked, attention, labels, notifySortByName);

@@ -15,8 +15,10 @@ import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -26,7 +28,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.1.0}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.1.8}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -47,7 +49,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.1.7";
+  public static final String USER_AGENT = "PadGuard/0.1.8";
   public static final int TIMEOUT_MS = 8000;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
   public static final long MAX_APK_BYTES = 64L * 1024L * 1024L;
@@ -809,9 +811,12 @@ public final class AppUpdater {
       // that reads the attributes. The old scanner treated every quote byte as a quote opener,
       // so a quote inside an unquoted value (HTML5: a literal value character) flipped it into a
       // quoted state and a later '>' no longer ended the element — the canonical link was lost.
-      int attrState = ATTR_BEFORE_NAME;
+      // v0.1.8: the tag name itself is scanned with the HTML5 tag-name state (tagNameStep), where
+      // '=', '"', '\'' and '<' are tag-name characters — only whitespace, '/' and '>' end it.
+      int attrState = ATTR_TAG_NAME;
       for (int i = lt + 1; i < limit; i++) {
-        int next = attrStep(attrState, data[i] & 0xff);
+        int c = data[i] & 0xff;
+        int next = attrState == ATTR_TAG_NAME ? tagNameStep(c) : attrStep(attrState, c);
         if (next == ATTR_TAG_END) {
           gt = i;
           break;
@@ -873,9 +878,16 @@ public final class AppUpdater {
       return TAG_END_NOT_TAG;
     }
     int limit = Math.min(len, lt + MAX_ELEMENT_BYTES);
-    int state = ATTR_BEFORE_NAME;
+    // v0.1.8: the element (or end-tag) name runs in the HTML5 tag-name state. The attribute
+    // state machine must not be used from the first letter on: there '=' after the name starts a
+    // value and a quote opens a quoted value, but in HTML5 `=`, `"`, `\'` and `<` are tag-name
+    // characters. So `<a="x><link rel="canonical" …>` is a complete `<a="x` tag ended by the
+    // first '>' (the real <link> after it is read) instead of one quoted value that swallowed
+    // the canonical link.
+    int state = ATTR_TAG_NAME;
     for (int i = nameAt; i < limit; i++) {
-      int next = attrStep(state, data[i] & 0xff);
+      int c = data[i] & 0xff;
+      int next = state == ATTR_TAG_NAME ? tagNameStep(c) : attrStep(state, c);
       if (next == ATTR_TAG_END) return i;
       state = next;
     }
@@ -978,6 +990,20 @@ public final class AppUpdater {
   private static final int ATTR_SELF_CLOSING = 8;
   /** {@link #attrStep} result: this byte closed the start tag ('>' outside a quoted value). */
   private static final int ATTR_TAG_END = 9;
+  /**
+   * v0.1.8: HTML5 tag name state (element name and end-tag name). '=', '"', '\'' and '<' are
+   * ordinary tag-name characters here (parse errors in HTML5, still name bytes); only ASCII
+   * whitespace, '/' and '>' leave the state.
+   */
+  private static final int ATTR_TAG_NAME = 10;
+
+  /** v0.1.8: one byte of the HTML5 tag-name state, starting at the first name letter. */
+  private static int tagNameStep(int c) {
+    if (isAsciiSpace(c)) return ATTR_BEFORE_NAME;
+    if (c == '/') return ATTR_SELF_CLOSING;
+    if (c == '>') return ATTR_TAG_END;
+    return ATTR_TAG_NAME;
+  }
 
   /**
    * v0.1.5: one byte of the HTML5 attribute tokenizer (before attribute name / attribute name /
@@ -1062,6 +1088,15 @@ public final class AppUpdater {
    */
   private static String elementAttr(byte[] data, int start, int end, String name) {
     int i = start;
+    // v0.1.8: the element's tag name is not an attribute. The HTML5 tag-name state keeps '=',
+    // '"', '\'' and '<' inside the name, so consume it up to whitespace, '/' or '>' before
+    // reading attributes (previously "link" was parsed as a bogus attribute whose trailing
+    // whitespace went to the after-attribute-name state, where '=' means a value).
+    while (i < end) {
+      int c = data[i] & 0xff;
+      if (isAsciiSpace(c) || c == '/' || c == '>') break;
+      i++;
+    }
     while (i < end) {
       int c = data[i] & 0xff;
       // before attribute name: whitespace and self-closing slashes separate attributes
@@ -1673,7 +1708,17 @@ public final class AppUpdater {
       int code = c.getResponseCode();
       if (code != 200) throw new IOException("HTTP " + code);
       // v0.1.2: never open/write through a symbolic link (see the method note above).
-      if (isSymlink(part) && !part.delete() && isSymlink(part)) {
+      // v0.1.8: a HARD link planted at the .part path is not a symbolic link — NOFOLLOW_LINKS
+      // does not stop it and opening it with TRUNCATE_EXISTING would wipe the file it points
+      // at. Delete ANY existing entry at .part first (unlinking a link never touches its
+      // target), re-check that it is gone, and create the new file with CREATE_NEW below so an
+      // entry that reappears in between fails the open instead of being written through.
+      if (existsNoFollow(part)) {
+        if (!part.delete() && existsNoFollow(part)) {
+          throw new IOException("unsafe part file");
+        }
+      }
+      if (existsNoFollow(part)) {
         throw new IOException("unsafe part file");
       }
       if (isSymlink(dst) && !dst.delete() && isSymlink(dst)) {
@@ -2187,12 +2232,15 @@ public final class AppUpdater {
     return FileChannel.open(file.toPath(), StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS);
   }
 
-  /** v0.1.5: create/truncate write open that never follows a symbolic link (same TOCTOU rule). */
+  /** v0.1.5: create-new write open that never follows a symbolic link (same TOCTOU rule). */
   private static FileChannel openWriteNoFollow(File file) throws IOException {
+    // v0.1.8: CREATE_NEW (O_CREAT|O_EXCL) instead of TRUNCATE_EXISTING — the .part path is
+    // deleted and re-checked beforehand, and if anything (regular file, hard link, symbolic
+    // link) reappears between that check and this open, the open fails instead of truncating
+    // or writing through it.
     return FileChannel.open(
         file.toPath(),
-        StandardOpenOption.CREATE,
-        StandardOpenOption.TRUNCATE_EXISTING,
+        StandardOpenOption.CREATE_NEW,
         StandardOpenOption.WRITE,
         LinkOption.NOFOLLOW_LINKS);
   }
@@ -2207,6 +2255,42 @@ public final class AppUpdater {
       p += n;
     }
     return true;
+  }
+
+  /**
+   * v0.1.8: true when {@code f} matches an existing directory entry without following a link
+   * (a dangling symbolic link still counts as present). Used before deleting/re-checking the
+   * {@code .part} path so a hard link or regular file planted there is unlinked too.
+   */
+  private static boolean existsNoFollow(File f) {
+    if (f == null) return true;
+    try {
+      return Files.exists(f.toPath(), LinkOption.NOFOLLOW_LINKS);
+    } catch (RuntimeException | Error e) {
+      return true; // cannot tell -> treat as present and refuse instead of assuming it is free
+    }
+  }
+
+  /**
+   * v0.1.8: NOFOLLOW attributes of {@code f} when the path itself is a regular file, else null.
+   * {@code File.isFile()} follows a symbolic link and {@code isSymlink() + isFile()} are two
+   * separate lookups; one {@code readAttributes(..., NOFOLLOW_LINKS)} both refuses links and
+   * rejects directories, FIFOs and devices (opening a FIFO for reading would block).
+   */
+  private static BasicFileAttributes regularNoFollow(File f) {
+    if (f == null) return null;
+    try {
+      BasicFileAttributes a =
+          Files.readAttributes(f.toPath(), BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+      return a.isRegularFile() ? a : null;
+    } catch (IOException | RuntimeException | Error e) {
+      return null;
+    }
+  }
+
+  /** v0.1.8: true when {@code f} itself is a regular file and not a symbolic link. */
+  static boolean isRegularNoFollow(File f) {
+    return regularNoFollow(f) != null;
   }
 
   /**
@@ -2232,9 +2316,19 @@ public final class AppUpdater {
    * directories, links, empty files and truncated/corrupt archives.
    */
   public static boolean apkFileIntact(File file) {
-    if (file == null || isSymlink(file) || !file.isFile()) return false;
-    // v0.1.5: opened with NOFOLLOW_LINKS (TOCTOU-safe against a link swapped in after the check).
+    // v0.1.8: a single NOFOLLOW_LINKS FileChannel open is the only open, bracketed by a
+    // regular-file check BEFORE and AFTER the open (regularNoFollow). File.isFile() follows a
+    // link, and a non-regular entry (FIFO, device) could be opened and block; the attribute
+    // snapshots (fileKey = device + inode on Linux) also confirm the path still names the same
+    // regular file after the open, so a swap between check and open is refused.
+    BasicFileAttributes before = regularNoFollow(file);
+    if (before == null) return false;
     try (FileChannel ch = openReadNoFollow(file)) {
+      BasicFileAttributes after = regularNoFollow(file);
+      if (after == null) return false;
+      if (before.fileKey() != null
+          && after.fileKey() != null
+          && !before.fileKey().equals(after.fileKey())) return false;
       long length = ch.size();
       if (length < 22L) return false;
       byte[] head = new byte[4];
@@ -2303,6 +2397,9 @@ public final class AppUpdater {
   }
 
   public static String sha256Hex(File file) throws IOException {
+    // v0.1.8: refuse anything that is not a regular file (directory, FIFO, device, link) before
+    // the NOFOLLOW open — opening a FIFO for reading would block, and a link must never hash.
+    if (!isRegularNoFollow(file)) throw new IOException("not a regular file");
     try {
       MessageDigest md = MessageDigest.getInstance("SHA-256");
       // v0.1.5: NOFOLLOW_LINKS open — a link swapped in after isSymlink() fails the open instead
@@ -2328,7 +2425,7 @@ public final class AppUpdater {
 
   /** True only when the file is a regular (not symbolic-link) file and its SHA-256 equals {@code expectedHex}. */
   public static boolean verifySha256(File file, String expectedHex) {
-    if (file == null || isSymlink(file) || !file.isFile() || expectedHex == null) return false;
+    if (file == null || !isRegularNoFollow(file) || expectedHex == null) return false;
     String want = parseSha256File(expectedHex);
     if (want == null) return false;
     try {

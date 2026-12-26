@@ -2,16 +2,16 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | 日本語 | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [変更履歴](CHANGELOG.md) · [v0.1.7 リリースノート](docs/releases/v0.1.7.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [変更履歴](CHANGELOG.md) · [v0.1.8 リリースノート](docs/releases/v0.1.8.md)
 
-> **`v0.1.7` バックアップ内容指紋 `backupSignature`（SHA-256）· HTML5 数値文字参照 `decodeNumericRefs` · タイルの2回目 epoch 更新と相互排他** — ① 通知チェックの **「最後の JSON バックアップ」** キャプションが**追跡アプリのパッケージ一覧の SHA-256 指紋**（`backupSignature`、`BackupStamp`、`backup_last_sig`）で変化を検出し、**件数が同じでもパッケージを入れ替えた「すり替え」を「変更あり — 再バックアップ」と表示**します、② `AppUpdater` が属性値の HTML5 数値文字参照をデコード（`decodeNumericRefs`：`&#0;`・サロゲート・`&#x110000;` 超 → `U+FFFD`、C1 0x80–0x9F → windows-1252）、③ 保護画面とタイルの epoch は `device_config` 書き込み後に再度進め、トグルと同期を相互排他にし、再読み取りが空でも自己修復します。
+> **`v0.1.8` TalkBack 選択状態チップ `chipState` · 残りの TOCTOU を締め切り（`isRegularNoFollow` · `O_NOFOLLOW`/`S_ISREG` · ハードリンク `.part`）· HTML5 タグ名状態 `ATTR_TAG_NAME` · `BackupStamp` `MAX_AT_MS`** — ① 通知チェックのフィルター・並び替えチップが、有効なチップの説明の末尾に既存の `icon_selected_suffix`（「、選択済み」）を付け、TalkBack がどちらがオンかを読み上げます、② `apkFileIntact` は単一の `FileChannel.open(NOFOLLOW_LINKS)` を `isRegularNoFollow` で前後から確認し、`UpdateFileProvider.openFile` は `Os.open(O_RDONLY|O_NOFOLLOW|O_CLOEXEC)` + `fstat` `S_ISREG` + `ParcelFileDescriptor.dup`、`downloadToFile` はハードリンク `.part` の事前削除・再確認 + `CREATE_NEW`、③ `AppUpdater` に HTML5 タグ名状態 `ATTR_TAG_NAME` を入れて `<a="x>` の後の canonical リンクを読み、④ `BackupStamp` に `MAX_AT_MS`（2100-01-01）の時刻上限を入れました。
 
-## v0.1.7 の変更点
+## v0.1.8 の変更点
 
-- **バックアップ欄 — 「最後の JSON バックアップ」キャプションがパッケージ一覧の SHA-256 指紋で変化を検出（`TrackerBackup.backupSignature`、`BackupStamp`、`backup_last_sig`）**：バックアップ時に追跡アプリ数と一緒に**内容指紋（`backup_last_sig`、SHA-256 hex）**を保存し、描画のたびに現在の有効な追跡一覧の指紋と比べます。**件数が同じでもパッケージを入れ替えると「変更あり — 再バックアップ」**と表示されます。指紋は `padguard.tracked_apps.v1\n` の接頭辞の後に有効・重複除去済みのパッケージ名を並べ替えて1行ずつ入れて SHA-256 を計算するため、順序だけの変更は「今と同じ」、追加・削除・すり替えはすべて「変更あり」になります。v0.1.6 以前の指紋なしスタンプは件数ルールにフォールバックし、キャプション文言・399 キー・JSON schema 2 は変わりません。
-- **`AppUpdater` — HTML5 数値文字参照 `decodeNumericRefs`**：`<link>`/`<meta>` の属性値（`rel`、`href`、`property`/`content`）の `&#47;`・`&#x2F;` をデコードします。**`&#0;`・サロゲート・`&#x110000;` 超 → `U+FFFD`**、**C1 0x80–0x9F → windows-1252**（`&#128;` → €）、セミコロンなしの参照が `=` や英数字の直前ならリテラル（HTML5 属性ルール）、デコード結果は再スキャンせず、50 万桁の参照も線形時間です。`tagEnd`・`DECL_BOGUS`・`asciiEqualsIgnoreCase`・`hasRelToken`・`NOFOLLOW_LINKS` の境界を再確認しました。
-- **タイル↔画面 epoch — 2回目の更新・相互排他・自己修復**：su トグルは `device_config` 書き込み後にもう一度 `bumpStateEpoch()` し、自前の sync ブロックを戻したときも進めます。トグル・同期変更・再確認は `guardBusy || syncBusy` で相互排他にし、`readEpoch` は共有フィールドではなく `finishToggle`/`finishSyncToggle` の引数で渡します。再読み取りが空（`after == null`）でも epoch がずれていれば `refreshGuardQuiet()` がもう一度読みます。`RootRunner`・`Diagnostic` の一行ルールも再確認しました。
-- **検証**：`sh tests/run-tests.sh` ALL TESTS PASSED — 21,413 チェック（399 キー · v017Audit）。リリースノート: [docs/releases/v0.1.7.md](docs/releases/v0.1.7.md)
+- **フィルター・並び替えチップの TalkBack 選択状態（`Views.chipState`、`icon_selected_suffix` を再利用）**: 通知チェックの `すべて / 要確認のみ`・`要確認優先 / 名前順` チップのうち有効なチップの contentDescription の末尾に既存の `、選択済み`（`icon_selected_suffix`、6 言語）を付け、`setSelected(true)` で選択状態を示します。TalkBack がどちらのフィルター・並び替えがオンかを読み上げます。新しい文字列なしで 399 キーのまま、見えるラベルと 360 dp の配置も変わりません。
+- **残りの TOCTOU を締め切り**: `apkFileIntact` は単一の `FileChannel.open(NOFOLLOW_LINKS)` を `regularNoFollow`/`isRegularNoFollow` で開く前後から確認（`fileKey` の一致も含む）、`sha256Hex`・`verifySha256` も同じ通常ファイル検査。`UpdateFileProvider.openFile` は `Os.open(O_RDONLY|O_NOFOLLOW|O_CLOEXEC)` + `Os.fstat` `S_ISREG` + `ParcelFileDescriptor.dup`（元の fd は `Os.close`）。`downloadToFile` はハードリンクの `.part` を事前削除・再確認してから `CREATE_NEW` で開き、対象ファイルを消しません。
+- **`AppUpdater` HTML5 タグ名状態 `ATTR_TAG_NAME`**: `=`・`"`・`'`・`<` がタグ名文字である HTML5 タグ名状態（`tagNameStep`）を `tagEnd`・canonical ヘッダー・`elementAttr` に適用し、`<a="x>`・`<a = "x>`・`</a="x>` の後の canonical リンクを読みます。`<link<link …>`（1 つのタグ名）・`<3 <link …>`（テキスト）の境界と、`decodeNumericRefs`・`asciiEqualsIgnoreCase`・`hasRelToken`・`DECL_BOGUS` を再確認しました。`BackupStamp` に `MAX_AT_MS`（2100-01-01）の時刻上限、`stateEpoch` 自己修復・360 dp 予算・ダークコントラストも再確認しました。
+- **検証**：`sh tests/run-tests.sh` ALL TESTS PASSED — 21,668 チェック（399 キー · v018Audit）。リリースノート: [docs/releases/v0.1.8.md](docs/releases/v0.1.8.md)
 ## できること
 
 ### 1) 子プロセス制限 — クイック設定タイル＋ワンタップ切替
@@ -72,7 +72,7 @@ iDroid のように数百の子プロセスを生むアプリを使うときだ�
 
 ## インストールと使い方
 
-1. [最新リリース](https://github.com/WaraGe/PadGuard/releases/latest) から `PadGuard-0.1.7.apk` をダウンロードしてインストール（`.sha256` で検証可）。
+1. [最新リリース](https://github.com/WaraGe/PadGuard/releases/latest) から `PadGuard-0.1.8.apk` をダウンロードしてインストール（`.sha256` で検証可）。
 2. アプリを開き **[ガード · タイル]** で方法を選びます。
    - **ADB 権限（root 不要・一度だけ）**
      ```bash
@@ -117,6 +117,7 @@ iDroid のように数百の子プロセスを生むアプリを使うときだ�
 - v0.0.7 も実機では未検証です：韓国語/日本語 IME の変換中の検索フィルター更新とキーボード維持、200 件リストのスクロール・入力の体感、360dp でのバッジの折り返し、`presentDialog` の置き換えと `onDestroy` の後始末、タイル解除後に遅れて届くコールバックと負の root プローブの `setRootStateIfEpoch` 競合、Unicode 区切り文字（`U+3000`・`、` など）のクリップボード復元。
 - v0.0.9 も実機では未検証です：ColorOS 17 での SAF ファイル選択画面と既定ファイル名、選んだドキュメント Uri の書き込み・読み込み、ファイル選択中の回転・復帰、360dp での新しいファイルボタン 2 つと「たった今確認」キャプションの折り返し、4 MB 上限ファイルの体感。
 - v0.1.0 も実機では未検証です：設定タブの PadGuard 情報カード（バージョン pill・権限チップ 3 つと 360dp の折り返し・Athena 読み取り専用 pill）、バックアップファイル書き出し後の「バックアップを保存 · 追跡アプリ N 件」スナックとキャプション（再生成後も保持）、昼夜切り替え中の開いたダイアログの背景・文字・ボタン色の即時変更、実際の GitHub リリース HTML でのコメント・引用符属性の処理。
+- v0.1.8 も実機では未確認です：TalkBack が有効なフィルター/並び替えチップを「…、選択済み」と読むか（実際の発話）、`cache/updates` のリンク/ハードリンクの入れ替えを `apkFileIntact`/`UpdateFileProvider.openFile`/`downloadToFile` が拒否・整理するか、タグ名に `=` や引用符を含む壊れたタグの後の canonical リンク、壊れた `backup_last_ms` の 2100-01-01 制限。
 - v0.1.7 も実機では未確認です：件数が同じすり替えの後にキャプションが「変更あり — 再バックアップ」に変わるか、v0.1.6 から上げた端末の指紋なしスタンプが件数ルールで動くか、タイルの「制限オン」直後にパネルを閉じても静かな再読み取り1回で `RESTRICTED` になるか、実際の GitHub HTML での数値文字参照属性のデコード。
 - v0.1.6 も実機では未確認です: バックアップ表示末尾の「今と同じ」/「変更あり — 再バックアップ」の 360dp 折り返しと追跡アプリ追加・削除直後の切り替わり、読み込み中のタイルタップや回転中のトグルでの epoch 自己修復の再読み込み、実際の GitHub ページの属性値 `<!--`・bogus 宣言後の canonical リンク。
 - v0.1.5 も実機では未検証です：バックアップ欄の「最後の JSON バックアップ」表示の 360dp 折り返しと再起動後の保持、クイック設定パネルを閉じた後の `onWindowFocusChanged` による静かな再読み込みとタブ切替時の更新、実際の GitHub ページで引用符の混じった属性の `attrStep` 処理と `NOFOLLOW_LINKS` の拒否、Android の `su` での割り込み復旧。
@@ -136,13 +137,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- パッケージ `dev.warage.padguard` · `versionName 0.1.7` · `versionCode 17` · minSdk 28 · targetSdk 35 · 純 Java。
-- テスト：`PhantomProcessTest`（状態解析・判定・コマンド生成・タイムアウト/拒否処理・タイル対応・同期モード・起動スタンプ/`boot_count`・SDK 別確認コマンド・`partialLiftOnly`・タイルゲート・Athena 読み取り専用解析・`cacheFresh`・タイル再プローブ・dumpsys 非数値スキップ・トグル判定・`CACHE_EPOCH`）· `TrackerTest`（追跡アプリ CRUD・シリアライズ・ColorOS インテント候補フォールバック・`attentionFirst` の並びと削除インデックス対応・要確認ルール・`TrackerBackup` JSON バックアップ/復元（schema/exportedAt・BOM・理由）、`BatteryWhitelist` ADB 一括コマンド）· `LangTest`（6 言語 399 キーの整合性・プレースホルダー一致・ソースキー存在）· `UiModelTest`（タブ・セクション分離・`DIALOG_PERCENT=0`・中性背景・ライト/ダークのコントラスト・`dock_glass_pct 0/35/100` と `card_glass_pct 0/20/100` のコントラスト・5 アイコン一致・48dp タッチ領域・5 ダイアログ不透明・7 README リンク一致・360/800dp レイアウト予算・`DeferredRecreate` 状態機械）· `AppUpdaterTest`（403→302 フォールバック・SHA-256・マニフェスト権限 3 つ・壊れた APK `InstallCheck.CORRUPT`・`upToDateVersion`・pending 往復順序・HTML 200 フォールバック `tagFromHtml`・タグ検証）· `SliderTouchTest`（タッチ状態機械・6dp トラック）· `RootRunnerTest`（実 `sh` タイムアウト・孫プロセスのパイプ・stdin クローズ・20 MB stderr 氾濫）— 合計 **21,413 チェック**。
+- パッケージ `dev.warage.padguard` · `versionName 0.1.8` · `versionCode 18` · minSdk 28 · targetSdk 35 · 純 Java。
+- テスト：`PhantomProcessTest`（状態解析・判定・コマンド生成・タイムアウト/拒否処理・タイル対応・同期モード・起動スタンプ/`boot_count`・SDK 別確認コマンド・`partialLiftOnly`・タイルゲート・Athena 読み取り専用解析・`cacheFresh`・タイル再プローブ・dumpsys 非数値スキップ・トグル判定・`CACHE_EPOCH`）· `TrackerTest`（追跡アプリ CRUD・シリアライズ・ColorOS インテント候補フォールバック・`attentionFirst` の並びと削除インデックス対応・要確認ルール・`TrackerBackup` JSON バックアップ/復元（schema/exportedAt・BOM・理由）、`BatteryWhitelist` ADB 一括コマンド）· `LangTest`（6 言語 399 キーの整合性・プレースホルダー一致・ソースキー存在）· `UiModelTest`（タブ・セクション分離・`DIALOG_PERCENT=0`・中性背景・ライト/ダークのコントラスト・`dock_glass_pct 0/35/100` と `card_glass_pct 0/20/100` のコントラスト・5 アイコン一致・48dp タッチ領域・5 ダイアログ不透明・7 README リンク一致・360/800dp レイアウト予算・`DeferredRecreate` 状態機械）· `AppUpdaterTest`（403→302 フォールバック・SHA-256・マニフェスト権限 3 つ・壊れた APK `InstallCheck.CORRUPT`・`upToDateVersion`・pending 往復順序・HTML 200 フォールバック `tagFromHtml`・タグ検証）· `SliderTouchTest`（タッチ状態機械・6dp トラック）· `RootRunnerTest`（実 `sh` タイムアウト・孫プロセスのパイプ・stdin クローズ・20 MB stderr 氾濫）— 合計 **21,668 チェック**。
 - 署名：APK Signature Scheme **v3-only** 専用キー（`/workspace/padguard-keystore`、非公開）。
 
 ## ファイル
 
-- `docs/releases/v0.1.7.md` — リリースノート（サイズ・ハッシュ・証明書指紋・検証）
+- `docs/releases/v0.1.8.md` — リリースノート（サイズ・ハッシュ・証明書指紋・検証）
 - `CHANGELOG.md` — バージョン履歴
 - `docs/icon.png` — 既定アイコンのプレビュー
 

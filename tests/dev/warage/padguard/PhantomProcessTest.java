@@ -42,6 +42,7 @@ public final class PhantomProcessTest {
     v015Audit();
     v016Audit();
     v017Audit();
+    v018Recheck();
     diagnosticReport();
     System.out.println("PASS: PhantomProcess JVM tests (" + checks + " checks)");
   }
@@ -2764,6 +2765,63 @@ public final class PhantomProcessTest {
     wsOnly.device = " \n\t\u2028 ";
     check(Diagnostic.build(wsOnly).contains("\ndevice: unknown\n"),
         "a value made only of breaks/spaces still prints as unknown");
+  }
+
+  /**
+   * v0.1.8 re-check: the Guard screen ↔ Quick Settings tile state epoch (self-heal chain)
+   * rules are pinned once more — bumps only on real writes, read-only probes never bump, the
+   * stale predicate, the restored -1 epoch and the six stale-check sites in MainActivity.
+   */
+  private static void v018Recheck() throws Exception {
+    long e0 = PhantomProcess.stateEpoch();
+    PhantomProcess.bumpStateEpoch();
+    long e1 = PhantomProcess.stateEpoch();
+    PhantomProcess.bumpStateEpoch();
+    long e2 = PhantomProcess.stateEpoch();
+    check(e1 == e0 + 1L && e2 == e1 + 1L, "bumpStateEpoch increments the process-wide epoch by exactly one");
+    check(PhantomProcess.stateStale(e0, e1) && !PhantomProcess.stateStale(e0, e0)
+            && PhantomProcess.stateStale(-1L, e2) && PhantomProcess.stateStale(e2, -1L),
+        "stateStale is true for any differing epoch and false for the same one (a restored -1 is always stale)");
+    String proc = read("src/dev/warage/padguard/PhantomProcess.java");
+    check(proc.contains("private static final java.util.concurrent.atomic.AtomicLong STATE_EPOCH =")
+            && proc.contains("public static long stateEpoch() {\n    return STATE_EPOCH.get();\n  }")
+            && proc.contains("public static void bumpStateEpoch() {\n    STATE_EPOCH.incrementAndGet();\n  }")
+            && proc.contains("public static boolean stateStale(long shownEpoch, long currentEpoch) {\n    return shownEpoch != currentEpoch;\n  }"),
+        "the epoch is an AtomicLong with get / incrementAndGet / inequality semantics (unchanged)");
+    String guard = read("src/dev/warage/padguard/PhantomGuard.java");
+    check(count(methodBody(guard, "static ToggleResult toggle(Context c, boolean lift)"), "PhantomProcess.bumpStateEpoch();") == 4
+            && count(methodBody(guard, "static ToggleResult setSyncDisabled(Context c, boolean persist)"), "PhantomProcess.bumpStateEpoch();") == 1
+            && methodBody(guard, "static ToggleResult toggleDirect(Context c, boolean lift)").contains("if (put) PhantomProcess.bumpStateEpoch();")
+            && !methodBody(guard, "static PhantomProcess.State readState(Context c, boolean probeDeviceConfig)").contains("bumpStateEpoch")
+            && !methodBody(guard, "static int probeAthena(Context c)").contains("bumpStateEpoch")
+            && !read("src/dev/warage/padguard/PhantomTileService.java").contains("bumpStateEpoch"),
+        "only real writes bump the epoch (su toggle 4, sync 1, ADB-direct 1); read-only probes and the tile itself never do");
+    String main = read("src/dev/warage/padguard/MainActivity.java");
+    check(count(main, "PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())") == 6
+            && main.contains("private long guardStateEpoch = -1L;")
+            && !main.contains("guardStateEpoch = state.getLong")
+            && count(main, "refreshGuardQuiet();") >= 6,
+        "six self-heal checks in MainActivity (focus, tab select, toggle/sync finish, refreshGuard, quiet) and a recreated screen starts at -1");
+    String runToggle = methodBody(main, "private void runToggle(");
+    String runSync = methodBody(main, "private void runSyncToggle(");
+    check(runToggle.indexOf("final long readEpoch = PhantomProcess.stateEpoch();") > 0
+            && runToggle.indexOf("final long readEpoch = PhantomProcess.stateEpoch();") < runToggle.indexOf("PhantomGuard.readState(")
+            && runSync.indexOf("final long readEpoch = PhantomProcess.stateEpoch();") > 0
+            && runSync.indexOf("final long readEpoch = PhantomProcess.stateEpoch();") < runSync.indexOf("PhantomGuard.readState("),
+        "toggle and sync workers capture the epoch after their write and before the re-read");
+    String finishToggle = methodBody(main, "private void finishToggle(");
+    String finishSync = methodBody(main, "private void finishSyncToggle(");
+    check(finishToggle.indexOf("guardStateEpoch = readEpoch;") > 0
+            && finishToggle.indexOf("guardStateEpoch = readEpoch;") < finishToggle.indexOf("if (r.ok) {")
+            && finishToggle.indexOf("if (PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {") > finishToggle.indexOf("render();")
+            && finishSync.indexOf("if (PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {") > finishSync.indexOf("render();")
+            && !finishToggle.contains("after != null && PhantomProcess.stateStale")
+            && !finishSync.contains("after != null && PhantomProcess.stateStale"),
+        "post-write finishes store the read epoch before rendering and self-heal even when the re-read was empty");
+    long atRead = PhantomProcess.stateEpoch();
+    PhantomProcess.bumpStateEpoch();
+    check(PhantomProcess.stateStale(atRead, PhantomProcess.stateEpoch()),
+        "a write that lands during an in-flight read leaves that read recognisably stale");
   }
 
   private static void diagnosticReport() {

@@ -11,8 +11,14 @@ import android.database.MatrixCursor;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
+import android.system.StructStat;
 import java.io.File;
+import java.io.FileDescriptor;
 import java.io.FileNotFoundException;
+import java.io.IOException;
 
 /**
  * Replaces a FileProvider library: the installer receives
@@ -125,7 +131,36 @@ public final class UpdateFileProvider extends ContentProvider {
     if (c == null) throw new FileNotFoundException("no context");
     File file = resolveApk(c, uri);
     if (file == null) throw new FileNotFoundException("outside updates folder or missing");
-    return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+    // v0.1.8: the installer must get the regular file that resolveApk() just approved — not a
+    // link or special file swapped in during the check-then-open window. ParcelFileDescriptor.open
+    // follows a symbolic link planted after resolveApk()'s isSymlink/canonical checks. Open with
+    // O_RDONLY | O_NOFOLLOW | O_CLOEXEC (the kernel refuses a symbolic link at open(2) time),
+    // confirm the opened descriptor with fstat that S_ISREG (not a link, FIFO, device or
+    // directory — opening a FIFO would block), and hand the framework a dup of that descriptor.
+    FileDescriptor fd = null;
+    try {
+      fd =
+          Os.open(
+              file.getAbsolutePath(),
+              OsConstants.O_RDONLY | OsConstants.O_NOFOLLOW | OsConstants.O_CLOEXEC,
+              0);
+      StructStat st = Os.fstat(fd);
+      if (!OsConstants.S_ISREG(st.st_mode)) {
+        throw new FileNotFoundException("not a regular file");
+      }
+      return ParcelFileDescriptor.dup(fd);
+    } catch (ErrnoException | IOException e) {
+      FileNotFoundException f = new FileNotFoundException("cannot open update file");
+      f.initCause(e);
+      throw f;
+    } finally {
+      if (fd != null) {
+        try {
+          Os.close(fd);
+        } catch (ErrnoException ignored) {
+        }
+      }
+    }
   }
 
   /** Only plain {@code *.apk} names: letters, digits, dot, underscore, hyphen, no path parts. */

@@ -42,6 +42,7 @@ public final class TrackerTest {
     v015Audit();
     v016Audit();
     v017Audit();
+    v018Audit();
     jumpPlans();
     jumpComponents();
     sourceContracts();
@@ -1334,8 +1335,8 @@ public final class TrackerTest {
       "Lang.t(\"notify_sort_name\")",
       "() -> setNotifySort(false)",
       "() -> setNotifySort(true)",
-      "setContentDescription(Lang.t(\"notify_sort_attention_desc\"))",
-      "setContentDescription(Lang.t(\"notify_sort_name_desc\"))",
+      "Views.chipState(attnSort, Lang.t(\"notify_sort_attention_desc\"), !notifySortByName)",
+      "Views.chipState(nameSort, Lang.t(\"notify_sort_name_desc\"), notifySortByName)",
       "TrackerApps.sortedForDisplay(tracked, attention, labels, notifySortByName)",
       "TrackerApps.filterAttention(ordered, attention, notifyOnlyAttention)"
     }) {
@@ -1666,8 +1667,8 @@ public final class TrackerTest {
     // --- 7. MainActivity SAF export/import + check-stamp source contracts ---
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionName=\"0.1.7\"") && manifest.contains("android:versionCode=\"17\""),
-        "manifest bumped to versionCode 17 / versionName 0.1.7");
+    check(manifest.contains("android:versionName=\"0.1.8\"") && manifest.contains("android:versionCode=\"18\""),
+        "manifest bumped to versionCode 18 / versionName 0.1.8");
     check(!manifest.contains("WRITE_EXTERNAL_STORAGE") && !manifest.contains("READ_EXTERNAL_STORAGE")
             && !manifest.contains("MANAGE_EXTERNAL_STORAGE"),
         "SAF file backup adds no storage permission to the manifest");
@@ -2661,8 +2662,8 @@ public final class TrackerTest {
     check(okEsc.valid && okEsc.packages.equals(Collections.singletonList("com.a.b")), "an ASCII \\u0063 escape still decodes");
 
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"17\"") && manifest.contains("android:versionName=\"0.1.7\""),
-        "manifest bumped to versionCode 17 / versionName 0.1.7");
+    check(manifest.contains("android:versionCode=\"18\"") && manifest.contains("android:versionName=\"0.1.8\""),
+        "manifest bumped to versionCode 18 / versionName 0.1.8");
   }
 
   /**
@@ -2828,8 +2829,156 @@ public final class TrackerTest {
           code + " last-backup caption still fits 360 dp and ends with the change hint (same wording)");
     }
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"17\"") && manifest.contains("android:versionName=\"0.1.7\""),
-        "manifest bumped to versionCode 17 / versionName 0.1.7");
+    check(manifest.contains("android:versionCode=\"18\"") && manifest.contains("android:versionName=\"0.1.8\""),
+        "manifest bumped to versionCode 18 / versionName 0.1.8");
+  }
+
+  /**
+   * v0.1.8 audit: BackupStamp MAX_AT_MS upper bound (a corrupted backup_last_ms pref can no
+   * longer render an absurd far-future date), the stateEpoch self-heal chain re-checked in
+   * MainActivity / PhantomGuard, AttentionBreakdown + QuickAction + BackupStamp 360 dp budgets
+   * at 3-digit counts, and the TalkBack-selected filter / sort chips (Views.chipState reusing
+   * icon_selected_suffix — no new strings).
+   */
+  private static void v018Audit() throws Exception {
+    // --- 1. BackupStamp: MAX_AT_MS time upper bound ---
+    eq(4_102_444_800_000L, BackupStamp.MAX_AT_MS, "MAX_AT_MS is 2100-01-01T00:00:00Z in epoch ms");
+    eq("01-01 00:00", CheckStamp.dateClock(BackupStamp.MAX_AT_MS, java.util.TimeZone.getTimeZone("UTC")),
+        "MAX_AT_MS renders as 01-01 00:00 UTC (2100-01-01)");
+    eq("01-01 09:00", CheckStamp.dateClock(BackupStamp.MAX_AT_MS, java.util.TimeZone.getTimeZone("Asia/Seoul")),
+        "MAX_AT_MS in KST is 01-01 09:00 (2100-01-01)");
+    check(BackupStamp.MAX_AT_MS > System.currentTimeMillis(), "MAX_AT_MS is far in the future for real clocks");
+    String sigOne = TrackerBackup.backupSignature(Collections.singletonList("com.a.one"));
+    BackupStamp huge = new BackupStamp(Long.MAX_VALUE, 2, sigOne);
+    check(huge.whenMs == BackupStamp.MAX_AT_MS && huge.present() && huge.hasSignature(),
+        "Long.MAX_VALUE backup_last_ms clamps to MAX_AT_MS (never an absurd year)");
+    eq(BackupStamp.MAX_AT_MS, new BackupStamp(BackupStamp.MAX_AT_MS + 1L, 0, "").whenMs, "one ms above the bound clamps");
+    eq(BackupStamp.MAX_AT_MS, new BackupStamp(BackupStamp.MAX_AT_MS, 0, "").whenMs, "exactly MAX_AT_MS stays");
+    eq(0L, new BackupStamp(Long.MIN_VALUE, 0, "").whenMs, "Long.MIN_VALUE clamps to 0");
+    eq(0L, new BackupStamp(-1L, 0, "").whenMs, "a negative time clamps to 0");
+    eq(BackupStamp.MAX_AT_MS, BackupStamp.of(Long.MAX_VALUE, Collections.singletonList("com.a.one")).whenMs,
+        "BackupStamp.of clamps through the same constructor");
+    long tStart = System.currentTimeMillis();
+    BackupStamp now = BackupStamp.of(tStart, Collections.singletonList("com.a.one"));
+    check(now.whenMs == tStart && now.present(), "a real timestamp below the bound is preserved exactly");
+    String main = read("src/dev/warage/padguard/MainActivity.java");
+    String load = methodBody(main, "private void loadLastBackup()");
+    check(load.contains("new BackupStamp(\n              SafePrefs.number(p, P_BACKUP_LAST_MS, 0L),"),
+        "loadLastBackup feeds the pref through the BackupStamp constructor (the clamp point)");
+    String stamp = read("src/dev/warage/padguard/BackupStamp.java");
+    check(stamp.contains("public static final long MAX_AT_MS = 4_102_444_800_000L;")
+            && stamp.contains("this.whenMs = Math.min(MAX_AT_MS, Math.max(0L, whenMs));"),
+        "BackupStamp clamps whenMs into [0, MAX_AT_MS]");
+    for (String code : Lang.CODES) {
+      String cap = Lang.format(code, "backup_last_caption",
+          CheckStamp.dateClock(huge.whenMs), huge.count, Lang.t(code, TrackerBackup.BACKUP_STATE_SAME));
+      check(cap.length() <= 80 && cap.indexOf('\n') < 0,
+          code + " a clamped MAX_AT_MS backup caption still fits 360 dp (" + cap.length() + "): " + cap);
+    }
+
+    // --- 2. stateEpoch self-heal re-check (MainActivity <-> PhantomGuard) ---
+    check(count(main, "PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())") == 6,
+        "six stale checks guard the Guard screen: focus gain, tab select, finishToggle, finishSyncToggle, refreshGuard, refreshGuardQuiet");
+    String onFocus = methodBody(main, "public void onWindowFocusChanged(boolean hasFocus)");
+    check(onFocus.contains("if (Tabs.GUARD.equals(tab)\n        && !guardBusy\n        && !guardLoading\n        && PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {")
+            && onFocus.contains("refreshGuardQuiet();"),
+        "onWindowFocusChanged quietly re-reads only on the Guard tab and only when the shown epoch is stale");
+    String selectTab = methodBody(main, "private void selectTab(String id)");
+    check(selectTab.contains("if (guardState == null) {\n        refreshGuard();\n      } else if (PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {")
+            && selectTab.contains("refreshGuardQuiet();"),
+        "selectTab re-reads quietly when the tile changed the state while another tab was showing");
+    String finishToggle = methodBody(main, "private void finishToggle(");
+    String finishSync = methodBody(main, "private void finishSyncToggle(");
+    check(!finishToggle.contains("after != null && PhantomProcess.stateStale")
+            && !finishSync.contains("after != null && PhantomProcess.stateStale")
+            && finishToggle.contains("if (PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {\n      refreshGuardQuiet();")
+            && finishSync.contains("if (PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {\n      refreshGuardQuiet();"),
+        "finishToggle / finishSyncToggle self-heal even when the post-write re-read came back empty");
+    String refreshGuard = methodBody(main, "private void refreshGuard()");
+    String quiet = methodBody(main, "private void refreshGuardQuiet()");
+    check(refreshGuard.indexOf("final long epochAtRead = PhantomProcess.stateEpoch();") > 0
+            && refreshGuard.indexOf("final long epochAtRead = PhantomProcess.stateEpoch();") < refreshGuard.indexOf("PhantomGuard.readState(")
+            && refreshGuard.contains("guardStateEpoch = epochAtRead;")
+            && quiet.indexOf("final long epochAtRead = PhantomProcess.stateEpoch();") > 0
+            && quiet.indexOf("final long epochAtRead = PhantomProcess.stateEpoch();") < quiet.indexOf("PhantomGuard.readState(")
+            && quiet.contains("guardStateEpoch = epochAtRead;"),
+        "both read paths capture the epoch before readState and store it with the verdict");
+    check(main.contains("private long guardStateEpoch = -1L;") && quiet.contains("guardQuietRunning = false;"),
+        "a recreated screen starts at epoch -1 and refreshGuardQuiet releases its flight flag before self-healing");
+    String guard = read("src/dev/warage/padguard/PhantomGuard.java");
+    check(count(methodBody(guard, "static ToggleResult toggle(Context c, boolean lift)"), "PhantomProcess.bumpStateEpoch();") == 4
+            && count(methodBody(guard, "static ToggleResult setSyncDisabled(Context c, boolean persist)"), "PhantomProcess.bumpStateEpoch();") == 1
+            && methodBody(guard, "static ToggleResult toggleDirect(Context c, boolean lift)").contains("if (put) PhantomProcess.bumpStateEpoch();")
+            && !methodBody(guard, "static PhantomProcess.State readState(Context c, boolean probeDeviceConfig)").contains("bumpStateEpoch"),
+        "epoch bumps: su toggle 4, sync 1, ADB-direct putInt 1, read-only probes 0");
+    long epochBefore = PhantomProcess.stateEpoch();
+    PhantomProcess.bumpStateEpoch();
+    long epochAfter = PhantomProcess.stateEpoch();
+    check(epochAfter == epochBefore + 1L && PhantomProcess.stateStale(epochBefore, epochAfter)
+            && !PhantomProcess.stateStale(epochAfter, epochAfter)
+            && PhantomProcess.stateStale(-1L, epochAfter),
+        "stateEpoch increments by one per write; stateStale is true only for a different epoch (a restored -1 is always stale)");
+
+    // --- 3. AttentionBreakdown / QuickAction / BackupStamp 360 dp re-check at 3-digit counts ---
+    TrackerApps.AttentionBreakdown bd = new TrackerApps.AttentionBreakdown();
+    bd.add(true, TrackerApps.NOTIF_ALLOWED);
+    bd.add(false, TrackerApps.NOTIF_BLOCKED);
+    bd.add(false, TrackerApps.NOTIF_UNKNOWN);
+    bd.add(true, TrackerApps.NOTIF_UNKNOWN);
+    check(bd.installed == 4 && bd.attention == 3 && bd.batteryLimited == 2 && bd.notifBlocked == 1 && bd.notifUnknown == 2,
+        "AttentionBreakdown: one app can sit in several causes; attention is the shared needsAttention count");
+    check(bd.attention <= bd.installed && bd.batteryLimited <= bd.installed
+            && bd.notifBlocked + bd.notifUnknown <= bd.installed
+            && bd.attention <= bd.batteryLimited + bd.notifBlocked + bd.notifUnknown,
+        "every attention app is counted by at least one cause and no cause exceeds installed");
+    eq(292f, NarrowLayout.cardContentWidthDp(360), "360 dp card content width stays 292 dp");
+    for (String code : Lang.CODES) {
+      String brk = Lang.format(code, "notify_attention_breakdown", 999, 999, 999);
+      check(brk.indexOf('\n') < 0 && brk.length() <= 120,
+          code + " attention breakdown at 3-digit counts (999) stays one wrapped caption (" + brk.length() + "): " + brk);
+      for (String k : new String[] {"quick_badge_need_perm", "quick_badge_ready_adb",
+          "quick_badge_ready_root", "quick_badge_ready_both", "quick_badge_unknown"}) {
+        String badge = Lang.t(code, k);
+        check(badge.indexOf('\n') < 0 && badge.length() <= 40,
+            code + " " + k + " stays within the 360 dp pill budget (" + badge.length() + ")");
+      }
+      String caption = Lang.format(code, "backup_last_caption", "01-01 09:00", 999, Lang.t(code, TrackerBackup.BACKUP_STATE_CHANGED));
+      check(caption.indexOf('\n') < 0 && caption.length() <= 80,
+          code + " backup caption at 3-digit count + MAX_AT_MS date stays within 360 dp (" + caption.length() + "): " + caption);
+    }
+
+    // --- 4. TalkBack chip state: the active filter / sort ends with ", 선택됨" ---
+    String views = read("src/dev/warage/padguard/Views.java");
+    check(views.contains("static void chipState(Button b, String desc, boolean selected)")
+            && views.contains("b.setContentDescription(selected ? d + Lang.t(\"icon_selected_suffix\") : d);")
+            && views.contains("b.setSelected(selected);"),
+        "Views.chipState appends the existing ', 선택됨' suffix to the active chip and marks it selected");
+    String trackedCard = methodBody(main, "private void buildTrackedListCard(LinearLayout page)");
+    check(trackedCard.contains("Views.chipState(allBtn, Lang.t(\"notify_filter_all_desc\"), !notifyOnlyAttention);")
+            && trackedCard.contains("Views.chipState(attnBtn, Lang.t(\"notify_filter_attention_desc\"), notifyOnlyAttention);")
+            && trackedCard.contains("Views.chipState(attnSort, Lang.t(\"notify_sort_attention_desc\"), !notifySortByName);")
+            && trackedCard.contains("Views.chipState(nameSort, Lang.t(\"notify_sort_name_desc\"), notifySortByName);"),
+        "all four filter/sort chips report their selected state through chipState");
+    check(count(trackedCard, "setContentDescription(") == 0,
+        "the old description-only calls are gone (chipState sets the description)");
+    eq(", 선택됨", Lang.t("ko", "icon_selected_suffix"), "the selected suffix is the existing ko string (no new key)");
+    for (String code : Lang.CODES) {
+      String suffix = Lang.t(code, "icon_selected_suffix");
+      check(suffix.startsWith(",") && suffix.length() <= 20,
+          code + " selected suffix stays a short comma clause (" + suffix + ")");
+      for (String k : new String[] {"notify_filter_all_desc", "notify_filter_attention_desc",
+          "notify_sort_attention_desc", "notify_sort_name_desc"}) {
+        String desc = Lang.t(code, k);
+        String active = desc + suffix;
+        check(active.startsWith(desc) && active.endsWith(suffix) && active.length() > desc.length()
+                && active.length() <= 80,
+            code + " active chip description is the short description plus the selected suffix (" + active.length() + "): " + active);
+      }
+    }
+    eq(399, Lang.keyCount(), "string table still holds 399 keys after v0.1.8 (the selected suffix is reused)");
+    String manifest = read("AndroidManifest.xml");
+    check(manifest.contains("android:versionCode=\"18\"") && manifest.contains("android:versionName=\"0.1.8\""),
+        "manifest bumped to versionCode 18 / versionName 0.1.8");
   }
 
   /** A stream that answers 0 bytes {@code zeros[i]} times before handing out chunk i. */

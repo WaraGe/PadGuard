@@ -2,16 +2,16 @@
 
 [한국어](README.md) | [English](README.en.md) | 简体中文 | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [更新日志](CHANGELOG.md) · [v0.1.7 发布说明](docs/releases/v0.1.7.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [更新日志](CHANGELOG.md) · [v0.1.8 发布说明](docs/releases/v0.1.8.md)
 
-> **`v0.1.7` 备份内容指纹 `backupSignature`（SHA-256）· HTML5 数字字符引用 `decodeNumericRefs` · 磁贴第二次 epoch 递增与互斥** — ① 通知检查标签的 **“上次 JSON 备份”** 标题改为按**追踪应用包列表的 SHA-256 指纹**（`backupSignature`、`BackupStamp`、`backup_last_sig`）判断变化，**数量相同但换了包的“换包”也会显示“有变更 — 请重新备份”**，② `AppUpdater` 解码属性值中的 HTML5 数字字符引用（`decodeNumericRefs`：`&#0;`、代理项与超过 `&#x110000;` → `U+FFFD`，C1 0x80–0x9F → windows-1252），③ 保护页与磁贴的 epoch 在 `device_config` 写入后再次递增，切换与同步互斥，重新读取为空时也会自愈。
+> **`v0.1.8` TalkBack 已选筛选/排序芯片 `chipState` · 收尾剩余 TOCTOU（`isRegularNoFollow` · `O_NOFOLLOW`/`S_ISREG` · 硬链接 `.part`）· HTML5 标签名状态 `ATTR_TAG_NAME` · `BackupStamp` `MAX_AT_MS`** — ① 通知检查标签的筛选与排序芯片在启用芯片说明末尾追加现有 `icon_selected_suffix`（“，已选择”）让 TalkBack 读出哪个已开启，② `apkFileIntact` 用 `isRegularNoFollow` 在单次 `FileChannel.open(NOFOLLOW_LINKS)` 前后检查，`UpdateFileProvider.openFile` 使用 `Os.open(O_RDONLY|O_NOFOLLOW|O_CLOEXEC)` + `fstat` `S_ISREG` + `ParcelFileDescriptor.dup`，`downloadToFile` 先删除并复查硬链接 `.part` 再用 `CREATE_NEW` 打开，③ `AppUpdater` 新增 HTML5 标签名状态 `ATTR_TAG_NAME` 以读取 `<a="x>` 之后的 canonical 链接，④ `BackupStamp` 加入 `MAX_AT_MS`（2100-01-01）时间上限。
 
-## v0.1.7 变更
+## v0.1.8 变更
 
-- **备份区 — “上次 JSON 备份”标题改用包列表 SHA-256 指纹检测变化（`TrackerBackup.backupSignature`、`BackupStamp`、`backup_last_sig`）**：备份时除追踪应用数外还保存**内容指纹（`backup_last_sig`，SHA-256 hex）**，每次渲染都与当前有效追踪列表的指纹比较。**数量相同但换了一个包时也会显示“有变更 — 请重新备份”**。指纹在 `padguard.tracked_apps.v1\n` 前缀后按排序写入有效且去重的包名后计算 SHA-256，所以仅顺序变化仍为“与现在相同”，增加、删除、换包均为“有变更”。v0.1.6 及更早没有指纹的印章按数量规则回退；标题文案、399 个字符串键和 JSON schema 2 保持不变。
-- **`AppUpdater` — HTML5 数字字符引用 `decodeNumericRefs`**：解码 `<link>`/`<meta>` 属性值（`rel`、`href`、`property`/`content`）中的 `&#47;`、`&#x2F;`。**`&#0;`、代理项和超过 `&#x110000;` → `U+FFFD`**，**C1 0x80–0x9F → windows-1252**（`&#128;` → €），无分号引用在 `=`/字母数字前保持字面（HTML5 属性规则），解码结果不再扫描，50 万位数字引用也为线性时间。`tagEnd`、`DECL_BOGUS`、`asciiEqualsIgnoreCase`、`hasRelToken`、`NOFOLLOW_LINKS` 边界已复核。
-- **磁贴↔页面 epoch — 第二次递增、互斥、自愈**：su 切换在 `device_config` 写入后再次 `bumpStateEpoch()`，恢复自身 sync 封锁时也递增。切换、同步修改和重新检查通过 `guardBusy || syncBusy` 互斥，`readEpoch` 作为参数传给 `finishToggle`/`finishSyncToggle` 而非共享字段。即使重新读取为空（`after == null`），epoch 不一致时会静默地再读一次 `refreshGuardQuiet()`。`RootRunner`、`Diagnostic` 的单行规则也已复核。
-- **验证**：`sh tests/run-tests.sh` ALL TESTS PASSED — 21,413 项检查（399 个字符串键 · v017Audit）。发布说明：[docs/releases/v0.1.7.md](docs/releases/v0.1.7.md)
+- **筛选/排序芯片 TalkBack 选择状态（`Views.chipState`、`icon_selected_suffix` 复用）**：通知检查标签 `全部 / 仅需检查`、`需要检查优先 / 按名称` 芯片中，启用芯片的 contentDescription 末尾追加现有 `，已选择`（`icon_selected_suffix`，6 种语言）并 `setSelected(true)`，TalkBack 可读出当前筛选/排序。无新字符串，399 个键、可见标签与 360 dp 布局不变。
+- **收尾剩余 TOCTOU**：`apkFileIntact` 在单次 `FileChannel.open(NOFOLLOW_LINKS)` 前后以 `regularNoFollow`/`isRegularNoFollow` 检查（含 `fileKey` 一致性）；`sha256Hex`、`verifySha256` 同样使用常规文件检查。`UpdateFileProvider.openFile` 使用 `Os.open(O_RDONLY|O_NOFOLLOW|O_CLOEXEC)` + `Os.fstat` `S_ISREG` + `ParcelFileDescriptor.dup`（`Os.close` 关闭原 fd）。`downloadToFile` 先删除并复查硬链接 `.part` 后以 `CREATE_NEW` 打开，不会截断目标文件。
+- **`AppUpdater` HTML5 标签名状态 `ATTR_TAG_NAME`**：`=`、`"`、`'`、`<` 属于标签名字符的 HTML5 标签名状态（`tagNameStep`）应用于 `tagEnd`、canonical 头部与 `elementAttr`，可读取 `<a="x>`、`<a = "x>`、`</a="x>` 之后的 canonical 链接。复核 `<link<link …>`（单一标签名）、`<3 <link …>`（文本）边界以及 `decodeNumericRefs`、`asciiEqualsIgnoreCase`、`hasRelToken`、`DECL_BOGUS`。`BackupStamp` 新增 `MAX_AT_MS`（2100-01-01）时间上限，并复核 `stateEpoch` 自愈、360 dp 预算与深色对比度。
+- **验证**：`sh tests/run-tests.sh` ALL TESTS PASSED — 21,668 项检查（399 个字符串键 · v018Audit）。发布说明：[docs/releases/v0.1.8.md](docs/releases/v0.1.8.md)
 ## 功能
 
 ### 1) 子进程限制 — 快捷设置磁贴 + 一键切换
@@ -72,7 +72,7 @@
 
 ## 安装与使用
 
-1. 从 [最新发布](https://github.com/WaraGe/PadGuard/releases/latest) 下载 `PadGuard-0.1.7.apk` 并安装（可用 `.sha256` 校验）。
+1. 从 [最新发布](https://github.com/WaraGe/PadGuard/releases/latest) 下载 `PadGuard-0.1.8.apk` 并安装（可用 `.sha256` 校验）。
 2. 打开应用 → **[守护 · 磁贴]**，选择一种方式：
    - **ADB 授权（无需 root，一次）**
      ```bash
@@ -117,6 +117,7 @@
 - v0.0.7 同样尚未在真机验证：韩文/日文输入法组合输入时的搜索过滤与键盘保持、200 个应用的滚动与输入体验、360dp 下徽章换行、`presentDialog` 替换与 `onDestroy` 清理、磁贴解绑后的迟到回调与负向 root 探测的 `setRootStateIfEpoch` 竞态、Unicode 分隔符（`U+3000`、`、` 等）的剪贴板恢复。
 - v0.0.9 同样尚未在真机验证：ColorOS 17 上的 SAF 文件选择界面与建议文件名、所选文档 Uri 的写入/读取、文件选择中旋转与返回、360dp 下两个新文件按钮和“刚刚检查”说明的换行、读取 4 MB 文件的体感。
 - v0.1.0 同样尚未在真机验证：设置页 PadGuard 信息卡片的版本 pill、三个权限标签（360dp 换行）与 Athena 只读 pill，备份文件导出后的“已保存备份 · 追踪应用 N 个”提示条与说明（重建后保留），日夜切换时已打开对话框背景/文字/按钮颜色的即时变化，以及真实 GitHub 发布 HTML 上的注释与引号属性处理。
+- v0.1.8 也尚未在实机上验证：TalkBack 将启用的筛选/排序芯片读作“……，已选择”（实际朗读）、`cache/updates` 中链接/硬链接被 `apkFileIntact`/`UpdateFileProvider.openFile`/`downloadToFile` 拒绝并清理、标签名含 `=` 或引号的畸形标签之后的 canonical 链接、损坏的 `backup_last_ms` 被限制为 2100-01-01。
 - v0.1.7 也尚未在实机上验证：数量相同的换包后标题变为“有变更 — 请重新备份”、从 v0.1.6 升级后的无指纹印章按数量规则工作、磁贴“限制开启”后立即关闭面板时静默重读一次即恢复 `RESTRICTED`，以及真实 GitHub HTML 中数字字符引用属性的解码。
 - v0.1.6 尚未在实机验证：“与现在相同”/“有变更 — 请重新备份”提示在 360 dp 的换行与增删追踪应用后立刻变化、读取途中点磁贴或旋转中切换时的 epoch 自愈重读、真实 GitHub 页面属性值中的 `<!--` 与 bogus 声明后的 canonical 链接。
 - v0.1.5 同样尚未在真机验证：备份区“上次 JSON 备份”说明在 360dp 下的换行与重启后保留、关闭快捷设置面板后 `onWindowFocusChanged` 的安静重读与切换标签刷新、真实 GitHub 页面中含引号属性的 `attrStep` 处理与 `NOFOLLOW_LINKS` 拒绝、Android `su` 上的中断恢复。
@@ -136,13 +137,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- 包名 `dev.warage.padguard` · `versionName 0.1.7` · `versionCode 17` · minSdk 28 · targetSdk 35 · 纯 Java。
-- 测试：`PhantomProcessTest`（解析、判定、命令生成、超时/拒绝处理、磁贴映射、同步模式、开机时间戳/`boot_count`、按 SDK 的检查命令、`partialLiftOnly`、磁贴闸门、Athena 只读解析、`cacheFresh`、磁贴重新探测、dumpsys 跳过非数字、切换判定、`CACHE_EPOCH`）· `TrackerTest`（追踪应用 CRUD、序列化、ColorOS 意图候选回退、`attentionFirst` 排序与删除索引映射、需要检查规则、`TrackerBackup` JSON 备份/恢复（schema/exportedAt、BOM、原因）、`BatteryWhitelist` ADB 批量命令）· `LangTest`（6 种语言 399 键完整性、占位符一致、源键存在）· `UiModelTest`（标签、分区、`DIALOG_PERCENT=0`、中性背景、明暗对比、`dock_glass_pct 0/35/100` 与 `card_glass_pct 0/20/100` 对比、5 种图标一致、48dp 触控区域、5 个不透明对话框、7 个 README 链接一致、360/800dp 布局预算、`DeferredRecreate` 状态机）· `AppUpdaterTest`（403→302 回退、SHA-256、清单 3 个权限、损坏 APK `InstallCheck.CORRUPT`、`upToDateVersion`、pending 往返顺序、HTML 200 回退 `tagFromHtml`、标签校验）· `SliderTouchTest`（触控状态机、6dp 轨道）· `RootRunnerTest`（真实 `sh` 超时、孙进程管道、stdin 关闭、20 MB stderr 洪流）— 合计 **21,413 项检查**。
+- 包名 `dev.warage.padguard` · `versionName 0.1.8` · `versionCode 18` · minSdk 28 · targetSdk 35 · 纯 Java。
+- 测试：`PhantomProcessTest`（解析、判定、命令生成、超时/拒绝处理、磁贴映射、同步模式、开机时间戳/`boot_count`、按 SDK 的检查命令、`partialLiftOnly`、磁贴闸门、Athena 只读解析、`cacheFresh`、磁贴重新探测、dumpsys 跳过非数字、切换判定、`CACHE_EPOCH`）· `TrackerTest`（追踪应用 CRUD、序列化、ColorOS 意图候选回退、`attentionFirst` 排序与删除索引映射、需要检查规则、`TrackerBackup` JSON 备份/恢复（schema/exportedAt、BOM、原因）、`BatteryWhitelist` ADB 批量命令）· `LangTest`（6 种语言 399 键完整性、占位符一致、源键存在）· `UiModelTest`（标签、分区、`DIALOG_PERCENT=0`、中性背景、明暗对比、`dock_glass_pct 0/35/100` 与 `card_glass_pct 0/20/100` 对比、5 种图标一致、48dp 触控区域、5 个不透明对话框、7 个 README 链接一致、360/800dp 布局预算、`DeferredRecreate` 状态机）· `AppUpdaterTest`（403→302 回退、SHA-256、清单 3 个权限、损坏 APK `InstallCheck.CORRUPT`、`upToDateVersion`、pending 往返顺序、HTML 200 回退 `tagFromHtml`、标签校验）· `SliderTouchTest`（触控状态机、6dp 轨道）· `RootRunnerTest`（真实 `sh` 超时、孙进程管道、stdin 关闭、20 MB stderr 洪流）— 合计 **21,668 项检查**。
 - 签名：APK Signature Scheme **v3-only** 专用密钥（`/workspace/padguard-keystore`，非公开）。
 
 ## 文件
 
-- `docs/releases/v0.1.7.md` — 发布说明（大小、哈希、证书指纹、验证）
+- `docs/releases/v0.1.8.md` — 发布说明（大小、哈希、证书指纹、验证）
 - `CHANGELOG.md` — 版本变更历史
 - `docs/icon.png` — 默认图标预览
 

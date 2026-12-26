@@ -299,6 +299,19 @@ final class Views {
     return styledButton(l, title, action, R.color.op_primary, R.color.op_on_primary);
   }
 
+  /**
+   * v0.1.8: accessible state for the Notify tab's filter / sort chips. The active chip keeps its
+   * short description and ends it with the existing ", 선택됨" suffix (Lang key
+   * {@code icon_selected_suffix}, six languages, no new string) so TalkBack says which filter or
+   * sort is in effect, and marks the view selected so the accessibility node reports it too.
+   */
+  static void chipState(Button b, String desc, boolean selected) {
+    if (b == null) return;
+    String d = desc == null ? "" : desc;
+    b.setContentDescription(selected ? d + Lang.t("icon_selected_suffix") : d);
+    b.setSelected(selected);
+  }
+
   /** Button for removal, restore-to-stock and other actions that undo work. */
   static Button dangerButton(LinearLayout l, String title, Runnable action) {
     return styledButton(l, title, action, R.color.op_danger_container, R.color.op_danger);

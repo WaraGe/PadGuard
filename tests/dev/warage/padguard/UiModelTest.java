@@ -50,6 +50,7 @@ public final class UiModelTest {
     v015Features();
     v016Features();
     v017Features();
+    v018Features();
     System.out.println("PASS: UiModel JVM tests (" + checks + " checks)");
   }
 
@@ -485,11 +486,11 @@ public final class UiModelTest {
         "the PadGuard info card has its own overline and title");
   }
 
-  // ---- 10. Six-language README set stays linked in sync (v0.1.7) ----
-  private static final String TEST_COUNT = "21,413";
+  // ---- 10. Six-language README set stays linked in sync (v0.1.8) ----
+  private static final String TEST_COUNT = "21,668";
   private static final String KEY_COUNT = "399";
   private static final String APK_SIZE = "450,459";
-  private static final String APK_SHA256 = "a2224f62983bb07452b31dbfaa4f91317ac90b36375a6cdf279d0166660e54e0";
+  private static final String APK_SHA256 = "ea8f2696aeec34f16159164739929ffe55feb71ddd64c45b61e01b28ed4fd7d6";
   private static final String CERT_SHA256 = "612dfbf9940eda967db27381fa92ec0fecb3b7c78b55696bd0da731e0f32948c";
 
   private static void readmeLinks() {
@@ -505,71 +506,76 @@ public final class UiModelTest {
         if (other.equals(f)) continue;
         check(text.contains("(" + other + ")"), f + " links to " + other);
       }
-      check(text.contains("PadGuard-0.1.7.apk"), f + " names the v0.1.7 APK");
-      check(text.contains("docs/releases/v0.1.7.md"), f + " links the v0.1.7 release notes");
-      check(text.contains("versionName 0.1.7"), f + " states versionName 0.1.7");
-      check(text.contains("versionCode 17"), f + " states versionCode 17");
-      for (String token : new String[] {"backupSignature", "BackupStamp", "backup_last_sig",
-          "decodeNumericRefs", "windows-1252", "v017Audit", "run-tests.sh"}) {
-        check(text.contains(token), f + " documents v0.1.7: " + token);
+      check(text.contains("PadGuard-0.1.8.apk"), f + " names the v0.1.8 APK");
+      check(text.contains("docs/releases/v0.1.8.md"), f + " links the v0.1.8 release notes");
+      check(text.contains("versionName 0.1.8"), f + " states versionName 0.1.8");
+      check(text.contains("versionCode 18"), f + " states versionCode 18");
+      for (String token : new String[] {"isRegularNoFollow", "O_NOFOLLOW", "S_ISREG",
+          "ATTR_TAG_NAME", "MAX_AT_MS", "chipState", "icon_selected_suffix", "CREATE_NEW",
+          "v018Audit", "run-tests.sh"}) {
+        check(text.contains(token), f + " documents v0.1.8: " + token);
       }
       check(text.contains(TEST_COUNT) && text.contains(KEY_COUNT),
-          f + " states the v0.1.7 test count and key count (" + KEY_COUNT + ")");
-      check(!text.contains("21,179") && !text.contains("21 179") && !text.contains("20,840")
+          f + " states the v0.1.8 test count and key count (" + KEY_COUNT + ")");
+      check(!text.contains("21,413") && !text.contains("21 413") && !text.contains("21,179")
+              && !text.contains("21 179") && !text.contains("20,840")
               && !text.contains("17,941") && !text.contains("17,620")
               && !text.contains("397") && !text.contains("396") && !text.contains("394") && !text.contains("392"),
           f + " has no stale test count or key count");
-      check(!text.contains("PadGuard-0.1.6.apk") && !text.contains("PadGuard-0.1.5.apk")
-              && !text.contains("PadGuard-0.1.4.apk") && !text.contains("PadGuard-0.1.3.apk")
-              && !text.contains("PadGuard-0.1.2.apk") && !text.contains("PadGuard-0.1.0.apk"),
+      check(!text.contains("PadGuard-0.1.7.apk") && !text.contains("PadGuard-0.1.6.apk")
+              && !text.contains("PadGuard-0.1.5.apk") && !text.contains("PadGuard-0.1.4.apk")
+              && !text.contains("PadGuard-0.1.3.apk") && !text.contains("PadGuard-0.1.2.apk")
+              && !text.contains("PadGuard-0.1.0.apk"),
           f + " has no stale APK download name");
-      check(!text.contains("docs/releases/v0.1.6.md") && !text.contains("docs/releases/v0.1.5.md")
-              && !text.contains("docs/releases/v0.1.4.md") && !text.contains("docs/releases/v0.1.3.md")
-              && !text.contains("docs/releases/v0.1.2.md") && !text.contains("docs/releases/v0.1.0.md"),
+      check(!text.contains("docs/releases/v0.1.7.md") && !text.contains("docs/releases/v0.1.6.md")
+              && !text.contains("docs/releases/v0.1.5.md") && !text.contains("docs/releases/v0.1.4.md")
+              && !text.contains("docs/releases/v0.1.3.md") && !text.contains("docs/releases/v0.1.2.md")
+              && !text.contains("docs/releases/v0.1.0.md"),
           f + " has no stale release-notes link");
-      check(!text.contains("versionName 0.1.6") && !text.contains("versionName 0.1.5")
-              && !text.contains("versionName 0.1.4") && !text.contains("versionName 0.1.3")
-              && !text.contains("versionName 0.1.2") && !text.contains("versionName 0.1.0"),
+      check(!text.contains("versionName 0.1.7") && !text.contains("versionName 0.1.6")
+              && !text.contains("versionName 0.1.5") && !text.contains("versionName 0.1.4")
+              && !text.contains("versionName 0.1.3") && !text.contains("versionName 0.1.2")
+              && !text.contains("versionName 0.1.0"),
           f + " has no stale versionName");
-      check(!text.contains("versionCode 16") && !text.contains("versionCode 15")
-              && !text.contains("versionCode 14") && !text.contains("versionCode 13")
-              && !text.contains("versionCode 12") && !text.contains("versionCode 11")
-              && !text.contains("versionCode 10"),
+      check(!text.contains("versionCode 17") && !text.contains("versionCode 16")
+              && !text.contains("versionCode 15") && !text.contains("versionCode 14")
+              && !text.contains("versionCode 13") && !text.contains("versionCode 12")
+              && !text.contains("versionCode 11") && !text.contains("versionCode 10"),
           f + " has no stale versionCode");
     }
-    File notes = new File("docs/releases/v0.1.7.md");
-    check(notes.isFile() && notes.length() > 1500, "v0.1.7 release notes exist");
-    String notesText = readQuiet("docs/releases/v0.1.7.md");
-    check(notesText.contains(APK_SIZE), "v0.1.7 notes state the APK size");
-    check(notesText.contains(APK_SHA256), "v0.1.7 notes state the APK SHA-256");
-    check(notesText.contains(CERT_SHA256), "v0.1.7 notes state the signer certificate fingerprint");
+    File notes = new File("docs/releases/v0.1.8.md");
+    check(notes.isFile() && notes.length() > 1500, "v0.1.8 release notes exist");
+    String notesText = readQuiet("docs/releases/v0.1.8.md");
+    check(notesText.contains(APK_SIZE), "v0.1.8 notes state the APK size");
+    check(notesText.contains(APK_SHA256), "v0.1.8 notes state the APK SHA-256");
+    check(notesText.contains(CERT_SHA256), "v0.1.8 notes state the signer certificate fingerprint");
     check(notesText.contains(TEST_COUNT) && notesText.contains("ALL TESTS PASSED"),
-        "v0.1.7 notes state the test result");
-    for (String token : new String[] {"backupSignature", "BackupStamp", "backup_last_sig",
-        "decodeNumericRefs", "windows-1252", "backup_state_same", "backup_state_changed",
-        "backup_last_caption", "stateEpoch", "refreshGuardQuiet", "Diagnostic", "tagEnd",
-        "DECL_BOGUS", "NOFOLLOW_LINKS", "v017Audit", "run-tests.sh"}) {
-      check(notesText.contains(token), "v0.1.7 notes describe: " + token);
+        "v0.1.8 notes state the test result");
+    for (String token : new String[] {"isRegularNoFollow", "O_NOFOLLOW", "S_ISREG",
+        "ATTR_TAG_NAME", "tagNameStep", "MAX_AT_MS", "chipState", "icon_selected_suffix",
+        "CREATE_NEW", "ParcelFileDescriptor.dup", "decodeNumericRefs", "DECL_BOGUS",
+        "stateEpoch", "v018Audit", "run-tests.sh"}) {
+      check(notesText.contains(token), "v0.1.8 notes describe: " + token);
     }
     check(notesText.contains("v3-only") && notesText.contains("정확히 3개")
-            && notesText.contains("versionCode 17") && notesText.contains("v0.1.6")
-            && notesText.contains("versionName 0.1.7"),
-        "v0.1.7 notes restate the signing, permission and version facts");
+            && notesText.contains("versionCode 18") && notesText.contains("v0.1.7")
+            && notesText.contains("versionName 0.1.8"),
+        "v0.1.8 notes restate the signing, permission and version facts");
     String changelog = readQuiet("CHANGELOG.md");
-    check(changelog.contains("## v0.1.7"), "CHANGELOG has the v0.1.7 section");
+    check(changelog.contains("## v0.1.8"), "CHANGELOG has the v0.1.8 section");
+    check(changelog.indexOf("## v0.1.8") < changelog.indexOf("## v0.1.7"),
+        "v0.1.8 is the newest CHANGELOG entry");
     check(changelog.indexOf("## v0.1.7") < changelog.indexOf("## v0.1.6"),
-        "v0.1.7 is the newest CHANGELOG entry");
-    check(changelog.indexOf("## v0.1.6") < changelog.indexOf("## v0.1.5"),
-        "v0.1.6 entry stays below v0.1.7");
-    check(changelog.indexOf("## v0.1.8") < 0, "no invented later entry");
-    String v17log = changelog.substring(changelog.indexOf("## v0.1.7"), changelog.indexOf("## v0.1.6"));
-    check(v17log.contains(TEST_COUNT) && v17log.contains(APK_SHA256) && v17log.contains(APK_SIZE)
-            && v17log.contains(KEY_COUNT),
-        "CHANGELOG v0.1.7 states the final test count, key count, APK size and hash");
-    for (String token : new String[] {"backupSignature", "BackupStamp", "backup_last_sig",
-        "decodeNumericRefs", "windows-1252", "backup_last_caption", "bumpStateEpoch",
-        "refreshGuardQuiet", "NOFOLLOW_LINKS", "v017Audit"}) {
-      check(v17log.contains(token), "CHANGELOG v0.1.7 names: " + token);
+        "v0.1.7 entry stays below v0.1.8");
+    check(changelog.indexOf("## v0.1.9") < 0, "no invented later entry");
+    String v18log = changelog.substring(changelog.indexOf("## v0.1.8"), changelog.indexOf("## v0.1.7"));
+    check(v18log.contains(TEST_COUNT) && v18log.contains(APK_SHA256) && v18log.contains(APK_SIZE)
+            && v18log.contains(KEY_COUNT),
+        "CHANGELOG v0.1.8 states the final test count, key count, APK size and hash");
+    for (String token : new String[] {"chipState", "icon_selected_suffix", "isRegularNoFollow",
+        "O_NOFOLLOW", "S_ISREG", "CREATE_NEW", "ATTR_TAG_NAME", "MAX_AT_MS", "stateEpoch",
+        "v018Audit"}) {
+      check(v18log.contains(token), "CHANGELOG v0.1.8 names: " + token);
     }
   }
 
@@ -1381,6 +1387,60 @@ public final class UiModelTest {
     String manifest = readQuiet("AndroidManifest.xml");
     eq(3, count(manifest, "uses-permission"), "the manifest still declares exactly three permissions");
     eq(0, GlassLevel.DIALOG_PERCENT, "dialogs stay opaque (DIALOG_PERCENT = 0)");
+  }
+
+  // ---- 24. v0.1.8: TalkBack-selected filter/sort chips + contrast re-check ----
+  private static void v018Features() {
+    eq(399, Lang.keyCount(), "string table still holds 399 keys after v0.1.8 (the selected suffix icon_selected_suffix is reused)");
+    String views = readQuiet("src/dev/warage/padguard/Views.java");
+    String chip = methodBody(views, "static void chipState(Button b, String desc, boolean selected)");
+    check(chip.contains("b.setContentDescription(selected ? d + Lang.t(\"icon_selected_suffix\") : d);")
+            && chip.contains("b.setSelected(selected);")
+            && chip.contains("if (b == null) return;"),
+        "Views.chipState sets the selected-suffix description and marks the view selected (null-safe)");
+    for (String code : Lang.CODES) {
+      String suffix = Lang.t(code, "icon_selected_suffix");
+      for (String k : new String[] {"notify_filter_all_desc", "notify_filter_attention_desc",
+          "notify_sort_attention_desc", "notify_sort_name_desc"}) {
+        String desc = Lang.t(code, k);
+        String active = desc + suffix;
+        check(!active.equals(desc) && active.startsWith(desc) && active.endsWith(suffix),
+            code + " active vs inactive chip description differs only by the selected suffix (" + k + ")");
+      }
+    }
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    String trackedCard = methodBody(main, "private void buildTrackedListCard(LinearLayout page)");
+    check(trackedCard.contains("Views.chipState(allBtn, Lang.t(\"notify_filter_all_desc\"), !notifyOnlyAttention);")
+            && trackedCard.contains("Views.chipState(attnBtn, Lang.t(\"notify_filter_attention_desc\"), notifyOnlyAttention);")
+            && trackedCard.contains("Views.chipState(attnSort, Lang.t(\"notify_sort_attention_desc\"), !notifySortByName);")
+            && trackedCard.contains("Views.chipState(nameSort, Lang.t(\"notify_sort_name_desc\"), notifySortByName);")
+            && count(trackedCard, "setContentDescription(") == 0,
+        "MainActivity marks the active filter and active sort chip (and only those) as selected through chipState");
+    // selected / unselected chip text and caption contrast in both themes (WCAG AA 4.5:1)
+    Map<String, String> light = colors("res/values/colors.xml");
+    Map<String, String> dark = colors("res/values-night/colors.xml");
+    for (Map.Entry<String, Map<String, String>> e : new LinkedHashMap<String, Map<String, String>>() {{
+      put("light", light);
+      put("dark", dark);
+    }}.entrySet()) {
+      String mode = e.getKey();
+      Map<String, String> c = e.getValue();
+      check(ratio(c.get("op_on_primary"), c.get("op_primary")) >= 4.5,
+          mode + " active chip (primary button) text >= 4.5:1 (" + f(ratio(c.get("op_on_primary"), c.get("op_primary"))) + ")");
+      check(ratio(c.get("op_on_primary_container"), c.get("op_primary_container")) >= 4.5,
+          mode + " inactive chip (tonal button) text >= 4.5:1 (" + f(ratio(c.get("op_on_primary_container"), c.get("op_primary_container"))) + ")");
+      check(ratio(c.get("op_text_secondary"), c.get("op_surface")) >= 4.5,
+          mode + " caption (attention breakdown / backup caption) text >= 4.5:1 (" + f(ratio(c.get("op_text_secondary"), c.get("op_surface"))) + ")");
+      check(ratio(c.get("op_primary"), c.get("op_surface")) >= 4.5,
+          mode + " active chip / overline accent on surface >= 4.5:1 (" + f(ratio(c.get("op_primary"), c.get("op_surface"))) + ")");
+    }
+    // absolute rules re-checked: opaque dialogs, 3 permissions, 5 icons, solid neutral backgrounds
+    eq(0, GlassLevel.DIALOG_PERCENT, "dialogs stay opaque (DIALOG_PERCENT = 0)");
+    String manifest = readQuiet("AndroidManifest.xml");
+    eq(3, count(manifest, "uses-permission"), "the manifest still declares exactly three permissions");
+    eq(5, IconChoice.OPTIONS.length, "five icon variants remain");
+    check(neutral(parseColor(light.get("op_background"))) && neutral(parseColor(dark.get("op_background"))),
+        "light/dark backgrounds stay solid neutral colors");
   }
 
   // ---------------------------------------------------------------- helpers
