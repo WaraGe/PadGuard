@@ -1459,10 +1459,10 @@ public final class UiModelTest {
     eq(544, NarrowLayout.dialogMaxHeightPx(640), "640 dp phone -> 544 dp cap");
     eq(306, NarrowLayout.dialogMaxHeightPx(360), "360 dp landscape -> 306 dp cap");
     eq(1360, NarrowLayout.dialogMaxHeightPx(1600), "1600 dp tablet -> 1360 dp cap");
-    check(NarrowLayout.dialogScrollHeightPx(360, 182) == 306 - 182,
-        "360 dp landscape leaves 124 dp scrollable above a 3-button footer");
-    check(NarrowLayout.dialogScrollHeightPx(640, 182) == 544 - 182,
-        "640 dp phone leaves 362 dp scrollable above a 3-button footer");
+    check(NarrowLayout.dialogScrollHeightPx(360, 202) == 306 - 202,
+        "360 dp landscape leaves 104 dp scrollable above a 3-button footer (3 x 60 dp + 22 dp padding)");
+    check(NarrowLayout.dialogScrollHeightPx(640, 202) == 544 - 202,
+        "640 dp phone leaves 342 dp scrollable above a 3-button footer");
     check(NarrowLayout.dialogScrollHeightPx(360, 400) == 0,
         "a footer taller than the cap yields 0 scroll height, never negative");
     check(NarrowLayout.dialogScrollHeightPx(0, 100) == 0, "zero screen height -> 0");
