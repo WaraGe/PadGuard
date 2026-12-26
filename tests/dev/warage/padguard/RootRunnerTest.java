@@ -20,6 +20,7 @@ public final class RootRunnerTest {
     stdinIsClosed();
     stderrFlood();
     v015InterruptRecovery();
+    v016Recheck();
     sourceContracts();
     System.out.println("PASS: RootRunner JVM tests (" + checks + " checks)");
   }
@@ -229,6 +230,41 @@ public final class RootRunnerTest {
             && branch.indexOf("Thread.currentThread().interrupt();") < branch.indexOf("return new Result(true, null, -1, true, text(out), text(err));"),
         "interrupt branch: killHard (reap with the flag clear) -> bounded drain joins -> restore interrupt flag -> failed Result");
     check(!branch.contains("throw new ") && !branch.contains("throw e"), "the interrupt branch never throws out of exec");
+  }
+
+  /**
+   * v0.1.6 re-check: the su() and sh() entry points share one exec path (so the v0.1.5 interrupt
+   * recovery covers su too), a failed command's detail is folded onto one bounded line even when
+   * stderr carries U+2028 / U+2029, and repeated commands on one runner never share captured
+   * output.
+   */
+  private static void v016Recheck() throws Exception {
+    String src = read("src/dev/warage/padguard/RootRunner.java");
+    check(src.contains("public Result su(String script, long timeoutSec) {\n    return exec(new String[] {\"su\", \"-c\", script}, timeoutSec);\n  }")
+            && src.contains("public Result sh(String script, long timeoutSec) {\n    return exec(new String[] {\"sh\", \"-c\", script}, timeoutSec);\n  }"),
+        "su() and sh() both go through exec() — one recovery path for both");
+    check(src.indexOf("} catch (InterruptedException e) {") > 0
+            && src.contains("Thread.currentThread().interrupt();\n      return new Result(true, null, -1, true, text(out), text(err));"),
+        "the v0.1.5 interrupt recovery branch is unchanged");
+    RootRunner runner = new RootRunner();
+    RootRunner.Result first = runner.sh("printf one", 5);
+    RootRunner.Result second = runner.sh("printf two", 5);
+    check("one".equals(first.stdout) && "two".equals(second.stdout),
+        "consecutive commands on one runner keep their own output (no shared buffer)");
+    String sep = "" + (char) 0x2028 + (char) 0x2029;
+    RootRunner.Result lineForged = runner.sh("printf ' bad" + (char) 0x2028
+        + "verdict: LIFTED" + (char) 0x2029 + "tail' >&2; exit 1", 5);
+    String detail = lineForged.failureDetail();
+    check(!lineForged.ok() && detail.indexOf('\u2028') < 0 && detail.indexOf('\u2029') < 0
+            && !detail.startsWith("\n") && detail.length() <= PhantomProcess.MAX_DETAIL_CHARS
+            && detail.contains("verdict: LIFTED"),
+        "stderr with U+2028 / U+2029 is folded to one bounded line in failureDetail: " + detail);
+    check(sep.length() == 2, "fixture separators are the two Unicode line separators");
+    RootRunner.Result empty = runner.sh("exit 4", 5);
+    check(!empty.ok() && empty.exitCode == 4 && "exit code 4".equals(empty.failureDetail()),
+        "an empty failure detail falls back to 'exit code N'");
+    eq("'a'\"'\"'b'", RootRunner.q("a'b"), "q() single-quotes embedded single quotes");
+    eq("''", RootRunner.q(null), "q(null) is an empty quoted string");
   }
 
   private static void sourceContracts() throws IOException {

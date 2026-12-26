@@ -1484,6 +1484,11 @@ public final class MainActivity extends Activity {
     PhantomGuard.refreshTile(this);
     if (applyDeferredThemeRecreate()) return;
     render();
+    // v0.1.6: a tile tap that landed during this toggle's re-read leaves guardStateEpoch behind
+    // the live epoch — re-read quietly now instead of showing a stale verdict until focus moves.
+    if (after != null && PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {
+      refreshGuardQuiet();
+    }
   }
 
   // ---------------------------------------------------------------- DeviceConfig sync (v0.0.2)
@@ -1590,6 +1595,9 @@ public final class MainActivity extends Activity {
     PhantomGuard.refreshTile(this);
     if (applyDeferredThemeRecreate()) return;
     render();
+    if (after != null && PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {
+      refreshGuardQuiet();
+    }
   }
 
   // ---------------------------------------------------------------- diagnostic report (v0.0.2)
@@ -1699,6 +1707,15 @@ public final class MainActivity extends Activity {
                 guardError = fe;
                 PhantomGuard.refreshTile(MainActivity.this);
                 render();
+                // v0.1.6: a tile tap (or another PadGuard write) that landed while this read was
+                // in flight moved the epoch on, so the verdict just drawn may be the pre-write
+                // one — quietly re-read now instead of keeping it until the next focus gain
+                // (for example a rotation mid-toggle whose worker result was posted to the old
+                // instance and dropped).
+                if (fs != null
+                    && PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {
+                  refreshGuardQuiet();
+                }
               });
         });
   }
@@ -1727,6 +1744,11 @@ public final class MainActivity extends Activity {
                 guardError = null;
                 PhantomGuard.refreshTile(MainActivity.this);
                 render();
+                // v0.1.6: same self-heal as refreshGuard — a write during this read leaves the
+                // drawn verdict stale, so re-read once more quietly.
+                if (PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {
+                  refreshGuardQuiet();
+                }
               });
         });
   }
@@ -2496,10 +2518,19 @@ public final class MainActivity extends Activity {
     Views.subheading(card, Lang.t("backup_sub_title"));
     // v0.1.5: one caption line with the last successful JSON backup — when and how many tracked
     // apps were in it (clipboard copy or file export, kept in "ui" prefs across restarts).
+    // v0.1.6: a change hint at the end — `지금과 같음` / `이후 변경됨 — 다시 백업하세요` — compares
+    // the tracked-app count recorded at backup time with the current tracked-app count, so a
+    // backup made before apps were added or removed reads differently from a fresh one.
     if (lastBackupMs > 0) {
+      String backupState =
+          Lang.t(TrackerBackup.backupStateKey(lastBackupCount, TrackerBackup.exportedCount(tracked)));
       Views.caption(
           card,
-          Lang.f("backup_last_caption", CheckStamp.dateClock(lastBackupMs), lastBackupCount));
+          Lang.f(
+              "backup_last_caption",
+              CheckStamp.dateClock(lastBackupMs),
+              lastBackupCount,
+              backupState));
     }
     Views.caption(card, Lang.t("backup_caption"));
     LinearLayout copyRow = Views.actions(card);

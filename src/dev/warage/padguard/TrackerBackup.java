@@ -157,6 +157,28 @@ public final class TrackerBackup {
     return sb.toString();
   }
 
+  /** v0.1.6: Lang keys of the last-backup change hint shown in the backup caption. */
+  public static final String BACKUP_STATE_SAME = "backup_state_same";
+  public static final String BACKUP_STATE_CHANGED = "backup_state_changed";
+
+  /**
+   * v0.1.6: true when the tracked list still matches the last JSON backup — the tracked-app count
+   * recorded when the backup was made ({@code backupCount}) equals the current count
+   * ({@code currentCount}). A negative backup count (the "never backed up" marker) never
+   * matches. The count is the number of exported tracked apps ({@link #exportedCount(List)}), so
+   * invalid or duplicate entries never make the two numbers disagree.
+   */
+  public static boolean backupSameAsNow(int backupCount, int currentCount) {
+    return backupCount >= 0 && backupCount == currentCount;
+  }
+
+  /** v0.1.6: Lang key of the last-backup change hint (same / changed since the backup). */
+  public static String backupStateKey(int backupCount, int currentCount) {
+    return backupSameAsNow(backupCount, currentCount)
+        ? BACKUP_STATE_SAME
+        : BACKUP_STATE_CHANGED;
+  }
+
   /**
    * v0.1.0: how many packages {@link #exportJson(List)} writes — valid, de-duplicated, in order.
    * The backup-file export shows this count in its saved snack/caption ("백업 파일 저장됨 · 추적 앱

@@ -40,6 +40,7 @@ public final class TrackerTest {
     v013Audit();
     v014Audit();
     v015Audit();
+    v016Audit();
     jumpPlans();
     jumpComponents();
     sourceContracts();
@@ -1664,8 +1665,8 @@ public final class TrackerTest {
     // --- 7. MainActivity SAF export/import + check-stamp source contracts ---
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionName=\"0.1.5\"") && manifest.contains("android:versionCode=\"15\""),
-        "manifest bumped to versionCode 15 / versionName 0.1.5");
+    check(manifest.contains("android:versionName=\"0.1.6\"") && manifest.contains("android:versionCode=\"16\""),
+        "manifest bumped to versionCode 16 / versionName 0.1.6");
     check(!manifest.contains("WRITE_EXTERNAL_STORAGE") && !manifest.contains("READ_EXTERNAL_STORAGE")
             && !manifest.contains("MANAGE_EXTERNAL_STORAGE"),
         "SAF file backup adds no storage permission to the manifest");
@@ -2531,6 +2532,189 @@ public final class TrackerTest {
     check(main.contains("out.putInt(\"guardMonitor\", guardState.monitor);")
             && restore.contains("new PhantomProcess.State("),
         "the Guard state snapshot (verdict, max, sync) is restored for the badge and status card");
+  }
+
+  /**
+   * v0.1.6 audit: the last-JSON-backup change hint (backupSameAsNow / backupStateKey) compares the
+   * tracked-app count recorded at backup time with the current count; re-checks the U+2028 / U+2029
+   * line-break rules, the BackupFile 0-byte stream 64/65 boundary and the full-width / Arabic-Indic
+   * digit rejection, and pins the caption wiring in MainActivity.
+   */
+  private static void v016Audit() throws Exception {
+    // --- 1. backup change hint: backup-time count vs current count ---
+    eq("backup_state_same", TrackerBackup.BACKUP_STATE_SAME, "same-state Lang key constant");
+    eq("backup_state_changed", TrackerBackup.BACKUP_STATE_CHANGED, "changed-state Lang key constant");
+    check(Lang.hasKey(TrackerBackup.BACKUP_STATE_SAME) && Lang.hasKey(TrackerBackup.BACKUP_STATE_CHANGED),
+        "both change-hint strings exist in the string table");
+    check(TrackerBackup.backupSameAsNow(5, 5), "5 -> 5 apps: same as now");
+    check(!TrackerBackup.backupSameAsNow(5, 6), "one app added after the backup: changed");
+    check(!TrackerBackup.backupSameAsNow(5, 4), "one app removed after the backup: changed");
+    check(TrackerBackup.backupSameAsNow(0, 0), "an empty backup and an empty list: same");
+    check(!TrackerBackup.backupSameAsNow(0, 1), "an empty backup and one tracked app: changed");
+    check(TrackerBackup.backupSameAsNow(1, 0) == false, "one backed-up app and an empty list: changed");
+    check(!TrackerBackup.backupSameAsNow(-1, -1), "a negative (never backed up) marker never matches");
+    check(!TrackerBackup.backupSameAsNow(-1, 0), "negative backup count vs 0: changed");
+    eq("backup_state_same", TrackerBackup.backupStateKey(3, 3), "state key same");
+    eq("backup_state_changed", TrackerBackup.backupStateKey(3, 4), "state key changed");
+    eq("backup_state_changed", TrackerBackup.backupStateKey(-1, 0), "never backed up -> changed");
+    // the counts compared are the exported (valid, de-duplicated) counts
+    List<String> backedUp = Arrays.asList("com.a.one", "com.a.one", "bad name", "com.b.two", "com.c.three");
+    List<String> nowAdded = Arrays.asList("com.a.one", "com.b.two", "com.c.three", "com.d.four");
+    List<String> nowSame = Arrays.asList("com.a.one", "com.b.two", "com.c.three");
+    eq(3, TrackerBackup.exportedCount(backedUp), "exportedCount ignores duplicates and invalid entries");
+    check(TrackerBackup.backupSameAsNow(
+            TrackerBackup.exportedCount(backedUp), TrackerBackup.exportedCount(nowSame)),
+        "same valid tracked-app count -> same hint");
+    check(!TrackerBackup.backupSameAsNow(
+            TrackerBackup.exportedCount(backedUp), TrackerBackup.exportedCount(nowAdded)),
+        "a tracked app added after the backup -> changed hint");
+    for (String code : Lang.CODES) {
+      String same = Lang.t(code, TrackerBackup.BACKUP_STATE_SAME);
+      String changed = Lang.t(code, TrackerBackup.BACKUP_STATE_CHANGED);
+      check(same != null && !same.trim().isEmpty() && !same.equals(TrackerBackup.BACKUP_STATE_SAME),
+          code + " translates backup_state_same");
+      check(changed != null && !changed.trim().isEmpty() && !changed.equals(TrackerBackup.BACKUP_STATE_CHANGED),
+          code + " translates backup_state_changed");
+      check(same.indexOf('\n') < 0 && changed.indexOf('\n') < 0, code + " change hints stay on one line");
+    }
+    eq("지금과 같음", Lang.t("ko", "backup_state_same"), "ko same hint");
+    eq("이후 변경됨 — 다시 백업하세요", Lang.t("ko", "backup_state_changed"), "ko changed hint");
+
+    // --- 2. MainActivity caption wiring ---
+    String main = read("src/dev/warage/padguard/MainActivity.java");
+    String backupSection = methodBody(main, "private void buildBackupSection(LinearLayout card)");
+    check(backupSection.contains("Lang.t(TrackerBackup.backupStateKey(lastBackupCount, TrackerBackup.exportedCount(tracked)))")
+            && backupSection.contains("\"backup_state_same\"") == false
+            && backupSection.contains("CheckStamp.dateClock(lastBackupMs)")
+            && backupSection.contains("lastBackupCount,") && backupSection.contains("backupState")
+            && backupSection.indexOf("backupStateKey(") < backupSection.indexOf("Views.caption("),
+        "the backup caption appends the change hint computed from the backup-time count and the current tracked count");
+    check(backupSection.indexOf("if (lastBackupMs > 0) {") > 0
+            && backupSection.indexOf("if (lastBackupMs > 0) {") < backupSection.indexOf("Views.caption(card, Lang.t(\"backup_caption\"));"),
+        "the hint is part of the last-backup caption shown only when a backup exists");
+
+    // --- 3. regression: U+2028 / U+2029 line-break handling ---
+    check(TrackerBackup.parse("{\"packages\":[\"com.a.b\u2028com.c.d\"]}").reason
+            .equals(TrackerBackup.REASON_BAD_JSON),
+        "a raw U+2028 inside a JSON string is still malformed (bad_json)");
+    check(TrackerBackup.parse("{\"packages\":[\"com.a.b\u2029com.c.d\"]}").reason
+            .equals(TrackerBackup.REASON_BAD_JSON),
+        "a raw U+2029 inside a JSON string is still malformed (bad_json)");
+    TrackerBackup.Result plainSep = TrackerBackup.parse("com.a.b\u2028com.c.d\u2029com.e.f");
+    check(plainSep.valid && plainSep.packages.equals(Arrays.asList("com.a.b", "com.c.d", "com.e.f")),
+        "U+2028 / U+2029 still separate a plain package list");
+    check(TrackerBackup.parse("{\"exportedAt\":\"2026-12-26T04:30:00\u2028+09:00\",\"packages\":[\"com.a.b\"]}").reason
+            .equals(TrackerBackup.REASON_BAD_JSON),
+        "a raw U+2028 inside exportedAt is malformed (bad_json)");
+    TrackerBackup.Result escAt = TrackerBackup.parse(
+        "{\"exportedAt\":\"2026\\u2028-12-26T04:30:00Z\",\"packages\":[\"com.a.b\"]}");
+    check(escAt.valid && escAt.exportedAt.isEmpty(),
+        "an escaped \\u2028 inside exportedAt restores the packages but the timestamp is dropped");
+    TrackerBackup.Result escPkg = TrackerBackup.parse("{\"packages\":[\"com.a\\u2028b\",\"com.c.d\"]}");
+    check(escPkg.valid && escPkg.packages.equals(Collections.singletonList("com.c.d")) && escPkg.ignored == 1,
+        "an escaped \\u2028 inside a package entry is skipped as a control character");
+    TrackerBackup.Result clean = TrackerBackup.parse(
+        "{\"exportedAt\":\"2026-12-26T04:30:00+09:00\",\"packages\":[\"com.a.b\"]}");
+    check(clean.valid && "2026-12-26T04:30:00+09:00".equals(clean.exportedAt), "a clean exportedAt is kept");
+    TrackerBackup.Result nel = TrackerBackup.parse("com.a.b\u0085com.c.d");
+    check(nel.valid && nel.packages.size() == 2, "U+0085 still separates a plain package list");
+
+    // --- 4. regression: BackupFile zero-byte stream 64/65 boundary ---
+    byte[] ok64 = BackupFile.readBounded(new ZeroStream(64, "ok".getBytes(StandardCharsets.UTF_8)), 100);
+    check(Arrays.equals("ok".getBytes(StandardCharsets.UTF_8), ok64), "64 consecutive 0-byte reads are tolerated");
+    boolean stalled65 = false;
+    try {
+      BackupFile.readBounded(new ZeroStream(65, "ok".getBytes(StandardCharsets.UTF_8)), 100);
+    } catch (IOException e) {
+      stalled65 = BackupFile.STALLED.equals(e.getMessage()) && BackupFile.isStalled(e);
+    }
+    check(stalled65, "the 65th consecutive 0-byte read fails with STALLED");
+    byte[] reset = BackupFile.readBounded(
+        new ZeroStream(64, "a".getBytes(StandardCharsets.UTF_8), "b".getBytes(StandardCharsets.UTF_8)), 100);
+    check("ab".equals(new String(reset, StandardCharsets.UTF_8)),
+        "a non-zero read resets the empty-read counter (64 zeros, data, 64 zeros, data)");
+    byte[] resetEdges = BackupFile.readBounded(
+        new ZeroStream(new int[] {64, 64}, "a".getBytes(StandardCharsets.UTF_8), "b".getBytes(StandardCharsets.UTF_8)), 100);
+    check("ab".equals(new String(resetEdges, StandardCharsets.UTF_8)), "64 zeros after data are still tolerated");
+    boolean stalledReset = false;
+    try {
+      BackupFile.readBounded(
+          new ZeroStream(new int[] {64, 65}, "a".getBytes(StandardCharsets.UTF_8), "b".getBytes(StandardCharsets.UTF_8)),
+          100);
+    } catch (IOException e) {
+      stalledReset = BackupFile.isStalled(e);
+    }
+    check(stalledReset, "the counter resets after data, so 65 zeros after it fail again");
+    eq(0, BackupFile.readBounded(new ByteArrayInputStream(new byte[0]), 10).length, "an empty stream reads as empty");
+
+    // --- 5. regression: full-width / Arabic-Indic digits never pass as schema/version/escape ---
+    check(TrackerBackup.parse("{\"schema\":\"２\",\"packages\":[\"com.a.b\"]}").reason
+            .equals(TrackerBackup.REASON_UNSUPPORTED_SCHEMA),
+        "full-width schema digit is still rejected");
+    check(TrackerBackup.parse("{\"schema\":\"٢\",\"packages\":[\"com.a.b\"]}").reason
+            .equals(TrackerBackup.REASON_UNSUPPORTED_SCHEMA),
+        "Arabic-Indic schema digit is still rejected");
+    TrackerBackup.Result fwEsc = TrackerBackup.parse("{\"packages\":[\"\\u００６３om.a.b\"]}");
+    check(!fwEsc.valid && fwEsc.ignored == 1, "a full-width \\u escape still does not decode");
+    TrackerBackup.Result okEsc = TrackerBackup.parse("{\"packages\":[\"\\u0063om.a.b\"]}");
+    check(okEsc.valid && okEsc.packages.equals(Collections.singletonList("com.a.b")), "an ASCII \\u0063 escape still decodes");
+
+    String manifest = read("AndroidManifest.xml");
+    check(manifest.contains("android:versionCode=\"16\"") && manifest.contains("android:versionName=\"0.1.6\""),
+        "manifest bumped to versionCode 16 / versionName 0.1.6");
+  }
+
+  /** A stream that answers 0 bytes {@code zeros[i]} times before handing out chunk i. */
+  private static final class ZeroStream extends InputStream {
+    private final byte[][] chunks;
+    private final int[] zeros;
+    private int index;
+    private int zerosLeft;
+    private int pos;
+
+    ZeroStream(int zeroRun, byte[]... chunks) {
+      this(chunks, fillZeros(chunks.length, zeroRun));
+    }
+
+    ZeroStream(int[] zerosPerChunk, byte[]... chunks) {
+      this(chunks, zerosPerChunk);
+    }
+
+    private ZeroStream(byte[][] chunks, int[] zeros) {
+      this.chunks = chunks;
+      this.zeros = zeros;
+      this.zerosLeft = chunks.length > 0 ? zeros[0] : 0;
+    }
+
+    private static int[] fillZeros(int n, int v) {
+      int[] a = new int[n];
+      Arrays.fill(a, v);
+      return a;
+    }
+
+    @Override
+    public int read() {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public int read(byte[] b, int off, int len) {
+      if (index >= chunks.length) return -1;
+      if (zerosLeft > 0) {
+        zerosLeft--;
+        return 0;
+      }
+      byte[] c = chunks[index];
+      int n = Math.min(len, c.length - pos);
+      System.arraycopy(c, pos, b, off, n);
+      pos += n;
+      if (pos >= c.length) {
+        index++;
+        pos = 0;
+        zerosLeft = index < chunks.length ? zeros[index] : 0;
+      }
+      return n;
+    }
   }
 
   private static String stripComments(String src) {

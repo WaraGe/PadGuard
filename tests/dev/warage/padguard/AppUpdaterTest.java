@@ -41,7 +41,7 @@ public final class AppUpdaterTest {
         "https://api.github.com/repos/WaraGe/PadGuard/releases/latest"
             .equals(AppUpdater.RELEASES_LATEST_API),
         "latest release API URL");
-    check("PadGuard/0.1.5".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.1.5");
+    check("PadGuard/0.1.6".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.1.6");
     // v1.1.9: only a manual check / check-then-install shows the busy state (busy line +
     // disabled update buttons); the silent daily auto check must not touch the UI state.
     check(!AppUpdater.checkShowsBusy(false, false),
@@ -371,7 +371,7 @@ public final class AppUpdaterTest {
     // ---- 6. Static source checks: timeouts, User-Agent, no cleartext ----
     String updaterSrc = read("src/dev/warage/padguard/AppUpdater.java");
     for (String needle : new String[] {
-      "https://api.github.com/repos/", "PadGuard/0.1.5", "setConnectTimeout(connectTimeoutMs)",
+      "https://api.github.com/repos/", "PadGuard/0.1.6", "setConnectTimeout(connectTimeoutMs)",
       "setReadTimeout(readTimeoutMs)", "MessageDigest.getInstance(\"SHA-256\")",
       "setRequestProperty(\"User-Agent\", USER_AGENT)", "MAX_NOTES_LINES = 6", "TIMEOUT_MS = 8000",
       "MAX_JSON_DEPTH = 64", "private void enter() throws IOException", "JSON nesting too deep"
@@ -1113,8 +1113,8 @@ public final class AppUpdaterTest {
         "no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission");
     check(!manifest.contains("READ_LOGS") && !manifest.contains("BIND_ACCESSIBILITY_SERVICE"),
         "no log or accessibility permissions");
-    check(manifest.contains("android:versionName=\"0.1.5\""), "manifest versionName 0.1.5");
-    check(manifest.contains("android:versionCode=\"15\""), "manifest versionCode 15");
+    check(manifest.contains("android:versionName=\"0.1.6\""), "manifest versionName 0.1.6");
+    check(manifest.contains("android:versionCode=\"16\""), "manifest versionCode 16");
     check(manifest.contains("android:name=\".UpdateFileProvider\""), "UpdateFileProvider declared");
     check(manifest.contains("android:authorities=\"dev.warage.padguard.updates\""),
         "UpdateFileProvider authority");
@@ -1228,6 +1228,7 @@ public final class AppUpdaterTest {
     v013Audit();
     v014Audit();
     v015Audit();
+    v016Audit();
     System.out.println("PASS: AppUpdater + manifest JVM tests (" + checks + " checks)");
   }
 
@@ -1854,15 +1855,15 @@ public final class AppUpdaterTest {
 
     // --- 5. source contracts ---
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.5\";"), "User-Agent is PadGuard/0.1.5");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.6\";"), "User-Agent is PadGuard/0.1.6");
     check(updater.contains("private static boolean isShaLineBreak(char c)")
             && updater.contains("c == '\\n' || c == '\\r' || c == '\\u2028' || c == '\\u2029'")
             && updater.contains("if (ch <= 0x1F || (ch >= 0x7F && ch <= 0x9F)) return null;")
             && updater.contains("if (ch == '\\u2028' || ch == '\\u2029' || ch == '\\u3000' || ch == '\\uFEFF') {"),
         "parseSha256File uses the shared line-break helper and rejects control/invisible filename characters (v0.1.5 widened to C1)");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"15\"") && manifest.contains("android:versionName=\"0.1.5\""),
-        "manifest is bumped to versionCode 15 / versionName 0.1.5");
+    check(manifest.contains("android:versionCode=\"16\"") && manifest.contains("android:versionName=\"0.1.6\""),
+        "manifest is bumped to versionCode 16 / versionName 0.1.6");
   }
 
   /**
@@ -2060,9 +2061,235 @@ public final class AppUpdaterTest {
 
     // manifest / User-Agent pins for v0.1.5
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"15\"") && manifest.contains("android:versionName=\"0.1.5\""),
-        "manifest is bumped to versionCode 15 / versionName 0.1.5");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.5\";"), "User-Agent is PadGuard/0.1.5");
+    check(manifest.contains("android:versionCode=\"16\"") && manifest.contains("android:versionName=\"0.1.6\""),
+        "manifest is bumped to versionCode 16 / versionName 0.1.6");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.6\";"), "User-Agent is PadGuard/0.1.6");
+  }
+
+  /**
+   * v0.1.6 audit: a HTML construct marker inside an attribute value of an ORDINARY element
+   * ({@code <div title="<!--">}, {@code data-x="<![CDATA["}, {@code title="<?php"}, unquoted
+   * {@code title=<!--}) is attribute data — the whole tag is skipped with the HTML5 attribute state
+   * machine (tagEnd) by both the canonical and the fallback scanner, so it can no longer open a
+   * comment / CDATA / declaration that swallowed the canonical link. Also re-checks the HTML5
+   * bogus-comment boundaries ({@code <!>}, {@code <!-x "a>}, {@code <?…}, {@code </ …}) and the
+   * rel/meta ASCII-only token matching (HTML5 whitespace, U+FFFD, dotless ı / İ lookalikes).
+   */
+  private static void v016Audit() throws Exception {
+    String real = "<link rel=\"canonical\" href=\"/releases/tag/v0.1.6\">";
+    String fake = "<link rel=\"canonical\" href=\"/releases/tag/v9.9.9\">";
+    String linkReal = "<a href=\"/releases/tag/v0.1.6\">x</a>";
+    String linkFake = "<a href=\"/releases/tag/v9.9.9\">x</a>";
+    String earlier = "<a href=\"/releases/tag/v9.9.9\">x</a>";
+
+    // --- 1. constructs inside attribute values are data (v0.1.6 fix) ---
+    assertEqualsHtml("v0.1.6", "<div title=\"<!--\">" + real,
+        "an attribute value containing <!-- no longer opens a comment that swallows the canonical link");
+    assertEqualsHtml("v0.1.6", "<div title='<!-- <link rel=\"canonical\" href=\"/releases/tag/v9.9.9\">'>" + real,
+        "a commented-out canonical inside a single-quoted attribute value is data; the real canonical after it is read");
+    assertEqualsHtml("v0.1.6", "<div data-x=\"<![CDATA[\">" + real,
+        "an attribute value containing <![CDATA[ no longer opens a CDATA section that swallows the link");
+    assertEqualsHtml("v0.1.6", "<div data-x=\"<![CDATA[ <link rel='canonical' href='/releases/tag/v9.9.9'>\">" + real,
+        "CDATA-like text (no ]]>) inside an attribute value is data; the real canonical after the element is read");
+    assertEqualsHtml("v0.1.6", "<div title=\"<?php\">" + real,
+        "an attribute value containing <? no longer opens a bogus declaration that swallows the link");
+    assertEqualsHtml("v0.1.6", "<div title=\"<!--\" data-y=\"<![CDATA[\">" + real,
+        "two construct-like quoted values on one element are both data");
+    assertEqualsHtml("v0.1.6", "<img alt='<!--'>" + real, "single-quoted attribute value with <!--");
+    assertEqualsHtml("v0.1.6", "<div title=<!-->" + real,
+        "an unquoted attribute value containing <!-- ends at the element's own '>'; the link after is read");
+    assertEqualsHtml("v0.1.6", "<div title=<!-- data-y=\"<![CDATA[\">" + real,
+        "an unquoted <!-- value followed by a quoted CDATA value stays inside the element header");
+    assertEqualsHtml("v0.1.6", "<div title=\"a> <!--\">" + real,
+        "a quoted '>' before a <!-- in the same attribute keeps both inside the quoted value");
+    assertEqualsHtml("v0.1.6", earlier + "<div title=\"<!--\">" + real,
+        "the canonical link after an element with <!-- in an attribute still wins over an earlier link");
+    assertEqualsHtml("v0.1.6", "<div title=\"<!--\"><link rel=\"canonical\" href=\"/releases/tag/v0.1.6\"></div>" + earlier,
+        "the canonical link after an element with a construct-like attribute is read even with its end tag");
+    assertEqualsHtml("v0.1.6", "</div title=\"<!--\">" + real,
+        "an end tag with an attribute containing <!-- is skipped whole");
+    assertEqualsHtml("v0.1.6", "<link rel=\"canonical\" href=\"/releases/tag/v0.1.6\" title=\"<!--\">" + earlier,
+        "a canonical element's own quoted <!-- value stays inside the element");
+    assertEqualsHtml("v0.1.6", "<div title=\"<!--\">" + linkReal,
+        "the fallback link after an element with <!-- in an attribute is read");
+    assertEqualsHtml("v0.1.6", "<div data-x=\"<![CDATA[\">" + linkReal,
+        "the fallback link after an element with <![CDATA[ in an attribute is read");
+    assertEqualsHtml("v0.1.6", "<div title=\"<?php\">" + linkReal,
+        "the fallback link after an element with <? in an attribute is read");
+    assertEqualsHtml("v0.1.6", "<p data-t=<!-->" + linkReal,
+        "the fallback link after an unquoted <!-- attribute value is read");
+    assertEqualsHtml("v0.1.6", "<div title=\"<!--\"><a href=\"/releases/tag/v0.1.6\">x</a></div>",
+        "a fallback link nested between an element with <!-- in an attribute and its end tag is read");
+    assertEqualsHtml("v0.1.6", "<div data-u=\"/releases/tag/v0.1.6\">",
+        "a release marker inside an ordinary element's attribute is still visible to the fallback scan");
+    assertEqualsHtml("v9.9.9", "<div title=\"<!--\">" + earlier,
+        "a page whose only release link follows a construct-like attribute still answers with that link");
+
+    // --- 2. HTML5 bogus-comment boundaries (v0.1.6 fix for quotes inside bogus constructs) ---
+    eq("v0.1.6", rt("<!>" + real), "<!> is an empty bogus comment that closes at its own '>'");
+    eq("v0.1.6", rt("<!>" + linkReal), "<!> before a fallback link closes at once");
+    eq("v0.1.6", rt("<!-x \"a>" + real),
+        "a bogus <!-x declaration ends at its FIRST '>' — the quote is data, so the canonical after it is read");
+    eq("v0.1.6", rt("<!x \"a>" + linkReal), "a bogus <!x declaration with an unbalanced quote ends at the first '>'");
+    eq("v0.1.6", rt("<?x \"a>" + real),
+        "a <? processing-instruction bogus comment ends at its first '>' (quotes are data)");
+    eq("v0.1.6", rt("<![if IE] \"a>" + real), "a downlevel <![if IE]> bogus comment ends at the first '>'");
+    eq("v0.1.6", rt("<!ENTITY x \"a>" + real + "\">"),
+        "a <!ENTITY bogus comment ends at the first '>' and the canonical element after it is read");
+    eq("v0.1.6", rt("</ \"a>" + real), "'</' followed by a non-letter is a bogus comment ending at the first '>'");
+    eq("v0.1.6", rt("</>" + real), "></> closes at its own '>' and the canonical after it is read");
+    eq("v0.1.6", rt("</1>" + real), "'</1>' is a bogus end tag comment ending at '>'");
+    eq(null, rt("<!-x \"" + real), "an unclosed bogus comment (no '>' before the link) still swallows the link");
+    eq(null, rt("<?x \"" + real), "an unclosed <? bogus comment swallow the link after it");
+    eq(null, rt("</ " + real), "an unclosed '</' bogus comment swallows the link after it");
+    eq("v0.1.6", rt("<!DOCTYPE html SYSTEM \"a><link rel='canonical' href='/releases/tag/v9.9.9'>b\">" + real),
+        "DOCTYPE quotes are still honoured: a '>' and link inside the quoted system id are skipped");
+    eq("v0.1.6", rt("<?php /releases/tag/v9.9.9 ?>" + linkReal), "a <?php bogus comment before a fallback link ends at '?>'");
+    eq("v0.1.6", rt("<?x " + fake + " ?>" + real), "a canonical element inside a <? bogus comment is skipped");
+    eq("v0.1.6", rt("<!x " + fake + " " + real), "a bogus <! declaration before the real canonical is skipped");
+
+    // --- 3. rel tokens: HTML5 whitespace only, ASCII-only case fold, U+FFFD never matches ---
+    String[] relMatch = {
+      "canonical alternate", "alternate canonical", "canonical\talternate",
+      "canonical\nalternate", "canonical\falternate", "canonical\ralternate",
+      "  canonical  ", "alternate   canonical", "CANONICAL", "Canonical Alternate"
+    };
+    for (String rel : relMatch) {
+      assertEqualsHtml("v0.1.6",
+          earlier + "<link rel=\"" + rel + "\" href=\"/releases/tag/v0.1.6\">",
+          "rel multi-token list with canonical wins: " + rel.replace("\t", "<TAB>").replace("\n", "<LF>").replace("\f", "<FF>").replace("\r", "<CR>"));
+    }
+    assertEqualsHtml("v0.1.6",
+        earlier + "<link href=\"/releases/tag/v0.1.6\" rel=\"alternate canonical\">",
+        "href before rel with a multi-token rel is read");
+    String[] relNoMatch = {
+      "canonical\u00A0alternate", "canonical\u000Balt", "canonical,alternate",
+      "canon\u0131cal", "canon\u0130cal", "canon\uFFFDcal", "canonical\u3000alternate",
+      "canonical\u0085alternate", "canon\u00ADical"
+    };
+    for (String rel : relNoMatch) {
+      String label = rel.replace("\u00A0", "<NBSP>").replace("\u000B", "<VT>").replace("\u0131", "<dotless-i>")
+          .replace("\u0130", "<dotted-I>").replace("\uFFFD", "<FFFD>").replace("\u3000", "<ideographic-space>")
+          .replace("\u0085", "<NEL>").replace("\u00AD", "<soft-hyphen>");
+      assertEqualsHtml("v9.9.9",
+          earlier + "<link rel=\"" + rel + "\" href=\"/releases/tag/v0.1.6\">",
+          "rel token does not match canonical (HTML5 whitespace + ASCII fold only): " + label);
+    }
+    assertEqualsHtml("v0.1.6", earlier + "<meta property=\"og:url\" content=\"/releases/tag/v0.1.6\">", "meta og:url");
+    assertEqualsHtml("v0.1.6", earlier + "<meta property=\"OG:URL\" content=\"/releases/tag/v0.1.6\">",
+        "meta property og:url is ASCII case-insensitive");
+    assertEqualsHtml("v0.1.6", earlier + "<meta name=\"twitter:url\" content=\"/releases/tag/v0.1.6\">", "meta twitter:url");
+    assertEqualsHtml("v9.9.9", earlier + "<meta property=\"tw\u0131tter:url\" content=\"/releases/tag/v0.1.6\">",
+        "a dotless-ı lookalike in twitter:url is not accepted as the meta property (ASCII-only fold)");
+    assertEqualsHtml("v9.9.9", earlier + "<meta property=\"og:ur\u0131\" content=\"/releases/tag/v0.1.6\">",
+        "a dotless-ı lookalike in og:url is not accepted");
+    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical\" href=\"/releases/tag/v0.1.6\uFFFD\">",
+        "a U+FFFD in the href tag is not a release tag (falls back to the earlier valid link)");
+    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical\" href=\"/releases/tag/v0.1\u212A\">",
+        "a Kelvin sign lookalike in the tag is not an ASCII tag character");
+    // Invalid UTF-8 bytes decode to U+FFFD: neither rel nor href may match after that.
+    byte[] relHead = (earlier + "<link rel=\"canon").getBytes(StandardCharsets.UTF_8);
+    byte[] relTail = "ical\" href=\"/releases/tag/v0.1.6\">".getBytes(StandardCharsets.UTF_8);
+    byte[] badRel = new byte[relHead.length + 1 + relTail.length];
+    System.arraycopy(relHead, 0, badRel, 0, relHead.length);
+    badRel[relHead.length] = (byte) 0xFF;
+    System.arraycopy(relTail, 0, badRel, relHead.length + 1, relTail.length);
+    eq("v9.9.9", rtBytes(badRel), "an invalid UTF-8 byte in rel (decoded U+FFFD) is not canonical");
+    byte[] hrefHead = (earlier + "<link rel=\"canonical\" href=\"/releases/tag/v0.1.6").getBytes(StandardCharsets.UTF_8);
+    byte[] hrefTail = "\">".getBytes(StandardCharsets.UTF_8);
+    byte[] badHref = new byte[hrefHead.length + 1 + hrefTail.length];
+    System.arraycopy(hrefHead, 0, badHref, 0, hrefHead.length);
+    badHref[hrefHead.length] = (byte) 0xFF;
+    System.arraycopy(hrefTail, 0, badHref, hrefHead.length + 1, hrefTail.length);
+    eq("v9.9.9", rtBytes(badHref), "an invalid UTF-8 byte inside the release tag (U+FFFD) is rejected");
+
+    // --- 4. every rule holds at every chunk boundary ---
+    String[][] pages = {
+      {"<div title=\"<!--\">" + real, "v0.1.6"},
+      {"<div title='<!-- <link rel=\"canonical\" href=\"/releases/tag/v9.9.9\">'>" + real, "v0.1.6"},
+      {"<div data-x=\"<![CDATA[ <link rel='canonical' href='/releases/tag/v9.9.9'>\">" + real, "v0.1.6"},
+      {"<div title=\"<?php\">" + real, "v0.1.6"},
+      {"<div title=<!-->" + real, "v0.1.6"},
+      {"<div title=\"a> <!--\">" + real, "v0.1.6"},
+      {"</div title=\"<!--\">" + real, "v0.1.6"},
+      {"<!-x \"a>" + real, "v0.1.6"},
+      {"<?x \"a>" + real, "v0.1.6"},
+      {"</ \"a>" + real, "v0.1.6"},
+      {"<!>" + linkReal, "v0.1.6"},
+      {earlier + "<link rel=\"canonical\u000Balt\" href=\"/releases/tag/v0.1.6\">", "v9.9.9"},
+      {earlier + "<link rel=\"canonical\u00A0alternate\" href=\"/releases/tag/v0.1.6\">", "v9.9.9"},
+      {earlier + "<link rel=\"canon\u0131cal\" href=\"/releases/tag/v0.1.6\">", "v9.9.9"},
+      {earlier + "<link rel=\"alternate canonical\" href=\"/releases/tag/v0.1.6\">", "v0.1.6"}
+    };
+    int badCuts = 0;
+    for (String[] entry : pages) {
+      final byte[] pb = entry[0].getBytes(StandardCharsets.UTF_8);
+      for (int cut = 1; cut < pb.length; cut++) {
+        String got = AppUpdater.readHtmlTag(chunkedStream(pb, cut), 65536);
+        if (got == null || !got.equals(entry[1])) badCuts++;
+      }
+    }
+    check(badCuts == 0, "v0.1.6 attribute-construct / bogus / rel pages hold at every chunk boundary (bad=" + badCuts + ")");
+
+    // --- 5. hostile pages built from ordinary element tags stay linear ---
+    StringBuilder unclosedAnchors = new StringBuilder(1_500_010);
+    for (int i = 0; i < 500_000; i++) unclosedAnchors.append("<a ");
+    unclosedAnchors.append(real);
+    long t0 = System.nanoTime();
+    String anchorsGot = AppUpdater.readHtmlTag(
+        new ByteArrayInputStream(unclosedAnchors.toString().getBytes(StandardCharsets.US_ASCII)), 2 * 1024 * 1024);
+    long anchorsMs = (System.nanoTime() - t0) / 1_000_000L;
+    check("v0.1.6".equals(anchorsGot) && anchorsMs < 2000L,
+        "500k unclosed <a tags (1.5 MB) are skipped in linear time and the canonical link after them is read ("
+            + anchorsMs + " ms)");
+    StringBuilder divComments = new StringBuilder(1_800_010);
+    for (int i = 0; i < 100_000; i++) divComments.append("<div title=\"<!--\">");
+    divComments.append(real);
+    long t1 = System.nanoTime();
+    String divGot = AppUpdater.readHtmlTag(
+        new ByteArrayInputStream(divComments.toString().getBytes(StandardCharsets.US_ASCII)), 2 * 1024 * 1024);
+    long divMs = (System.nanoTime() - t1) / 1_000_000L;
+    check("v0.1.6".equals(divGot) && divMs < 2000L,
+        "100k <div title=\"<!--\"> elements (1.8 MB) are skipped in linear time and the canonical link is read ("
+            + divMs + " ms)");
+    StringBuilder unclosedLinks = new StringBuilder(1_200_010);
+    for (int i = 0; i < 200_000; i++) unclosedLinks.append("<link ");
+    unclosedLinks.append(real);
+    long t2 = System.nanoTime();
+    String linksGot = AppUpdater.readHtmlTag(
+        new ByteArrayInputStream(unclosedLinks.toString().getBytes(StandardCharsets.US_ASCII)), 2 * 1024 * 1024);
+    long linksMs = (System.nanoTime() - t2) / 1_000_000L;
+    check("v0.1.6".equals(linksGot) && linksMs < 2000L,
+        "200k unclosed <link headers (1.2 MB) are skipped in linear time (" + linksMs + " ms)");
+
+    // --- 6. source contracts ---
+    String updater = read("src/dev/warage/padguard/AppUpdater.java");
+    check(updater.contains("private static int tagEnd(byte[] data, int len, int lt, boolean eof)")
+            && updater.contains("private static final int TAG_END_OVERSIZE = -3;")
+            && updater.contains("int gt0 = tagEnd(data, len, lt, eof);")
+            && updater.contains("int tagEndAt = tagEnd(data, len, lt, eof);"),
+        "both scanners skip ordinary element tags through the shared tagEnd (HTML5 attribute state machine)");
+    check(updater.contains("private static final int DECL_BOGUS = 9;")
+            && updater.contains("case DECL_BOGUS:")
+            && count(updater, "out[1] = DECL_BOGUS;") >= 4,
+        "bogus declarations use the quote-unaware DECL_BOGUS state (first '>' closes)");
+    check(updater.contains("private static String markerInSpan(")
+            && updater.contains("String hit = markerInSpan(data, len, from, limit, eof, st, waiting);")
+            && updater.contains("String inner = markerInSpan(data, len, lt + 1, spanEnd, eof, st, waiting);"),
+        "the fallback marker scan is shared by the text span and the inside-of-tag span");
+    check(updater.contains("private static boolean isHtmlSpace(char c)")
+            && updater.contains("private static boolean asciiEqualsIgnoreCase(CharSequence s, int from, int to, String name)")
+            && updater.contains("return c == ' ' || c == '\\t' || c == '\\n' || c == '\\r' || c == '\\f';")
+            && !updater.contains("equalsIgnoreCase(part)")
+            && !updater.contains("\"og:url\".equalsIgnoreCase")
+            && !updater.contains("c == '\\f' || c == 0x0B"),
+        "rel tokens / meta property use HTML5 whitespace and an ASCII-only case fold (no VT, no dotless-ı / İ / Kelvin folding)");
+
+    // manifest / User-Agent pins for v0.1.6
+    String manifest = read("AndroidManifest.xml");
+    check(manifest.contains("android:versionCode=\"16\"") && manifest.contains("android:versionName=\"0.1.6\""),
+        "manifest is bumped to versionCode 16 / versionName 0.1.6");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.6\";"), "User-Agent is PadGuard/0.1.6");
   }
 
   private static void assertEqualsHtml(String want, String page, String label) throws IOException {

@@ -2,17 +2,17 @@
 
 한국어 | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[최신 배포 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [변경 이력](CHANGELOG.md) · [v0.1.5 릴리스 노트](docs/releases/v0.1.5.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[최신 배포 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [변경 이력](CHANGELOG.md) · [v0.1.6 릴리스 노트](docs/releases/v0.1.6.md)
 
-> **`v0.1.5` HTML5 속성 상태 기계 `attrStep` · `NOFOLLOW_LINKS` 열기 · 백업 `\u` 우회 차단 · 타일↔화면 epoch · 마지막 JSON 백업 캡션** — ① 알림 점검 탭 백업 구역 머리글 아래에 **`마지막 JSON 백업 · 12-26 15:40 · 추적 앱 5개`**(`backup_last_caption`, `CheckStamp.dateClock`) 캡션 한 줄을 추가했습니다, ② `AppUpdater`가 HTML5 속성 상태 기계 **`attrStep`**으로 요소 끝 `>`와 속성을 읽어 따옴표 없는 값 안의 따옴표·`=` 뒤 따옴표·홑따옴표 `rel`·닫힌 인용부호 바로 뒤 속성을 정확히 처리하고, ③ 업데이트 캐시 파일을 **`NOFOLLOW_LINKS`**(`openReadNoFollow`, `openWriteNoFollow`)로 열어 TOCTOU를 막았으며, ④ `TrackerBackup`이 전각/아랍어 숫자 `\u` escape(`isAsciiHex4`) 우회를 거부하고, ⑤ 빠른 설정 타일과 앱 화면이 **`PhantomProcess.stateEpoch`**/`guardStateEpoch`로 동기화되어 포커스·탭 전환 시 조용히 다시 읽으며(`onWindowFocusChanged`), `RootRunner`의 인터럽트 복구 순서를 고쳤습니다.
+> **`v0.1.6` 속성 값 안 `<!--`·`<![CDATA[`·`<?`를 데이터로 처리하는 `tagEnd` · bogus 선언 `DECL_BOGUS` · `rel` ASCII 대소문자 `asciiEqualsIgnoreCase` · epoch 자기치유 · 백업 변경 감지 힌트** — ① 알림 점검 탭 `마지막 JSON 백업` 캡션 끝에 **`지금과 같음` / `이후 변경됨 — 다시 백업하세요`**(`backup_state_same`, `backup_state_changed`, `TrackerBackup.backupStateKey`) 힌트를 붙여 백업 뒤 추적 앱이 바뀌었는지 한눈에 보여 줍니다, ② `AppUpdater`가 일반 요소 태그를 HTML5 속성 상태 기계 `tagEnd`로 끝 `>`까지 건너뛰어 `<div title="<!--">`·`<div data-x="<![CDATA[">`·`<div title="<?php">` 속성 값 안의 `<`가 canonical 링크를 삼키지 않게 했고, ③ bogus 선언은 첫 `>`에서 닫는 `DECL_BOGUS`로, `rel` 토큰 비교는 HTML5 공백 `isHtmlSpace`와 ASCII 전용 `asciiEqualsIgnoreCase`로 바로잡았으며(점 없는 ı·İ·Kelvin 우회 차단), ④ Guard 화면·타일 epoch는 읽기 도중 쓰기가 끼어들면 `refreshGuardQuiet()`로 스스로 다시 읽게 보강했습니다.
 
-## v0.1.5 변경점
+## v0.1.6 변경점
 
-- **백업 구역 — `마지막 JSON 백업` 한 줄 캡션 (`backup_last_caption`, `CheckStamp.dateClock`)**: `목록 백업 · 복원 (JSON)` 머리글 바로 아래에 **`마지막 JSON 백업 · 12-26 15:40 · 추적 앱 5개`** 캡션을 표시합니다. 클립보드 복사가 실제로 성공했거나 파일 내보내기가 끝났을 때만 기록하고 `ui` SharedPreferences(`backup_last_ms`, `backup_last_count`)에 저장해 회전·앱 재시작 후에도 남습니다. 새 문자열 1개 × 6개 언어, 키는 모두 **397**개입니다.
-- **`AppUpdater` — HTML5 속성 상태 기계 `attrStep` · `.sha256` 엄격 검증 · `NOFOLLOW_LINKS` 열기**: 요소 끝 `>` 스캔과 속성 추출이 같은 HTML5 토크나이저 상태 기계를 써서 따옴표 없는 속성 값 안의 따옴표, `=` 뒤(공백 허용) 따옴표, 홑따옴표 `rel='canonical'`, 닫힌 인용부호 바로 뒤 속성(`rel="canonical"href="…"`)을 정확히 읽습니다. `parseSha256File`은 여러 개의 앞쪽 BOM은 허용하되 첫 줄 안의 C0/DEL/C1 제어문자(U+0085 포함)는 위치를 가리지 않고 거부합니다. 모든 로컬 파일 열기(`sha256Hex`, `verifySha256`, `apkFileIntact`, `downloadToFile`의 `.part`)를 `LinkOption.NOFOLLOW_LINKS`로 열어 `isSymlink()` 확인 뒤의 TOCTOU 창을 닫았고, `updatesDirSafe`·고아 `.part` 6시간 경계를 다시 고정했습니다.
-- **`TrackerBackup` — 전각/아랍어 숫자 우회 차단 (`isAsciiHex4`)**: `\u` escape가 ASCII 16진 네 자리만 디코드하도록 고쳐 `"\u００６３"`·`"\u٠٠٣٢"`가 `c`·`2`로 풀리던 우회를 막았습니다. `schema`/`version`은 ASCII 숫자만 인정하고, `AttentionBreakdown`·`QuickAction`의 회전 보존과 360dp 줄바꿈 예산을 다시 확인했습니다.
-- **타일↔앱 화면 상태 동기화 · `RootRunner` 중단 복구**: PadGuard가 상태를 바꿀 때(`PhantomGuard.toggle`·`toggleDirect`·`setSyncDisabled`) `PhantomProcess.stateEpoch`/`bumpStateEpoch`로 올리고, 화면은 보여 주는 판정의 `guardStateEpoch`와 비교해 창 포커스(`onWindowFocusChanged`)·탭 선택·`onResume`에서 달라졌으면 조용히 다시 읽습니다. `RootRunner`는 인터럽트 시 `killHard`(SIGKILL + reap) → 300 ms 드레인 join → 인터럽트 플래그 복원 → 실패 `Result` 순서로 복구합니다.
-- **검증**: `sh tests/run-tests.sh` ALL TESTS PASSED — 20,840체크 (문자열 397키 · v015Audit). 릴리스 노트: [docs/releases/v0.1.5.md](docs/releases/v0.1.5.md)
+- **백업 구역 — `마지막 JSON 백업` 캡션 변경 감지 힌트 (`backup_state_same`, `backup_state_changed`, `TrackerBackup.backupSameAsNow`/`backupStateKey`)**: 캡션 끝에 **`지금과 같음`** 또는 **`이후 변경됨 — 다시 백업하세요`**를 붙입니다 — `마지막 JSON 백업 · 12-26 15:40 · 추적 앱 5개 · 지금과 같음`. 백업 시점의 추적 앱 수(`backup_last_count`)와 지금 추적 중인 유효 앱 수(`TrackerBackup.exportedCount(tracked)`)를 매 렌더마다 비교하고 상태는 저장하지 않습니다. `backup_last_caption`에 `%3$s` 자리 추가, 새 문자열 2개 × 6개 언어, 키는 모두 **399**개입니다. 개수 비교라 같은 수로 앱을 바꾼 경우는 "지금과 같음"으로 보입니다.
+- **`AppUpdater` — 속성 값 안 `<!--`·`<![CDATA[`·`<?`는 데이터 (`tagEnd`, `markerInSpan`)**: 일반 요소의 시작/끝 태그를 `attrStep`으로 끝 `>`까지 통째로 건너뛰어 `<div title="<!--">`·`<div data-x="<![CDATA[">`·`<div title="<?php">`·따옴표 없는 `title=<!--`·`</div title="<!--">` 뒤의 canonical 링크를 읽습니다. 폴백 스캔은 태그 안 `href`의 `/releases/tag/` 후보를 `markerInSpan`으로 계속 찾고, 4 KB 안에 `>`가 없는 태그는 한 번에 건너뛰어 적대 페이지에서도 선형 시간입니다.
+- **`AppUpdater` — bogus 선언 `DECL_BOGUS` · `rel` 토큰 `isHtmlSpace`/`asciiEqualsIgnoreCase`**: `<?…`, `<!-x …`, `<![…`(CDATA 아님), 그 밖의 `<!…>`, `</ …`(글자 아님)은 첫 `>`에서 닫습니다(따옴표 무시). `canonical alternate` 같은 다중 토큰은 HTML5 ASCII 공백으로만 나누고, 점 없는 ı·İ·Kelvin 같은 비ASCII 대소문자 접기는 거부하며 U+FFFD/잘못된 UTF-8은 rel·href 어느 쪽도 일치하지 않습니다.
+- **타일↔화면 epoch 자기치유 · `RootRunner` 재확인**: `refreshGuard`·`refreshGuardQuiet`·`finishToggle`·`finishSyncToggle`이 그린 뒤 epoch가 달라졌으면 `refreshGuardQuiet()`를 한 번 더 걸어 읽기 도중 타일 쓰기나 회전 중 토글 결과 유실도 스스로 최신화합니다. 타일 단일 실행 게이트·`listening`/`redrawAfterChange`·회전 `guardStateSaved`·`DeferredRecreate` 경계와 `su()`/`sh()` 공용 `exec()`·한 줄 `failureDetail`을 다시 확인했습니다.
+- **검증**: `sh tests/run-tests.sh` ALL TESTS PASSED — 21,179체크 (문자열 399키 · v016Audit). 릴리스 노트: [docs/releases/v0.1.6.md](docs/releases/v0.1.6.md)
 
 ## 무엇을 해 주나요?
 
@@ -75,7 +75,7 @@ iDroid처럼 자식 프로세스를 수백 개 띄우는 앱을 쓸 때만 Andro
 
 ## 설치하고 쓰는 방법
 
-1. [최신 릴리스](https://github.com/WaraGe/PadGuard/releases/latest)에서 `PadGuard-0.1.5.apk`를 받아 설치합니다. `.sha256`으로 무결성을 확인할 수 있습니다.
+1. [최신 릴리스](https://github.com/WaraGe/PadGuard/releases/latest)에서 `PadGuard-0.1.6.apk`를 받아 설치합니다. `.sha256`으로 무결성을 확인할 수 있습니다.
 2. 앱을 열고 **[보호 · 타일]** 탭에서 원하는 방법 하나를 고릅니다.
    - **ADB 권한 (루트 불필요, 1회)**
      ```bash
@@ -119,6 +119,7 @@ iDroid처럼 자식 프로세스를 수백 개 띄우는 앱을 쓸 때만 Andro
 - v0.0.6도 실기기에서는 아직 확인 전입니다: 되돌리기(-) 명령이 ColorOS 17의 Doze 화이트리스트에서 실제로 항목을 빼는지, 큰 200 HTML 폴백·`readHtmlTag`가 실제 프록시 환경에서 동작하는지, 새 비텍스트 3:1 색이 실기기 디스플레이에서 구분되는지, 360dp에서 되돌리기 토글·캡션의 줄바꿈.
 - v0.0.7도 실기기에서는 아직 확인 전입니다: 한글/일본어 IME 조합 중 검색 필터 갱신과 키보드 유지, 200개 목록 스크롤·타이핑 체감 성능, 제외 현황 배지의 360dp 줄바꿈, `presentDialog` 교체와 `onDestroy` 정리, 타일 해제 후 늦은 콜백·음성 root 프로브의 `setRootStateIfEpoch` 경합, Unicode 구분자(`U+3000`·`、` 등) 클립보드 복원.
 - v0.0.9도 실기기에서는 아직 확인 전입니다: SAF 파일 선택 화면이 ColorOS 17에서 뜨는지와 제안 이름, 고른 문서 Uri 쓰기/읽기, 파일 선택 중 회전·복귀, 360dp에서 새 파일 버튼 두 개와 "방금 점검" 캡션 줄바꿈, 4 MB 상한 파일의 메모리 체감.
+- v0.1.6도 실기기에서는 아직 확인 전입니다: 백업 캡션 끝 `지금과 같음` / `이후 변경됨 — 다시 백업하세요`의 360dp 줄바꿈과 추적 앱 추가·삭제 직후 상태 변화, 읽기 도중 타일 탭·회전 중 토글에서의 epoch 자기치유 재읽기, 실제 GitHub 페이지의 속성 값 `<!--`·bogus 선언 뒤 canonical 링크.
 - v0.1.5도 실기기에서는 아직 확인 전입니다: 백업 구역의 `마지막 JSON 백업` 캡션 360dp 줄바꿈과 재시작 유지, 빠른 설정 패널을 닫은 뒤 `onWindowFocusChanged`의 조용한 재읽기와 탭 전환 갱신, 실제 GitHub 페이지의 따옴표 섞인 속성 처리·`NOFOLLOW_LINKS` 거부, Android `su`에서의 인터럽트 복구.
 - v0.1.4도 실기기에서는 아직 확인 전입니다: 알림 점검 탭의 원인별 요약 캡션이 360dp에서 접히는 모습, 회전 직후 Guard 상태 유지와 회전 중 백업 결과 1회 표시, 멈춘 저장소의 `backup_file_stalled` 토스트.
 - v0.1.3도 실기기에서는 아직 확인 전입니다: 복사 버튼의 `✓ 복사됨` 전환·1.8초 뒤 라벨 복원·클립보드 실패 시 `copy_failed_toast`, 실제 `cache/updates`가 심볼릭 링크인 환경에서의 다운로드·설치·정리 거부, 6시간 넘은 고아 `.part`의 실제 정리, Android 13+ 시스템 클립보드 미리보기와의 표시 겹침.
@@ -136,13 +137,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- 패키지 `dev.warage.padguard` · `versionName 0.1.5` · `versionCode 15` · minSdk 28 · targetSdk 35 · 순수 Java.
-- 테스트 구성: `PhantomProcessTest`(상태 파싱·판정·명령 생성·타임아웃/거부 처리·타일 매핑·동기화 모드·부팅 스탬프/`boot_count`·SDK별 확인 명령·`partialLiftOnly`·타일 게이트·Athena 읽기 전용 파싱·`cacheFresh`·타일 재프로브·dumpsys 비숫자 건너뜀·토글 판정·`CACHE_EPOCH`) · `TrackerTest`(추적 앱 CRUD·직렬화·ColorOS 인텐트 후보 폴백·`attentionFirst` 정렬과 삭제 인덱스 매핑·점검 필요 규칙·`TrackerBackup` JSON 백업/복원(schema/exportedAt·BOM·사유), `BatteryWhitelist` ADB 일괄 명령) · `LangTest`(6개 언어 397키 무결성·자리표시자 일치·소스 키 존재) · `UiModelTest`(탭·섹션 분리·`DIALOG_PERCENT=0`·중성 배경·라이트/다크 대비·`dock_glass_pct 0/35/100` 및 `card_glass_pct 0/20/100` 대비·5종 아이콘 일관성·터치 영역 48dp·5개 다이얼로그 불투명·7개 README 링크 일치·360/800dp 레이아웃 예산·`DeferredRecreate` 상태 기계) · `AppUpdaterTest`(403→302 폴백·SHA-256·매니페스트 권한 3개·손상 APK `InstallCheck.CORRUPT`·`upToDateVersion`·pending 왕복 순서·HTML 200 폴백 `tagFromHtml`·태그 검증) · `SliderTouchTest`(터치 상태 기계·6dp 트랙) · `RootRunnerTest`(실제 `sh` 타임아웃·손자 파이프·stdin 닫힘·20 MB stderr 폭주) — 합계 **20,840체크**.
+- 패키지 `dev.warage.padguard` · `versionName 0.1.6` · `versionCode 16` · minSdk 28 · targetSdk 35 · 순수 Java.
+- 테스트 구성: `PhantomProcessTest`(상태 파싱·판정·명령 생성·타임아웃/거부 처리·타일 매핑·동기화 모드·부팅 스탬프/`boot_count`·SDK별 확인 명령·`partialLiftOnly`·타일 게이트·Athena 읽기 전용 파싱·`cacheFresh`·타일 재프로브·dumpsys 비숫자 건너뜀·토글 판정·`CACHE_EPOCH`) · `TrackerTest`(추적 앱 CRUD·직렬화·ColorOS 인텐트 후보 폴백·`attentionFirst` 정렬과 삭제 인덱스 매핑·점검 필요 규칙·`TrackerBackup` JSON 백업/복원(schema/exportedAt·BOM·사유), `BatteryWhitelist` ADB 일괄 명령) · `LangTest`(6개 언어 399키 무결성·자리표시자 일치·소스 키 존재) · `UiModelTest`(탭·섹션 분리·`DIALOG_PERCENT=0`·중성 배경·라이트/다크 대비·`dock_glass_pct 0/35/100` 및 `card_glass_pct 0/20/100` 대비·5종 아이콘 일관성·터치 영역 48dp·5개 다이얼로그 불투명·7개 README 링크 일치·360/800dp 레이아웃 예산·`DeferredRecreate` 상태 기계) · `AppUpdaterTest`(403→302 폴백·SHA-256·매니페스트 권한 3개·손상 APK `InstallCheck.CORRUPT`·`upToDateVersion`·pending 왕복 순서·HTML 200 폴백 `tagFromHtml`·태그 검증) · `SliderTouchTest`(터치 상태 기계·6dp 트랙) · `RootRunnerTest`(실제 `sh` 타임아웃·손자 파이프·stdin 닫힘·20 MB stderr 폭주) — 합계 **21,179체크**.
 - 서명: APK Signature Scheme **v3-only** 전용 키(`/workspace/padguard-keystore`, 비공개).
 
 ## 파일
 
-- `docs/releases/v0.1.5.md` — 릴리스 노트 (크기·해시·서명 지문·검증 내역)
+- `docs/releases/v0.1.6.md` — 릴리스 노트 (크기·해시·서명 지문·검증 내역)
 - `CHANGELOG.md` — 버전별 변경 이력
 - `docs/icon.png` — 기본 아이콘 미리보기
 

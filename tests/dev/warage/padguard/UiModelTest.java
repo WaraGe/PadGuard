@@ -48,6 +48,7 @@ public final class UiModelTest {
     v013Features();
     v014Features();
     v015Features();
+    v016Features();
     System.out.println("PASS: UiModel JVM tests (" + checks + " checks)");
   }
 
@@ -483,11 +484,11 @@ public final class UiModelTest {
         "the PadGuard info card has its own overline and title");
   }
 
-  // ---- 10. Six-language README set stays linked in sync (v0.1.5) ----
-  private static final String TEST_COUNT = "20,840";
-  private static final String KEY_COUNT = "397";
-  private static final String APK_SIZE = "446,363";
-  private static final String APK_SHA256 = "ff402f52543f95cb8fd4bc3a1c83a97c716e5978df6a57c99b40f016f4e26b5a";
+  // ---- 10. Six-language README set stays linked in sync (v0.1.6) ----
+  private static final String TEST_COUNT = "21,179";
+  private static final String KEY_COUNT = "399";
+  private static final String APK_SIZE = "450,459";
+  private static final String APK_SHA256 = "ecbf35144eeef7b8151e94a3d7a7d2f3f606245c4d0cd914c9c5c118f8737a0f";
   private static final String CERT_SHA256 = "612dfbf9940eda967db27381fa92ec0fecb3b7c78b55696bd0da731e0f32948c";
 
   private static void readmeLinks() {
@@ -503,69 +504,69 @@ public final class UiModelTest {
         if (other.equals(f)) continue;
         check(text.contains("(" + other + ")"), f + " links to " + other);
       }
-      check(text.contains("PadGuard-0.1.5.apk"), f + " names the v0.1.5 APK");
-      check(text.contains("docs/releases/v0.1.5.md"), f + " links the v0.1.5 release notes");
-      check(text.contains("versionName 0.1.5"), f + " states versionName 0.1.5");
-      check(text.contains("versionCode 15"), f + " states versionCode 15");
-      for (String token : new String[] {"attrStep", "NOFOLLOW_LINKS", "backup_last_caption",
-          "stateEpoch", "bumpStateEpoch", "guardStateEpoch", "onWindowFocusChanged",
-          "CheckStamp.dateClock", "isAsciiHex4", "v015Audit", "run-tests.sh"}) {
-        check(text.contains(token), f + " documents v0.1.5: " + token);
+      check(text.contains("PadGuard-0.1.6.apk"), f + " names the v0.1.6 APK");
+      check(text.contains("docs/releases/v0.1.6.md"), f + " links the v0.1.6 release notes");
+      check(text.contains("versionName 0.1.6"), f + " states versionName 0.1.6");
+      check(text.contains("versionCode 16"), f + " states versionCode 16");
+      for (String token : new String[] {"tagEnd", "DECL_BOGUS", "markerInSpan", "backup_state_same",
+          "backup_state_changed", "backupStateKey", "backupSameAsNow", "isHtmlSpace",
+          "asciiEqualsIgnoreCase", "v016Audit", "run-tests.sh"}) {
+        check(text.contains(token), f + " documents v0.1.6: " + token);
       }
       check(text.contains(TEST_COUNT) && text.contains(KEY_COUNT),
-          f + " states the v0.1.5 test count and key count (" + KEY_COUNT + ")");
-      check(!text.contains("20,592") && !text.contains("17,941") && !text.contains("17,620")
-              && !text.contains("396") && !text.contains("394") && !text.contains("392"),
+          f + " states the v0.1.6 test count and key count (" + KEY_COUNT + ")");
+      check(!text.contains("20,840") && !text.contains("17,941") && !text.contains("17,620")
+              && !text.contains("397") && !text.contains("396") && !text.contains("394") && !text.contains("392"),
           f + " has no stale test count or key count");
-      check(!text.contains("PadGuard-0.1.4.apk") && !text.contains("PadGuard-0.1.3.apk")
-              && !text.contains("PadGuard-0.1.2.apk") && !text.contains("PadGuard-0.1.1.apk")
-              && !text.contains("PadGuard-0.1.0.apk") && !text.contains("PadGuard-0.0.9.apk"),
+      check(!text.contains("PadGuard-0.1.5.apk") && !text.contains("PadGuard-0.1.4.apk")
+              && !text.contains("PadGuard-0.1.3.apk") && !text.contains("PadGuard-0.1.2.apk")
+              && !text.contains("PadGuard-0.1.0.apk"),
           f + " has no stale APK download name");
-      check(!text.contains("docs/releases/v0.1.4.md") && !text.contains("docs/releases/v0.1.3.md")
-              && !text.contains("docs/releases/v0.1.2.md") && !text.contains("docs/releases/v0.1.1.md")
-              && !text.contains("docs/releases/v0.1.0.md") && !text.contains("docs/releases/v0.0.9.md"),
+      check(!text.contains("docs/releases/v0.1.5.md") && !text.contains("docs/releases/v0.1.4.md")
+              && !text.contains("docs/releases/v0.1.3.md") && !text.contains("docs/releases/v0.1.2.md")
+              && !text.contains("docs/releases/v0.1.0.md"),
           f + " has no stale release-notes link");
-      check(!text.contains("versionName 0.1.4") && !text.contains("versionName 0.1.3")
-              && !text.contains("versionName 0.1.2") && !text.contains("versionName 0.1.1")
-              && !text.contains("versionName 0.1.0") && !text.contains("versionName 0.0.9"),
+      check(!text.contains("versionName 0.1.5") && !text.contains("versionName 0.1.4")
+              && !text.contains("versionName 0.1.3") && !text.contains("versionName 0.1.2")
+              && !text.contains("versionName 0.1.0"),
           f + " has no stale versionName");
-      check(!text.contains("versionCode 14") && !text.contains("versionCode 13")
-              && !text.contains("versionCode 12") && !text.contains("versionCode 11")
-              && !text.contains("versionCode 10") && !text.contains("versionCode 9 "),
+      check(!text.contains("versionCode 15") && !text.contains("versionCode 14")
+              && !text.contains("versionCode 13") && !text.contains("versionCode 12")
+              && !text.contains("versionCode 11") && !text.contains("versionCode 10"),
           f + " has no stale versionCode");
     }
-    File notes = new File("docs/releases/v0.1.5.md");
-    check(notes.isFile() && notes.length() > 1500, "v0.1.5 release notes exist");
-    String notesText = readQuiet("docs/releases/v0.1.5.md");
-    check(notesText.contains(APK_SIZE), "v0.1.5 notes state the APK size");
-    check(notesText.contains(APK_SHA256), "v0.1.5 notes state the APK SHA-256");
-    check(notesText.contains(CERT_SHA256), "v0.1.5 notes state the signer certificate fingerprint");
+    File notes = new File("docs/releases/v0.1.6.md");
+    check(notes.isFile() && notes.length() > 1500, "v0.1.6 release notes exist");
+    String notesText = readQuiet("docs/releases/v0.1.6.md");
+    check(notesText.contains(APK_SIZE), "v0.1.6 notes state the APK size");
+    check(notesText.contains(APK_SHA256), "v0.1.6 notes state the APK SHA-256");
+    check(notesText.contains(CERT_SHA256), "v0.1.6 notes state the signer certificate fingerprint");
     check(notesText.contains(TEST_COUNT) && notesText.contains("ALL TESTS PASSED"),
-        "v0.1.5 notes state the test result");
-    for (String token : new String[] {"attrStep", "NOFOLLOW_LINKS", "backup_last_caption",
-        "stateEpoch", "guardStateEpoch", "onWindowFocusChanged", "CheckStamp.dateClock",
-        "isAsciiHex4", "v015Audit", "run-tests.sh"}) {
-      check(notesText.contains(token), "v0.1.5 notes describe: " + token);
+        "v0.1.6 notes state the test result");
+    for (String token : new String[] {"tagEnd", "DECL_BOGUS", "markerInSpan", "backup_state_same",
+        "backup_state_changed", "backupStateKey", "backupSameAsNow", "backup_last_caption",
+        "isHtmlSpace", "asciiEqualsIgnoreCase", "v016Audit", "run-tests.sh", "refreshGuardQuiet"}) {
+      check(notesText.contains(token), "v0.1.6 notes describe: " + token);
     }
     check(notesText.contains("v3-only") && notesText.contains("정확히 3개")
-            && notesText.contains("versionCode 15") && notesText.contains("v0.1.4")
-            && notesText.contains("versionName 0.1.5"),
-        "v0.1.5 notes restate the signing, permission and version facts");
+            && notesText.contains("versionCode 16") && notesText.contains("v0.1.5")
+            && notesText.contains("versionName 0.1.6"),
+        "v0.1.6 notes restate the signing, permission and version facts");
     String changelog = readQuiet("CHANGELOG.md");
-    check(changelog.contains("## v0.1.5"), "CHANGELOG has the v0.1.5 section");
+    check(changelog.contains("## v0.1.6"), "CHANGELOG has the v0.1.6 section");
+    check(changelog.indexOf("## v0.1.6") < changelog.indexOf("## v0.1.5"),
+        "v0.1.6 is the newest CHANGELOG entry");
     check(changelog.indexOf("## v0.1.5") < changelog.indexOf("## v0.1.4"),
-        "v0.1.5 is the newest CHANGELOG entry");
-    check(changelog.indexOf("## v0.1.4") < changelog.indexOf("## v0.1.3"),
-        "v0.1.4 entry stays below v0.1.5");
-    check(changelog.indexOf("## v0.1.6") < 0, "no invented later entry");
-    String v15log = changelog.substring(changelog.indexOf("## v0.1.5"), changelog.indexOf("## v0.1.4"));
-    check(v15log.contains(TEST_COUNT) && v15log.contains(APK_SHA256) && v15log.contains(APK_SIZE)
-            && v15log.contains(KEY_COUNT),
-        "CHANGELOG v0.1.5 states the final test count, key count, APK size and hash");
-    for (String token : new String[] {"attrStep", "NOFOLLOW_LINKS", "backup_last_caption",
-        "stateEpoch", "guardStateEpoch", "onWindowFocusChanged", "CheckStamp.dateClock",
-        "isAsciiHex4", "v015Audit"}) {
-      check(v15log.contains(token), "CHANGELOG v0.1.5 names: " + token);
+        "v0.1.5 entry stays below v0.1.6");
+    check(changelog.indexOf("## v0.1.7") < 0, "no invented later entry");
+    String v16log = changelog.substring(changelog.indexOf("## v0.1.6"), changelog.indexOf("## v0.1.5"));
+    check(v16log.contains(TEST_COUNT) && v16log.contains(APK_SHA256) && v16log.contains(APK_SIZE)
+            && v16log.contains(KEY_COUNT),
+        "CHANGELOG v0.1.6 states the final test count, key count, APK size and hash");
+    for (String token : new String[] {"tagEnd", "DECL_BOGUS", "markerInSpan", "backup_state_same",
+        "backup_state_changed", "backupStateKey", "backupSameAsNow", "isHtmlSpace",
+        "asciiEqualsIgnoreCase", "v016Audit"}) {
+      check(v16log.contains(token), "CHANGELOG v0.1.6 names: " + token);
     }
   }
 
@@ -893,7 +894,7 @@ public final class UiModelTest {
         "the export caption survives recreation");
 
     // key count and the 13 new strings in all six languages
-    eq(397, Lang.keyCount(), "string table now holds 397 keys (396 at v0.1.4 + backup_last_caption)");
+    eq(399, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
     String[] newKeys = {"app_overline", "app_info_title", "app_info_summary", "app_info_version_label",
         "app_info_version_unknown", "app_info_perms_label", "app_info_perm_granted",
         "app_info_perm_not_granted", "app_info_perms_note", "app_info_athena_label",
@@ -987,7 +988,7 @@ public final class UiModelTest {
     eq("quick_badge_unknown", QuickAction.badgeKey(QuickAction.STATE_UNKNOWN), "unknown badge key");
 
     // --- the six new strings in all six languages and their 360 dp budget ---
-    eq(397, Lang.keyCount(), "string table holds 397 keys after v0.1.5 (396 + backup_last_caption)");
+    eq(399, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
     String[] newKeys = {"quick_badge_need_perm", "quick_badge_ready_adb", "quick_badge_ready_root",
         "quick_badge_ready_both", "quick_badge_unknown", "quick_badge_perm_btn"};
     for (String key : newKeys) {
@@ -1107,7 +1108,7 @@ public final class UiModelTest {
 
   // ---- 19. v0.1.3: copy success feedback (✓ 복사됨 / copy_failed_toast) + SafePrefs ----
   private static void v013Features() {
-    eq(397, Lang.keyCount(), "string table holds 397 keys after v0.1.5 (396 + backup_last_caption)");
+    eq(399, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
     for (String key : new String[] {"copy_done_label", "copy_failed_toast"}) {
       check(Lang.hasKey(key), "copy feedback key exists: " + key);
       for (String code : Lang.CODES) {
@@ -1134,7 +1135,7 @@ public final class UiModelTest {
 
   // ---- 20. v0.1.4: single-pass Lang.format + Notify attention breakdown caption ----
   private static void v014Features() {
-    eq(397, Lang.keyCount(), "string table holds 397 keys after v0.1.5 (396 + backup_last_caption)");
+    eq(399, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
     // --- new strings in all six languages ---
     for (String key : new String[] {"notify_attention_breakdown", "backup_file_stalled"}) {
       check(Lang.hasKey(key), "v0.1.4 key exists: " + key);
@@ -1188,22 +1189,22 @@ public final class UiModelTest {
 
   // ---- 21. v0.1.5: last JSON backup caption (backup_last_caption, CheckStamp.dateClock) ----
   private static void v015Features() {
-    eq(397, Lang.keyCount(), "string table holds 397 keys after v0.1.5 (396 + backup_last_caption)");
+    eq(399, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
     check(Lang.hasKey("backup_last_caption"), "v0.1.5 key exists: backup_last_caption");
     for (String code : Lang.CODES) {
       String v = Lang.raw(code, "backup_last_caption");
       check(v != null && !v.trim().isEmpty() && !v.equals("backup_last_caption"), code + " translates backup_last_caption");
-      check(v != null && v.contains("%1$s") && v.contains("%2$d") && !v.contains("\n"),
-          code + " backup_last_caption takes the time and count placeholders on one line");
+      check(v != null && v.contains("%1$s") && v.contains("%2$d") && v.contains("%3$s") && !v.contains("\n"),
+          code + " backup_last_caption takes the time, count and hint placeholders on one line");
       check(v != null && !v.startsWith(" ") && !v.endsWith(" "), code + " backup_last_caption has no outer spaces");
-      String cap = Lang.format(code, "backup_last_caption", "12-26 15:40", 123);
-      check(cap.length() <= 80 && !cap.contains("%1$") && !cap.contains("%2$"),
-          code + " backup_last_caption formats the time and count compactly for 360 dp (" + cap.length() + "): " + cap);
+      String cap = Lang.format(code, "backup_last_caption", "12-26 15:40", 123, Lang.t(code, "backup_state_changed"));
+      check(cap.length() <= 80 && !cap.contains("%1$") && !cap.contains("%2$") && !cap.contains("%3$"),
+          code + " backup_last_caption formats compactly for 360 dp even with the changed hint (" + cap.length() + "): " + cap);
     }
-    eq("마지막 JSON 백업 · 12-26 15:40 · 추적 앱 5개",
-        Lang.format("ko", "backup_last_caption", "12-26 15:40", 5), "ko backup last caption");
-    eq("Last JSON backup · 12-26 15:40 · 5 tracked apps",
-        Lang.format("en", "backup_last_caption", "12-26 15:40", 5), "en backup last caption");
+    eq("마지막 JSON 백업 · 12-26 15:40 · 추적 앱 5개 · 지금과 같음",
+        Lang.format("ko", "backup_last_caption", "12-26 15:40", 5, Lang.t("ko", "backup_state_same")), "ko backup last caption");
+    eq("Last JSON backup · 12-26 15:40 · 5 tracked apps · same as now",
+        Lang.format("en", "backup_last_caption", "12-26 15:40", 5, Lang.t("en", "backup_state_same")), "en backup last caption");
     // CheckStamp.dateClock: "MM-dd HH:mm" in the given zone, "" without a stamp
     java.util.TimeZone kst = java.util.TimeZone.getTimeZone("GMT+09:00");
     java.util.Calendar cal = java.util.Calendar.getInstance(kst);
@@ -1226,10 +1227,13 @@ public final class UiModelTest {
     String backupSection = methodBody(main, "private void buildBackupSection(LinearLayout card)");
     int sub = backupSection.indexOf("Views.subheading(card, Lang.t(\"backup_sub_title\"));");
     int lastCap = backupSection.indexOf("if (lastBackupMs > 0) {");
-    int caption = backupSection.indexOf("Lang.f(\"backup_last_caption\", CheckStamp.dateClock(lastBackupMs), lastBackupCount)");
+    int caption = backupSection.indexOf("\"backup_last_caption\",");
+    int stateArg = backupSection.indexOf("TrackerBackup.backupStateKey(lastBackupCount, TrackerBackup.exportedCount(tracked))");
     int body = backupSection.indexOf("Views.caption(card, Lang.t(\"backup_caption\"));");
-    check(sub > 0 && lastCap > sub && caption > lastCap && body > caption,
-        "the last-backup caption sits right under the backup subheading (shown only when a backup exists)");
+    check(sub > 0 && lastCap > sub && stateArg > lastCap && caption > stateArg && body > caption,
+        "the last-backup caption sits right under the backup subheading and computes its change hint from the live tracked count");
+    check(backupSection.contains("CheckStamp.dateClock(lastBackupMs),") && backupSection.contains("lastBackupCount,") && backupSection.contains("backupState"),
+        "the caption formats the time, the backup-time count and the change hint");
     String copy = methodBody(main, "private void copyTrackerBackup()");
     check(copy.contains("if (!copyText(TrackerBackup.exportJson(tracked), Lang.t(\"backup_copied\"))) return;")
             && copy.contains("lastBackupMs = System.currentTimeMillis();")
@@ -1267,6 +1271,61 @@ public final class UiModelTest {
             && main.contains("private long guardReadEpoch = -1L;")
             && main.contains("PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())"),
         "v0.1.5 tile-sync epoch fields are present in MainActivity");
+  }
+
+  // ---- 22. v0.1.6: last-backup change hint (backup_state_same / backup_state_changed) ----
+  private static void v016Features() {
+    eq(399, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
+    for (String key : new String[] {"backup_state_same", "backup_state_changed"}) {
+      check(Lang.hasKey(key), "v0.1.6 key exists: " + key);
+      for (String code : Lang.CODES) {
+        String v = Lang.raw(code, key);
+        check(v != null && !v.trim().isEmpty() && !v.equals(key), code + " translates " + key);
+        check(v != null && v.indexOf('\n') < 0 && !v.startsWith(" ") && !v.endsWith(" "),
+            code + " " + key + " is a clean one-line label");
+        check(v != null && v.indexOf('%') < 0, code + " " + key + " has no placeholder");
+      }
+    }
+    eq("지금과 같음", Lang.t("ko", TrackerBackup.BACKUP_STATE_SAME), "ko same hint");
+    eq("이후 변경됨 — 다시 백업하세요", Lang.t("ko", TrackerBackup.BACKUP_STATE_CHANGED), "ko changed hint");
+    eq("same as now", Lang.t("en", TrackerBackup.BACKUP_STATE_SAME), "en same hint");
+    eq("changed — back up again", Lang.t("en", TrackerBackup.BACKUP_STATE_CHANGED), "en changed hint");
+    // caption + hint stays within the 360 dp one-line budget with a 3-digit count in all six languages
+    for (String code : Lang.CODES) {
+      String sameCap = Lang.format(code, "backup_last_caption", "12-26 15:40", 123, Lang.t(code, TrackerBackup.BACKUP_STATE_SAME));
+      String chgCap = Lang.format(code, "backup_last_caption", "12-26 15:40", 123, Lang.t(code, TrackerBackup.BACKUP_STATE_CHANGED));
+      check(sameCap.length() <= 80 && chgCap.length() <= 80,
+          code + " last-backup caption with the hint fits 360 dp (" + sameCap.length() + "/" + chgCap.length() + "): " + chgCap);
+      check(!sameCap.contains("%") && !chgCap.contains("%") && sameCap.indexOf('\n') < 0 && chgCap.indexOf('\n') < 0,
+          code + " caption formats every placeholder on one line");
+      check(chgCap.endsWith(Lang.t(code, TrackerBackup.BACKUP_STATE_CHANGED))
+              && sameCap.endsWith(Lang.t(code, TrackerBackup.BACKUP_STATE_SAME)),
+          code + " caption ends with the state hint");
+    }
+    eq("마지막 JSON 백업 · 12-26 15:40 · 추적 앱 5개 · 지금과 같음",
+        Lang.format("ko", "backup_last_caption", "12-26 15:40", 5, Lang.t("ko", "backup_state_same")), "ko caption same");
+    eq("마지막 JSON 백업 · 12-26 15:40 · 추적 앱 5개 · 이후 변경됨 — 다시 백업하세요",
+        Lang.format("ko", "backup_last_caption", "12-26 15:40", 5, Lang.t("ko", "backup_state_changed")), "ko caption changed");
+    eq("Last JSON backup · 12-26 15:40 · 5 tracked apps · changed — back up again",
+        Lang.format("en", "backup_last_caption", "12-26 15:40", 5, Lang.t("en", "backup_state_changed")), "en caption changed");
+    // pure rule: backup-time count vs current count
+    check(TrackerBackup.backupSameAsNow(5, 5) && !TrackerBackup.backupSameAsNow(5, 6) && !TrackerBackup.backupSameAsNow(5, 4),
+        "backupSameAsNow: equal -> same, different -> changed");
+    check(!TrackerBackup.backupSameAsNow(-1, -1) && !TrackerBackup.backupSameAsNow(-1, 0), "negative count -> changed");
+    eq(TrackerBackup.BACKUP_STATE_SAME, TrackerBackup.backupStateKey(0, 0), "0 -> 0 apps: same");
+    eq(TrackerBackup.BACKUP_STATE_CHANGED, TrackerBackup.backupStateKey(0, 1), "0 -> 1 apps: changed");
+    // MainActivity wiring: hint derived on every render from the current tracked count (never stored stale)
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    String backupSection = methodBody(main, "private void buildBackupSection(LinearLayout card)");
+    check(backupSection.contains("Lang.t(TrackerBackup.backupStateKey(lastBackupCount, TrackerBackup.exportedCount(tracked)))")
+            && backupSection.indexOf("TrackerBackup.backupStateKey(") < backupSection.indexOf("\"backup_last_caption\",")
+            && backupSection.contains("CheckStamp.dateClock(lastBackupMs),") && backupSection.contains("backupState));"),
+        "the caption appends the hint computed from the backup-time count and the live tracked count");
+    String save = methodBody(main, "private static void saveLastBackup(Context ctx, long whenMs, int count)");
+    check(save.contains(".putInt(P_BACKUP_LAST_COUNT, Math.max(0, count))")
+            && !save.contains("backup_state") && !save.contains("BACKUP_STATE"),
+        "the stored last-backup stamp stays time + count; the hint is derived, never persisted outdated");
+    check(!main.contains("P_BACKUP_LAST_STATE"), "no persisted state flag that could go stale");
   }
 
   // ---------------------------------------------------------------- helpers

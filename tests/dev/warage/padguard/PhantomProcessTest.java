@@ -40,6 +40,7 @@ public final class PhantomProcessTest {
     v013Audit();
     v014Audit();
     v015Audit();
+    v016Audit();
     diagnosticReport();
     System.out.println("PASS: PhantomProcess JVM tests (" + checks + " checks)");
   }
@@ -2394,6 +2395,129 @@ public final class PhantomProcessTest {
     // the report builder still folds C0/DEL/U+0085/U+2028/U+2029 in one place (re-check)
     check(diag.contains("c < 0x20 || c == 0x7F || c == '\\u0085' || c == '\\u2028' || c == '\\u2029'"),
         "Diagnostic's one-line rule is unchanged");
+  }
+
+  /**
+   * v0.1.6 audit: Guard screen <-> Quick Settings tile state epoch re-check — a write that lands
+   * WHILE a read is in flight leaves the drawn verdict stale, so refreshGuard / refreshGuardQuiet /
+   * finishToggle / finishSyncToggle now quietly re-read once on completion. Also re-checks the
+   * tile tap / rotation / dark-mode boundaries (single-flight su, redrawAfterChange, guardState
+   * rotation restore, DeferredRecreate gate, the 3x2 tile matrix).
+   */
+  private static void v016Audit() throws Exception {
+    // --- 1. epoch self-heal after a read completed against a moved epoch ---
+    String main = read("src/dev/warage/padguard/MainActivity.java");
+    String refresh = methodBody(main, "private void refreshGuard()");
+    int rRender = refresh.indexOf("render();", refresh.indexOf("guardStateEpoch = epochAtRead;"));
+    int rStale = refresh.indexOf("PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())", rRender);
+    int rQuiet = refresh.indexOf("refreshGuardQuiet();", rStale);
+    check(refresh.contains("if (fs != null\n                    && PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {")
+            && rRender > 0 && rStale > rRender && rQuiet > rStale,
+        "refreshGuard quietly re-reads when the epoch moved while its read was in flight (after render)");
+    String quiet = methodBody(main, "private void refreshGuardQuiet()");
+    int qRender = quiet.indexOf("render();", quiet.indexOf("guardStateEpoch = epochAtRead;"));
+    int qStale = quiet.indexOf("PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())", qRender);
+    int qQuiet = quiet.indexOf("refreshGuardQuiet();", qStale);
+    check(qRender > 0 && qStale > qRender && qQuiet > qStale,
+        "refreshGuardQuiet self-heals the same way; its guardQuietRunning gate stops a loop");
+    String finishToggle = methodBody(main, "private void finishToggle(");
+    int fRender = finishToggle.indexOf("render();", finishToggle.indexOf("guardStateEpoch = guardReadEpoch;"));
+    check(fRender > 0
+            && finishToggle.indexOf("if (after != null && PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {", fRender) > fRender
+            && finishToggle.indexOf("refreshGuardQuiet();", fRender) > fRender,
+        "finishToggle quietly re-reads when a tile tap landed during its re-read");
+    String finishSync = methodBody(main, "private void finishSyncToggle(");
+    int sRender = finishSync.indexOf("render();", finishSync.indexOf("guardStateEpoch = guardReadEpoch;"));
+    check(sRender > 0
+            && finishSync.indexOf("if (after != null && PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {", sRender) > sRender
+            && finishSync.indexOf("refreshGuardQuiet();", sRender) > sRender,
+        "finishSyncToggle quietly re-reads the same way");
+    // the deferred-recreate return comes before the stale re-read (a recreating screen refreshes itself)
+    check(finishToggle.indexOf("if (applyDeferredThemeRecreate()) return;") > 0
+            && finishToggle.indexOf("if (applyDeferredThemeRecreate()) return;") < fRender
+            && finishSync.indexOf("if (applyDeferredThemeRecreate()) return;") > 0
+            && finishSync.indexOf("if (applyDeferredThemeRecreate()) return;") < sRender,
+        "a deferred dark-mode recreate wins over the stale re-read (the recreated activity runs refreshGuard in onCreate)");
+    // read-only paths still never bump the epoch
+    check(!refresh.contains("bumpStateEpoch") && !quiet.contains("bumpStateEpoch"),
+        "the self-heal relies on existing read-only paths: no bump inside refresh methods");
+    check(main.contains("if (Tabs.GUARD.equals(tab)\n        && !guardBusy\n        && !guardLoading\n        && PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {")
+            && main.contains("refreshGuardQuiet();\n    }\n  }\n\n  @Override\n  protected void onDestroy()"),
+        "onWindowFocusChanged (Quick Settings panel closed) keeps its quiet re-read guard");
+
+    // --- 2. tile toggle boundaries (single-flight su, direct write path, redraw) ---
+    String tile = read("src/dev/warage/padguard/PhantomTileService.java");
+    String onClick = methodBody(tile, "public void onClick()");
+    check(onClick.indexOf("final PhantomProcess.State st = PhantomGuard.readQuickState(this);") > 0
+            && onClick.indexOf("final boolean lift = PhantomProcess.targetLiftedForNextTap(st.verdict);") > 0
+            && onClick.indexOf("if (PhantomGuard.hasWritePermission(this)) {") > 0
+            && onClick.indexOf("if (PhantomGuard.rootCached(this)) {") > onClick.indexOf("if (PhantomGuard.hasWritePermission(this)) {")
+            && onClick.indexOf("openApp();\n  }") > 0,
+        "tile tap order: read quick state -> lift direction -> direct write (permission) -> su (root) -> honest guide");
+    check(onClick.contains("if (!TOGGLE.begin(SENTINEL)) {")
+            && onClick.indexOf("if (!TOGGLE.begin(SENTINEL)) {") < onClick.indexOf("PhantomGuard.toggle(app, lift)")
+            && onClick.contains("TOGGLE.take();"),
+        "a rapid second tap while su runs is ignored (TOGGLE gate) and the gate is released on every exit");
+    check(onClick.indexOf("PhantomGuard.toggleDirect(this, lift);") < onClick.indexOf("updateTile();")
+            && onClick.indexOf("updateTile();") < onClick.indexOf("if (!r.ok) openApp();"),
+        "the direct write refreshes the tile before deciding whether to open the guide");
+    String start = methodBody(tile, "public void onStartListening()");
+    String stop = methodBody(tile, "public void onStopListening()");
+    check(start.contains("listening = true;") && start.contains("updateTile();") && start.contains("refreshFromSuIfStale();")
+            && stop.contains("listening = false;"),
+        "panel open sets listening and redraws; panel close clears listening");
+    String redraw = methodBody(tile, "private void redrawAfterChange(Context app)");
+    check(redraw.contains("if (listening) {") && redraw.contains("updateTile();")
+            && redraw.contains("} else {") && redraw.contains("PhantomGuard.refreshTile(app);"),
+        "a slow su toggle finishing after the panel reopened asks the current listening instance to redraw");
+
+    // --- 3. rotation & dark-mode boundaries ---
+    String save = methodBody(main, "protected void onSaveInstanceState(Bundle out)");
+    String restore = methodBody(main, "private void restoreState(Bundle state)");
+    check(save.contains("out.putBoolean(\"guardStateSaved\", true);")
+            && save.contains("out.putInt(\"guardVerdict\", guardState.verdict);")
+            && save.contains("out.putInt(\"guardSync\", guardState.sync);")
+            && restore.contains("if (state.getBoolean(\"guardStateSaved\", false)) {")
+            && restore.contains("new PhantomProcess.State("),
+        "rotation keeps the last successful Guard state (verdict/max/sync) on screen while the fresh read runs");
+    String onCreate = methodBody(main, "protected void onCreate(Bundle state)");
+    check(onCreate.indexOf("if (state != null) restoreState(state);") > 0
+            && onCreate.indexOf("if (state != null) restoreState(state);") < onCreate.indexOf("refreshGuard();")
+            && onCreate.indexOf("render();") < onCreate.indexOf("refreshGuard();"),
+        "onCreate restores the rotation state, renders it, then starts the fresh Guard read");
+    String onConfig = methodBody(main, "public void onConfigurationChanged(Configuration newConfig)");
+    check(onConfig.contains("if (ThemePreference.followsSystem(this)) {")
+            && onConfig.contains("ThemeMode.isDark(ThemeMode.AUTO, newConfig.uiMode & ThemeMode.NIGHT_MASK)")
+            && onConfig.contains("if (themeRecreate.onSystemThemeFlip(working())) {")
+            && onConfig.contains("recreate();") && onConfig.contains("restyleActiveDialog();"),
+        "a system dark/light flip while working is deferred, otherwise re-renders in place and recolors the open dialog");
+    String working = methodBody(main, "private boolean working()");
+    check(working.contains("return guardBusy || syncBusy || updateDownloading;"),
+        "working() covers the Guard toggle, the sync change and the update download");
+    check(finishToggle.indexOf("PhantomGuard.refreshTile(this);") > 0
+            && finishToggle.indexOf("PhantomGuard.refreshTile(this);") < finishToggle.indexOf("if (applyDeferredThemeRecreate()) return;"),
+        "the toggle finish refreshes the tile before applying a deferred recreate");
+    check(main.contains("private boolean applyDeferredThemeRecreate() {\n    if (working()) return false;\n    if (!themeRecreate.onWorkFinished()) return false;\n    recreate();\n    return true;\n  }"),
+        "a deferred dark-mode recreate runs once the work finished (and only when one is pending)");
+
+    // --- 4. 3 verdicts x 2 capability tile mapping re-check ---
+    int[] verdicts = {PhantomProcess.VERDICT_UNKNOWN, PhantomProcess.VERDICT_RESTRICTED, PhantomProcess.VERDICT_LIFTED};
+    for (int v : verdicts) {
+      for (boolean capable : new boolean[] {true, false}) {
+        int state = PhantomProcess.tileState(v, capable);
+        String key = PhantomProcess.tileSubtitleKey(v, capable);
+        check(key != null && !key.isEmpty() && Lang.hasKey(key), "tile subtitle key exists for verdict " + v + ", capable " + capable);
+        if (!capable) {
+          check(state == PhantomProcess.TILE_UNAVAILABLE, "incapable verdict " + v + " -> unavailable");
+        } else if (v == PhantomProcess.VERDICT_LIFTED) {
+          check(state == PhantomProcess.TILE_ACTIVE, "capable lifted -> active");
+        } else if (v == PhantomProcess.VERDICT_RESTRICTED) {
+          check(state == PhantomProcess.TILE_INACTIVE, "capable restricted -> inactive");
+        } else {
+          check(state == PhantomProcess.TILE_UNAVAILABLE, "capable unknown -> unavailable");
+        }
+      }
+    }
   }
 
   private static void diagnosticReport() {

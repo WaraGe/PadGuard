@@ -47,7 +47,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.1.5";
+  public static final String USER_AGENT = "PadGuard/0.1.6";
   public static final int TIMEOUT_MS = 8000;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
   public static final long MAX_APK_BYTES = 64L * 1024L * 1024L;
@@ -436,6 +436,13 @@ public final class AppUpdater {
   private static final int DECL_CDATA_2 = 6;
   private static final int DECL_SUBSET_DQ = 7;
   private static final int DECL_SUBSET_SQ = 8;
+  /**
+   * v0.1.6: HTML5 bogus comment ({@code <?…>}, {@code <!-x …>}, {@code <![…} that is not CDATA,
+   * any other {@code <!…>} and an end tag that does not start with an ASCII letter). It ends at
+   * the FIRST {@code '>'} with no quote handling — unlike a DOCTYPE or CDATA, a quote inside a
+   * bogus comment is plain text.
+   */
+  private static final int DECL_BOGUS = 9;
 
   private static final byte[] CDATA_OPEN = "<![CDATA[".getBytes(StandardCharsets.US_ASCII);
   private static final byte[] DOCTYPE_OPEN = "<!DOCTYPE".getBytes(StandardCharsets.US_ASCII);
@@ -554,6 +561,12 @@ public final class AppUpdater {
         case DECL_CDATA_1:
           state = c == ']' ? DECL_CDATA_2 : DECL_CDATA;
           break;
+        case DECL_BOGUS: // v0.1.6: bogus comment — the first '>' closes it, quotes are data
+          if (c == '>') {
+            ds[0] = DECL_PLAIN;
+            return i + 1;
+          }
+          break;
         default: // DECL_CDATA_2: "]]>" closes; further ']' stay in this state
           if (c == '>') {
             ds[0] = DECL_PLAIN;
@@ -580,8 +593,20 @@ public final class AppUpdater {
     if (avail < 2) return eof ? CONSTRUCT_NONE : CONSTRUCT_WAIT;
     int b1 = data[lt + 1] & 0xff;
     if (b1 == '?') {
+      // v0.1.6: HTML5 parses <?… as a bogus comment ending at the first '>' (no quotes).
       out[0] = MODE_DECL;
-      out[1] = DECL_PLAIN;
+      out[1] = DECL_BOGUS;
+      out[2] = 0;
+      return lt + 2;
+    }
+    if (b1 == '/') {
+      // v0.1.6: HTML5 end tag open state. '</' + ASCII letter opens an end tag (skipped whole by
+      // tagEnd); '</' + anything else is a bogus comment up to the first '>'.
+      if (avail < 3) return eof ? CONSTRUCT_NONE : CONSTRUCT_WAIT;
+      int e1 = data[lt + 2] & 0xff;
+      if ((e1 >= 'a' && e1 <= 'z') || (e1 >= 'A' && e1 <= 'Z')) return CONSTRUCT_NONE;
+      out[0] = MODE_DECL;
+      out[1] = DECL_BOGUS;
       out[2] = 0;
       return lt + 2;
     }
@@ -596,8 +621,8 @@ public final class AppUpdater {
         out[2] = 0;
         return lt + 4;
       }
-      out[0] = MODE_DECL; // "<!-x": a bogus comment that ends at the next '>'
-      out[1] = DECL_PLAIN;
+      out[0] = MODE_DECL; // "<!-x": a bogus comment that ends at the first '>' (no quotes)
+      out[1] = DECL_BOGUS;
       out[2] = 0;
       return lt + 2;
     }
@@ -610,8 +635,8 @@ public final class AppUpdater {
           out[2] = 0;
           return lt + CDATA_OPEN.length;
         }
-        out[0] = MODE_DECL; // "<![…" that is not CDATA: a bogus comment up to '>'
-        out[1] = DECL_PLAIN;
+        out[0] = MODE_DECL; // "<![…" that is not CDATA: a bogus comment up to the first '>'
+        out[1] = DECL_BOGUS;
         out[2] = 0;
         return lt + 2;
       }
@@ -622,15 +647,20 @@ public final class AppUpdater {
         return lt + CDATA_OPEN.length;
       }
       out[0] = MODE_DECL;
-      out[1] = DECL_PLAIN;
+      out[1] = DECL_BOGUS;
       out[2] = 0;
       return lt + 2;
     }
-    // a DOCTYPE (internal subset aware) or another declaration such as <!ENTITY …>
+    // a DOCTYPE (internal subset aware) or a bogus comment (<!…> that ends at the first '>')
     if (!eof && avail < DOCTYPE_OPEN.length) return CONSTRUCT_WAIT;
     out[0] = MODE_DECL;
-    out[1] = DECL_PLAIN;
-    out[2] = matchesAt(data, len, lt, DOCTYPE_OPEN) ? 1 : 0;
+    if (matchesAt(data, len, lt, DOCTYPE_OPEN)) {
+      out[1] = DECL_PLAIN;
+      out[2] = 1;
+    } else {
+      out[1] = DECL_BOGUS;
+      out[2] = 0;
+    }
     return lt + 2;
   }
 
@@ -753,7 +783,23 @@ public final class AppUpdater {
         return null;
       }
       if (kind == 0) {
-        st[0] = lt + 1;
+        // v0.1.6: an ordinary element tag is skipped whole with the HTML5 attribute state
+        // machine (tagEnd), so a '<' inside a quoted attribute value (title="<!--",
+        // data-x="<![CDATA[", title="<?php") is attribute data, not the start of a comment /
+        // CDATA / declaration that would swallow the real canonical link after the element.
+        int gt0 = tagEnd(data, len, lt, eof);
+        if (gt0 == TAG_END_NEED_MORE) {
+          st[0] = lt;
+          st[1] = MODE_TEXT;
+          return null;
+        }
+        if (gt0 == TAG_END_OVERSIZE) {
+          st[0] = Math.min(len, lt + MAX_ELEMENT_BYTES);
+        } else if (gt0 >= 0) {
+          st[0] = gt0 + 1;
+        } else {
+          st[0] = lt + 1;
+        }
         st[1] = MODE_TEXT;
         continue;
       }
@@ -778,7 +824,10 @@ public final class AppUpdater {
           st[1] = MODE_TEXT;
           return null;
         }
-        st[0] = lt + 1;
+        // v0.1.6: an element header that never closes within MAX_ELEMENT_BYTES is skipped in one
+        // step (the same rule as tagEnd's TAG_END_OVERSIZE) so a page of repeated "<link "
+        // headers without a '>' stays linear instead of rescanning 4 KB per '<'.
+        st[0] = len - lt >= MAX_ELEMENT_BYTES ? Math.min(len, lt + MAX_ELEMENT_BYTES) : lt + 1;
         st[1] = MODE_TEXT;
         continue;
       }
@@ -788,6 +837,50 @@ public final class AppUpdater {
       st[1] = MODE_TEXT;
       if (tag != null) return tag;
     }
+  }
+
+  /** v0.1.6: {@link #tagEnd} results. */
+  private static final int TAG_END_NEED_MORE = -1;
+  private static final int TAG_END_NOT_TAG = -2;
+  private static final int TAG_END_OVERSIZE = -3;
+
+  /**
+   * v0.1.6: index of the {@code '>'} that closes the start tag / end tag whose {@code '<'} is at
+   * data[lt], found with the same HTML5 attribute state machine ({@link #attrStep}) that reads
+   * the attributes. A {@code '<'} only opens a tag when the next byte is an ASCII letter (or
+   * {@code '/'} followed by one) as in the HTML5 data state; a quote in a quoted attribute value
+   * is data until its closing quote and a {@code '<'} inside it is data too, so a page like
+   * {@code <div title="<!--">} can never turn the attribute text into a comment / CDATA /
+   * declaration that swallows the canonical link after the element.
+   *
+   * <p>Returns the index of {@code '>'}, {@link #TAG_END_NEED_MORE} when the tag is not complete
+   * in this chunk yet (not at EOF), {@link #TAG_END_NOT_TAG} when the {@code '<'} does not open a
+   * tag, and {@link #TAG_END_OVERSIZE} when a tag opener has no {@code '>'} within
+   * {@link #MAX_ELEMENT_BYTES} (the caller skips that window in one step, so a page of unclosed
+   * {@code <a } tags stays linear).
+   */
+  private static int tagEnd(byte[] data, int len, int lt, boolean eof) {
+    int avail = len - lt;
+    if (avail < 2) return eof ? TAG_END_NOT_TAG : TAG_END_NEED_MORE;
+    int b1 = data[lt + 1] & 0xff;
+    int nameAt = lt + 1;
+    if (b1 == '/') {
+      if (avail < 3) return eof ? TAG_END_NOT_TAG : TAG_END_NEED_MORE;
+      nameAt = lt + 2;
+    }
+    int first = data[nameAt] & 0xff;
+    if (!((first >= 'a' && first <= 'z') || (first >= 'A' && first <= 'Z'))) {
+      return TAG_END_NOT_TAG;
+    }
+    int limit = Math.min(len, lt + MAX_ELEMENT_BYTES);
+    int state = ATTR_BEFORE_NAME;
+    for (int i = nameAt; i < limit; i++) {
+      int next = attrStep(state, data[i] & 0xff);
+      if (next == ATTR_TAG_END) return i;
+      state = next;
+    }
+    if (!eof && len - lt < MAX_ELEMENT_BYTES) return TAG_END_NEED_MORE;
+    return TAG_END_OVERSIZE;
   }
 
   /** 1 = {@code <link …>}, 2 = {@code <meta …>}, 0 = another element, -1 = need more bytes. */
@@ -828,18 +921,49 @@ public final class AppUpdater {
     if (prop == null) prop = elementAttr(data, start, end, "name");
     if (prop == null) return null;
     String p = prop.trim();
-    if (!"og:url".equalsIgnoreCase(p) && !"twitter:url".equalsIgnoreCase(p)) return null;
+    // v0.1.6: ASCII-only comparison (equalsIgnoreCase folded dotless ı / İ into i and matched
+    // "tw\u0131tter:url").
+    if (!asciiEqualsIgnoreCase(p, 0, p.length(), "og:url")
+        && !asciiEqualsIgnoreCase(p, 0, p.length(), "twitter:url")) return null;
     String content = elementAttr(data, start, end, "content");
     if (content == null) return null;
     return tagFromReleaseLocation(content);
   }
 
+  /**
+   * v0.1.6: true when {@code rel} holds {@code want} as one of its space-separated tokens.
+   * Tokens are split on HTML ASCII whitespace (TAB, LF, FF, CR, SPACE) only and compared with an
+   * ASCII-only case fold: {@code String.equalsIgnoreCase} would also accept non-ASCII lookalikes
+   * such as dotless ı (U+0131), İ (U+0130) or the Kelvin sign, and the regex {@code \s} treated
+   * the vertical tab (U+000B) as a separator although HTML5 does not. A token such as
+   * {@code canon\uFFFDcal} (a malformed byte decoded to U+FFFD) never matches.
+   */
   private static boolean hasRelToken(String rel, String want) {
-    String[] parts = rel.trim().split("[\\s]+");
-    for (String part : parts) {
-      if (want.equalsIgnoreCase(part)) return true;
+    int n = rel.length();
+    int i = 0;
+    while (i < n) {
+      while (i < n && isHtmlSpace(rel.charAt(i))) i++;
+      int start = i;
+      while (i < n && !isHtmlSpace(rel.charAt(i))) i++;
+      if (i > start && asciiEqualsIgnoreCase(rel, start, i, want)) return true;
     }
     return false;
+  }
+
+  /** HTML5 ASCII whitespace: TAB, LF, FF, CR, SPACE (U+000B is NOT whitespace in HTML5). */
+  private static boolean isHtmlSpace(char c) {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f';
+  }
+
+  /** v0.1.6: ASCII-only case-insensitive equality of a CharSequence region (no Unicode folding). */
+  private static boolean asciiEqualsIgnoreCase(CharSequence s, int from, int to, String name) {
+    if (to - from != name.length()) return false;
+    for (int i = 0; i < name.length(); i++) {
+      char c = s.charAt(from + i);
+      if (c >= 'A' && c <= 'Z') c = (char) (c + 32);
+      if (c != name.charAt(i)) return false;
+    }
+    return true;
   }
 
   /** HTML5 attribute tokenizer states (v0.1.5); kept in the local {@code state} of the scanner. */
@@ -1025,8 +1149,9 @@ public final class AppUpdater {
     return true;
   }
 
+  /** HTML5 ASCII whitespace: TAB, LF, FF, CR, SPACE (v0.1.6: the vertical tab U+000B removed). */
   private static boolean isAsciiSpace(int c) {
-    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == 0x0B;
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f';
   }
 
   /**
@@ -1045,6 +1170,12 @@ public final class AppUpdater {
    * too, and the empty comments {@code <!-->} / {@code <!--->} no longer hide the links after
    * them. The next {@code '<'} is cached for the buffer, so a page with many markers and no tags
    * still scans each byte once (linear time).
+   *
+   * <p>v0.1.6: an element start/end tag is skipped whole with {@link #tagEnd} (the HTML5 attribute
+   * state machine). The {@code /releases/tag/} marker is still searched inside the tag's own
+   * bytes ({@code href="/releases/tag/…"}) exactly like the old text scan, but a {@code '<'}
+   * inside a quoted attribute value (e.g. {@code title="<!--"}) is no longer tried as a comment,
+   * CDATA section or declaration that swallowed the links after the tag.
    */
   private static String scanHtmlTagBytes(byte[] data, int len, int[] st, boolean eof) {
     final int markerLen = RELEASE_TAG_MARKER.length;
@@ -1052,6 +1183,7 @@ public final class AppUpdater {
     int[] ds = {st[2], st[3]};
     int[] out = new int[3];
     boolean[] moved = new boolean[1];
+    boolean[] waiting = new boolean[1];
     int ltCache = -2; // index of the next '<' from ltCacheFrom, or -1 for "none in this buffer"
     int ltCacheFrom = -1;
     while (true) {
@@ -1072,37 +1204,9 @@ public final class AppUpdater {
         ltCacheFrom = from;
       }
       int limit = lt < 0 ? len : lt;
-      int at = indexOfMarker(data, len, from, limit);
-      if (at >= 0) {
-        int start = at + markerLen;
-        int p = start;
-        while (p < len && isTagByte(data[p])) p++;
-        if (p - start > MAX_TAG_BYTES) {
-          // v0.1.0 audit: an absurdly long character run is not a release tag. Skip it in one
-          // step (no marker can start inside it — '/' is not a tag byte) so a hostile page
-          // cannot make the scan quadratic by re-reading the run on every chunk.
-          st[0] = p < len ? p : Math.max(start, len - (markerLen - 1));
-          st[1] = MODE_TEXT;
-          continue;
-        }
-        if (p == len && !eof) {
-          // The run reaches the end of what has been read: the tag may continue in the next chunk.
-          st[0] = at;
-          st[1] = MODE_TEXT;
-          return null;
-        }
-        if (p > start) {
-          boolean delimiter = p == len || isTagDelimiter(data[p]);
-          if (delimiter) {
-            st[0] = at;
-            st[1] = MODE_TEXT;
-            return new String(data, start, p - start, StandardCharsets.US_ASCII);
-          }
-        }
-        st[0] = start;
-        st[1] = MODE_TEXT;
-        continue;
-      }
+      String hit = markerInSpan(data, len, from, limit, eof, st, waiting);
+      if (hit != null) return hit;
+      if (waiting[0]) return null;
       if (lt < 0) {
         // Keep the tail that could be the start of a marker split across two chunks (a split
         // "<!" / "<!--" is shorter and is caught by CONSTRUCT_WAIT at its '<' instead).
@@ -1126,8 +1230,77 @@ public final class AppUpdater {
         st[3] = out[2];
         continue;
       }
+      // v0.1.6: an element start/end tag is skipped whole (see the class comment).
+      int tagEndAt = tagEnd(data, len, lt, eof);
+      if (tagEndAt == TAG_END_NEED_MORE) {
+        // The tag header is not complete yet. The bytes seen so far can still hold a complete
+        // candidate (an href whose closing quote already arrived — e.g. a scan budget ending
+        // right after it); look inside the partial tag before waiting for the next chunk.
+        waiting[0] = false;
+        String partial = markerInSpan(data, len, lt + 1, len, eof, st, waiting);
+        if (partial != null) return partial;
+        if (waiting[0]) return null;
+        st[0] = lt;
+        st[1] = MODE_TEXT;
+        return null;
+      }
+      if (tagEndAt >= 0 || tagEndAt == TAG_END_OVERSIZE) {
+        int spanEnd = tagEndAt >= 0 ? tagEndAt : Math.min(len, lt + MAX_ELEMENT_BYTES);
+        waiting[0] = false;
+        String inner = markerInSpan(data, len, lt + 1, spanEnd, eof, st, waiting);
+        if (inner != null) return inner;
+        if (waiting[0]) return null;
+        st[0] = tagEndAt >= 0 ? tagEndAt + 1 : spanEnd;
+        st[1] = MODE_TEXT;
+        continue;
+      }
       st[0] = lt + 1;
       st[1] = MODE_TEXT;
+    }
+  }
+
+  /**
+   * v0.1.6: scans data[from..spanEnd) for the first complete, delimiter-terminated
+   * {@code /releases/tag/<tag>} candidate (the fallback rule that used to sit inline in
+   * {@link #scanHtmlTagBytes}). Returns the tag, or null; sets {@code waiting[0]} (and
+   * {@code st[0]} to the candidate start) when the run touches the end of a partial buffer and
+   * more bytes are needed, and advances {@code st[0]} past an absurdly long run the same way the
+   * inline scan did.
+   */
+  private static String markerInSpan(
+      byte[] data, int len, int from, int spanEnd, boolean eof, int[] st, boolean[] waiting) {
+    final int markerLen = RELEASE_TAG_MARKER.length;
+    waiting[0] = false;
+    int pos = Math.max(0, from);
+    while (true) {
+      int at = indexOfMarker(data, len, pos, spanEnd);
+      if (at < 0) return null;
+      int start = at + markerLen;
+      int p = start;
+      while (p < len && isTagByte(data[p])) p++;
+      if (p - start > MAX_TAG_BYTES) {
+        // v0.1.0 audit: an absurdly long character run is not a release tag. Skip it in one
+        // step (no marker can start inside it — '/' is not a tag byte) so a hostile page
+        // cannot make the scan quadratic by re-reading the run on every chunk.
+        pos = p < len ? p : Math.max(start, len - (markerLen - 1));
+        continue;
+      }
+      if (p == len && !eof) {
+        // The run reaches the end of what has been read: the tag may continue in the next chunk.
+        st[0] = at;
+        st[1] = MODE_TEXT;
+        waiting[0] = true;
+        return null;
+      }
+      if (p > start) {
+        boolean delimiter = p == len || isTagDelimiter(data[p]);
+        if (delimiter) {
+          st[0] = at;
+          st[1] = MODE_TEXT;
+          return new String(data, start, p - start, StandardCharsets.US_ASCII);
+        }
+      }
+      pos = start;
     }
   }
 

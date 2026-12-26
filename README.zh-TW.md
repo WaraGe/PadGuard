@@ -2,17 +2,17 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | 繁體中文 | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [變更記錄](CHANGELOG.md) · [v0.1.5 版本說明](docs/releases/v0.1.5.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [變更記錄](CHANGELOG.md) · [v0.1.6 版本說明](docs/releases/v0.1.6.md)
 
-> **`v0.1.5` HTML5 屬性狀態機 `attrStep` · `NOFOLLOW_LINKS` 開啟 · 備份 `\u` 繞過拒絕 · 磚↔畫面狀態 epoch · 上次 JSON 備份說明** — ① 通知檢查分頁的備份區在標題下新增一行 **「上次 JSON 備份 · 12-26 15:40 · 追蹤應用 5 個」**（`backup_last_caption`、`CheckStamp.dateClock`），② `AppUpdater` 以 HTML5 屬性狀態機 **`attrStep`** 讀取元素結尾 `>` 與屬性（無引號值中的引號、`=` 後的引號、單引號 `rel`、閉合引號後緊接的屬性），③ 快取的更新檔案改用 **`NOFOLLOW_LINKS`** 開啟（`openReadNoFollow`、`openWriteNoFollow`）封堵 TOCTOU，④ `TrackerBackup` 拒絕全形/阿拉伯-印度數字的 `\u` 轉義繞過（`isAsciiHex4`），⑤ 快捷設定磚與畫面共用 **`PhantomProcess.stateEpoch`** / `guardStateEpoch`，在重新取得焦點或切換分頁時安靜重讀（`onWindowFocusChanged`），並修正了 `RootRunner` 的中斷恢復順序。
+> **`v0.1.6` 屬性值內的 `<!--`/`<![CDATA[`/`<?` 視為資料（`tagEnd`） · bogus 宣告 `DECL_BOGUS` · `rel` 僅 ASCII 比較（`asciiEqualsIgnoreCase`） · epoch 自癒 · 備份變更提示** — ① 通知檢查分頁的 **「上次 JSON 備份」** 說明結尾加上 **「與現在相同」** 或 **「有變更 — 請重新備份」**（`backup_state_same`、`backup_state_changed`、`TrackerBackup.backupStateKey`），② `AppUpdater` 用 HTML5 屬性狀態機 `tagEnd` 將一般元素標籤整體跳過到 `>`，屬性值裡的 `<`（`<div title="<!--">`、`<div data-x="<![CDATA[">`、`<div title="<?php">`）不再吞掉 canonical 連結，③ bogus 宣告在第一個 `>` 結束（`DECL_BOGUS`），`rel` 多詞清單只依 HTML5 空白（`isHtmlSpace`）拆分並採 ASCII 專用大小寫比較（`asciiEqualsIgnoreCase`），④ Guard 畫面與磚的 epoch 在讀取途中發生寫入時會以 `refreshGuardQuiet()` 自行重讀。
 
-## v0.1.5 變更
+## v0.1.6 變更
 
-- **備份區 — 「上次 JSON 備份」一行說明（`backup_last_caption`、`CheckStamp.dateClock`）**：在「清單備份 · 還原（JSON）」標題下顯示 **「上次 JSON 備份 · 12-26 15:40 · 追蹤應用 5 個」**。只有剪貼簿複製真正成功或檔案匯出完成後才記錄，並存入 `ui` SharedPreferences（`backup_last_ms`、`backup_last_count`），旋轉與重啟後仍保留。新增 1 個字串 × 6 種語言，鍵總數 **397**。
-- **`AppUpdater` — HTML5 屬性狀態機 `attrStep` · `.sha256` 嚴格驗證 · `NOFOLLOW_LINKS` 開啟**：元素結尾 `>` 掃描與屬性擷取共用 HTML5 分詞狀態機，正確處理無引號值中的引號、`=` 後（允許空白）的引號、單引號 `rel='canonical'` 以及閉合引號後緊接的屬性（`rel="canonical"href="…"`）。`parseSha256File` 允許多個前置 BOM，但第一行內任意位置的 C0/DEL/C1 控制字元（含 U+0085）一律拒絕。所有本機檔案開啟（`sha256Hex`、`verifySha256`、`apkFileIntact`、`downloadToFile` 的 `.part`）改用 `LinkOption.NOFOLLOW_LINKS`，封堵 `isSymlink()` 之後的 TOCTOU 窗口，並重新確認 `updatesDirSafe` 與六小時孤立 `.part` 邊界。
-- **`TrackerBackup` — 拒絕全形/阿拉伯-印度數字繞過（`isAsciiHex4`）**：`\u` 轉義只解碼四位 ASCII 十六進位數字，`"\u００６３"`、`"\u٠٠٣٢"` 不再被解成 `c`、`2`。`schema`/`version` 只接受 ASCII 數字，並重新確認 `AttentionBreakdown`、`QuickAction` 的旋轉保留與 360 dp 換行預算。
-- **磚↔畫面狀態同步 · `RootRunner` 中斷恢復**：每當 PadGuard 變更狀態（`PhantomGuard.toggle`、`toggleDirect`、`setSyncDisabled`）就呼叫 `PhantomProcess.bumpStateEpoch` 遞增 `PhantomProcess.stateEpoch`，畫面把它與所顯示判定的 `guardStateEpoch` 比較，在視窗取得焦點（`onWindowFocusChanged`）、切換分頁和 `onResume` 時發現不同便安靜重讀。`RootRunner` 在中斷時按 `killHard`（SIGKILL + 回收）→ 300 ms 排空等待 → 還原中斷旗標 → 失敗 `Result` 的順序恢復。
-- **驗證**：`sh tests/run-tests.sh` ALL TESTS PASSED — 20,840 項檢查（397 個鍵 · v015Audit）。版本說明：[docs/releases/v0.1.5.md](docs/releases/v0.1.5.md)
+- **備份區 — 「上次 JSON 備份」說明的變更提示（`backup_state_same`、`backup_state_changed`、`TrackerBackup.backupSameAsNow`/`backupStateKey`）**：說明結尾顯示 **「與現在相同」** 或 **「有變更 — 請重新備份」** — `上次 JSON 備份 · 12-26 15:40 · 追蹤應用 5 個 · 與現在相同`。每次渲染都比對備份時的追蹤應用數（`backup_last_count`）與目前有效追蹤應用數（`TrackerBackup.exportedCount(tracked)`），提示不儲存。`backup_last_caption` 加入 `%3$s`，新增 2 個字串 × 6 種語言，鍵總數 **399**。以數量比較，同樣數量替換應用會顯示「與現在相同」。
+- **`AppUpdater` — 屬性值內的 `<!--`/`<![CDATA[`/`<?` 是資料（`tagEnd`、`markerInSpan`）**：兩個掃描器都用 HTML5 屬性狀態機（`attrStep`）將一般開始/結束標籤整體跳到 `>`，因此 `<div title="<!--">`、`<div data-x="<![CDATA[">`、`<div title="<?php">`、無引號的 `title=<!--`、`</div title="<!--">` 後面的 canonical 連結都能讀到。回退掃描仍透過 `markerInSpan` 在標籤自身位元組（`href`）找 `/releases/tag/` 候選；4 KB 內沒有 `>` 的標籤一步跳過，維持線性時間。
+- **`AppUpdater` — bogus 宣告 `DECL_BOGUS` · `rel` 詞清單 `isHtmlSpace`/`asciiEqualsIgnoreCase`**：`<?…`、`<!-x …`、非 CDATA 的 `<![…`、其他 `<!…>` 以及非字母開頭的 `</ …` 都在第一個 `>` 結束（忽略引號）。`canonical alternate` 這類多詞 `rel` 只依 HTML5 ASCII 空白拆分；無點 ı、İ、Kelvin 等非 ASCII 相似字母不再通過大小寫折疊，U+FFFD/非法 UTF-8 在 rel 與 href 中都不相符。
+- **磚↔畫面 epoch 自癒 · `RootRunner` 再確認**：`refreshGuard`、`refreshGuardQuiet`、`finishToggle`、`finishSyncToggle` 繪製後若 epoch 已改變，會再呼叫一次 `refreshGuardQuiet()`，涵蓋讀取途中的磚寫入與旋轉中的切換結果遺失。重新確認磚單飛閘、`listening`/`redrawAfterChange`、旋轉 `guardStateSaved`、`DeferredRecreate` 邊界以及 `su()`/`sh()` 共用 `exec()` 與單行 `failureDetail`。
+- **驗證**：`sh tests/run-tests.sh` ALL TESTS PASSED — 21,179 項檢查（399 個字串鍵 · v016Audit）。版本說明：[docs/releases/v0.1.6.md](docs/releases/v0.1.6.md)
 
 ## 功能
 
@@ -74,7 +74,7 @@
 
 ## 安裝與使用
 
-1. 從 [最新發行](https://github.com/WaraGe/PadGuard/releases/latest) 下載 `PadGuard-0.1.5.apk` 並安裝（可用 `.sha256` 驗證）。
+1. 從 [最新發行](https://github.com/WaraGe/PadGuard/releases/latest) 下載 `PadGuard-0.1.6.apk` 並安裝（可用 `.sha256` 驗證）。
 2. 開啟 App → **[守護 · 磚]**，選擇一種方式：
    - **ADB 授權（不需 root，一次）**
      ```bash
@@ -119,6 +119,7 @@
 - v0.0.7 同樣尚未在真機驗證：韓文/日文輸入法組字時的搜尋篩選與鍵盤維持、200 個 App 的捲動與輸入體驗、360dp 下徽章換行、`presentDialog` 替換與 `onDestroy` 清理、磚解除繫結後延遲的回呼與負向 root 探測的 `setRootStateIfEpoch` 競態、Unicode 分隔符（`U+3000`、`、` 等）的剪貼簿還原。
 - v0.0.9 同樣尚未在真機驗證：ColorOS 17 上的 SAF 檔案選擇介面與建議檔名、所選文件 Uri 的寫入/讀取、檔案選擇中旋轉與返回、360dp 下兩個新檔案按鈕和「剛剛檢查」說明的換行、讀取 4 MB 檔案的體感。
 - v0.1.0 同樣尚未在真機驗證：設定頁 PadGuard 資訊卡片的版本 pill、三個權限標籤（360dp 換行）與 Athena 唯讀 pill，備份檔案匯出後的「已儲存備份 · 追蹤應用 N 個」提示條與說明（重建後保留），日夜切換時已開啟對話框背景/文字/按鈕顏色的即時變化，以及真實 GitHub 發布 HTML 上的註解與引號屬性處理。
+- v0.1.6 尚未在實機驗證：「與現在相同」/「有變更 — 請重新備份」提示在 360 dp 的換行與增減追蹤應用後立即變化、讀取途中點磚或旋轉中切換時的 epoch 自癒重讀、真實 GitHub 頁面屬性值中的 `<!--` 與 bogus 宣告後的 canonical 連結。
 - v0.1.5 同樣尚未在真機驗證：備份區「上次 JSON 備份」說明在 360dp 下的換行與重啟後保留、關閉快捷設定面板後 `onWindowFocusChanged` 的安靜重讀與切換分頁刷新、真實 GitHub 頁面中含引號屬性的 `attrStep` 處理與 `NOFOLLOW_LINKS` 拒絕、Android `su` 上的中斷恢復。
 - v0.1.4 同樣尚未在真機驗證：按原因彙總說明在 360dp 下的換行、旋轉後 Guard 狀態保持與旋轉中備份結果只顯示一次、儲存停住時的 `backup_file_stalled` 提示。
 - v0.1.3 同樣尚未在真機驗證：複製按鈕變為 `✓ 복사됨` 並在 1.8 秒後恢復、剪貼簿真正失敗時的 `copy_failed_toast`、`cache/updates` 為符號連結時拒絕下載/安裝/清理、超過六小時的孤兒 `.part` 的實際清理，以及與 Android 13+ 系統剪貼簿提示的疊顯。
@@ -136,13 +137,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- 套件 `dev.warage.padguard` · `versionName 0.1.5` · `versionCode 15` · minSdk 28 · targetSdk 35 · 純 Java。
-- 測試：`PhantomProcessTest`（解析、判定、指令產生、逾時/拒絕處理、磚對應、同步模式、開機時間戳/`boot_count`、依 SDK 的檢查指令、`partialLiftOnly`、磚閘門、Athena 唯讀解析、`cacheFresh`、磚重新探測、dumpsys 略過非數字、切換判定、`CACHE_EPOCH`）· `TrackerTest`（追蹤 App CRUD、序列化、ColorOS 意圖候選回退、`attentionFirst` 排序與刪除索引對應、需要檢查規則、`TrackerBackup` JSON 備份/還原（schema/exportedAt、BOM、原因）、`BatteryWhitelist` ADB 批次指令）· `LangTest`（6 種語言 397 鍵完整性、佔位符一致、來源鍵存在）· `UiModelTest`（分頁、分區、`DIALOG_PERCENT=0`、中性背景、明暗對比、`dock_glass_pct 0/35/100` 與 `card_glass_pct 0/20/100` 對比、5 種圖示一致、48dp 觸控區域、5 個不透明對話框、7 個 README 連結一致、360/800dp 版面預算、`DeferredRecreate` 狀態機）· `AppUpdaterTest`（403→302 回退、SHA-256、清單 3 個權限、損壞 APK `InstallCheck.CORRUPT`、`upToDateVersion`、pending 往返順序、HTML 200 回退 `tagFromHtml`、標籤驗證）· `SliderTouchTest`（觸控狀態機、6dp 軌道）· `RootRunnerTest`（真實 `sh` 逾時、孫行程管線、stdin 關閉、20 MB stderr 洪流）— 合計 **20,840 項檢查**。
+- 套件 `dev.warage.padguard` · `versionName 0.1.6` · `versionCode 16` · minSdk 28 · targetSdk 35 · 純 Java。
+- 測試：`PhantomProcessTest`（解析、判定、指令產生、逾時/拒絕處理、磚對應、同步模式、開機時間戳/`boot_count`、依 SDK 的檢查指令、`partialLiftOnly`、磚閘門、Athena 唯讀解析、`cacheFresh`、磚重新探測、dumpsys 略過非數字、切換判定、`CACHE_EPOCH`）· `TrackerTest`（追蹤 App CRUD、序列化、ColorOS 意圖候選回退、`attentionFirst` 排序與刪除索引對應、需要檢查規則、`TrackerBackup` JSON 備份/還原（schema/exportedAt、BOM、原因）、`BatteryWhitelist` ADB 批次指令）· `LangTest`（6 種語言 399 鍵完整性、佔位符一致、來源鍵存在）· `UiModelTest`（分頁、分區、`DIALOG_PERCENT=0`、中性背景、明暗對比、`dock_glass_pct 0/35/100` 與 `card_glass_pct 0/20/100` 對比、5 種圖示一致、48dp 觸控區域、5 個不透明對話框、7 個 README 連結一致、360/800dp 版面預算、`DeferredRecreate` 狀態機）· `AppUpdaterTest`（403→302 回退、SHA-256、清單 3 個權限、損壞 APK `InstallCheck.CORRUPT`、`upToDateVersion`、pending 往返順序、HTML 200 回退 `tagFromHtml`、標籤驗證）· `SliderTouchTest`（觸控狀態機、6dp 軌道）· `RootRunnerTest`（真實 `sh` 逾時、孫行程管線、stdin 關閉、20 MB stderr 洪流）— 合計 **21,179 項檢查**。
 - 簽章：APK Signature Scheme **v3-only** 專用金鑰（`/workspace/padguard-keystore`，非公開）。
 
 ## 檔案
 
-- `docs/releases/v0.1.5.md` — 版本說明（大小、雜湊、憑證指紋、驗證）
+- `docs/releases/v0.1.6.md` — 版本說明（大小、雜湊、憑證指紋、驗證）
 - `CHANGELOG.md` — 版本變更歷史
 - `docs/icon.png` — 預設圖示預覽
 
