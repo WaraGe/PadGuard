@@ -43,7 +43,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.1.0";
+  public static final String USER_AGENT = "PadGuard/0.1.1";
   public static final int TIMEOUT_MS = 8000;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
   public static final long MAX_APK_BYTES = 64L * 1024L * 1024L;
@@ -334,14 +334,22 @@ public final class AppUpdater {
    * another release link appears earlier in the page. Only a page without a canonical element
    * falls back to the first delimiter-terminated {@code /releases/tag/} link. The canonical
    * element scan is chunk-safe too: an element split across reads waits for its closing {@code '>'}.
+   *
+   * <p>v0.1.1 audit: both scanners share one HTML construct skipper. The HTML5 empty comments
+   * {@code <!-->} and {@code <!--->} close immediately instead of swallowing the rest of the page
+   * (v0.1.0 waited for a {@code -->} that never came and missed every later link), CDATA sections
+   * end at {@code ]]>} (a {@code >} inside one no longer exposes the rest of the section), a
+   * DOCTYPE internal subset {@code [ … ]} is skipped as one declaration, and the fallback scan now
+   * also skips declarations, processing instructions and CDATA instead of only comments.
    */
   static String readHtmlTag(InputStream in, int cap) throws IOException {
     byte[] data = new byte[16 * 1024];
     int len = 0;
     byte[] buf = new byte[16 * 1024];
     int both = 0;
-    int[] tagResume = new int[] {0, 0};
-    int[] elemResume = new int[] {0, 0};
+    // {resume index, mode (0 text / 1 comment / 2 declaration), sub-state, declaration kind flag}
+    int[] tagResume = new int[] {0, 0, 0, 0};
+    int[] elemResume = new int[] {0, 0, 0, 0};
     String first = null;
     while (true) {
       int n = in.read(buf);
@@ -375,6 +383,269 @@ public final class AppUpdater {
     }
   }
 
+  // ---- v0.1.1: HTML construct skipping shared by both byte scanners ---------------------------
+
+  /** Scanner modes kept in {@code st[1]}. */
+  private static final int MODE_TEXT = 0;
+  private static final int MODE_COMMENT = 1;
+  private static final int MODE_DECL = 2;
+
+  /**
+   * Comment sub-states kept in {@code st[2]}. HTML5 closes {@code <!-->} (no content) and
+   * {@code <!--->} (one leading dash) immediately; a later {@code -->} closes a normal comment.
+   */
+  private static final int COMMENT_START = 0;
+  private static final int COMMENT_START_DASH = 1;
+  private static final int COMMENT_BODY = 2;
+  private static final int COMMENT_DASH = 3;
+  private static final int COMMENT_DASH_DASH = 4;
+
+  /** Declaration sub-states kept in {@code st[2]}; {@code st[3]} marks a DOCTYPE (internal subset). */
+  private static final int DECL_PLAIN = 0;
+  private static final int DECL_DQ = 1;
+  private static final int DECL_SQ = 2;
+  private static final int DECL_SUBSET = 3;
+  private static final int DECL_CDATA = 4;
+  private static final int DECL_CDATA_1 = 5;
+  private static final int DECL_CDATA_2 = 6;
+  private static final int DECL_SUBSET_DQ = 7;
+  private static final int DECL_SUBSET_SQ = 8;
+
+  private static final byte[] CDATA_OPEN = "<![CDATA[".getBytes(StandardCharsets.US_ASCII);
+  private static final byte[] DOCTYPE_OPEN = "<!DOCTYPE".getBytes(StandardCharsets.US_ASCII);
+
+  /** {@link #classifyConstruct}: more bytes are needed before the construct can be told apart. */
+  private static final int CONSTRUCT_WAIT = -1;
+  /** {@link #classifyConstruct}: the {@code '<'} does not open a comment or declaration. */
+  private static final int CONSTRUCT_NONE = -2;
+
+  /**
+   * v0.1.1: advances through an HTML comment body starting at byte index {@code from}, keeping
+   * the sub-state in {@code cs[0]}. Returns the index right after the closing {@code >}, or -1
+   * while the comment is still open at the end of data[..len). The empty comments {@code <!-->}
+   * and {@code <!--->} close right away as the HTML5 tokenizer does; v0.1.0 waited for a
+   * {@code -->} that never came, so it swallowed the rest of the page and missed the canonical
+   * link that followed. Every byte is visited once per call, so the skip stays linear.
+   */
+  private static int skipComment(byte[] data, int from, int len, int[] cs) {
+    int state = cs[0];
+    for (int i = Math.max(0, from); i < len; i++) {
+      int c = data[i] & 0xff;
+      switch (state) {
+        case COMMENT_START: // just after "<!--": '>' is the empty comment <!-->
+          if (c == '>') {
+            cs[0] = COMMENT_START;
+            return i + 1;
+          }
+          state = c == '-' ? COMMENT_START_DASH : COMMENT_BODY;
+          break;
+        case COMMENT_START_DASH: // just after "<!--" + one '-': <!---> also closes at once
+          if (c == '>') {
+            cs[0] = COMMENT_START;
+            return i + 1;
+          }
+          state = c == '-' ? COMMENT_DASH_DASH : COMMENT_BODY;
+          break;
+        case COMMENT_BODY:
+          state = c == '-' ? COMMENT_DASH : COMMENT_BODY;
+          break;
+        case COMMENT_DASH:
+          state = c == '-' ? COMMENT_DASH_DASH : COMMENT_BODY;
+          break;
+        default: // COMMENT_DASH_DASH: "-->" closes; further dashes stay in this state
+          if (c == '>') {
+            cs[0] = COMMENT_START;
+            return i + 1;
+          }
+          state = c == '-' ? COMMENT_DASH_DASH : COMMENT_BODY;
+          break;
+      }
+    }
+    cs[0] = state;
+    return -1;
+  }
+
+  /**
+   * v0.1.1: advances through a declaration ({@code <!DOCTYPE …>}), a processing instruction
+   * ({@code <?…?>}) or a CDATA section ({@code <![CDATA[ … ]]>}), keeping the sub-state in
+   * {@code ds[0]} and whether it is a DOCTYPE ({@code ds[1]} != 0, which may carry an internal
+   * subset {@code [ … ]}). Quotes are honoured so a {@code >} inside a quoted value does not end
+   * it, and CDATA closes only at {@code ]]>} — a {@code >} inside a CDATA section no longer ends
+   * the skip early and exposes a commented-out link to the scanner. Returns the index right after
+   * the closing {@code >} / {@code ]]>}, or -1 while unfinished.
+   */
+  private static int skipDeclaration(byte[] data, int from, int len, int[] ds) {
+    int state = ds[0];
+    boolean doctype = ds[1] != 0;
+    for (int i = Math.max(0, from); i < len; i++) {
+      int c = data[i] & 0xff;
+      switch (state) {
+        case DECL_PLAIN:
+          if (c == '"') state = DECL_DQ;
+          else if (c == '\'') state = DECL_SQ;
+          else if (c == '[' && doctype) state = DECL_SUBSET;
+          else if (c == '>') {
+            ds[0] = DECL_PLAIN;
+            return i + 1;
+          }
+          break;
+        case DECL_DQ:
+          if (c == '"') state = DECL_PLAIN;
+          break;
+        case DECL_SQ:
+          if (c == '\'') state = DECL_PLAIN;
+          break;
+        case DECL_SUBSET:
+          if (c == '"') state = DECL_SUBSET_DQ;
+          else if (c == '\'') state = DECL_SUBSET_SQ;
+          else if (c == ']') state = DECL_PLAIN;
+          break;
+        case DECL_SUBSET_DQ:
+          if (c == '"') state = DECL_SUBSET;
+          break;
+        case DECL_SUBSET_SQ:
+          if (c == '\'') state = DECL_SUBSET;
+          break;
+        case DECL_CDATA:
+          if (c == ']') state = DECL_CDATA_1;
+          break;
+        case DECL_CDATA_1:
+          state = c == ']' ? DECL_CDATA_2 : DECL_CDATA;
+          break;
+        default: // DECL_CDATA_2: "]]>" closes; further ']' stay in this state
+          if (c == '>') {
+            ds[0] = DECL_PLAIN;
+            return i + 1;
+          }
+          state = c == ']' ? DECL_CDATA_2 : DECL_CDATA;
+          break;
+      }
+    }
+    ds[0] = state;
+    return -1;
+  }
+
+  /**
+   * v0.1.1: inspects the {@code '<'} at data[lt] and decides whether it opens an HTML comment
+   * ({@code <!--}), a declaration / processing instruction ({@code <!…>}, {@code <?…?>}) or a
+   * CDATA section ({@code <![CDATA[…]]>}). On success fills {@code out} = {mode, sub-state,
+   * declaration kind flag} and returns the index where the construct's body starts. Returns
+   * {@link #CONSTRUCT_WAIT} when more bytes are needed (not at EOF) and {@link #CONSTRUCT_NONE}
+   * when the {@code '<'} starts an element, a closing tag or plain text.
+   */
+  private static int classifyConstruct(byte[] data, int len, int lt, boolean eof, int[] out) {
+    int avail = len - lt;
+    if (avail < 2) return eof ? CONSTRUCT_NONE : CONSTRUCT_WAIT;
+    int b1 = data[lt + 1] & 0xff;
+    if (b1 == '?') {
+      out[0] = MODE_DECL;
+      out[1] = DECL_PLAIN;
+      out[2] = 0;
+      return lt + 2;
+    }
+    if (b1 != '!') return CONSTRUCT_NONE;
+    if (avail < 3) return eof ? CONSTRUCT_NONE : CONSTRUCT_WAIT;
+    int b2 = data[lt + 2] & 0xff;
+    if (b2 == '-') {
+      if (avail < 4) return eof ? CONSTRUCT_NONE : CONSTRUCT_WAIT;
+      if (data[lt + 3] == '-') {
+        out[0] = MODE_COMMENT;
+        out[1] = COMMENT_START;
+        out[2] = 0;
+        return lt + 4;
+      }
+      out[0] = MODE_DECL; // "<!-x": a bogus comment that ends at the next '>'
+      out[1] = DECL_PLAIN;
+      out[2] = 0;
+      return lt + 2;
+    }
+    if (b2 == '[') {
+      if (avail < CDATA_OPEN.length) {
+        if (!eof) return CONSTRUCT_WAIT;
+        if (matchesAt(data, len, lt, CDATA_OPEN)) {
+          out[0] = MODE_DECL;
+          out[1] = DECL_CDATA;
+          out[2] = 0;
+          return lt + CDATA_OPEN.length;
+        }
+        out[0] = MODE_DECL; // "<![…" that is not CDATA: a bogus comment up to '>'
+        out[1] = DECL_PLAIN;
+        out[2] = 0;
+        return lt + 2;
+      }
+      if (matchesAt(data, len, lt, CDATA_OPEN)) {
+        out[0] = MODE_DECL;
+        out[1] = DECL_CDATA;
+        out[2] = 0;
+        return lt + CDATA_OPEN.length;
+      }
+      out[0] = MODE_DECL;
+      out[1] = DECL_PLAIN;
+      out[2] = 0;
+      return lt + 2;
+    }
+    // a DOCTYPE (internal subset aware) or another declaration such as <!ENTITY …>
+    if (!eof && avail < DOCTYPE_OPEN.length) return CONSTRUCT_WAIT;
+    out[0] = MODE_DECL;
+    out[1] = DECL_PLAIN;
+    out[2] = matchesAt(data, len, lt, DOCTYPE_OPEN) ? 1 : 0;
+    return lt + 2;
+  }
+
+  /** True when data[at..at+pattern.length) is fully available and equals the ASCII pattern. */
+  private static boolean matchesAt(byte[] data, int len, int at, byte[] pattern) {
+    if (at < 0 || at + pattern.length > len) return false;
+    for (int i = 0; i < pattern.length; i++) {
+      int c = data[at + i];
+      if (c >= 'a' && c <= 'z') c -= 32;
+      if (c != pattern[i]) return false;
+    }
+    return true;
+  }
+
+  /** Index of the next {@code '<'} in data[from..len), or -1. */
+  private static int indexOfLt(byte[] data, int len, int from) {
+    for (int i = Math.max(0, from); i < len; i++) {
+      if (data[i] == '<') return i;
+    }
+    return -1;
+  }
+
+  /** Advances the shared comment/declaration state for both scanners; returns true when it did. */
+  private static boolean resumeConstruct(
+      byte[] data, int len, int[] st, int[] cs, int[] ds, boolean[] moved) {
+    moved[0] = false;
+    int mode = st[1];
+    if (mode == MODE_COMMENT) {
+      int end = skipComment(data, st[0], len, cs);
+      if (end < 0) {
+        st[0] = len;
+        st[1] = MODE_COMMENT;
+        st[2] = cs[0];
+        return true;
+      }
+      st[0] = end;
+      st[1] = MODE_TEXT;
+      moved[0] = true;
+      return true;
+    }
+    if (mode == MODE_DECL) {
+      int end = skipDeclaration(data, st[0], len, ds);
+      if (end < 0) {
+        st[0] = len;
+        st[1] = MODE_DECL;
+        st[2] = ds[0];
+        st[3] = ds[1];
+        return true;
+      }
+      st[0] = end;
+      st[1] = MODE_TEXT;
+      moved[0] = true;
+      return true;
+    }
+    return false;
+  }
+
   /**
    * v0.0.8: scans buffered bytes for a canonical release element — {@code <link rel="canonical"
    * href="…">} (attribute order and quote style free) or {@code <meta property="og:url"
@@ -389,100 +660,59 @@ public final class AppUpdater {
    * link. The closing {@code '>'} of an element is looked for outside quoted attribute values, so
    * {@code title="a>b"} no longer cuts the element short. {@code st[1]} keeps the scanner mode
    * (0 normal, 1 comment, 2 declaration/instruction) so skipping stays linear across chunks.
+   *
+   * <p>v0.1.1: the comment/declaration skip is the shared chunk-safe {@link #skipComment} /
+   * {@link #skipDeclaration} pair (empty comments {@code <!-->}/{@code <!--->}, CDATA ending at
+   * {@code ]]>}, DOCTYPE internal subsets), entered through {@link #classifyConstruct}.
    */
   private static String scanCanonicalTagBytes(byte[] data, int len, int[] st, boolean eof) {
-    int from = st[0];
-    int mode = st[1];
+    int[] cs = {st[2]};
+    int[] ds = {st[2], st[3]};
+    int[] out = new int[3];
+    boolean[] moved = new boolean[1];
     while (true) {
-      if (mode == 1) {
-        // Inside <!-- … -->: skip to the closing "-->".
-        int end = -1;
-        for (int i = Math.max(from, 0); i + 2 < len; i++) {
-          if (data[i] == '-' && data[i + 1] == '-' && data[i + 2] == '>') {
-            end = i + 3;
-            break;
-          }
-        }
-        if (end < 0) {
-          // Keep the last two bytes so a "-->" split across two chunks is still found.
-          st[0] = Math.max(from, len - 2);
-          st[1] = 1;
-          return null;
-        }
-        from = end;
-        mode = 0;
+      if (resumeConstruct(data, len, st, cs, ds, moved)) {
+        if (!moved[0]) return null;
         continue;
       }
-      if (mode == 2) {
-        // Inside a declaration (<!DOCTYPE …>) or processing instruction (<?…?>): ends at '>'.
-        int i = from;
-        while (i < len && data[i] != '>') i++;
-        if (i >= len) {
-          st[0] = len;
-          st[1] = 2;
-          return null;
-        }
-        from = i + 1;
-        mode = 0;
-        continue;
-      }
+      int from = st[0];
       if (from >= len) {
         st[0] = len;
-        st[1] = 0;
+        st[1] = MODE_TEXT;
         return null;
       }
-      int lt = -1;
-      for (int i = from; i < len; i++) {
-        if (data[i] == '<') {
-          lt = i;
-          break;
-        }
-      }
+      int lt = indexOfLt(data, len, from);
       if (lt < 0) {
         st[0] = len;
-        st[1] = 0;
+        st[1] = MODE_TEXT;
         return null;
       }
-      if (len - lt < 2) {
-        if (!eof) {
-          st[0] = lt;
-          st[1] = 0;
-          return null;
-        }
-        st[0] = len;
-        st[1] = 0;
+      int ctl = classifyConstruct(data, len, lt, eof, out);
+      if (ctl == CONSTRUCT_WAIT) {
+        st[0] = lt;
+        st[1] = MODE_TEXT;
         return null;
       }
-      int b1 = data[lt + 1] & 0xff;
-      if (b1 == '!') {
-        if (len - lt < 4 && !eof) {
-          st[0] = lt;
-          st[1] = 0;
-          return null;
-        }
-        if (len - lt >= 4 && data[lt + 2] == '-' && data[lt + 3] == '-') {
-          from = lt + 4;
-          mode = 1;
-          continue;
-        }
-        from = lt + 2;
-        mode = 2;
-        continue;
-      }
-      if (b1 == '?') {
-        from = lt + 2;
-        mode = 2;
+      if (ctl >= 0) {
+        cs[0] = out[1];
+        ds[0] = out[1];
+        ds[1] = out[2];
+        st[0] = ctl;
+        st[1] = out[0];
+        st[2] = out[1];
+        st[3] = out[2];
         continue;
       }
       int kind = elementKind(data, len, lt, eof);
       if (kind < 0) {
         // Not enough bytes after '<' to tell whether this is a <link>/<meta> header yet.
         st[0] = lt;
-        st[1] = 0;
+        st[1] = MODE_TEXT;
         return null;
       }
       if (kind == 0) {
-        from = lt + 1;
+        st[0] = lt + 1;
+        st[1] = MODE_TEXT;
         continue;
       }
       int limit = Math.min(len, lt + MAX_ELEMENT_BYTES);
@@ -506,20 +736,18 @@ public final class AppUpdater {
       if (gt < 0) {
         if (!eof && len - lt < MAX_ELEMENT_BYTES) {
           st[0] = lt;
-          st[1] = 0;
+          st[1] = MODE_TEXT;
           return null;
         }
-        from = lt + 1;
+        st[0] = lt + 1;
+        st[1] = MODE_TEXT;
         continue;
       }
       String tag =
           kind == 1 ? canonicalFromLink(data, lt + 1, gt) : canonicalFromMeta(data, lt + 1, gt);
-      from = gt + 1;
-      if (tag != null) {
-        st[0] = from;
-        st[1] = 0;
-        return tag;
-      }
+      st[0] = gt + 1;
+      st[1] = MODE_TEXT;
+      if (tag != null) return tag;
     }
   }
 
@@ -651,87 +879,96 @@ public final class AppUpdater {
    * tag when the page has no canonical element. {@code st[1]} holds the mode (0 normal, 1 in
    * comment) so the skip stays linear across chunks, and a character run longer than
    * {@link #MAX_TAG_BYTES} is skipped in one step instead of being re-read on every chunk.
+   *
+   * <p>v0.1.1: the fallback scan now uses the same construct skipper as the canonical scan, so
+   * links inside {@code <!DOCTYPE …>}, processing instructions and CDATA sections are skipped
+   * too, and the empty comments {@code <!-->} / {@code <!--->} no longer hide the links after
+   * them. The next {@code '<'} is cached for the buffer, so a page with many markers and no tags
+   * still scans each byte once (linear time).
    */
   private static String scanHtmlTagBytes(byte[] data, int len, int[] st, boolean eof) {
     final int markerLen = RELEASE_TAG_MARKER.length;
-    int from = st[0];
-    int mode = st[1];
-    // Cached index of the next "<!--" from `from`: -2 = not searched yet, -1 = none in this
-    // buffer. Searching it once per buffer keeps a page full of markers linear (v0.1.0 audit).
-    int comment = -2;
+    int[] cs = {st[2]};
+    int[] ds = {st[2], st[3]};
+    int[] out = new int[3];
+    boolean[] moved = new boolean[1];
+    int ltCache = -2; // index of the next '<' from ltCacheFrom, or -1 for "none in this buffer"
+    int ltCacheFrom = -1;
     while (true) {
-      if (mode == 1) {
-        // Inside <!-- … -->: skip to the closing "-->".
-        int end = -1;
-        for (int i = Math.max(from, 0); i + 2 < len; i++) {
-          if (data[i] == '-' && data[i + 1] == '-' && data[i + 2] == '>') {
-            end = i + 3;
-            break;
-          }
-        }
-        if (end < 0) {
-          st[0] = Math.max(from, len - 2);
-          st[1] = 1;
-          return null;
-        }
-        from = end;
-        mode = 0;
-        comment = -2;
+      if (resumeConstruct(data, len, st, cs, ds, moved)) {
+        if (!moved[0]) return null;
         continue;
       }
-      if (comment == -2) comment = indexOfCommentStart(data, len, from);
-      int at = indexOfMarker(data, len, from, comment < 0 ? len : comment);
-      if (at < 0) {
-        if (comment >= 0) {
-          from = comment + 4;
-          mode = 1;
-          comment = -2;
+      int from = st[0];
+      if (from < 0) from = 0;
+      int lt;
+      if (ltCache == -1) {
+        lt = -1;
+      } else if (ltCache >= from) {
+        lt = ltCache;
+      } else {
+        lt = indexOfLt(data, len, from);
+        ltCache = lt;
+        ltCacheFrom = from;
+      }
+      int limit = lt < 0 ? len : lt;
+      int at = indexOfMarker(data, len, from, limit);
+      if (at >= 0) {
+        int start = at + markerLen;
+        int p = start;
+        while (p < len && isTagByte(data[p])) p++;
+        if (p - start > MAX_TAG_BYTES) {
+          // v0.1.0 audit: an absurdly long character run is not a release tag. Skip it in one
+          // step (no marker can start inside it — '/' is not a tag byte) so a hostile page
+          // cannot make the scan quadratic by re-reading the run on every chunk.
+          st[0] = p < len ? p : Math.max(start, len - (markerLen - 1));
+          st[1] = MODE_TEXT;
           continue;
         }
-        // Keep the tail that could be the start of a marker split across two chunks
-        // (a split "<!--" is shorter, so the same tail covers it).
-        st[0] = Math.max(from, len - (markerLen - 1));
-        st[1] = 0;
-        return null;
-      }
-      int start = at + markerLen;
-      int p = start;
-      while (p < len && isTagByte(data[p])) p++;
-      if (p - start > MAX_TAG_BYTES) {
-        // v0.1.0 audit: an absurdly long character run is not a release tag. Skip it in one
-        // step (no marker can start inside it — '/' is not a tag byte) so a hostile page
-        // cannot make the scan quadratic by re-reading the run on every chunk.
-        from = p < len ? p : Math.max(start, len - (markerLen - 1));
-        if (comment >= 0 && comment < from) comment = -2;
+        if (p == len && !eof) {
+          // The run reaches the end of what has been read: the tag may continue in the next chunk.
+          st[0] = at;
+          st[1] = MODE_TEXT;
+          return null;
+        }
+        if (p > start) {
+          boolean delimiter = p == len || isTagDelimiter(data[p]);
+          if (delimiter) {
+            st[0] = at;
+            st[1] = MODE_TEXT;
+            return new String(data, start, p - start, StandardCharsets.US_ASCII);
+          }
+        }
+        st[0] = start;
+        st[1] = MODE_TEXT;
         continue;
       }
-      if (p == len && !eof) {
-        // The run reaches the end of what has been read: the tag may continue in the next chunk.
-        st[0] = at;
-        st[1] = 0;
+      if (lt < 0) {
+        // Keep the tail that could be the start of a marker split across two chunks (a split
+        // "<!" / "<!--" is shorter and is caught by CONSTRUCT_WAIT at its '<' instead).
+        st[0] = Math.max(from, len - (markerLen - 1));
+        st[1] = MODE_TEXT;
         return null;
       }
-      if (p > start) {
-        boolean delimiter = p == len || isTagDelimiter(data[p]);
-        if (delimiter) {
-          st[0] = at;
-          st[1] = 0;
-          return new String(data, start, p - start, StandardCharsets.US_ASCII);
-        }
+      int ctl = classifyConstruct(data, len, lt, eof, out);
+      if (ctl == CONSTRUCT_WAIT) {
+        st[0] = lt;
+        st[1] = MODE_TEXT;
+        return null;
       }
-      from = start;
-      if (comment >= 0 && comment < from) comment = -2;
-    }
-  }
-
-  /** Index of the next "<!--" starting in data[from..], or -1. */
-  private static int indexOfCommentStart(byte[] data, int len, int from) {
-    for (int i = Math.max(0, from); i + 3 < len; i++) {
-      if (data[i] == '<' && data[i + 1] == '!' && data[i + 2] == '-' && data[i + 3] == '-') {
-        return i;
+      if (ctl >= 0) {
+        cs[0] = out[1];
+        ds[0] = out[1];
+        ds[1] = out[2];
+        st[0] = ctl;
+        st[1] = out[0];
+        st[2] = out[1];
+        st[3] = out[2];
+        continue;
       }
+      st[0] = lt + 1;
+      st[1] = MODE_TEXT;
     }
-    return -1;
   }
 
   /**

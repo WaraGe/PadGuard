@@ -43,6 +43,7 @@ public final class UiModelTest {
     v008Lifecycle();
     v009Features();
     v010Features();
+    v011Features();
     System.out.println("PASS: UiModel JVM tests (" + checks + " checks)");
   }
 
@@ -478,11 +479,11 @@ public final class UiModelTest {
         "the PadGuard info card has its own overline and title");
   }
 
-  // ---- 10. Six-language README set stays linked in sync (v0.1.0) ----
-  private static final String TEST_COUNT = "16,921";
-  private static final String KEY_COUNT = "385";
-  private static final String APK_SIZE = "438,171";
-  private static final String APK_SHA256 = "4c17a146829b874e9f034e980807da8dd7d1bc0932f3f0166d7946ec47d0131d";
+  // ---- 10. Six-language README set stays linked in sync (v0.1.1) ----
+  private static final String TEST_COUNT = "17,398";
+  private static final String KEY_COUNT = "391";
+  private static final String APK_SIZE = "442,267";
+  private static final String APK_SHA256 = "81cb6a27f6b0da224d103af8914b8635fb842914e94e29698ac744d92f820116";
 
   private static void readmeLinks() {
     String[] files = {
@@ -497,67 +498,64 @@ public final class UiModelTest {
         if (other.equals(f)) continue;
         check(text.contains("(" + other + ")"), f + " links to " + other);
       }
-      check(text.contains("PadGuard-0.1.0.apk"), f + " names the v0.1.0 APK");
-      check(text.contains("docs/releases/v0.1.0.md"), f + " links the v0.1.0 release notes");
-      check(text.contains("versionName 0.1.0"), f + " states versionName 0.1.0");
-      check(text.contains("versionCode 10"), f + " states versionCode 10");
-      for (String token : new String[] {"AppFacts", "buildAppInfoCard", "app_info_title",
-          "app_info_athena_pill", "app_info_athena_caption", "backup_file_exported_count",
-          "backupExportNotice", "dialogPaletteHooks", "restyleActiveDialog",
-          "Views.applyButtonPalette", "readHtmlTag", "indexOfCommentStart", "MAX_TAG_BYTES",
-          "response too large"}) {
-        check(text.contains(token), f + " documents v0.1.0: " + token);
+      check(text.contains("PadGuard-0.1.1.apk"), f + " names the v0.1.1 APK");
+      check(text.contains("docs/releases/v0.1.1.md"), f + " links the v0.1.1 release notes");
+      check(text.contains("versionName 0.1.1"), f + " states versionName 0.1.1");
+      check(text.contains("versionCode 11"), f + " states versionCode 11");
+      for (String token : new String[] {"QuickAction", "quickActionRow", "prefBool", "prefLong",
+          "prefStr", "Views.disclosure", "ClassCastException", "skipComment", "skipDeclaration",
+          "classifyConstruct", "<!-->", "<!--->", "]]>", "CDATA", "v011Audit", "run-tests.sh"}) {
+        check(text.contains(token), f + " documents v0.1.1: " + token);
       }
       check(text.contains(TEST_COUNT) && text.contains(KEY_COUNT),
-          f + " states the v0.1.0 test count and key count (" + KEY_COUNT + ")");
-      check(!text.contains("15,777") && !text.contains("TESTCOUNT") && !text.contains("372"),
-          f + " has no stale v0.0.9 test count or key count");
-      check(!text.contains("PadGuard-0.0.9.apk") && !text.contains("PadGuard-0.0.8.apk")
-              && !text.contains("PadGuard-0.0.7.apk"),
+          f + " states the v0.1.1 test count and key count (" + KEY_COUNT + ")");
+      check(!text.contains("16,921") && !text.contains("TESTCOUNT") && !text.contains("385"),
+          f + " has no stale v0.1.0 test count or key count");
+      check(!text.contains("PadGuard-0.1.0.apk") && !text.contains("PadGuard-0.0.9.apk")
+              && !text.contains("PadGuard-0.0.8.apk"),
           f + " has no stale APK download name");
-      check(!text.contains("docs/releases/v0.0.9.md") && !text.contains("docs/releases/v0.0.8.md")
-              && !text.contains("docs/releases/v0.0.7.md"),
+      check(!text.contains("docs/releases/v0.1.0.md") && !text.contains("docs/releases/v0.0.9.md")
+              && !text.contains("docs/releases/v0.0.8.md"),
           f + " has no stale release-notes link");
-      check(!text.contains("versionName 0.0.9") && !text.contains("versionName 0.0.8")
-              && !text.contains("versionName 0.0.7"),
+      check(!text.contains("versionName 0.1.0") && !text.contains("versionName 0.0.9")
+              && !text.contains("versionName 0.0.8"),
           f + " has no stale versionName");
-      check(!text.contains("versionCode 9 ") && !text.contains("versionCode 8 ")
-              && !text.contains("versionCode 7 "),
+      check(!text.contains("versionCode 10") && !text.contains("versionCode 9 ")
+              && !text.contains("versionCode 8 "),
           f + " has no stale versionCode");
     }
-    File notes = new File("docs/releases/v0.1.0.md");
-    check(notes.isFile() && notes.length() > 500, "v0.1.0 release notes exist");
-    String notesText = readQuiet("docs/releases/v0.1.0.md");
-    check(notesText.contains(APK_SIZE), "v0.1.0 notes state the APK size");
-    check(notesText.contains(APK_SHA256), "v0.1.0 notes state the APK SHA-256");
+    File notes = new File("docs/releases/v0.1.1.md");
+    check(notes.isFile() && notes.length() > 500, "v0.1.1 release notes exist");
+    String notesText = readQuiet("docs/releases/v0.1.1.md");
+    check(notesText.contains(APK_SIZE), "v0.1.1 notes state the APK size");
+    check(notesText.contains(APK_SHA256), "v0.1.1 notes state the APK SHA-256");
     check(notesText.contains("612dfbf9940eda967db27381fa92ec0fecb3b7c78b55696bd0da731e0f32948c"),
-        "v0.1.0 notes state the signer certificate fingerprint");
+        "v0.1.1 notes state the signer certificate fingerprint");
     check(notesText.contains(TEST_COUNT) && notesText.contains("ALL TESTS PASSED"),
-        "v0.1.0 notes state the test result");
-    for (String token : new String[] {"AppFacts", "app_info_title", "app_info_athena_pill",
-        "backup_file_exported_count", "backupExportNotice", "dialogPaletteHooks",
-        "restyleActiveDialog", "Views.applyButtonPalette", "readHtmlTag", "indexOfCommentStart",
-        "MAX_TAG_BYTES", "response too large", "MAX_JSON_DEPTH", "too_deep", "topLevelValueStart",
-        "REQ_BACKUP_EXPORT", "StackOverflowError"}) {
-      check(notesText.contains(token), "v0.1.0 notes describe: " + token);
+        "v0.1.1 notes state the test result");
+    for (String token : new String[] {"QuickAction", "quick_badge_need_perm", "prefBool", "prefLong",
+        "prefStr", "ClassCastException", "skipComment", "skipDeclaration", "classifyConstruct",
+        "<!-->", "<!--->", "]]>", "CDATA_OPEN", "DOCTYPE_OPEN", "MAX_JSON_DEPTH",
+        "topLevelValueStart", "response too large", "MAX_TAG_BYTES", "v011Audit"}) {
+      check(notesText.contains(token), "v0.1.1 notes describe: " + token);
     }
     check(notesText.contains("v3-only") && notesText.contains("정확히 3개")
-            && notesText.contains("versionCode 10") && notesText.contains("v0.0.9"),
-        "v0.1.0 notes restate the signing, permission and version facts");
+            && notesText.contains("versionCode 11") && notesText.contains("v0.1.0"),
+        "v0.1.1 notes restate the signing, permission and version facts");
     String changelog = readQuiet("CHANGELOG.md");
-    check(changelog.contains("## v0.1.0"), "CHANGELOG has the v0.1.0 section");
+    check(changelog.contains("## v0.1.1"), "CHANGELOG has the v0.1.1 section");
+    check(changelog.indexOf("## v0.1.1") < changelog.indexOf("## v0.1.0"),
+        "v0.1.1 is the newest CHANGELOG entry");
     check(changelog.indexOf("## v0.1.0") < changelog.indexOf("## v0.0.9"),
-        "v0.1.0 is the newest CHANGELOG entry");
-    check(changelog.indexOf("## v0.0.9") < changelog.indexOf("## v0.0.8"),
-        "v0.0.9 entry stays below v0.1.0");
-    check(changelog.indexOf("## v0.1.1") < 0, "no invented later entry");
-    String v10 = changelog.substring(changelog.indexOf("## v0.1.0"), changelog.indexOf("## v0.0.9"));
-    check(v10.contains(TEST_COUNT) && v10.contains(APK_SHA256) && v10.contains(APK_SIZE)
-            && v10.contains(KEY_COUNT),
-        "CHANGELOG v0.1.0 states the final test count, key count, APK size and hash");
-    for (String token : new String[] {"AppFacts", "backup_file_exported_count", "dialogPaletteHooks",
-        "restyleActiveDialog", "readHtmlTag", "indexOfCommentStart", "MAX_TAG_BYTES"}) {
-      check(v10.contains(token), "CHANGELOG v0.1.0 names: " + token);
+        "v0.1.0 entry stays below v0.1.1");
+    check(changelog.indexOf("## v0.1.2") < 0, "no invented later entry");
+    String v11 = changelog.substring(changelog.indexOf("## v0.1.1"), changelog.indexOf("## v0.1.0"));
+    check(v11.contains(TEST_COUNT) && v11.contains(APK_SHA256) && v11.contains(APK_SIZE)
+            && v11.contains(KEY_COUNT),
+        "CHANGELOG v0.1.1 states the final test count, key count, APK size and hash");
+    for (String token : new String[] {"QuickAction", "quickActionRow", "prefBool", "ClassCastException",
+        "skipComment", "skipDeclaration", "classifyConstruct", "<!-->", "<!--->", "CDATA_OPEN"}) {
+      check(v11.contains(token), "CHANGELOG v0.1.1 names: " + token);
     }
   }
 
@@ -886,7 +884,7 @@ public final class UiModelTest {
         "the export caption survives recreation");
 
     // key count and the 13 new strings in all six languages
-    eq(385, Lang.keyCount(), "string table now holds 385 keys (372 + 13 v0.1.0 keys)");
+    eq(391, Lang.keyCount(), "string table now holds 391 keys (385 + 6 v0.1.1 quick-badge keys)");
     String[] newKeys = {"app_overline", "app_info_title", "app_info_summary", "app_info_version_label",
         "app_info_version_unknown", "app_info_perms_label", "app_info_perm_granted",
         "app_info_perm_not_granted", "app_info_perms_note", "app_info_athena_label",
@@ -939,6 +937,123 @@ public final class UiModelTest {
     // The info card's text colours are the already-tested palette pairs (primary, text, secondary, muted).
     check(info.contains("Views.title") == false && info.contains("Views.body") == false,
         "the info card text uses the shared Views/card palette helpers (no ad-hoc colours)");
+  }
+
+  // ---- 17. v0.1.1: Guard quick-action badge, type-safe SharedPreferences reads ----
+  private static void v011Features() {
+    // --- quick-action state model (pure Java) ---
+    int lifted = PhantomProcess.VERDICT_LIFTED;
+    int restricted = PhantomProcess.VERDICT_RESTRICTED;
+    int unknown = PhantomProcess.VERDICT_UNKNOWN;
+    eq(QuickAction.STATE_NEED_PERMISSION, QuickAction.state(false, false, lifted), "no capability -> need permission");
+    eq(QuickAction.STATE_NEED_PERMISSION, QuickAction.state(false, false, unknown), "no capability -> need permission even when unknown");
+    eq(QuickAction.STATE_READY_ADB, QuickAction.state(true, false, lifted), "ADB only -> ready (ADB)");
+    eq(QuickAction.STATE_READY_ADB, QuickAction.state(true, false, restricted), "ADB only, restricted -> ready (ADB)");
+    eq(QuickAction.STATE_READY_ROOT, QuickAction.state(false, true, lifted), "su only -> ready (su)");
+    eq(QuickAction.STATE_READY_ROOT, QuickAction.state(false, true, restricted), "su only, restricted -> ready (su)");
+    eq(QuickAction.STATE_READY_BOTH, QuickAction.state(true, true, lifted), "ADB + su -> ready (both)");
+    eq(QuickAction.STATE_UNKNOWN, QuickAction.state(true, false, unknown), "capable but unreadable -> unknown");
+    eq(QuickAction.STATE_UNKNOWN, QuickAction.state(false, true, unknown), "su capable but unreadable -> unknown");
+    eq(QuickAction.STATE_UNKNOWN, QuickAction.state(true, true, unknown), "both capable but unreadable -> unknown");
+    eq(QuickAction.STATE_UNKNOWN, QuickAction.state(true, true, 99), "a bogus verdict is treated as unknown");
+
+    eq(Readiness.Level.WARN, QuickAction.level(QuickAction.STATE_NEED_PERMISSION), "need permission is a warning");
+    eq(Readiness.Level.WARN, QuickAction.level(QuickAction.STATE_UNKNOWN), "unknown is a warning");
+    eq(Readiness.Level.OK, QuickAction.level(QuickAction.STATE_READY_ADB), "ready (ADB) is OK");
+    eq(Readiness.Level.OK, QuickAction.level(QuickAction.STATE_READY_ROOT), "ready (su) is OK");
+    eq(Readiness.Level.OK, QuickAction.level(QuickAction.STATE_READY_BOTH), "ready (both) is OK");
+
+    eq(QuickAction.BUTTON_PERMISSION, QuickAction.button(QuickAction.STATE_NEED_PERMISSION), "need permission -> permission button");
+    eq(QuickAction.BUTTON_REFRESH, QuickAction.button(QuickAction.STATE_UNKNOWN), "unknown -> refresh button");
+    for (int st : new int[] {QuickAction.STATE_READY_ADB, QuickAction.STATE_READY_ROOT, QuickAction.STATE_READY_BOTH}) {
+      eq(QuickAction.BUTTON_NONE, QuickAction.button(st), "ready state shows no extra button (" + st + ")");
+      check(QuickAction.buttonKey(st) == null, "ready state has no button label (" + st + ")");
+    }
+    eq("quick_badge_perm_btn", QuickAction.buttonKey(QuickAction.STATE_NEED_PERMISSION), "permission button label key");
+    eq("refresh", QuickAction.buttonKey(QuickAction.STATE_UNKNOWN), "refresh button reuses the existing refresh label");
+    eq("quick_badge_need_perm", QuickAction.badgeKey(QuickAction.STATE_NEED_PERMISSION), "need-permission badge key");
+    eq("quick_badge_ready_adb", QuickAction.badgeKey(QuickAction.STATE_READY_ADB), "ready-ADB badge key");
+    eq("quick_badge_ready_root", QuickAction.badgeKey(QuickAction.STATE_READY_ROOT), "ready-su badge key");
+    eq("quick_badge_ready_both", QuickAction.badgeKey(QuickAction.STATE_READY_BOTH), "ready-both badge key");
+    eq("quick_badge_unknown", QuickAction.badgeKey(QuickAction.STATE_UNKNOWN), "unknown badge key");
+
+    // --- the six new strings in all six languages and their 360 dp budget ---
+    eq(391, Lang.keyCount(), "string table holds 391 keys after v0.1.1");
+    String[] newKeys = {"quick_badge_need_perm", "quick_badge_ready_adb", "quick_badge_ready_root",
+        "quick_badge_ready_both", "quick_badge_unknown", "quick_badge_perm_btn"};
+    for (String key : newKeys) {
+      check(Lang.hasKey(key), "v0.1.1 key exists: " + key);
+      for (String code : Lang.CODES) {
+        String v = Lang.raw(code, key);
+        check(v != null && !v.trim().isEmpty() && !v.equals(key), code + " translates " + key);
+        check(!v.contains("\n"), code + " " + key + " stays on one line");
+        check(v.length() <= (key.equals("quick_badge_perm_btn") ? 20 : 40),
+            code + " " + key + " fits a 360 dp pill/button: " + v.length());
+      }
+    }
+
+    // --- MainActivity wiring: the badge sits in the Guard status card above the divider ---
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    String status = methodBody(main, "private void buildGuardStatusCard(LinearLayout page)");
+    int badgeCall = status.indexOf("quickActionRow(card, st);");
+    int divider = status.indexOf("Views.divider(card);");
+    check(badgeCall > 0 && divider > badgeCall,
+        "the Guard status card shows the quick-action badge before its detail divider");
+    check(status.contains("if (st != null) {\n      // v0.1.1: one-line quick-action badge")
+            && status.contains("quickActionRow(card, st);"),
+        "the badge is only built once a state snapshot exists (no invented state while loading)");
+    String quick = methodBody(main, "private void quickActionRow(LinearLayout card, PhantomProcess.State st)");
+    check(quick.contains("QuickAction.state(adbOk, rootOk, st.verdict)")
+            && quick.contains("QuickAction.level(qa)")
+            && quick.contains("QuickAction.badgeKey(qa)")
+            && quick.contains("QuickAction.buttonKey(qa)")
+            && quick.contains("QuickAction.button(qa)"),
+        "the badge row renders from the pure-Java QuickAction model");
+    check(quick.contains("PhantomGuard.hasWritePermission(this)")
+            && quick.contains("PhantomGuard.rootCached(this)"),
+        "the badge uses the live ADB permission and cached su flags");
+    check(quick.contains("this::showPermissionDialog") && quick.contains("this::onRefreshClick"),
+        "its one-tap buttons open the permission dialog or re-check the state directly");
+    check(quick.contains("Views.levelPill(") && quick.contains("Views.tonalTextButton("),
+        "the badge uses the shared pill and tonal-button helpers (tested palette pairs)");
+    check(!quick.contains("new Thread") && !quick.contains(".su(") && !quick.contains("runOnUiThread"),
+        "the badge row does no su work on the UI thread");
+    check(quick.contains("btn == QuickAction.BUTTON_PERMISSION || (!guardBusy && !guardLoading)"),
+        "the re-check button is disabled while a guard action is already in flight");
+    String quickSrc = readQuiet("src/dev/warage/padguard/QuickAction.java");
+    check(!quickSrc.contains("import android."), "QuickAction is pure Java (no Android imports)");
+    check(!quickSrc.contains("new Thread") && !quickSrc.contains("su("),
+        "QuickAction only maps flags to labels (no shell work)");
+
+    // --- v0.1.1: type-safe SharedPreferences reads (ClassCastException guard) ---
+    check(main.contains("private static boolean prefBool(SharedPreferences p, String key, boolean fallback)")
+            && main.contains("private static long prefLong(SharedPreferences p, String key, long fallback)")
+            && main.contains("private static String prefStr(SharedPreferences p, String key, String fallback)"),
+        "MainActivity has type-safe SharedPreferences readers");
+    String load = methodBody(main, "private void loadUpdateState()");
+    for (String raw : new String[] {"p.getBoolean(", "p.getLong(", "p.getString("}) {
+      check(!load.contains(raw), "loadUpdateState no longer calls raw " + raw + " (ClassCastException guard)");
+    }
+    check(load.contains("prefBool(p, P_UPDATE_AUTO, true)")
+            && load.contains("prefBool(p, P_UPDATE_POPUP, true)")
+            && load.contains("prefLong(p, P_UPDATE_LAST_MS, 0L)")
+            && load.contains("prefStr(p, P_UPDATE_MSG, \"\")")
+            && load.contains("prefStr(p, P_UPDATE_TAG, \"\")")
+            && load.contains("prefBool(p, P_UPDATE_NEWER, false)")
+            && load.contains("prefStr(p, P_UPDATE_PROMPTED, \"\")")
+            && load.contains("prefStr(p, P_UPDATE_PENDING, \"\")")
+            && load.contains("prefBool(p, P_UPDATE_ACTIVE, false)"),
+        "every update-state preference is read through the safe helpers (launch path cannot crash)");
+    String icon = methodBody(main, "private String enabledIconFromPackage()");
+    check(icon.contains("prefStr(") && !icon.contains(".getString("),
+        "the stored icon id is read through prefStr");
+    check(main.contains("catch (RuntimeException e) {\n      return fallback;\n    }"),
+        "the safe readers fall back to the default on a type mismatch");
+    String views = readQuiet("src/dev/warage/padguard/Views.java");
+    String disc = methodBody(views, "static LinearLayout disclosure(");
+    check(disc.contains("try {") && disc.contains("open = prefs.getBoolean(pref, openByDefault);")
+            && disc.contains("} catch (RuntimeException e) {"),
+        "Views.disclosure guards its stored open/closed flag against a type mismatch");
   }
 
   // ---------------------------------------------------------------- helpers

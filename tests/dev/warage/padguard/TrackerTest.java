@@ -1660,8 +1660,8 @@ public final class TrackerTest {
     // --- 7. MainActivity SAF export/import + check-stamp source contracts ---
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionName=\"0.1.0\"") && manifest.contains("android:versionCode=\"10\""),
-        "manifest bumped to versionCode 10 / versionName 0.1.0");
+    check(manifest.contains("android:versionName=\"0.1.1\"") && manifest.contains("android:versionCode=\"11\""),
+        "manifest bumped to versionCode 11 / versionName 0.1.1");
     check(!manifest.contains("WRITE_EXTERNAL_STORAGE") && !manifest.contains("READ_EXTERNAL_STORAGE")
             && !manifest.contains("MANAGE_EXTERNAL_STORAGE"),
         "SAF file backup adds no storage permission to the manifest");

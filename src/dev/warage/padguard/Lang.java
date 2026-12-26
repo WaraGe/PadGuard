@@ -454,6 +454,12 @@ public final class Lang {
       {"app_info_athena_pill", "읽기 전용 · %1$s", "Read-only · %1$s", "只读 · %1$s", "読み取り専用 · %1$s", "Только чтение · %1$s", "อ่านอย่างเดียว · %1$s"},
       {"app_info_athena_caption", "PadGuard는 com.oplus.athena 상태를 읽기만 해요. 끄기·되돌리기 명령은 복사용으로만 제공해요.", "PadGuard only reads the com.oplus.athena state; the disable and restore commands are provided for copying only.", "PadGuard 只读取 com.oplus.athena 的状态，关闭与恢复命令仅供复制。", "PadGuard は com.oplus.athena の状態を読むだけです。無効化・復元コマンドはコピー用としてのみ提供します。", "PadGuard только читает состояние com.oplus.athena; команды отключения и восстановления даются только для копирования.", "PadGuard อ่านสถานะ com.oplus.athena เท่านั้น คำสั่งปิดและคืนค่ามีไว้ให้คัดลอกเท่านั้น"},
       {"backup_file_exported_count", "백업 파일 저장됨 · 추적 앱 %1$d개", "Backup file saved · %1$d tracked apps", "已保存备份文件 · 追踪应用 %1$d 个", "バックアップを保存 · 追跡アプリ %1$d 件", "Файл резервной копии сохранён · приложений: %1$d", "บันทึกไฟล์สำรองแล้ว · แอปที่ติดตาม %1$d รายการ"},
+      {"quick_badge_need_perm", "ADB 권한 필요 · 한 번 허용하면 조치", "ADB permission needed · grant once", "需要 ADB 权限 · 授权一次即可", "ADB 権限が必要 · 一度許可で操作可", "Нужно разрешение ADB · выдайте", "ต้องมีสิทธิ์ ADB · อนุญาตครั้งเดียว"},
+      {"quick_badge_ready_adb", "바로 조치 가능 · ADB 권한", "Ready · ADB permission", "可操作 · 已有 ADB 权限", "操作可能 · ADB 権限あり", "Готово · разрешение ADB", "พร้อมจัดการ · มีสิทธิ์ ADB"},
+      {"quick_badge_ready_root", "바로 조치 가능 · su 사용 가능", "Ready · su available", "可操作 · su 可用", "操作可能 · su 使用可", "Готово · su доступен", "พร้อมจัดการ · ใช้ su ได้"},
+      {"quick_badge_ready_both", "바로 조치 가능 · ADB + su", "Ready · ADB + su", "可操作 · ADB + su", "操作可能 · ADB + su", "Готово · ADB + su", "พร้อมจัดการ · ADB + su"},
+      {"quick_badge_unknown", "상태 미확인 · 다시 점검 필요", "State unknown · re-check needed", "状态未确认 · 需要重新检查", "状態未確認 · 再確認が必要", "Состояние неизвестно · проверьте", "ไม่ทราบสถานะ · ต้องตรวจสอบอีกครั้ง"},
+      {"quick_badge_perm_btn", "권한 안내 보기", "Permission guide", "查看权限指南", "権限ガイドを見る", "Как выдать доступ", "ดูวิธีอนุญาต"},
   };
 
   private static final Map<String, String[]> ROWS_BY_KEY;

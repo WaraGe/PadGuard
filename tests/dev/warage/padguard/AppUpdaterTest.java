@@ -41,7 +41,7 @@ public final class AppUpdaterTest {
         "https://api.github.com/repos/WaraGe/PadGuard/releases/latest"
             .equals(AppUpdater.RELEASES_LATEST_API),
         "latest release API URL");
-    check("PadGuard/0.1.0".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.1.0");
+    check("PadGuard/0.1.1".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.1.1");
     // v1.1.9: only a manual check / check-then-install shows the busy state (busy line +
     // disabled update buttons); the silent daily auto check must not touch the UI state.
     check(!AppUpdater.checkShowsBusy(false, false),
@@ -371,7 +371,7 @@ public final class AppUpdaterTest {
     // ---- 6. Static source checks: timeouts, User-Agent, no cleartext ----
     String updaterSrc = read("src/dev/warage/padguard/AppUpdater.java");
     for (String needle : new String[] {
-      "https://api.github.com/repos/", "PadGuard/0.1.0", "setConnectTimeout(connectTimeoutMs)",
+      "https://api.github.com/repos/", "PadGuard/0.1.1", "setConnectTimeout(connectTimeoutMs)",
       "setReadTimeout(readTimeoutMs)", "MessageDigest.getInstance(\"SHA-256\")",
       "setRequestProperty(\"User-Agent\", USER_AGENT)", "MAX_NOTES_LINES = 6", "TIMEOUT_MS = 8000",
       "MAX_JSON_DEPTH = 64", "private void enter() throws IOException", "JSON nesting too deep"
@@ -1112,8 +1112,8 @@ public final class AppUpdaterTest {
         "no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission");
     check(!manifest.contains("READ_LOGS") && !manifest.contains("BIND_ACCESSIBILITY_SERVICE"),
         "no log or accessibility permissions");
-    check(manifest.contains("android:versionName=\"0.1.0\""), "manifest versionName 0.1.0");
-    check(manifest.contains("android:versionCode=\"10\""), "manifest versionCode 10");
+    check(manifest.contains("android:versionName=\"0.1.1\""), "manifest versionName 0.1.1");
+    check(manifest.contains("android:versionCode=\"11\""), "manifest versionCode 11");
     check(manifest.contains("android:name=\".UpdateFileProvider\""), "UpdateFileProvider declared");
     check(manifest.contains("android:authorities=\"dev.warage.padguard.updates\""),
         "UpdateFileProvider authority");
@@ -1222,7 +1222,129 @@ public final class AppUpdaterTest {
         "MainActivity drives the read-only Athena probe");
 
     v010Audit();
+    v011Audit();
     System.out.println("PASS: AppUpdater + manifest JVM tests (" + checks + " checks)");
+  }
+
+  /**
+   * v0.1.1 audit: readHtmlTag handles the HTML5 empty comments {@code <!-->} / {@code <!--->} (they
+   * used to swallow the rest of the page and hide the canonical link), ends CDATA only at
+   * {@code ]]>} (a '>' inside one exposed the rest of the section), skips DOCTYPE internal
+   * subsets {@code [ … ]} as one declaration, and the fallback scan also skips declarations,
+   * processing instructions and CDATA instead of only comments. Every rule is checked at every
+   * chunk boundary and on a 2 MB hostile page for linear time.
+   */
+  private static void v011Audit() throws Exception {
+    String real = "<link rel=\"canonical\" href=\"/releases/tag/v0.1.1\">";
+    String fake = "<link rel=\"canonical\" href=\"/releases/tag/v9.9.9\">";
+    String linkReal = "<a href=\"/releases/tag/v0.1.1\">x</a>";
+    String linkFake = "<a href=\"/releases/tag/v9.9.9\">x</a>";
+
+    // --- 1. HTML5 empty comments: <!--> and <!---> close at once (v0.1.1 bug fix) ---
+    eq("v0.1.1", rt("<!-->" + real), "<!--> closes at once so the canonical link after it is read");
+    eq("v0.1.1", rt("<!--->" + real), "<!---> closes at once so the canonical link after it is read");
+    eq("v0.1.1", rt("<!-->" + linkReal), "<!--> no longer hides the fallback link after it");
+    eq("v0.1.1", rt("<!--->" + linkReal), "<!---> no longer hides the fallback link after it");
+    eq("v0.1.1", rt("x<!-->y" + real), "<!--> in the middle of text closes immediately");
+    eq("v0.1.1", rt("<!--->-->" + real), "the --> after a closed <!---> is plain text");
+    eq("v0.1.1", rt("<!-->-->" + real), "the --> after a closed <!--> is plain text");
+    eq("v0.1.1", rt("<!-- -> -->" + real), "a dash then space is not an abrupt empty comment; --> closes it");
+    eq(null, rt("<!-- ->" + real), "<!-- -> is still an unclosed comment (no -->)");
+    eq("v0.1.1", rt("<!--x-->" + real), "a normal short comment still closes at -->");
+    eq("v0.1.1", rt("<!---->" + real), "a normal empty comment <!----> still closes at -->");
+    eq("v0.1.1", rt("<!----->" + real), "extra dashes before > still close the comment");
+    eq(null, rt("<!-- >" + real), "<!-- > (space) stays open: no tag is invented after it");
+    eq(null, rt("<!--x" + real), "an ordinary unclosed comment still swallows the rest");
+    // Every chunk boundary of the empty-comment pages (canonical and fallback).
+    int badEmptyCuts = 0;
+    for (String page : new String[] {"<!-->" + real, "<!--->" + real + linkFake, "x<!-->y<!--->" + real}) {
+      final byte[] pb = page.getBytes(StandardCharsets.UTF_8);
+      for (int cut = 1; cut < pb.length; cut++) {
+        if (!"v0.1.1".equals(AppUpdater.readHtmlTag(chunkedStream(pb, cut), 65536))) badEmptyCuts++;
+      }
+    }
+    check(badEmptyCuts == 0, "empty comments hold for every chunk boundary (bad=" + badEmptyCuts + ")");
+
+    // --- 2. CDATA ends only at "]]>" (a '>' inside no longer exposes the rest) ---
+    eq("v0.1.1", rt("<![CDATA[ " + fake + " ]]>" + real),
+        "a canonical link inside CDATA is skipped");
+    eq("v0.1.1", rt("<![CDATA[ a > b " + fake + " ]]>" + real),
+        "a '>' inside CDATA does not end the section early (v0.1.1 fix)");
+    eq("v0.1.1", rt("<![CDATA[ /releases/tag/v9.9.9 ]]>" + linkReal),
+        "a fallback link inside CDATA is skipped");
+    eq("v0.1.1", rt("<![CDATA[ x ]]]>" + real), "']]]>' closes CDATA at the first ']]>'");
+    eq("v0.1.1", rt("<![CDATA[ a ] b ]]>" + real), "a single ']' inside CDATA is not the end");
+    eq(null, rt("<![CDATA[ " + real), "an unclosed CDATA swallows the rest (no tag is invented)");
+    final byte[] cdataPage = ("<![CDATA[ a > b " + fake + " ]]>" + real).getBytes(StandardCharsets.UTF_8);
+    int badCdataCuts = 0;
+    for (int cut = 1; cut < cdataPage.length; cut++) {
+      if (!"v0.1.1".equals(AppUpdater.readHtmlTag(chunkedStream(cdataPage, cut), 65536))) badCdataCuts++;
+    }
+    check(badCdataCuts == 0, "CDATA skipping holds for every chunk boundary (bad=" + badCdataCuts + ")");
+
+    // --- 3. DOCTYPE internal subsets and the fallback scan skipping declarations/PI/CDATA ---
+    eq("v0.1.1", rt("<!DOCTYPE html SYSTEM \"/releases/tag/v9.9.9\">" + linkReal),
+        "the fallback scan skips a DOCTYPE instead of reading the link inside it (v0.1.1 fix)");
+    eq("v0.1.1", rt("<?php /releases/tag/v9.9.9 ?>" + linkReal),
+        "the fallback scan skips a processing instruction");
+    eq("v0.1.1", rt("<?x " + fake + " ?>" + real),
+        "a canonical element inside a processing instruction is skipped");
+    eq("v0.1.1", rt("<!DOCTYPE html [ <!ENTITY gt \"a\">" + fake + " ]>" + real),
+        "a DOCTYPE internal subset is skipped as one declaration (link inside ]> ignored)");
+    eq("v0.1.1", rt("<!DOCTYPE html [ <!ENTITY x \"a>b\"> ]>" + real),
+        "a '>' inside a quoted value of the internal subset does not end the DOCTYPE");
+    eq("v0.1.1", rt("<!DOCTYPE html [ <!ENTITY x \">\"> ]>" + linkReal),
+        "a '>' inside an entity value does not expose the fallback scan to the subset");
+    eq("v0.1.1", rt("<!x " + fake + " " + real),
+        "a bogus <! declaration ends at its first '>' and then the real canonical is read");
+    eq(null, rt("<!DOCTYPE html [ " + real), "an unclosed DOCTYPE subset swallows the rest");
+    final byte[] doctypePage = ("<!DOCTYPE html [ <!ENTITY gt \"a\">" + fake + " ]>" + real).getBytes(StandardCharsets.UTF_8);
+    int badDoctypeCuts = 0;
+    for (int cut = 1; cut < doctypePage.length; cut++) {
+      if (!"v0.1.1".equals(AppUpdater.readHtmlTag(chunkedStream(doctypePage, cut), 65536))) badDoctypeCuts++;
+    }
+    check(badDoctypeCuts == 0, "DOCTYPE skipping holds for every chunk boundary (bad=" + badDoctypeCuts + ")");
+
+    // --- 4. linear time on hostile pages built from the new constructs ---
+    StringBuilder empties = new StringBuilder(2_000_100);
+    for (int i = 0; i < 400_000; i++) empties.append("<!-->");
+    empties.append(real);
+    byte[] emptiesBytes = empties.toString().getBytes(StandardCharsets.US_ASCII);
+    long t0 = System.nanoTime();
+    String emptiesGot = AppUpdater.readHtmlTag(new ByteArrayInputStream(emptiesBytes), 2 * 1024 * 1024);
+    long emptiesMs = (System.nanoTime() - t0) / 1_000_000L;
+    check("v0.1.1".equals(emptiesGot) && emptiesMs < 2000L,
+        "400k empty comments (1.6 MB) are skipped in linear time and the link after them is read ("
+            + emptiesMs + " ms)");
+    StringBuilder bigCdata = new StringBuilder(2_000_100);
+    bigCdata.append("<![CDATA[ ").append(repeat('c', 1_500_000)).append(" ]]>").append(real);
+    byte[] bigCdataBytes = bigCdata.toString().getBytes(StandardCharsets.US_ASCII);
+    long t1 = System.nanoTime();
+    String bigCdataGot = AppUpdater.readHtmlTag(new ByteArrayInputStream(bigCdataBytes), 2 * 1024 * 1024);
+    long bigCdataMs = (System.nanoTime() - t1) / 1_000_000L;
+    check("v0.1.1".equals(bigCdataGot) && bigCdataMs < 2000L,
+        "a 1.5 MB CDATA section is skipped in linear time (" + bigCdataMs + " ms)");
+    StringBuilder markersNoTag = new StringBuilder(2_000_100);
+    for (int i = 0; i < 130_000; i++) markersNoTag.append("x/releases/tag/");
+    markersNoTag.append(real);
+    byte[] markersBytes = markersNoTag.toString().getBytes(StandardCharsets.US_ASCII);
+    long t2 = System.nanoTime();
+    String markersGot = AppUpdater.readHtmlTag(new ByteArrayInputStream(markersBytes), 2 * 1024 * 1024);
+    long markersMs = (System.nanoTime() - t2) / 1_000_000L;
+    check("v0.1.1".equals(markersGot) && markersMs < 2000L,
+        "130k empty tag markers without any '<' stay linear before the canonical link ("
+            + markersMs + " ms)");
+
+    // --- 5. source contract of the shared construct skipper ---
+    String updater = read("src/dev/warage/padguard/AppUpdater.java");
+    for (String needle : new String[] {
+      "private static int skipComment(", "private static int skipDeclaration(",
+      "private static int classifyConstruct(", "COMMENT_START_DASH",
+      "private static final byte[] CDATA_OPEN", "private static final byte[] DOCTYPE_OPEN",
+      "DECL_CDATA_2", "DECL_SUBSET", "int[] cs = {st[2]};"
+    }) {
+      check(updater.contains(needle), "AppUpdater v0.1.1 HTML skipper has: " + needle);
+    }
   }
 
   /**
@@ -1397,7 +1519,8 @@ public final class AppUpdaterTest {
         "130k empty tag markers stay linear (" + manyTagsMs + " ms)");
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
     check(updater.contains("private static final int MAX_TAG_BYTES = 256;"), "MAX_TAG_BYTES is 256");
-    check(updater.contains("indexOfCommentStart(") && updater.contains("int[] elemResume = new int[] {0, 0};"),
+    check(updater.contains("private static int skipComment(") && updater.contains("private static int skipDeclaration(")
+            && updater.contains("int[] elemResume = new int[] {0, 0, 0, 0};"),
         "the byte scanners keep a per-scan mode word (comments, declarations, instructions)");
 
     // --- 5. strict sha256sum parser re-check ---

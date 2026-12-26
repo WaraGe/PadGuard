@@ -33,6 +33,7 @@ mkdir -p build/test-classes
   src/dev/warage/padguard/SingleFlight.java \
   src/dev/warage/padguard/DeferredRecreate.java \
   src/dev/warage/padguard/Diagnostic.java \
+  src/dev/warage/padguard/QuickAction.java \
   src/dev/warage/padguard/RootRunner.java \
   src/dev/warage/padguard/AppUpdater.java \
   src/dev/warage/padguard/InstallCheck.java \

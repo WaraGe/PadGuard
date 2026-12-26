@@ -2,17 +2,17 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | 日本語 | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [変更履歴](CHANGELOG.md) · [v0.1.0 リリースノート](docs/releases/v0.1.0.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [変更履歴](CHANGELOG.md) · [v0.1.1 リリースノート](docs/releases/v0.1.1.md)
 
-> **`v0.1.0` PadGuard 情報カード · 最終監査** — ① 設定タブの **PadGuard 情報カード**（`AppFacts` — バージョン・宣言された 3 つの権限チップ・Athena クイックフリーズの**読み取り専用 · 有効 / 無効 / 未確認** pill）、② バックアップファイル書き出し結果に保存したアプリ数を表示（`backup_file_exported_count` — **バックアップを保存 · 追跡アプリ N 件**、スナック + カードのキャプション）、③ **ライト/ダーク切り替え時に開いているダイアログの配色を即座に再適用**（`dialogPaletteHooks`、`restyleActiveDialog`、`Views.applyButtonPalette`）、さらに監査修正：`AppUpdater.readHtmlTag` が HTML コメント（`<!-- … -->`）・`<!DOCTYPE>`・`<?…?>` を読み飛ばし、引用符付き属性内の `>` を正しく扱い、256 文字を超えるタグ文字列（`MAX_TAG_BYTES`）を読み飛ばして悪意あるページでも線形時間を保ち、スキャン予算がタグ途中で終わっても断片タグを返さないことを回帰テストで固定しました。
+> **`v0.1.1` Guard ワンライン点検バッジ · HTML 空コメント / CDATA 修正 · 型安全な設定保存** — ① [保護 · タイル] タブの状態カード先頭に**一行のクイック点検バッジ**（`QuickAction` — `すぐ操作可能 · ADB + su` / `すぐ操作可能 · ADB 権限` / `すぐ操作可能 · su 使用可`、権限がなければ警告 `ADB 権限が必要 · 一度許可で操作可` と **[権限ガイドを見る]** ボタン、操作はできるが状態を読めないときは **[再確認]** ボタン）、② `AppUpdater.readHtmlTag` が HTML5 の空コメント `<!-->`・`<!--->` を即座に閉じ、CDATA は `]]>` でのみ終え、DOCTYPE の内部サブセット `[ … ]` を 1 つの宣言として読み飛ばし、最初のリンクへのフォールバックも DOCTYPE・処理命令・CDATA を読み飛ばします（共通の `skipComment`・`skipDeclaration`・`classifyConstruct`、すべてのチャンク境界と線形時間の回帰テスト）、③ `MainActivity.prefBool`・`prefLong`・`prefStr` と `Views.disclosure` のガードで、`SharedPreferences` の値の型が違う場合（`ClassCastException`）でも起動が落ちなくなりました。
 
-## v0.1.0 の変更点
+## v0.1.1 の変更点
 
-- **PadGuard 情報カード（`AppFacts`、`buildAppInfoCard`）**: 設定タブの UPDATE と GUIDE のあいだに **PadGuard 情報**カード（`app_overline`·`app_info_title`·`app_info_summary`）を追加しました。バージョン pill（例: `v0.1.0`）、**権限（3 個）** pill と宣言された 3 権限のチップ（`INTERNET` · `REQUEST_INSTALL_PACKAGES` · `WRITE_SECURE_SETTINGS` — `AppFacts.PERMISSIONS`、`Views.chipFlow` で 360dp でも折り返し）、ADB 権限の状態 pill（`app_info_perm_granted` / `app_info_perm_not_granted`）、そして **Athena クイックフリーズ**の**読み取り専用 · 有効/無効/未確認** pill（`app_info_athena_pill`、`app_info_athena_caption`）をまとめました。設定タブを開くとキャッシュされた Athena 状態を読み直して表示しますが、このカードは表示のみです（無効化・復元コマンドは従来どおりコピー専用）。
-- **バックアップファイル書き出し結果に追跡アプリ数を表示（`TrackerBackup.exportedCount`、`backup_file_exported_count`）**: JSON ファイルの書き出しが終わると **「バックアップを保存 · 追跡アプリ N 件」**のスナックを出し、同じ文面を NOTIFICATION GUARD カードのファイルボタン下のキャプション（`backupExportNotice`）としても残します。N は `exportJson` が実際に書いた有効・重複除去後のパッケージ数で、画面の再生成後も保持されます。
-- **開いているダイアログの配色を即座に再適用（`dialogPaletteHooks`、`restyleActiveDialog`、`Views.applyButtonPalette`）**: システムのライト/ダーク切り替えでは画面を再生成せずに描き直すため、開いていたカスタムダイアログは古い配色のままでした。5 つのダイアログすべてを `dialogBox()`·`dialogText()`·`dialogOutput()`·`dialogButton()` で作り配色 hook を記録し、`onConfigurationChanged` の 2 つの render 経路の最後で `restyleActiveDialog()` が不透明背景・文字・出力ボックス・ボタンの色を再適用します。ダイアログが閉じたときやアクティビティが破棄されたときは hook を空にします。
-- **修正 — 最終監査**: `AppUpdater.readHtmlTag` が HTML コメント（`<!-- … -->`）・宣言（`<!DOCTYPE …>`）・処理命令（`<?…?>`）をタグ候補から除外し（canonical 要素と最初のリンクのフォールバックの両方、`indexOfCommentStart`）、引用符付き属性内の `>` で要素が途中で終わらないようにしました。256 バイトを超えるタグ文字列（`MAX_TAG_BYTES`）は一度に読み飛ばし、コメント探索はバッファごとに一度だけ計算するので、悪意あるページ（1.5 MB のタグ文字列、2 MB のコメント連続）でも線形時間を保ちます。スキャン予算がタグの途中で終わった場合は断片を返さず `response too large` で拒否することを、すべての切断位置とチャンク境界の回帰テストで固定しました。
-- **検証**: `sh tests/run-tests.sh` ALL TESTS PASSED — 16,921 チェック（文字列 385 キー）。リリースノート: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
+- **Guard ワンライン点検バッジ（`QuickAction`, `quickActionRow`）**: [保護 · タイル] タブの状態カードの状態 pill と説明のすぐ下に一行のバッジを置き、今すぐ操作できるかを一目で示します — `すぐ操作可能 · ADB + su`、`すぐ操作可能 · ADB 権限`、`すぐ操作可能 · su 使用可`。権限がなければ警告 `ADB 権限が必要 · 一度許可で操作可` と **[権限ガイドを見る]** ボタン（ADB 許可コマンドをコピーできるダイアログ）、操作できるのに判定を読めないときは `状態未確認 · 再確認が必要` と **[再確認]** ボタンを出します。準備ができている状態では余計なボタンを増やしません（すぐ下の切り替えカードが次の操作です）。6 言語すべて 360dp の一行予算で検証しています。
+- **`AppUpdater.readHtmlTag` — HTML5 空コメント・CDATA・DOCTYPE サブセット（v0.1.1 修正）**: `<!-->` と `<!--->` は閉じられず文書の最後まで飲み込まれていたため（後ろの canonical リンクを見失い更新確認が失敗）、HTML5 の規則どおり即座に閉じるようにしました。CDATA は `]]>` でのみ終わり、中の `>` でセクションが途中終了しなくなり、DOCTYPE の内部サブセット `[ … ]` は 1 つの宣言として読み飛ばします。最初のリンクへのフォールバック（`scanHtmlTagBytes`）もコメントだけでなく DOCTYPE・処理命令・CDATA を読み飛ばします。2 つのスキャナは `skipComment`・`skipDeclaration`・`classifyConstruct` を共有し、すべてのチャンク境界と線形時間（空コメント 40 万個、1.5 MB の CDATA、マーカー 13 万個）を回帰テストで固定しました。
+- **`SharedPreferences` の型不一致（`ClassCastException`）対策**: 保存値の型が違うと（手で編集・復元した設定ファイルなど）`getBoolean`/`getLong`/`getString` は `ClassCastException` を投げ、起動経路（`onCreate` → `loadUpdateState`）では最初のフレームの前にアプリが落ちていました。すべての更新設定とアイコン ID を `MainActivity.prefBool`・`prefLong`・`prefStr` で読み、`Views.disclosure` の開閉状態の読み取りも try/catch で囲みました（`PhantomGuard` のキャッシュ読み取りは元からガード済み）。
+- **深層監査の再確認**: タイルの単一実行ゲート（連打）・メインスレッドで su を実行しない・パネル再オープン時の `refreshTile`、`PhantomGuard` のすべてのキャッシュ書き込みの `boot_count` スタンプと `CACHE_LOCK`/epoch、`RootRunner` のタイムアウト SIGKILL・孫プロセスのパイプ・stdin クローズ、`TrackerBackup` JSON の境界（4 MB・深さ 64・BOM）を `PhantomProcessTest.v011Audit` と `TrackerTest` で再固定しました。
+- **検証**: `sh tests/run-tests.sh` ALL TESTS PASSED — 17,398 チェック（文字列 391 キー）。リリースノート: [docs/releases/v0.1.1.md](docs/releases/v0.1.1.md)
 
 ## できること
 
@@ -74,7 +74,7 @@ iDroid のように数百の子プロセスを生むアプリを使うときだ�
 
 ## インストールと使い方
 
-1. [最新リリース](https://github.com/WaraGe/PadGuard/releases/latest) から `PadGuard-0.1.0.apk` をダウンロードしてインストール（`.sha256` で検証可）。
+1. [最新リリース](https://github.com/WaraGe/PadGuard/releases/latest) から `PadGuard-0.1.1.apk` をダウンロードしてインストール（`.sha256` で検証可）。
 2. アプリを開き **[ガード · タイル]** で方法を選びます。
    - **ADB 権限（root 不要・一度だけ）**
      ```bash
@@ -119,6 +119,7 @@ iDroid のように数百の子プロセスを生むアプリを使うときだ�
 - v0.0.7 も実機では未検証です：韓国語/日本語 IME の変換中の検索フィルター更新とキーボード維持、200 件リストのスクロール・入力の体感、360dp でのバッジの折り返し、`presentDialog` の置き換えと `onDestroy` の後始末、タイル解除後に遅れて届くコールバックと負の root プローブの `setRootStateIfEpoch` 競合、Unicode 区切り文字（`U+3000`・`、` など）のクリップボード復元。
 - v0.0.9 も実機では未検証です：ColorOS 17 での SAF ファイル選択画面と既定ファイル名、選んだドキュメント Uri の書き込み・読み込み、ファイル選択中の回転・復帰、360dp での新しいファイルボタン 2 つと「たった今確認」キャプションの折り返し、4 MB 上限ファイルの体感。
 - v0.1.0 も実機では未検証です：設定タブの PadGuard 情報カード（バージョン pill・権限チップ 3 つと 360dp の折り返し・Athena 読み取り専用 pill）、バックアップファイル書き出し後の「バックアップを保存 · 追跡アプリ N 件」スナックとキャプション（再生成後も保持）、昼夜切り替え中の開いたダイアログの背景・文字・ボタン色の即時変更、実際の GitHub リリース HTML でのコメント・引用符属性の処理。
+- v0.1.1 も実機では未検証です：Guard のワンライン点検バッジ（2 つのボタンが権限ダイアログ / 再確認を開くこと、6 言語すべての 360dp 折り返し）、実 GitHub リリースページ（プロキシ 200 HTML）での空コメント/CDATA/DOCTYPE サブセット処理、型の食い違った設定ファイルでも起動が落ちないこと。
 
 ## ビルドとテスト
 
@@ -131,13 +132,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- パッケージ `dev.warage.padguard` · `versionName 0.1.0` · `versionCode 10` · minSdk 28 · targetSdk 35 · 純 Java。
-- テスト：`PhantomProcessTest`（状態解析・判定・コマンド生成・タイムアウト/拒否処理・タイル対応・同期モード・起動スタンプ/`boot_count`・SDK 別確認コマンド・`partialLiftOnly`・タイルゲート・Athena 読み取り専用解析・`cacheFresh`・タイル再プローブ・dumpsys 非数値スキップ・トグル判定・`CACHE_EPOCH`）· `TrackerTest`（追跡アプリ CRUD・シリアライズ・ColorOS インテント候補フォールバック・`attentionFirst` の並びと削除インデックス対応・要確認ルール・`TrackerBackup` JSON バックアップ/復元（schema/exportedAt・BOM・理由）、`BatteryWhitelist` ADB 一括コマンド）· `LangTest`（6 言語 385 キーの整合性・プレースホルダー一致・ソースキー存在）· `UiModelTest`（タブ・セクション分離・`DIALOG_PERCENT=0`・中性背景・ライト/ダークのコントラスト・`dock_glass_pct 0/35/100` と `card_glass_pct 0/20/100` のコントラスト・5 アイコン一致・48dp タッチ領域・5 ダイアログ不透明・7 README リンク一致・360/800dp レイアウト予算・`DeferredRecreate` 状態機械）· `AppUpdaterTest`（403→302 フォールバック・SHA-256・マニフェスト権限 3 つ・壊れた APK `InstallCheck.CORRUPT`・`upToDateVersion`・pending 往復順序・HTML 200 フォールバック `tagFromHtml`・タグ検証）· `SliderTouchTest`（タッチ状態機械・6dp トラック）· `RootRunnerTest`（実 `sh` タイムアウト・孫プロセスのパイプ・stdin クローズ・20 MB stderr 氾濫）— 合計 **16,921 チェック**。
+- パッケージ `dev.warage.padguard` · `versionName 0.1.1` · `versionCode 11` · minSdk 28 · targetSdk 35 · 純 Java。
+- テスト：`PhantomProcessTest`（状態解析・判定・コマンド生成・タイムアウト/拒否処理・タイル対応・同期モード・起動スタンプ/`boot_count`・SDK 別確認コマンド・`partialLiftOnly`・タイルゲート・Athena 読み取り専用解析・`cacheFresh`・タイル再プローブ・dumpsys 非数値スキップ・トグル判定・`CACHE_EPOCH`）· `TrackerTest`（追跡アプリ CRUD・シリアライズ・ColorOS インテント候補フォールバック・`attentionFirst` の並びと削除インデックス対応・要確認ルール・`TrackerBackup` JSON バックアップ/復元（schema/exportedAt・BOM・理由）、`BatteryWhitelist` ADB 一括コマンド）· `LangTest`（6 言語 391 キーの整合性・プレースホルダー一致・ソースキー存在）· `UiModelTest`（タブ・セクション分離・`DIALOG_PERCENT=0`・中性背景・ライト/ダークのコントラスト・`dock_glass_pct 0/35/100` と `card_glass_pct 0/20/100` のコントラスト・5 アイコン一致・48dp タッチ領域・5 ダイアログ不透明・7 README リンク一致・360/800dp レイアウト予算・`DeferredRecreate` 状態機械）· `AppUpdaterTest`（403→302 フォールバック・SHA-256・マニフェスト権限 3 つ・壊れた APK `InstallCheck.CORRUPT`・`upToDateVersion`・pending 往復順序・HTML 200 フォールバック `tagFromHtml`・タグ検証）· `SliderTouchTest`（タッチ状態機械・6dp トラック）· `RootRunnerTest`（実 `sh` タイムアウト・孫プロセスのパイプ・stdin クローズ・20 MB stderr 氾濫）— 合計 **17,398 チェック**。
 - 署名：APK Signature Scheme **v3-only** 専用キー（`/workspace/padguard-keystore`、非公開）。
 
 ## ファイル
 
-- `docs/releases/v0.1.0.md` — リリースノート（サイズ・ハッシュ・証明書指紋・検証）
+- `docs/releases/v0.1.1.md` — リリースノート（サイズ・ハッシュ・証明書指紋・検証）
 - `CHANGELOG.md` — バージョン履歴
 - `docs/icon.png` — 既定アイコンのプレビュー
 

@@ -2,6 +2,23 @@
 
 PadGuard의 버전별 전체 변경점입니다. 최신 릴리스 요약과 다운로드는 [README.md](README.md) · [GitHub Releases](https://github.com/WaraGe/PadGuard/releases)를 참고하세요.
 
+## v0.1.1 (2026-12-26) — Guard 빠른 점검 배지 · HTML 빈 주석/CDATA · 타입 안전 환경설정 (정식)
+
+- **① Guard 한 줄 빠른 점검 배지 (`QuickAction`, `quickActionRow`)**: [보호 · 타일] 탭 상태 카드의 상태 pill과 설명 바로 아래에 **한 줄 배지**를 추가했습니다. `QuickAction.state` 가 (`WRITE_SECURE_SETTINGS` 허용, 캐시된 `su`, 판정) 조합으로 상태를 고르고, 배지 문구는 `바로 조치 가능 · ADB + su` / `ADB 권한` / `su 사용 가능`, 권한이 없으면 경고 `ADB 권한 필요 · 한 번 허용하면 조치` + **[권한 안내 보기]** 버튼(ADB 부여 명령 복사 다이얼로그), 조치할 수 있지만 상태를 못 읽으면 경고 `상태 미확인 · 다시 점검 필요` + **[다시 확인]** 버튼(작업 중이면 비활성)입니다. 준비된 상태에는 버튼을 늘리지 않습니다(아래 전환 카드가 다음 동작). `Views.levelPill` · `Views.tonalTextButton` 만 쓰고 이 줄에는 셸·`su` 실행이 없습니다. 새 문자열 6개 × 6개 언어, 360dp 한 줄 예산(배지 ≤ 40자·버튼 ≤ 20자) 테스트.
+- **버그 수정 — `AppUpdater.readHtmlTag` HTML5 빈 주석 · CDATA · DOCTYPE 서브셋**:
+  - **HTML5 빈 주석 `<!-->` · `<!--->`**: 둘이 닫히지 않아 문서 끝까지 주석으로 삼켜져 뒤의 canonical 링크를 놓치던 재현(`<!--><link rel="canonical" …>` → `null`)을 `skipComment` 로 고쳤습니다. HTML5 토크나이저처럼 여는 즉시 닫히고(`COMMENT_START`/`COMMENT_START_DASH`), `<!-- >` 처럼 해당하지 않는 주석은 그대로 열린 채 남습니다.
+  - **CDATA는 `]]>` 에서만 종료 (`CDATA_OPEN`, `DECL_CDATA*`)**: `<![CDATA[ a > b <link rel="canonical" …v9.9.9> ]]>` 안의 `>` 가 섹션을 조기 종료해 `v9.9.9` 가 이기던 재현을 고쳤습니다.
+  - **DOCTYPE 내부 서브셋 `[ … ]` (`DOCTYPE_OPEN`, `DECL_SUBSET*`)**: 서브셋 안의 링크·인용부호 `>` 가 선언을 끝내던 재현을 고쳤습니다. 처리 명령어(`<?…?>`)와 기타 `<!…>` 도 한 선언으로 건너뜁니다.
+  - **첫 링크 폴백도 선언·PI·CDATA 스킵 (`classifyConstruct`)**: `scanHtmlTagBytes` 가 주석만 건너뛰어 `<!DOCTYPE SYSTEM "/releases/tag/v9.9.9">` · `<?php /releases/tag/v9.9.9 ?>` · `<![CDATA[ /releases/tag/v9.9.9 ]]>` 안의 링크를 반환하던 재현을 고쳤습니다. 두 스캐너가 `skipComment` · `skipDeclaration` · `classifyConstruct` 를 공유하고 상태를 `int[4]` 로 청크 경계 너머로 유지합니다.
+  - **선형 시간·청크 경계**: 400k 빈 주석(1.6 MB) · 1.5 MB CDATA · 130k 마커 페이지가 각각 2초 미만(선형), 모든 새 규칙을 모든 청크 경계(1..len-1)에서 고정. `MAX_TAG_BYTES` 256 · 예산 중단 조각 거부(`response too large`) · 인용부호 `>` 처리는 유지.
+- **버그 수정 — `SharedPreferences` 타입 불일치 (`ClassCastException`)**: 저장된 값의 타입이 다르면 `getBoolean`/`getLong`/`getString` 이 `ClassCastException` 을 던져, `onCreate` → `loadUpdateState()`·`enabledIconFromPackage()` 가 첫 프레임 전에 앱을 죽이던 경로를 막았습니다. `MainActivity.prefBool` · `prefLong` · `prefStr` 로 모든 업데이트 설정 9개와 아이콘 ID를 읽고, `Views.disclosure` 의 열림 상태도 try/catch로 감쌉니다. `PhantomGuard` 캐시 읽기/쓰기는 원래부터 `RuntimeException` 을 잡고 있었고 소스 계약으로 재고정했습니다.
+- **심층 감사 재확인 (`PhantomProcessTest.v011Audit`)**: `PhantomTileService` 단일 비행 게이트·더블탭 무시·메인스레드 su 금지·`listening` volatile·`getQsTile()` 가드·패널 재열림 `refreshTile(app)`, `PhantomGuard` 모든 캐시 쓰기의 `boot_count` 스탬프와 `sameBoot`/`cacheFresh` 재부팅 만료·`CACHE_LOCK`/epoch, `RootRunner` 타임아웃 SIGKILL·손자 파이프·stdin 닫힘·16 MB 상한, `TrackerBackup` JSON 경계(4 MB·깊이 64·BOM) 를 다시 고정했습니다.
+- **문서·문자열**: 새 문자열 6개(`quick_badge_need_perm`, `quick_badge_ready_adb`, `quick_badge_ready_root`, `quick_badge_ready_both`, `quick_badge_unknown`, `quick_badge_perm_btn`) × 6개 언어 = 36개 번역, 키 385 → **391**. 7개 README(한국어 원본 + 6개 언어)를 v0.1.1 사실로 갱신하고 `UiModelTest.readmeLinks` 로 고정했습니다.
+- **테스트**: `sh tests/run-tests.sh` ALL TESTS PASSED — `PhantomProcessTest` 1,137 · `TrackerTest` 1,237 · `LangTest` 12,519 · `UiModelTest` 1,896 · `AppUpdaterTest` 466 · `SliderTouchTest` 56 · `RootRunnerTest` 68 — 합계 **17,398체크**.
+- 버전: `v0.1.1` (`versionName="0.1.1"`, `versionCode="11"`) · UA `PadGuard/0.1.1` · 서명: 같은 전용 키 `612dfbf9…f32948c` v3-only · 권한 3개 유지(`INTERNET`, `REQUEST_INSTALL_PACKAGES`, `WRITE_SECURE_SETTINGS`).
+- 파일: `PadGuard-0.1.1.apk` 442,267 bytes · SHA-256 `81cb6a27f6b0da224d103af8914b8635fb842914e94e29698ac744d92f820116`.
+- 릴리스 노트: [docs/releases/v0.1.1.md](docs/releases/v0.1.1.md)
+
 ## v0.1.0 (2026-12-26) — PadGuard 정보 카드 · 최종 감사 (정식)
 
 - **① PadGuard 정보 카드 — 버전 · 권한(3개) · Athena 읽기 전용 요약 (`AppFacts`, `buildAppInfoCard`)**: 설정 탭의 UPDATE·GUIDE 카드 사이에 **PadGuard 정보** 카드(`app_overline`·`app_info_title`·`app_info_summary`)를 추가했습니다. 버전 pill(`AppFacts.versionLabel`), **권한 (3개)** pill + 선언된 세 권한 칩(`AppFacts.PERMISSIONS` = `INTERNET` · `REQUEST_INSTALL_PACKAGES` · `WRITE_SECURE_SETTINGS`, `Views.chipFlow` 로 360dp에서 줄바꿈), ADB 권한 상태 pill(`app_info_perm_granted`/`app_info_perm_not_granted`), **Athena 빠른 동결**의 **읽기 전용 · 활성/비활성화됨/미확인** pill(`app_info_athena_pill`, `app_info_athena_caption`)을 한곳에 정리했습니다. 설정 탭을 열면 `refreshAthena(false)` 로 캐시된 상태를 다시 읽고, 이 카드는 표시만 합니다(끄기·되돌리기 명령은 복사 전용 상수 2개뿐 — `com.oplus.athena` 읽기 전용 원칙 유지). `AppFacts` 는 순수 Java이며 매니페스트 권한 목록·순서와 테스트로 대조합니다.

@@ -708,7 +708,13 @@ final class Views {
     row.addView(chevron);
     LinearLayout content = new LinearLayout(c);
     content.setOrientation(LinearLayout.VERTICAL);
-    boolean open = prefs.getBoolean(pref, openByDefault);
+    boolean open;
+    try {
+      // v0.1.1: a stored value of another type used to throw ClassCastException here.
+      open = prefs.getBoolean(pref, openByDefault);
+    } catch (RuntimeException e) {
+      open = openByDefault;
+    }
     content.setVisibility(open ? View.VISIBLE : View.GONE);
     chevron.setRotation(open ? 180 : 0);
     row.setContentDescription(

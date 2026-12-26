@@ -991,6 +991,8 @@ public final class MainActivity extends Activity {
     card.addView(d);
 
     if (st != null) {
+      // v0.1.1: one-line quick-action badge (can PadGuard act now? what is the one tap to fix it?)
+      quickActionRow(card, st);
       Views.divider(card);
       String monVal;
       int monColor;
@@ -1097,6 +1099,45 @@ public final class MainActivity extends Activity {
     if (guardError != null) {
       Views.callout(card, Views.Tone.DANGER, Lang.t("status_read_failed"), guardError);
     }
+  }
+
+  /**
+   * v0.1.1: the Guard status card's quick-action badge. One line answers "can PadGuard act right
+   * now, and what do I do if not?" from the live permission/root flags and the verdict: a full
+   * width level pill naming the capability (ADB + su / ADB / su / permission needed) or an
+   * unreadable state, plus — only when something needs doing — one tap that goes straight to the
+   * fix (the permission dialog with the copyable ADB grant command, or a re-check). When
+   * everything is ready the toggle card below is already the next step, so no extra button.
+   */
+  private void quickActionRow(LinearLayout card, PhantomProcess.State st) {
+    boolean adbOk = PhantomGuard.hasWritePermission(this);
+    boolean rootOk = PhantomGuard.rootCached(this);
+    final int qa = QuickAction.state(adbOk, rootOk, st.verdict);
+    LinearLayout block = new LinearLayout(this);
+    block.setOrientation(LinearLayout.VERTICAL);
+    block.setPadding(0, dp(12), 0, 0);
+    block.addView(
+        Views.levelPill(this, QuickAction.level(qa), Lang.t(QuickAction.badgeKey(qa))),
+        new LinearLayout.LayoutParams(-1, -2));
+    final String btnKey = QuickAction.buttonKey(qa);
+    if (btnKey != null) {
+      int btn = QuickAction.button(qa);
+      LinearLayout row = Views.actions(block);
+      View b =
+          Views.tonalTextButton(
+              this,
+              Lang.t(btnKey),
+              btn == QuickAction.BUTTON_PERMISSION
+                  ? R.drawable.op_ic_info
+                  : R.drawable.op_ic_refresh,
+              Lang.t(btnKey),
+              btn == QuickAction.BUTTON_PERMISSION ? this::showPermissionDialog : this::onRefreshClick);
+      boolean enabled = btn == QuickAction.BUTTON_PERMISSION || (!guardBusy && !guardLoading);
+      b.setEnabled(enabled);
+      b.setAlpha(enabled ? 1f : 0.45f);
+      row.addView(b);
+    }
+    card.addView(block);
   }
 
   private void buildGuardToggleCard(LinearLayout page) {
@@ -3050,9 +3091,13 @@ public final class MainActivity extends Activity {
                   && IconChoice.DEFAULT_ID.equals(o.id));
       if (enabled) return o.id;
     }
+    // v0.1.1: a stored value of the wrong type (ClassCastException) falls back to the default
+    // icon instead of crashing the launch.
     String stored =
-        getSharedPreferences(IconChoice.PREFS, Context.MODE_PRIVATE)
-            .getString(IconChoice.KEY, IconChoice.DEFAULT_ID);
+        prefStr(
+            getSharedPreferences(IconChoice.PREFS, Context.MODE_PRIVATE),
+            IconChoice.KEY,
+            IconChoice.DEFAULT_ID);
     return IconChoice.normalize(stored);
   }
 
@@ -3150,17 +3195,49 @@ public final class MainActivity extends Activity {
 
   // ---------------------------------------------------------------- in-app update
 
+  /**
+   * v0.1.1: type-safe SharedPreferences reads. Android's getBoolean/getLong/getString throw
+   * ClassCastException when a stored value has another type (a hand-edited or restored prefs
+   * file, or a key that once held a different type). Read from onCreate on the launch path, that
+   * exception crashed the app before its first frame — every read now falls back to the caller's
+   * default and the next save rewrites the key with the right type.
+   */
+  private static boolean prefBool(SharedPreferences p, String key, boolean fallback) {
+    try {
+      return p.getBoolean(key, fallback);
+    } catch (RuntimeException e) {
+      return fallback;
+    }
+  }
+
+  private static long prefLong(SharedPreferences p, String key, long fallback) {
+    try {
+      return p.getLong(key, fallback);
+    } catch (RuntimeException e) {
+      return fallback;
+    }
+  }
+
+  private static String prefStr(SharedPreferences p, String key, String fallback) {
+    try {
+      String v = p.getString(key, fallback);
+      return v == null ? fallback : v;
+    } catch (RuntimeException e) {
+      return fallback;
+    }
+  }
+
   private void loadUpdateState() {
     SharedPreferences p = getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE);
-    autoUpdate = p.getBoolean(P_UPDATE_AUTO, true);
-    launchPopup = p.getBoolean(P_UPDATE_POPUP, true);
-    lastUpdateCheckMs = p.getLong(P_UPDATE_LAST_MS, 0L);
-    updateMessage = p.getString(P_UPDATE_MSG, "");
-    lastUpdateTag = p.getString(P_UPDATE_TAG, "");
-    lastUpdateHadNewer = p.getBoolean(P_UPDATE_NEWER, false);
-    promptedVersion = p.getString(P_UPDATE_PROMPTED, "");
+    autoUpdate = prefBool(p, P_UPDATE_AUTO, true);
+    launchPopup = prefBool(p, P_UPDATE_POPUP, true);
+    lastUpdateCheckMs = prefLong(p, P_UPDATE_LAST_MS, 0L);
+    updateMessage = prefStr(p, P_UPDATE_MSG, "");
+    lastUpdateTag = prefStr(p, P_UPDATE_TAG, "");
+    lastUpdateHadNewer = prefBool(p, P_UPDATE_NEWER, false);
+    promptedVersion = prefStr(p, P_UPDATE_PROMPTED, "");
     pendingInstall = null;
-    String pendingName = p.getString(P_UPDATE_PENDING, "");
+    String pendingName = prefStr(p, P_UPDATE_PENDING, "");
     if (pendingName != null && !pendingName.isEmpty()) {
       // v0.0.8 audit: the stored pending name is untrusted input from an earlier session. Only a
       // plain PadGuard-<version>.apk name that exists in cache/updates and is still newer than
@@ -3180,7 +3257,7 @@ public final class MainActivity extends Activity {
         savePendingInstall(null); // v0.0.8: unsafe name, vanished file or already-installed APK
       }
     }
-    if (p.getBoolean(P_UPDATE_ACTIVE, false)) {
+    if (prefBool(p, P_UPDATE_ACTIVE, false)) {
       updateDownloading = false;
       if (Lang.t("update_downloading").equals(updateMessage)
           || Lang.t("update_verifying").equals(updateMessage)) {

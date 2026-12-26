@@ -35,6 +35,7 @@ public final class PhantomProcessTest {
     v008Audit();
     v009Audit();
     v010Audit();
+    v011Audit();
     diagnosticReport();
     System.out.println("PASS: PhantomProcess JVM tests (" + checks + " checks)");
   }
@@ -1752,6 +1753,107 @@ public final class PhantomProcessTest {
   }
 
   /** v0.0.3: Diagnostic report format + the installed-only tracked-app tally. */
+  /**
+   * v0.1.1 audit: every PhantomGuard SharedPreferences read catches a type mismatch
+   * (ClassCastException), every cache writer stamps the boot counter it is validated against,
+   * and the tile's single-flight gates + main-thread rules still hold.
+   */
+  private static void v011Audit() throws Exception {
+    String guard = read("src/dev/warage/padguard/PhantomGuard.java");
+    String tile = read("src/dev/warage/padguard/PhantomTileService.java");
+
+    // --- 1. type-safe prefs reads (a wrong stored type falls back instead of crashing) ---
+    for (String sig : new String[] {
+      "static boolean rootCached(Context c)",
+      "static boolean rootProbed(Context c)",
+      "static long cachedMax(Context c)",
+      "static boolean maxCacheFresh(Context c, long maxAgeMs)",
+      "static boolean athenaCacheFresh(Context c, long maxAgeMs)",
+      "static int cachedAthena(Context c)",
+      "static boolean syncSetByApp(Context c)"
+    }) {
+      String body = methodBody(guard, sig);
+      check(body.contains("try {") && body.contains("catch (RuntimeException"),
+          "prefs read guards against ClassCastException: " + sig);
+      int get = body.indexOf("getBoolean(") >= 0 ? body.indexOf("getBoolean(")
+          : body.indexOf("getLong(") >= 0 ? body.indexOf("getLong(") : body.indexOf("getInt(");
+      check(get > body.indexOf("try {") && get < body.indexOf("catch (RuntimeException"),
+          "the prefs getter itself sits inside the try block: " + sig);
+    }
+    // writes also sit inside try/catch so a corrupt prefs file cannot crash a toggle
+    for (String sig : new String[] {
+      "static void setRootState(Context c, boolean ok)",
+      "private static void setCachedMax(Context c, long max)",
+      "private static void setCachedAthena(Context c, int status)",
+      "private static void setSyncSetByApp(Context c, boolean value)"
+    }) {
+      String body = methodBody(guard, sig);
+      check(body.contains("try {") && body.contains("catch (RuntimeException"),
+          "prefs write guards against a corrupt prefs file: " + sig);
+    }
+
+    // --- 2. boot_count stamps: every cached value carries the boot counter it is checked against ---
+    check(methodBody(guard, "static void setRootState(Context c, boolean ok)")
+            .contains("putInt(KEY_ROOT_BOOT_COUNT, bootCount(c))"),
+        "setRootState stamps KEY_ROOT_BOOT_COUNT");
+    check(methodBody(guard, "private static void setCachedMax(Context c, long max)")
+            .contains("putInt(KEY_MAX_BOOT_COUNT, bootCount(c))"),
+        "setCachedMax stamps KEY_MAX_BOOT_COUNT");
+    check(methodBody(guard, "private static void setCachedAthena(Context c, int status)")
+            .contains("putInt(KEY_ATHENA_BOOT_COUNT, bootCount(c))"),
+        "setCachedAthena stamps KEY_ATHENA_BOOT_COUNT");
+    for (String sig : new String[] {
+      "static boolean rootCached(Context c)", "static long cachedMax(Context c)",
+      "static boolean maxCacheFresh(Context c, long maxAgeMs)",
+      "static boolean athenaCacheFresh(Context c, long maxAgeMs)"
+    }) {
+      String body = methodBody(guard, sig);
+      check(body.contains("bootCount(c)") && (body.contains("PhantomProcess.sameBoot(") || body.contains("PhantomProcess.cacheFresh(")),
+          "cache validity checks the current boot counter: " + sig);
+    }
+    check(PhantomProcess.sameBoot(1000L, 7, 900000L, 8) == false
+            && PhantomProcess.sameBoot(0L, 7, 900000L, 7)
+            && !PhantomProcess.cacheFresh(1000L, 7, 2000L, 8, 60000L)
+            && PhantomProcess.cacheFresh(1000L, 7, 2000L, 7, 60000L),
+        "a boot counter change invalidates every cached stamp (reboot -> stale)");
+
+    // --- 3. tile: single-flight gates and main-thread rules ---
+    check(tile.contains("private static final SingleFlight<Object> TOGGLE = new SingleFlight<>();")
+            && tile.contains("private static final SingleFlight<Object> PROBE = new SingleFlight<>();"),
+        "the tile keeps one in-flight toggle and one in-flight probe gate");
+    check(!tile.contains(".su(") && !tile.contains("new RootRunner"),
+        "the tile service itself never runs su");
+    String onClick = methodBody(tile, "public void onClick()");
+    check(onClick.contains("PhantomGuard.readQuickState(this)") && onClick.contains("PhantomProcess.targetLiftedForNextTap(st.verdict)"),
+        "onClick picks the direction from the quick state before starting a toggle");
+    check(onClick.contains("PhantomGuard.toggleDirect(this, lift)") && onClick.contains("updateTile();"),
+        "with WRITE_SECURE_SETTINGS the tile writes directly and refreshes");
+    int gate = onClick.indexOf("TOGGLE.begin(SENTINEL)");
+    int thread = onClick.indexOf("new Thread(");
+    check(gate > 0 && gate < thread && onClick.contains("if (!TOGGLE.begin(SENTINEL)) {\n        updateTile();\n        return;\n      }"),
+        "a second tap while su runs is ignored (single-flight gate before the worker starts)");
+    check(onClick.contains("PhantomGuard.toggle(app, lift)") && onClick.contains("TOGGLE.take()"),
+        "the su worker uses the application context and releases the gate on the main thread");
+    String stale = methodBody(tile, "private void refreshFromSuIfStale()");
+    check(stale.contains("PhantomGuard.rootCached(this)") && stale.contains("PhantomGuard.maxCacheFresh(this, PROBE_MIN_INTERVAL_MS)")
+            && stale.contains("PROBE.begin(PROBE_SENTINEL)"),
+        "the panel-open probe only runs with a cached su grant and a stale cache, single-flight");
+    check(stale.indexOf("new Thread(") > stale.indexOf("PROBE.begin(PROBE_SENTINEL)")
+            && stale.contains("PhantomGuard.readState(app, true)") && stale.contains("PROBE.take()")
+            && stale.contains("else PhantomGuard.refreshTile(app);"),
+        "the stale probe runs on a worker, releases the gate, and asks a reopened panel to redraw");
+    check(tile.contains("private volatile boolean listening;")
+            && methodBody(tile, "public void onStopListening()").contains("listening = false;"),
+        "the listening flag is volatile and cleared on stop");
+    String update = methodBody(tile, "private void updateTile()");
+    check(update.indexOf("Tile tile = getQsTile();") > update.indexOf("try {")
+            && update.contains("if (tile == null) return;"),
+        "updateTile keeps getQsTile() in the guard and treats a null tile as a no-op");
+    String added = methodBody(tile, "public void onTileAdded()");
+    check(added.indexOf("updateTile();") > 0 && added.indexOf("PhantomGuard.refreshTile(this);") > added.indexOf("updateTile();"),
+        "onTileAdded draws right away and asks for a listening callback");
+  }
+
   private static void diagnosticReport() {
     String empty = Diagnostic.build(null);
     check(empty.startsWith("PadGuard diagnostic report\n"), "null report still builds a header");
