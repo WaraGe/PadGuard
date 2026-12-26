@@ -41,7 +41,7 @@ public final class AppUpdaterTest {
         "https://api.github.com/repos/WaraGe/PadGuard/releases/latest"
             .equals(AppUpdater.RELEASES_LATEST_API),
         "latest release API URL");
-    check("PadGuard/0.1.4".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.1.4");
+    check("PadGuard/0.1.5".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.1.5");
     // v1.1.9: only a manual check / check-then-install shows the busy state (busy line +
     // disabled update buttons); the silent daily auto check must not touch the UI state.
     check(!AppUpdater.checkShowsBusy(false, false),
@@ -371,7 +371,7 @@ public final class AppUpdaterTest {
     // ---- 6. Static source checks: timeouts, User-Agent, no cleartext ----
     String updaterSrc = read("src/dev/warage/padguard/AppUpdater.java");
     for (String needle : new String[] {
-      "https://api.github.com/repos/", "PadGuard/0.1.4", "setConnectTimeout(connectTimeoutMs)",
+      "https://api.github.com/repos/", "PadGuard/0.1.5", "setConnectTimeout(connectTimeoutMs)",
       "setReadTimeout(readTimeoutMs)", "MessageDigest.getInstance(\"SHA-256\")",
       "setRequestProperty(\"User-Agent\", USER_AGENT)", "MAX_NOTES_LINES = 6", "TIMEOUT_MS = 8000",
       "MAX_JSON_DEPTH = 64", "private void enter() throws IOException", "JSON nesting too deep"
@@ -1113,8 +1113,8 @@ public final class AppUpdaterTest {
         "no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission");
     check(!manifest.contains("READ_LOGS") && !manifest.contains("BIND_ACCESSIBILITY_SERVICE"),
         "no log or accessibility permissions");
-    check(manifest.contains("android:versionName=\"0.1.4\""), "manifest versionName 0.1.4");
-    check(manifest.contains("android:versionCode=\"14\""), "manifest versionCode 14");
+    check(manifest.contains("android:versionName=\"0.1.5\""), "manifest versionName 0.1.5");
+    check(manifest.contains("android:versionCode=\"15\""), "manifest versionCode 15");
     check(manifest.contains("android:name=\".UpdateFileProvider\""), "UpdateFileProvider declared");
     check(manifest.contains("android:authorities=\"dev.warage.padguard.updates\""),
         "UpdateFileProvider authority");
@@ -1227,6 +1227,7 @@ public final class AppUpdaterTest {
     v012Audit();
     v013Audit();
     v014Audit();
+    v015Audit();
     System.out.println("PASS: AppUpdater + manifest JVM tests (" + checks + " checks)");
   }
 
@@ -1853,14 +1854,215 @@ public final class AppUpdaterTest {
 
     // --- 5. source contracts ---
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.4\";"), "User-Agent is PadGuard/0.1.4");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.5\";"), "User-Agent is PadGuard/0.1.5");
     check(updater.contains("private static boolean isShaLineBreak(char c)")
             && updater.contains("c == '\\n' || c == '\\r' || c == '\\u2028' || c == '\\u2029'")
-            && updater.contains("if (ch == '\\u0085' || ch == '\\u2028' || ch == '\\u2029' || ch == '\\u3000' || ch == '\\uFEFF') {"),
-        "parseSha256File uses the shared line-break helper and rejects invisible filename characters");
+            && updater.contains("if (ch <= 0x1F || (ch >= 0x7F && ch <= 0x9F)) return null;")
+            && updater.contains("if (ch == '\\u2028' || ch == '\\u2029' || ch == '\\u3000' || ch == '\\uFEFF') {"),
+        "parseSha256File uses the shared line-break helper and rejects control/invisible filename characters (v0.1.5 widened to C1)");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"14\"") && manifest.contains("android:versionName=\"0.1.4\""),
-        "manifest is bumped to versionCode 14 / versionName 0.1.4");
+    check(manifest.contains("android:versionCode=\"15\"") && manifest.contains("android:versionName=\"0.1.5\""),
+        "manifest is bumped to versionCode 15 / versionName 0.1.5");
+  }
+
+  /**
+   * v0.1.5 audit: the HTML5 attribute state machine (attrStep) reads quoted / unquoted / value-less
+   * attributes without a stray quote desynchronising the element scan, parseSha256File tolerates
+   * repeated BOMs but rejects every control character inside the first line, and the cached update
+   * files are opened with LinkOption.NOFOLLOW_LINKS (TOCTOU-safe). Re-checks isSymlink,
+   * updatesDirSafe and the six-hour orphan .part boundary.
+   */
+  private static void v015Audit() throws Exception {
+    // --- 1. HTML5 attribute state machine (attrStep) ---
+    String h = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    assertEqualsHtml("v0.1.5",
+        "<link rel=canonical data-x=a\"b href=\"/releases/tag/v0.1.5\">",
+        "a quote inside an unquoted value is data, not a quote opener (the element still ends at its '>')");
+    assertEqualsHtml("v0.1.5",
+        "<link rel=alternate data-x=a\"b href=\"/releases/tag/v9.9.9\"><meta property=\"og:url\" content=\"/releases/tag/v0.1.5\">",
+        "the same stray quote cannot hide a later canonical element either");
+    assertEqualsHtml("v0.1.5", "<link rel='canonical' href='/releases/tag/v0.1.5'>",
+        "single-quoted rel and href are read as attributes");
+    assertEqualsHtml("v0.1.5", "<link rel = \"canonical\" href = \"/releases/tag/v0.1.5\">",
+        "whitespace around '=' and a quote right after '=' still open the quoted value");
+    assertEqualsHtml("v0.1.5", "<link rel= 'canonical' href= '/releases/tag/v0.1.5'>",
+        "single-quoted value after '=' + whitespace");
+    assertEqualsHtml("v0.1.5", "<link rel=\"canonical\"href=\"/releases/tag/v0.1.5\">",
+        "a closed quote ends the value; the next attribute starts immediately (no space needed)");
+    assertEqualsHtml("v0.1.5", "<link rel=\"canonical\"\" href=\"/releases/tag/v0.1.5\">",
+        "a quote after a closed quote never re-opens a value");
+    assertEqualsHtml("v0.1.5", "<link rel=\"canonical\" title=\"a>b\" href=\"/releases/tag/v0.1.5\">",
+        "'>' inside a quoted value still stays inside it");
+    assertEqualsHtml("v0.1.5", "<link rel=canonical href=/releases/tag/v0.1.5>",
+        "unquoted values run to whitespace / '>'");
+    assertEqualsHtml("v0.1.5", "<link data-x rel=\"canonical\" href=\"/releases/tag/v0.1.5\">",
+        "a value-less attribute before rel is skipped cleanly");
+    assertEqualsHtml("v0.1.5",
+        "<link rel href=\"/releases/tag/v9.9.9\"><link rel=\"canonical\" href=\"/releases/tag/v0.1.5\">",
+        "a value-less rel (empty string, HTML5) is not canonical; the next element's rel is");
+    assertEqualsHtml("v0.1.5",
+        "<link rel=\"nofollow\" rel=\"canonical\" href=\"/releases/tag/v9.9.9\"><meta property=\"og:url\" content=\"/releases/tag/v0.1.5\">",
+        "a duplicate rel keeps its first occurrence (HTML5 drops later duplicates), so og:url wins");
+    assertEqualsHtml("v0.1.5",
+        "<link =rel=\"canonical\" href=\"/releases/tag/v9.9.9\"><meta property=\"og:url\" content=\"/releases/tag/v0.1.5\">",
+        "an attribute name starting with '=' (HTML5 parse error) never equals rel");
+    assertEqualsHtml("v0.1.5", "<link rel=\"canonical\" href=\"/releases/tag/v0.1.5\"/>",
+        "a self-closing slash before '>' does not break the element");
+    assertEqualsHtml("v0.1.5", "<link rel=\"canonical\" href=\"/releases/tag/v0.1.5\" />",
+        "a spaced self-closing slash before '>' does not break the element");
+    assertEqualsHtml("v0.1.5", "<meta property = 'og:url' content = '/releases/tag/v0.1.5'>",
+        "meta og:url with single quotes and spaced '='");
+    assertEqualsHtml("v0.1.5",
+        "<link rel=\"canonical\" title=\"href='/releases/tag/v9.9.9'\" href=\"/releases/tag/v0.1.5\">",
+        "a release-tag URL inside another attribute's value is not this element's href");
+    assertEqualsHtml("v0.1.5", "<link rel=\"canonical\" href=\"/releases/tag/v0.1.5\"",
+        "an element without its closing '>' never becomes the canonical element (the fallback link scan answers)");
+    assertEqualsHtml("v9.9.9",
+        "<link rel=\"canonical\" href=\"/releases/tag/v9.9.9\"><a href=\"/releases/tag/v0.1.5\">x</a>",
+        "a complete canonical element still takes priority over a later fallback link");
+
+    // every chunk boundary of the tricky attribute pages
+    String[] attrPages = {
+      "<link rel=canonical data-x=a\"b href=\"/releases/tag/v0.1.5\">",
+      "<link rel=\"canonical\"href=\"/releases/tag/v0.1.5\">",
+      "<link rel = 'canonical' href = '/releases/tag/v0.1.5'>",
+      "<link rel=canonical title='a\"b' href=/releases/tag/v0.1.5>"
+    };
+    int badAttrCuts = 0;
+    for (String page : attrPages) {
+      final byte[] pb = page.getBytes(StandardCharsets.UTF_8);
+      for (int cut = 1; cut < pb.length; cut++) {
+        if (!"v0.1.5".equals(AppUpdater.readHtmlTag(chunkedStream(pb, cut), 65536))) badAttrCuts++;
+      }
+    }
+    check(badAttrCuts == 0, "the attribute state machine holds at every chunk boundary (bad=" + badAttrCuts + ")");
+    String updater = read("src/dev/warage/padguard/AppUpdater.java");
+    check(updater.contains("private static int attrStep(int state, int c)")
+            && updater.contains("private static final int ATTR_TAG_END = 9;")
+            && updater.contains("int attrState = ATTR_BEFORE_NAME;")
+            && updater.contains("int next = attrStep(attrState, data[i] & 0xff);")
+            && updater.contains("state = attrStep(ATTR_BEFORE_NAME, c); // ATTR_NAME")
+            && updater.contains("attrStep(ATTR_VALUE_UNQUOTED, data[j] & 0xff) == ATTR_VALUE_UNQUOTED")
+            && updater.contains("return c == '\"' ? ATTR_AFTER_VALUE : ATTR_VALUE_DQ;")
+            && updater.contains("if (c == '\"') return ATTR_VALUE_DQ;"),
+        "element end + attribute values both use the shared attrStep HTML5 state machine");
+    check(!updater.contains("int quote = 0;\n      for (int i = lt + 1; i < limit; i++)"),
+        "the old naive quote scanner is gone from the canonical element scan");
+
+    // --- 2. parseSha256File: repeated BOMs tolerated, in-line controls rejected ---
+    eq(h, AppUpdater.parseSha256File("\uFEFF\uFEFF" + h), "two leading BOMs are tolerated");
+    eq(h, AppUpdater.parseSha256File("\uFEFF\uFEFF\uFEFF" + h + "  PadGuard-0.1.5.apk"),
+        "three BOMs + filename still yield the digest");
+    eq(h, AppUpdater.parseSha256File("\uFEFF \uFEFF\t" + h), "BOMs mixed with leading blanks are tolerated");
+    eq(h, AppUpdater.parseSha256File("\uFEFF\uFEFFsha256:" + h), "repeated BOMs before sha256: digest");
+    check(AppUpdater.parseSha256File(h + "\uFEFF") == null, "a BOM after the hash is not a separator");
+    check(AppUpdater.parseSha256File(h + " \uFEFFPadGuard.apk") == null, "a BOM inside the filename is rejected");
+    for (char bad : new char[] {'\u0001', '\u0007', '\u000B', '\u001F', '\u007F', '\u0080', '\u0085', '\u009F'}) {
+      check(AppUpdater.parseSha256File(h + "  Pad" + bad + "Guard.apk") == null,
+          "in-line control U+" + Integer.toHexString(bad) + " in the filename is rejected");
+      check(AppUpdater.parseSha256File(h + bad + " PadGuard.apk") == null,
+          "in-line control U+" + Integer.toHexString(bad) + " as separator is rejected");
+      check(AppUpdater.parseSha256File(bad + h) == null,
+          "leading control U+" + Integer.toHexString(bad) + " is not skipped as blank");
+    }
+    check(AppUpdater.parseSha256File("sha256:" + h + "\u0085x") == null,
+        "C1 control after a sha256: digest is not a clean line end (not a line break)");
+    eq(h, AppUpdater.parseSha256File(h + "  Pad\u2028Guard.apk"),
+        "U+2028 ends the first line before the rest (clean name kept)");
+    eq(h, AppUpdater.parseSha256File(h + "\u2029 PadGuard.apk"),
+        "U+2029 ends the first line right after the digest");
+    eq(h, AppUpdater.parseSha256File(h + "\tPadGuard.apk\u2029"),
+        "tab separator + U+2029 line end");
+    check(AppUpdater.parseSha256File("\uFEFF\u2028" + h) == null,
+        "BOM then U+2028 leaves an empty first line (rejected)");
+    check(AppUpdater.parseSha256File(h + "  PadGuard.apk\u3000") == null,
+        "full-width space in the filename is still rejected");
+
+    // --- 3. NOFOLLOW_LINKS opens (TOCTOU defense) ---
+    File root = new File(System.getProperty("java.io.tmpdir"), "padguard-v015-" + System.nanoTime());
+    check(root.mkdirs() || root.isDirectory(), "scratch dir");
+    File real = new File(root, "real.bin");
+    writeText(real, "v015-content");
+    String realSha = AppUpdater.sha256Hex(real);
+    boolean linksWork = true;
+    File link = new File(root, "link.apk");
+    try {
+      Files.createSymbolicLink(link.toPath(), real.toPath());
+    } catch (UnsupportedOperationException | IOException e) {
+      linksWork = false;
+    }
+    check(linksWork, "the filesystem supports symbolic links for the v0.1.5 audit");
+    if (linksWork) {
+      boolean refusedByOpen = false;
+      try {
+        AppUpdater.sha256Hex(link);
+      } catch (IOException e) {
+        refusedByOpen = true;
+      }
+      check(refusedByOpen, "sha256Hex opens with NOFOLLOW_LINKS: a symlink fails the open itself (no hash of the target)");
+      check(realSha.equals(AppUpdater.sha256Hex(real)), "a regular file still hashes normally");
+      check(!AppUpdater.verifySha256(link, realSha), "verifySha256 never accepts a symlink");
+      check(!AppUpdater.apkFileIntact(link), "apkFileIntact never accepts a symlink");
+      File dirLink = new File(root, "updates-link");
+      try {
+        Files.createSymbolicLink(dirLink.toPath(), root.toPath());
+      } catch (UnsupportedOperationException | IOException ignored) {
+      }
+      check(!AppUpdater.updatesDirSafe(dirLink), "updatesDirSafe still refuses a symlinked updates directory");
+      // downloadToFile replaces a symlink planted at dst/.part (the link itself, never its target)
+      File dstLink = new File(root, "PadGuard-0.1.5.apk");
+      try {
+        Files.createSymbolicLink(dstLink.toPath(), real.toPath());
+      } catch (UnsupportedOperationException | IOException ignored) {
+      }
+      File partLink = new File(root, "PadGuard-0.1.5.apk.part");
+      try {
+        Files.createSymbolicLink(partLink.toPath(), real.toPath());
+      } catch (UnsupportedOperationException | IOException ignored) {
+      }
+      AppUpdater.downloadToFile(
+          new FakeHttp(200, new ByteArrayInputStream("NEW-APK".getBytes(StandardCharsets.UTF_8))), dstLink);
+      check(!AppUpdater.isSymlink(dstLink) && "NEW-APK".equals(readText(dstLink)),
+          "downloadToFile unlinks a symlink at dst and writes the real file");
+      check("v015-content".equals(readText(real)),
+          "the link targets are untouched by the download (NOFOLLOW write open)");
+    }
+    check(updater.contains("private static FileChannel openReadNoFollow(File file) throws IOException {")
+            && updater.contains("private static FileChannel openWriteNoFollow(File file) throws IOException {")
+            && updater.contains("return FileChannel.open(file.toPath(), StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS);")
+            && updater.contains("LinkOption.NOFOLLOW_LINKS);")
+            && updater.contains("try (FileChannel ch = openReadNoFollow(file)) {")
+            && updater.contains("FileChannel partChannel = openWriteNoFollow(part);")
+            && updater.contains("OutputStream out = Channels.newOutputStream(partChannel)) {")
+            && updater.contains("private static boolean readFullyAt(FileChannel ch, byte[] dst, long pos) throws IOException {")
+            && !updater.contains("new FileInputStream(")
+            && !updater.contains("new FileOutputStream(")
+            && !updater.contains("new RandomAccessFile("),
+        "every local file open goes through the NOFOLLOW_LINKS helpers (no FileInputStream/FileOutputStream/RandomAccessFile left)");
+
+    // --- 4. isSymlink / updatesDirSafe / orphan .part six-hour boundary re-check ---
+    check(!AppUpdater.updatesDirSafe(null), "updatesDirSafe(null) false");
+    File plain = new File(root, "plain.txt");
+    writeText(plain, "x");
+    check(!AppUpdater.updatesDirSafe(plain), "updatesDirSafe refuses a plain file");
+    check(AppUpdater.updatesDirSafe(root), "updatesDirSafe accepts a real directory");
+    eq(6L * 60L * 60L * 1000L, AppUpdater.ORPHAN_PART_MAX_AGE_MS, "orphan threshold is still six hours");
+    long now = 20_000_000_000L;
+    long max = AppUpdater.ORPHAN_PART_MAX_AGE_MS;
+    check(!AppUpdater.isOrphanPartStale(now - max, now, max), "exactly six hours is kept");
+    check(AppUpdater.isOrphanPartStale(now - max - 1L, now, max), "six hours + 1 ms is stale");
+    check(!AppUpdater.isOrphanPartStale(now, now, 0L), "maxAge 0: age 0 is kept");
+    check(AppUpdater.isOrphanPartStale(now - 1L, now, 0L), "maxAge 0: 1 ms old is stale");
+    check(!AppUpdater.isOrphanPartStale(0L, now, max), "mtime 0 (unknown) is kept");
+    check(!AppUpdater.isOrphanPartStale(now - 1L, now, -5L), "negative maxAge disables pruning");
+    check(!AppUpdater.isOrphanPartStale(now - max - 1L, -1L, max), "negative now gives a negative age (kept)");
+    check(!AppUpdater.isOrphanPartStale(now + 1L, now, max), "future mtime is kept");
+
+    // manifest / User-Agent pins for v0.1.5
+    String manifest = read("AndroidManifest.xml");
+    check(manifest.contains("android:versionCode=\"15\"") && manifest.contains("android:versionName=\"0.1.5\""),
+        "manifest is bumped to versionCode 15 / versionName 0.1.5");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.5\";"), "User-Agent is PadGuard/0.1.5");
   }
 
   private static void assertEqualsHtml(String want, String page, String label) throws IOException {

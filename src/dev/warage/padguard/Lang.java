@@ -466,6 +466,8 @@ public final class Lang {
       // ---- v0.1.4: attention-cause breakdown caption + stalled backup-file message ----
       {"notify_attention_breakdown", "원인별 · 배터리 제외 필요 %1$d · 알림 차단 %2$d · 알림 확인 불가 %3$d", "By cause · battery exemption needed %1$d · alerts blocked %2$d · alerts unreadable %3$d", "按原因 · 需要免除电池优化 %1$d · 通知被屏蔽 %2$d · 通知无法确认 %3$d", "原因別 · バッテリー除外が必要 %1$d · 通知ブロック %2$d · 通知確認不可 %3$d", "По причине · нужно исключение батареи %1$d · уведомления заблокированы %2$d · уведомления не читаются %3$d", "ตามสาเหตุ · ต้องยกเว้นแบตเตอรี่ %1$d · การแจ้งเตือนถูกบล็อก %2$d · อ่านสถานะการแจ้งเตือนไม่ได้ %3$d"},
       {"backup_file_stalled", "파일을 끝까지 읽지 못했어요(저장소 응답 없음). 파일을 다시 골라 주세요.", "The file could not be read to the end (the storage provider stopped responding). Pick the file again.", "无法读完文件（存储提供程序无响应）。请重新选择文件。", "ファイルを最後まで読み取れませんでした（ストレージの応答なし）。ファイルをもう一度選んでください。", "Не удалось дочитать файл до конца (хранилище не отвечает). Выберите файл заново.", "อ่านไฟล์จนจบไม่ได้ (ที่จัดเก็บไม่ตอบสนอง) กรุณาเลือกไฟล์อีกครั้ง"},
+      // ---- v0.1.5: last JSON backup caption (time · tracked-app count) ----
+      {"backup_last_caption", "마지막 JSON 백업 · %1$s · 추적 앱 %2$d개", "Last JSON backup · %1$s · %2$d tracked apps", "上次 JSON 备份 · %1$s · 追踪应用 %2$d 个", "最後の JSON バックアップ · %1$s · 追跡アプリ %2$d 件", "Последняя копия JSON · %1$s · приложений: %2$d", "สำรอง JSON ล่าสุด · %1$s · แอปที่ติดตาม %2$d รายการ"},
   };
 
   private static final Map<String, String[]> ROWS_BY_KEY;

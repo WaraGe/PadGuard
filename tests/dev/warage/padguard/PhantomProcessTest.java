@@ -39,6 +39,7 @@ public final class PhantomProcessTest {
     v012Audit();
     v013Audit();
     v014Audit();
+    v015Audit();
     diagnosticReport();
     System.out.println("PASS: PhantomProcess JVM tests (" + checks + " checks)");
   }
@@ -2255,6 +2256,144 @@ public final class PhantomProcessTest {
     String result = methodBody(main, "protected void onActivityResult(int requestCode, int resultCode, Intent data)");
     check(!result.contains("Toast.makeText"),
         "onActivityResult itself shows no toast (every result goes through the single delivery path)");
+  }
+
+  /**
+   * v0.1.5 audit: the Guard screen and the Quick Settings tile share one process-wide state epoch
+   * (tile tap -> screen quiet re-read on focus gain / tab select / resume), and the audit
+   * re-checks which files are opened locally at all (only AppUpdater's update cache needs the
+   * NOFOLLOW_LINKS opens; Diagnostic / TrackerBackup / BackupFile never touch a File path).
+   */
+  private static void v015Audit() throws Exception {
+    // --- 1. state epoch: pure-Java stamp semantics ---
+    long e0 = PhantomProcess.stateEpoch();
+    check(!PhantomProcess.stateStale(e0, PhantomProcess.stateEpoch()), "the current epoch is not stale");
+    PhantomProcess.bumpStateEpoch();
+    long e1 = PhantomProcess.stateEpoch();
+    eq(e0 + 1, e1, "bumpStateEpoch advances the epoch by one");
+    check(PhantomProcess.stateStale(e0, e1), "a state read in the old epoch is stale after a bump");
+    check(!PhantomProcess.stateStale(e1, e1), "the new epoch is not stale");
+    check(PhantomProcess.stateStale(-1L, e1), "the -1 'never read in this instance' marker is always stale");
+    PhantomProcess.bumpStateEpoch();
+    PhantomProcess.bumpStateEpoch();
+    eq(e1 + 2, PhantomProcess.stateEpoch(), "every bump counts (no coalescing)");
+    // concurrent bumps from worker threads lose nothing (AtomicLong)
+    final long before = PhantomProcess.stateEpoch();
+    Thread[] ts = new Thread[4];
+    for (int i = 0; i < ts.length; i++) {
+      ts[i] = new Thread(() -> {
+        for (int k = 0; k < 250; k++) PhantomProcess.bumpStateEpoch();
+      });
+    }
+    for (Thread t : ts) t.start();
+    for (Thread t : ts) t.join();
+    eq(before + 1000, PhantomProcess.stateEpoch(), "4 threads x 250 bumps = +1000 exactly");
+
+    // --- 2. PhantomGuard bumps the epoch on every state-changing write path ---
+    String guard = read("src/dev/warage/padguard/PhantomGuard.java");
+    String toggle = methodBody(guard, "static ToggleResult toggle(Context c, boolean lift)");
+    check(count(toggle, "PhantomProcess.bumpStateEpoch();") == 1
+            && toggle.indexOf("setRootState(c, true);") < toggle.indexOf("PhantomProcess.bumpStateEpoch();")
+            && toggle.indexOf("PhantomProcess.bumpStateEpoch();") < toggle.indexOf("deviceConfigCommand(lift)"),
+        "the su toggle bumps the state epoch right after the settings write exited 0");
+    String sync = methodBody(guard, "static ToggleResult setSyncDisabled(Context c, boolean persist)");
+    check(count(sync, "PhantomProcess.bumpStateEpoch();") == 1
+            && sync.indexOf("setRootState(c, true);") < sync.indexOf("PhantomProcess.bumpStateEpoch();")
+            && sync.indexOf("PhantomProcess.bumpStateEpoch();") < sync.indexOf("readSync(root, Build.VERSION.SDK_INT)"),
+        "the sync change bumps the state epoch after the command exited 0");
+    String direct = methodBody(guard, "static ToggleResult toggleDirect(Context c, boolean lift)");
+    check(direct.indexOf("Settings.Global.putInt(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want)") > 0
+            && direct.indexOf("if (put) PhantomProcess.bumpStateEpoch();") > direct.indexOf("Settings.Global.putInt(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want)")
+            && direct.indexOf("if (put) PhantomProcess.bumpStateEpoch();") < direct.indexOf("if (put && after == want)"),
+        "the ADB-direct write (tile path) bumps the state epoch as soon as putInt succeeds");
+    String guardSrc = read("src/dev/warage/padguard/PhantomGuard.java");
+    check(!guardSrc.contains("STATE_EPOCH"), "PhantomGuard uses PhantomProcess's shared epoch (no second counter)");
+
+    // --- 3. the tile writes only through those two PhantomGuard paths (so it bumps too) ---
+    String tile = read("src/dev/warage/padguard/PhantomTileService.java");
+    String onClick = methodBody(tile, "public void onClick()");
+    check(onClick.contains("PhantomGuard.toggleDirect(this, lift)")
+            && onClick.contains("PhantomGuard.toggle(app, lift)")
+            && !tile.contains("Settings.Global.putInt")
+            && !tile.contains("bumpStateEpoch"),
+        "the tile never writes settings itself — both tap paths go through PhantomGuard toggleDirect/toggle");
+    check(onClick.indexOf("updateTile();") > onClick.indexOf("PhantomGuard.toggleDirect(this, lift)")
+            && onClick.indexOf("if (!listening) PhantomGuard.refreshTile(getApplicationContext());") > 0
+            && onClick.indexOf("redrawAfterChange(app);") > onClick.indexOf("PhantomGuard.toggle(app, lift)"),
+        "after either tap the tile redraws itself (or asks for a listening callback when reopened)");
+
+    // --- 4. MainActivity: epoch captured with every read and compared on focus/tab/resume ---
+    String main = read("src/dev/warage/padguard/MainActivity.java");
+    check(main.contains("private long guardStateEpoch = -1L;") && main.contains("private long guardReadEpoch = -1L;"),
+        "the screen keeps the epoch of the state it shows (and the pre-read epoch of a toggle)");
+    String refresh = methodBody(main, "private void refreshGuard()");
+    check(refresh.indexOf("final long epochAtRead = PhantomProcess.stateEpoch();") > 0
+            && refresh.indexOf("final long epochAtRead = PhantomProcess.stateEpoch();") < refresh.indexOf("PhantomGuard.readState(MainActivity.this, true)")
+            && refresh.indexOf("guardStateEpoch = epochAtRead;") > refresh.indexOf("PhantomGuard.readState(MainActivity.this, true)"),
+        "refreshGuard captures the epoch before su and stores it with the verdict it drew");
+    String quiet = methodBody(main, "private void refreshGuardQuiet()");
+    check(quiet.indexOf("final long epochAtRead = PhantomProcess.stateEpoch();") > 0
+            && quiet.indexOf("final long epochAtRead = PhantomProcess.stateEpoch();") < quiet.indexOf("PhantomGuard.readState(MainActivity.this, true)")
+            && quiet.indexOf("guardStateEpoch = epochAtRead;") > quiet.indexOf("PhantomGuard.readState(MainActivity.this, true)"),
+        "refreshGuardQuiet captures and stores the epoch the same way");
+    String runToggle = methodBody(main, "private void runToggle(");
+    check(runToggle.indexOf("guardReadEpoch = PhantomProcess.stateEpoch();") > 0
+            && runToggle.indexOf("guardReadEpoch = PhantomProcess.stateEpoch();") < runToggle.indexOf("PhantomGuard.readState(MainActivity.this, true)"),
+        "runToggle records the epoch after its own write, before the re-read");
+    String runSync = methodBody(main, "private void runSyncToggle(");
+    check(runSync.indexOf("guardReadEpoch = PhantomProcess.stateEpoch();") > 0
+            && runSync.indexOf("guardReadEpoch = PhantomProcess.stateEpoch();") < runSync.indexOf("PhantomGuard.readState(MainActivity.this, true)"),
+        "runSyncToggle records the epoch after its own write, before the re-read");
+    String finishToggle = methodBody(main, "private void finishToggle(");
+    String finishSync = methodBody(main, "private void finishSyncToggle(");
+    check(finishToggle.contains("guardStateEpoch = guardReadEpoch;")
+            && finishSync.contains("guardStateEpoch = guardReadEpoch;"),
+        "a finished toggle/sync stores the epoch its verdict was read in");
+    String focus = methodBody(main, "public void onWindowFocusChanged(boolean hasFocus)");
+    check(focus.contains("super.onWindowFocusChanged(hasFocus);")
+            && focus.contains("if (!hasFocus) return;")
+            && focus.contains("Tabs.GUARD.equals(tab)")
+            && focus.contains("!guardBusy")
+            && focus.contains("!guardLoading")
+            && focus.contains("PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())")
+            && focus.contains("refreshGuardQuiet();"),
+        "onWindowFocusChanged quietly re-reads the Guard state when the Quick Settings panel closed after a tile write");
+    String select = methodBody(main, "private void selectTab(String id)");
+    check(select.contains("if (guardState == null) {") && select.contains("refreshGuard();")
+            && select.contains("PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())")
+            && select.contains("refreshGuardQuiet();"),
+        "selecting the Guard tab re-reads quietly when the tile changed the state while another tab was up");
+    String onResume = methodBody(main, "protected void onResume()");
+    check(onResume.contains("} else if (Tabs.GUARD.equals(tab) || guardState == null) {")
+            && onResume.contains("refreshGuardQuiet();"),
+        "resuming the activity on the Guard tab still re-reads quietly");
+    // the epoch never bumps from a read-only probe (no re-read loop)
+    check(!refresh.contains("bumpStateEpoch") && !quiet.contains("bumpStateEpoch")
+            && !methodBody(guard, "static PhantomProcess.State readState(Context c, boolean probeDeviceConfig)").contains("bumpStateEpoch"),
+        "read-only probes never bump the epoch (a refresh cannot trigger another refresh)");
+
+    // --- 5. which local files exist at all (NOFOLLOW_LINKS scope) ---
+    String diag = read("src/dev/warage/padguard/Diagnostic.java");
+    check(!diag.contains("import java.io") && !diag.contains("java.nio.file") && !diag.contains("new File("),
+        "Diagnostic builds text only — no file open, so no NOFOLLOW surface");
+    String backupFile = read("src/dev/warage/padguard/BackupFile.java");
+    check(!backupFile.contains("java.nio.file") && !backupFile.contains("new File(")
+            && backupFile.contains("public static byte[] readBounded(InputStream in, int maxBytes)"),
+        "BackupFile reads SAF InputStreams only (the provider owns the file) — no path-based open to guard");
+    String backup = read("src/dev/warage/padguard/TrackerBackup.java");
+    check(!backup.contains("import java.io.File") && !backup.contains("java.nio.file"),
+        "TrackerBackup parses text only — no file open");
+    String updater = read("src/dev/warage/padguard/AppUpdater.java");
+    check(updater.contains("openReadNoFollow") && updater.contains("openWriteNoFollow")
+            && updater.contains("LinkOption.NOFOLLOW_LINKS"),
+        "the local file opens of PadGuard (update cache) live in AppUpdater and use NOFOLLOW_LINKS");
+    String mainSrc = main;
+    check(!mainSrc.contains("new FileInputStream(") && !mainSrc.contains("new FileOutputStream(")
+            && !mainSrc.contains("new RandomAccessFile("),
+        "MainActivity opens no local files directly (backup I/O goes through the SAF ContentResolver)");
+    // the report builder still folds C0/DEL/U+0085/U+2028/U+2029 in one place (re-check)
+    check(diag.contains("c < 0x20 || c == 0x7F || c == '\\u0085' || c == '\\u2028' || c == '\\u2029'"),
+        "Diagnostic's one-line rule is unchanged");
   }
 
   private static void diagnosticReport() {

@@ -6,14 +6,17 @@ package dev.warage.padguard;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.RandomAccessFile;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.ByteBuffer;
+import java.nio.channels.Channels;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.LinkOption;
+import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -44,7 +47,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.1.4";
+  public static final String USER_AGENT = "PadGuard/0.1.5";
   public static final int TIMEOUT_MS = 8000;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
   public static final long MAX_APK_BYTES = 64L * 1024L * 1024L;
@@ -756,21 +759,18 @@ public final class AppUpdater {
       }
       int limit = Math.min(len, lt + MAX_ELEMENT_BYTES);
       int gt = -1;
-      int quote = 0;
+      // v0.1.5: the closing '>' is found with the same HTML5 attribute state machine (attrStep)
+      // that reads the attributes. The old scanner treated every quote byte as a quote opener,
+      // so a quote inside an unquoted value (HTML5: a literal value character) flipped it into a
+      // quoted state and a later '>' no longer ended the element — the canonical link was lost.
+      int attrState = ATTR_BEFORE_NAME;
       for (int i = lt + 1; i < limit; i++) {
-        int c = data[i] & 0xff;
-        if (quote != 0) {
-          if (c == quote) quote = 0;
-          continue;
-        }
-        if (c == '"' || c == '\'') {
-          quote = c;
-          continue;
-        }
-        if (c == '>') {
+        int next = attrStep(attrState, data[i] & 0xff);
+        if (next == ATTR_TAG_END) {
           gt = i;
           break;
         }
+        attrState = next;
       }
       if (gt < 0) {
         if (!eof && len - lt < MAX_ELEMENT_BYTES) {
@@ -842,54 +842,175 @@ public final class AppUpdater {
     return false;
   }
 
+  /** HTML5 attribute tokenizer states (v0.1.5); kept in the local {@code state} of the scanner. */
+  private static final int ATTR_BEFORE_NAME = 0;
+  private static final int ATTR_NAME = 1;
+  private static final int ATTR_AFTER_NAME = 2;
+  private static final int ATTR_BEFORE_VALUE = 3;
+  private static final int ATTR_VALUE_DQ = 4;
+  private static final int ATTR_VALUE_SQ = 5;
+  private static final int ATTR_VALUE_UNQUOTED = 6;
+  private static final int ATTR_AFTER_VALUE = 7;
+  private static final int ATTR_SELF_CLOSING = 8;
+  /** {@link #attrStep} result: this byte closed the start tag ('>' outside a quoted value). */
+  private static final int ATTR_TAG_END = 9;
+
+  /**
+   * v0.1.5: one byte of the HTML5 attribute tokenizer (before attribute name / attribute name /
+   * after attribute name / before attribute value / double-quoted value / single-quoted value /
+   * unquoted value / after attribute value (quoted) / self-closing start tag). Returns the next
+   * state, or {@link #ATTR_TAG_END} when the byte closes the start tag.
+   *
+   * <p>Rule by rule, the HTML5 tokenizer behavior this encodes:
+   *
+   * <ul>
+   *   <li>a quote only opens a quoted value right after {@code =} (whitespace allowed between);
+   *   <li>a closed quote moves to the after-value state, so the next quote is ordinary data and
+   *       a new attribute may start right there ({@code rel="canonical"href="…"});
+   *   <li>an unquoted value ends at ASCII whitespace or {@code >} and a quote inside it is a
+   *       literal character (parse error, but data) — it never opens a quoted state;
+   *   <li>{@code >} in any non-quoted state closes the start tag; {@code >} inside a quoted value
+   *       stays data;
+   *   <li>{@code /} in a name/value boundary goes to the self-closing state, where a following
+   *       {@code >} closes the tag and anything else reconsumes in before-attribute-name.
+   * </ul>
+   */
+  private static int attrStep(int state, int c) {
+    boolean ws = isAsciiSpace(c);
+    switch (state) {
+      case ATTR_BEFORE_NAME:
+        if (ws) return ATTR_BEFORE_NAME;
+        if (c == '/') return ATTR_SELF_CLOSING;
+        if (c == '>') return ATTR_TAG_END;
+        return ATTR_NAME;
+      case ATTR_NAME:
+        if (ws) return ATTR_AFTER_NAME;
+        if (c == '/') return ATTR_SELF_CLOSING;
+        if (c == '=') return ATTR_BEFORE_VALUE;
+        if (c == '>') return ATTR_TAG_END;
+        return ATTR_NAME;
+      case ATTR_AFTER_NAME:
+        if (ws) return ATTR_AFTER_NAME;
+        if (c == '/') return ATTR_SELF_CLOSING;
+        if (c == '=') return ATTR_BEFORE_VALUE;
+        if (c == '>') return ATTR_TAG_END;
+        return ATTR_NAME; // reconsume in before-attribute-name: a new attribute starts here
+      case ATTR_BEFORE_VALUE:
+        if (ws) return ATTR_BEFORE_VALUE;
+        if (c == '"') return ATTR_VALUE_DQ;
+        if (c == '\'') return ATTR_VALUE_SQ;
+        if (c == '>') return ATTR_TAG_END;
+        return ATTR_VALUE_UNQUOTED;
+      case ATTR_VALUE_DQ:
+        return c == '"' ? ATTR_AFTER_VALUE : ATTR_VALUE_DQ;
+      case ATTR_VALUE_SQ:
+        return c == '\'' ? ATTR_AFTER_VALUE : ATTR_VALUE_SQ;
+      case ATTR_VALUE_UNQUOTED:
+        if (ws) return ATTR_BEFORE_NAME;
+        if (c == '>') return ATTR_TAG_END;
+        return ATTR_VALUE_UNQUOTED;
+      case ATTR_AFTER_VALUE:
+        if (ws) return ATTR_BEFORE_NAME;
+        if (c == '/') return ATTR_SELF_CLOSING;
+        if (c == '>') return ATTR_TAG_END;
+        // after attribute value (quoted): reconsume in before-attribute-name
+        return ATTR_NAME;
+      default: // ATTR_SELF_CLOSING: '>' closes, anything else reconsumes in before-name
+        if (c == '>') return ATTR_TAG_END;
+        return attrStep(ATTR_BEFORE_NAME, c);
+    }
+  }
+
   /**
    * v0.0.8: value of attribute {@code name} in the element bytes [start, end) (inside the
    * {@code < … >} brackets), or null when the attribute is absent. Attribute names are matched
    * ASCII case-insensitively; quoted (single or double) and unquoted values are supported. The
    * value is decoded as UTF-8 (malformed bytes become U+FFFD, never an exception).
+   *
+   * <p>v0.1.5: names and values are tokenized with the same HTML5 attribute state machine
+   * ({@link #attrStep}) that finds the element's closing {@code '>'}. Whitespace around {@code =}
+   * and a quote right after {@code =} are allowed; a single-quoted {@code rel='canonical'} is read
+   * like the double-quoted form; a closed quote leaves the after-value state, so
+   * {@code <link rel="canonical"href="…">} (no space between them) still reads both attributes
+   * and a quote after a closed quote never re-opens a value; a quote inside an unquoted value is
+   * a literal value character; an attribute without {@code =} has the empty-string value and a
+   * duplicate attribute keeps its first occurrence (later duplicates are dropped, as in HTML5).
    */
   private static String elementAttr(byte[] data, int start, int end, String name) {
     int i = start;
     while (i < end) {
-      int before = i;
-      while (i < end && isAsciiSpace(data[i] & 0xff)) i++;
-      if (i >= end) break;
-      int nameStart = i;
-      while (i < end
-          && data[i] != '='
-          && !isAsciiSpace(data[i] & 0xff)
-          && data[i] != '/'
-          && data[i] != '>') {
+      int c = data[i] & 0xff;
+      // before attribute name: whitespace and self-closing slashes separate attributes
+      while (i < end && (isAsciiSpace(c) || c == '/')) {
         i++;
+        c = i < end ? data[i] & 0xff : 0;
+      }
+      if (i >= end || c == '>') return null;
+      int nameStart = i;
+      int state;
+      if (c == '=') {
+        // HTML5: '=' in before-attribute-name starts an attribute name containing '='; such a
+        // name can never equal rel/href/… — keep it inside the name so it is not split.
+        state = ATTR_NAME;
+        i++;
+      } else {
+        state = attrStep(ATTR_BEFORE_NAME, c); // ATTR_NAME
+      }
+      int next = state;
+      while (i < end) {
+        c = data[i] & 0xff;
+        next = attrStep(state, c);
+        if (next != ATTR_NAME) break;
+        i++;
+        state = ATTR_NAME;
       }
       int nameEnd = i;
-      while (i < end && isAsciiSpace(data[i] & 0xff)) i++;
-      if (i >= end || data[i] != '=') {
-        if (i == before) i++;
+      boolean matches =
+          nameEnd - nameStart == name.length() && equalsAsciiIgnoreCase(data, nameStart, nameEnd, name);
+      if (i >= end) return matches ? "" : null;
+      if (next == ATTR_TAG_END) return matches ? "" : null;
+      if (next == ATTR_SELF_CLOSING) {
+        // value-less attribute followed by '/': HTML5 empty-string value
+        if (matches) return "";
+        i++;
         continue;
       }
-      i++; // '='
+      if (next == ATTR_AFTER_NAME) {
+        while (i < end && isAsciiSpace(data[i] & 0xff)) i++;
+        if (i >= end) return matches ? "" : null;
+        if (data[i] != '=') {
+          // attribute without '=': HTML5 gives it the empty string value
+          if (matches) return "";
+          continue;
+        }
+      }
+      // ATTR_BEFORE_VALUE: data[i] is '='
+      i++;
       while (i < end && isAsciiSpace(data[i] & 0xff)) i++;
-      if (i >= end) break;
+      if (i >= end) return matches ? "" : null;
+      c = data[i] & 0xff;
+      if (c == '>') return matches ? "" : null;
       int valStart;
       int valEnd;
-      int quote = data[i] & 0xff;
-      if (quote == '"' || quote == '\'') {
-        i++;
-        valStart = i;
-        while (i < end && (data[i] & 0xff) != quote) i++;
-        valEnd = i;
-        if (i < end) i++;
+      if (c == '"' || c == '\'') {
+        int qState = c == '"' ? ATTR_VALUE_DQ : ATTR_VALUE_SQ;
+        int j = i + 1;
+        while (j < end && attrStep(qState, data[j] & 0xff) == qState) j++;
+        valStart = i + 1;
+        valEnd = j;
+        i = j < end ? j + 1 : end;
       } else {
+        int j = i;
+        while (j < end && attrStep(ATTR_VALUE_UNQUOTED, data[j] & 0xff) == ATTR_VALUE_UNQUOTED) j++;
         valStart = i;
-        while (i < end && !isAsciiSpace(data[i] & 0xff) && data[i] != '>') i++;
-        valEnd = i;
+        valEnd = j;
+        i = j;
       }
-      if (nameEnd - nameStart == name.length()
-          && equalsAsciiIgnoreCase(data, nameStart, nameEnd, name)) {
-        return new String(data, valStart, valEnd - valStart, StandardCharsets.UTF_8);
+      if (matches) {
+        return valEnd <= valStart
+            ? ""
+            : new String(data, valStart, valEnd - valStart, StandardCharsets.UTF_8);
       }
-      if (i == before) i++;
     }
     return null;
   }
@@ -1262,8 +1383,12 @@ public final class AppUpdater {
       if (isSymlink(dst) && !dst.delete() && isSymlink(dst)) {
         throw new IOException("unsafe dest file");
       }
+      // v0.1.5: the .part file is opened with LinkOption.NOFOLLOW_LINKS — the kernel refuses a
+      // symbolic link at open(2) time, closing the check-then-open TOCTOU window the isSymlink()
+      // delete above leaves (a link planted after that check fails the open, never redirects).
       try (InputStream in = c.getInputStream();
-          FileOutputStream out = new FileOutputStream(part)) {
+          FileChannel partChannel = openWriteNoFollow(part);
+          OutputStream out = Channels.newOutputStream(partChannel)) {
         byte[] buf = new byte[64 * 1024];
         int n;
         while ((n = in.read(buf)) != -1) {
@@ -1436,6 +1561,13 @@ public final class AppUpdater {
    * before, after or instead of a blank is rejected, and a filename carrying invisible or
    * line-breaking characters (C0/DEL controls, NUL, U+0085, U+2028, U+2029, U+3000, U+FEFF) is
    * rejected instead of being read as a clean name.
+   *
+   * <p>v0.1.5 audit: any number of leading UTF-8 BOMs is tolerated (duplicate/repeated BOMs and
+   * BOMs mixed with leading blanks still yield the digest), while every control character inside
+   * the first line — C0 (U+0000–U+001F), DEL (U+007F) and the C1 range U+0080–U+009F — is
+   * rejected wherever it sits (before the digest, as separator, or in the filename). U+2028 and
+   * U+2029 are line breaks and never accepted as in-line blanks: a leading one leaves an empty
+   * first line (null), and after a clean first line they simply end it.
    */
   public static String parseSha256File(String content) {
     if (content == null) return null;
@@ -1467,8 +1599,10 @@ public final class AppUpdater {
     if (f >= line.length()) return null;
     for (int i = f; i < line.length(); i++) {
       char ch = line.charAt(i);
-      if (ch < 0x20 || ch == 0x7F) return null;
-      if (ch == '\u0085' || ch == '\u2028' || ch == '\u2029' || ch == '\u3000' || ch == '\uFEFF') {
+      // v0.1.5: C0, DEL and the C1 controls (U+0080–U+009F, U+0085 NEL included) are never part
+      // of a clean file name; U+3000 / U+FEFF stay invisible-character rejections too.
+      if (ch <= 0x1F || (ch >= 0x7F && ch <= 0x9F)) return null;
+      if (ch == '\u2028' || ch == '\u2029' || ch == '\u3000' || ch == '\uFEFF') {
         return null;
       }
     }
@@ -1747,6 +1881,39 @@ public final class AppUpdater {
   }
 
   /**
+   * v0.1.5: read-only open that never follows a symbolic link. LinkOption.NOFOLLOW_LINKS is
+   * honoured inside open(2), so a link planted at the path between the earlier
+   * {@link #isSymlink(File)} check and this open (the check-then-use TOCTOU window the v0.1.2
+   * guards left open) makes the open fail with an IOException instead of redirecting the read to
+   * another file. minSdk 28 ships java.nio.file (API 26).
+   */
+  private static FileChannel openReadNoFollow(File file) throws IOException {
+    return FileChannel.open(file.toPath(), StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS);
+  }
+
+  /** v0.1.5: create/truncate write open that never follows a symbolic link (same TOCTOU rule). */
+  private static FileChannel openWriteNoFollow(File file) throws IOException {
+    return FileChannel.open(
+        file.toPath(),
+        StandardOpenOption.CREATE,
+        StandardOpenOption.TRUNCATE_EXISTING,
+        StandardOpenOption.WRITE,
+        LinkOption.NOFOLLOW_LINKS);
+  }
+
+  /** v0.1.5: fills {@code dst} from {@code pos} on a channel (positional reads), false at EOF early. */
+  private static boolean readFullyAt(FileChannel ch, byte[] dst, long pos) throws IOException {
+    ByteBuffer bb = ByteBuffer.wrap(dst);
+    long p = pos;
+    while (bb.hasRemaining()) {
+      int n = ch.read(bb, p);
+      if (n < 0) return false;
+      p += n;
+    }
+    return true;
+  }
+
+  /**
    * v0.1.2: true when {@code f} itself is a symbolic link (checked without following it).
    * {@link java.nio.file.Files#isSymbolicLink} exists from Android API 26 (minSdk 28). A link is
    * never a verified update file: File.isFile()/length()/FileOutputStream all follow it, so a link
@@ -1770,11 +1937,12 @@ public final class AppUpdater {
    */
   public static boolean apkFileIntact(File file) {
     if (file == null || isSymlink(file) || !file.isFile()) return false;
-    long length = file.length();
-    if (length < 22L) return false;
-    try (RandomAccessFile raf = new RandomAccessFile(file, "r")) {
+    // v0.1.5: opened with NOFOLLOW_LINKS (TOCTOU-safe against a link swapped in after the check).
+    try (FileChannel ch = openReadNoFollow(file)) {
+      long length = ch.size();
+      if (length < 22L) return false;
       byte[] head = new byte[4];
-      raf.readFully(head);
+      if (!readFullyAt(ch, head, 0)) return false;
       boolean startZip =
           head[0] == 'P'
               && head[1] == 'K'
@@ -1782,8 +1950,7 @@ public final class AppUpdater {
       if (!startZip) return false;
       int tailLen = (int) Math.min(length, 22L + 0xFFFFL);
       byte[] tail = new byte[tailLen];
-      raf.seek(length - tailLen);
-      raf.readFully(tail);
+      if (!readFullyAt(ch, tail, length - tailLen)) return false;
       long base = length - tailLen;
       for (int i = tailLen - 22; i >= 0; i--) {
         if (tail[i] == 'P' && tail[i + 1] == 'K' && tail[i + 2] == 5 && tail[i + 3] == 6) {
@@ -1842,10 +2009,15 @@ public final class AppUpdater {
   public static String sha256Hex(File file) throws IOException {
     try {
       MessageDigest md = MessageDigest.getInstance("SHA-256");
-      try (InputStream in = new FileInputStream(file)) {
-        byte[] buf = new byte[64 * 1024];
+      // v0.1.5: NOFOLLOW_LINKS open — a link swapped in after isSymlink() fails the open instead
+      // of making the hash come from the link's target.
+      try (FileChannel ch = openReadNoFollow(file)) {
+        ByteBuffer buf = ByteBuffer.allocate(64 * 1024);
         int n;
-        while ((n = in.read(buf)) != -1) md.update(buf, 0, n);
+        while ((n = ch.read(buf)) != -1) {
+          if (n > 0) md.update(buf.array(), 0, n);
+          buf.clear();
+        }
       }
       byte[] d = md.digest();
       StringBuilder sb = new StringBuilder(d.length * 2);

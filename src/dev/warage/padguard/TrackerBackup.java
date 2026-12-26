@@ -373,7 +373,11 @@ public final class TrackerBackup {
     return Result.ok(out, ignored, exportedAt);
   }
 
-  /** Parses a schema/legacy version scalar: plain digits only (quoted or bare), else -1. */
+  /**
+   * Parses a schema/legacy version scalar: plain ASCII digits only (quoted or bare), else -1.
+   * v0.1.5 audit: the ASCII range check rejects full-width (U+FF10–U+FF19) and Arabic-Indic
+   * (U+0660–U+0669) digits that {@code Character.isDigit} / {@code Integer.parseInt} would accept.
+   */
   private static int parseSchemaVersion(String token) {
     if (token == null) return -1;
     String s = token.trim();
@@ -610,13 +614,17 @@ public final class TrackerBackup {
             sb.append('\t');
             break;
           case 'u':
-            if (i + 4 < s.length()) {
-              try {
-                sb.append((char) Integer.parseInt(s.substring(i + 1, i + 5), 16));
-                i += 4;
-              } catch (NumberFormatException ex) {
-                sb.append(e);
-              }
+            // v0.1.5 audit: a \\u escape is exactly four ASCII hex digits. Integer.parseInt(…, 16)
+            // accepts any Unicode digit through Character.digit — full-width '０'–'９' and
+            // Arabic-Indic '٠'–'٩' included — so "\\u００６３" or "\\u٠٠٣٢" used to decode to 'c'
+            // / '2' and slip a non-JSON escape past the package/schema checks. Anything but four
+            // ASCII hex digits is left as a literal 'u' (the following chars stay in place, so a
+            // package or schema value containing it fails validation instead of being repaired).
+            if (i + 4 < s.length() && isAsciiHex4(s, i + 1)) {
+              sb.append((char) Integer.parseInt(s.substring(i + 1, i + 5), 16));
+              i += 4;
+            } else {
+              sb.append(e);
             }
             break;
           default:
@@ -627,6 +635,17 @@ public final class TrackerBackup {
       }
     }
     return sb.toString();
+  }
+
+  /** v0.1.5: true when {@code s[at..at+4)} are four ASCII hex digits ([0-9a-fA-F]). */
+  private static boolean isAsciiHex4(String s, int at) {
+    for (int i = 0; i < 4; i++) {
+      char c = s.charAt(at + i);
+      boolean hex =
+          (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+      if (!hex) return false;
+    }
+    return true;
   }
 
   /** True when the text contains an ASCII control character (U+0000–U+001F or U+007F). v0.0.6. */

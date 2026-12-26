@@ -39,6 +39,7 @@ public final class TrackerTest {
     v012Audit();
     v013Audit();
     v014Audit();
+    v015Audit();
     jumpPlans();
     jumpComponents();
     sourceContracts();
@@ -1663,8 +1664,8 @@ public final class TrackerTest {
     // --- 7. MainActivity SAF export/import + check-stamp source contracts ---
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionName=\"0.1.4\"") && manifest.contains("android:versionCode=\"14\""),
-        "manifest bumped to versionCode 14 / versionName 0.1.4");
+    check(manifest.contains("android:versionName=\"0.1.5\"") && manifest.contains("android:versionCode=\"15\""),
+        "manifest bumped to versionCode 15 / versionName 0.1.5");
     check(!manifest.contains("WRITE_EXTERNAL_STORAGE") && !manifest.contains("READ_EXTERNAL_STORAGE")
             && !manifest.contains("MANAGE_EXTERNAL_STORAGE"),
         "SAF file backup adds no storage permission to the manifest");
@@ -2412,6 +2413,124 @@ public final class TrackerTest {
     check(restoreClick.contains("TrackerBackup.parse(text)")
             && restoreClick.contains("Lang.f(TrackerBackup.reasonKey(result.reason), result.ignored)"),
         "paste and file import both reject through TrackerBackup.reasonKey (one message per reason)");
+  }
+
+  /**
+   * v0.1.5 audit: JSON hex escapes (backslash-u + 4 digits) must be four ASCII hex digits (full-width / Arabic-Indic digits
+   * used to decode through Character.digit), schema/version scalars accept ASCII digits only, and
+   * the AttentionBreakdown / QuickAction rotation + 360 dp contracts are re-checked.
+   */
+  private static void v015Audit() throws Exception {
+    String base = "\"packages\":[\"com.a.b\"]";
+    // --- 1. full-width / Arabic-Indic digits are never a schema or legacy version ---
+    String[][] badSchemas = {
+      {"\"２\"", "full-width 2"}, {"\"٢\"", "Arabic-Indic 2"}, {"\"２３\"", "full-width 23"},
+      {"２", "bare full-width 2"}, {"٢", "bare Arabic-Indic 2"}, {"\"１２３４\"", "full-width 1234"},
+      {"\"\uFF10\uFF10\uFF12\"", "full-width 002 (U+FF10..)"}, {"\"\u0660\u0661\"", "Arabic-Indic 01"},
+      {"\"\u0032\u0032\u0032\u0032\u0032\u0032\u0032\"", "7 ASCII digits (over the 6-digit cap)"}
+    };
+    for (String[] b : badSchemas) {
+      TrackerBackup.Result r = TrackerBackup.parse("{\"schema\":" + b[0] + "," + base + "}");
+      check(!r.valid && TrackerBackup.REASON_UNSUPPORTED_SCHEMA.equals(r.reason),
+          "schema " + b[1] + " is rejected as unsupported_schema (got " + r.reason + ")");
+    }
+    for (String bad : new String[] {"\"١\"", "\"１\"", "١", "１"}) {
+      TrackerBackup.Result r = TrackerBackup.parse("{\"version\":" + bad + "," + base + "}");
+      check(!r.valid && TrackerBackup.REASON_UNSUPPORTED_SCHEMA.equals(r.reason),
+          "legacy version " + bad + " is rejected as unsupported_schema");
+    }
+    TrackerBackup.Result ok2 = TrackerBackup.parse("{\"schema\":2," + base + "}");
+    check(ok2.valid && ok2.packages.equals(Collections.singletonList("com.a.b")), "plain schema 2 still restores");
+    TrackerBackup.Result ok1 = TrackerBackup.parse("{\"version\":1," + base + "}");
+    check(ok1.valid, "legacy version 1 still restores");
+    TrackerBackup.Result tooNew = TrackerBackup.parse("{\"schema\":3," + base + "}");
+    check(!tooNew.valid && TrackerBackup.REASON_UNSUPPORTED_SCHEMA.equals(tooNew.reason), "schema 3 is still unsupported");
+
+    // --- 2. backslash-u escapes: four ASCII hex digits only; non-ASCII digits never decode ---
+    TrackerBackup.Result ascSchema =
+        TrackerBackup.parse("{\"schema\":\"\\u0032\"," + base + "}");
+    check(ascSchema.valid, "an ASCII \\u0032 escape still decodes to schema 2");
+    TrackerBackup.Result ascPkg =
+        TrackerBackup.parse("{\"packages\":[\"\\u0063om.a.b\"]}");
+    check(ascPkg.valid && ascPkg.packages.equals(Collections.singletonList("com.a.b")),
+        "an ASCII \\u0063 escape still decodes to package com.a.b");
+    String[] badEscapes = {
+      "\\u００６３", // full-width 0 0 6 3 -> used to decode to 'c'
+      "\\u٠٠٦٣", // Arabic-Indic 0 0 6 3
+      "\\u１２３４", // full-width 1 2 3 4
+      "\\u٠٠٣٢", // Arabic-Indic 0 0 3 2 -> used to decode to '2'
+      "\\u００３２"  // full-width 0 0 3 2
+    };
+    for (String esc : badEscapes) {
+      TrackerBackup.Result pkg = TrackerBackup.parse("{\"packages\":[\"" + esc + "om.a.b\"]}");
+      check(!pkg.valid && TrackerBackup.REASON_NO_VALID_PACKAGES.equals(pkg.reason) && pkg.ignored == 1,
+          "non-ASCII \\u escape is not decoded into ASCII letters: " + esc);
+      TrackerBackup.Result sc = TrackerBackup.parse("{\"schema\":\"" + esc + "\"," + base + "}");
+      check(!sc.valid && TrackerBackup.REASON_UNSUPPORTED_SCHEMA.equals(sc.reason),
+          "non-ASCII \\u escape schema is rejected: " + esc);
+    }
+    // a short/truncated backslash-u sequence does not crash or swallow the rest
+    TrackerBackup.Result shortEsc = TrackerBackup.parse("{\"packages\":[\"com.a.b\\u00\"]}");
+    check(shortEsc.valid && shortEsc.packages.equals(Collections.singletonList("com.a.bu00")),
+        "a truncated \\u00 escape keeps a literal 'u' (no crash, never decoded)");
+    TrackerBackup.Result zzz = TrackerBackup.parse("{\"packages\":[\"com.a.b\\u00ZZ\"]}");
+    check(zzz.valid && zzz.packages.equals(Collections.singletonList("com.a.bu00ZZ")),
+        "a \\u00ZZ escape keeps literal text (never decoded)");
+    // direct full-width letters/digits in a package name are rejected too
+    check(!TrackerApps.isValidPackage("\uFF43om.a.b"), "full-width letters are not a package name");
+    check(!TrackerApps.isValidPackage("com.a.b\uFF11"), "a full-width digit is not a package-name character");
+    check(!TrackerApps.isValidPackage("com.a.b\u0661"), "an Arabic-Indic digit is not a package-name character");
+    // full-width digits in exportedAt are dropped by the timestamp sanitizer
+    TrackerBackup.Result ts = TrackerBackup.parse(
+        "{\"exportedAt\":\"2026-12-26T04:30:0\uFF10+09:00\"," + base + "}");
+    check(ts.valid && ts.exportedAt.isEmpty(), "a full-width digit in exportedAt drops the timestamp");
+    // source contract: the ASCII-only hex helper exists and parseInt is reached only through it
+    String backupSrc = read("src/dev/warage/padguard/TrackerBackup.java");
+    check(backupSrc.contains("private static boolean isAsciiHex4(String s, int at)")
+            && backupSrc.contains("if (i + 4 < s.length() && isAsciiHex4(s, i + 1)) {")
+            && backupSrc.contains("if (c < '0' || c > '9') return -1;"),
+        "TrackerBackup guards \\u escapes with isAsciiHex4 and schema digits with the ASCII range");
+
+    // --- 3. AttentionBreakdown / QuickAction rotation preservation + 360 dp consistency ---
+    String main = read("src/dev/warage/padguard/MainActivity.java");
+    String status = methodBody(main, "private void buildGuardStatusCard(LinearLayout page)");
+    check(status.contains("PhantomProcess.State st = guardState;")
+            && status.contains("quickActionRow(card, st);"),
+        "the quick-action badge is built from the restored guardState (survives rotation)");
+    String quick = methodBody(main, "private void quickActionRow(LinearLayout card, PhantomProcess.State st)");
+    check(quick.contains("QuickAction.state(adbOk, rootOk, st.verdict)"),
+        "QuickAction derives from the restored verdict + live capability flags (no separate saved state to drift)");
+    String trackedCard = methodBody(main, "private void buildTrackedListCard(LinearLayout page)");
+    check(trackedCard.contains("TrackerApps.AttentionBreakdown breakdown = new TrackerApps.AttentionBreakdown();")
+            && trackedCard.contains("breakdown.add(exempt, ns);")
+            && trackedCard.indexOf("breakdown.add(exempt, ns);") < trackedCard.indexOf("notify_attention_breakdown"),
+        "the attention breakdown is re-tallied from the same live snapshot on every render (rotation reproduces it)");
+    String save = methodBody(main, "protected void onSaveInstanceState(Bundle out)");
+    check(!save.contains("breakdown") && save.contains("out.putBoolean(\"notifyOnlyAttention\", notifyOnlyAttention);")
+            && save.contains("out.putBoolean(\"notifySortByName\", notifySortByName);")
+            && save.contains("out.putBoolean(\"guardStateSaved\", true);"),
+        "the filter, sort toggle and Guard state survive rotation; breakdown counts are never stored stale");
+    String restore = methodBody(main, "private void restoreState(Bundle state)");
+    check(restore.contains("notifyOnlyAttention = state.getBoolean(\"notifyOnlyAttention\", false);")
+            && restore.contains("notifySortByName = state.getBoolean(\"notifySortByName\", false);"),
+        "filter and sort toggle are restored after rotation");
+    // 360 dp budgets: the two new caption families stay within a wrapped caption at 360 dp
+    float card360 = NarrowLayout.cardContentWidthDp(360);
+    eq(292f, card360, "360 dp card content width is still 292 dp");
+    for (String code : Lang.CODES) {
+      String brk3 = Lang.format(code, "notify_attention_breakdown", 123, 123, 123);
+      check(brk3.indexOf('\n') < 0 && brk3.length() <= 120,
+          code + " attention breakdown at 3-digit counts stays a wrapped caption (" + brk3.length() + ")");
+      for (String k : new String[] {"quick_badge_need_perm", "quick_badge_ready_adb",
+          "quick_badge_ready_root", "quick_badge_ready_both", "quick_badge_unknown"}) {
+        String badge = Lang.t(code, k);
+        check(badge.indexOf('\n') < 0 && badge.length() <= 40,
+            code + " " + k + " stays within the 360 dp pill budget (" + badge.length() + ")");
+      }
+    }
+    check(main.contains("out.putInt(\"guardMonitor\", guardState.monitor);")
+            && restore.contains("new PhantomProcess.State("),
+        "the Guard state snapshot (verdict, max, sync) is restored for the badge and status card");
   }
 
   private static String stripComments(String src) {

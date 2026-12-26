@@ -19,6 +19,7 @@ public final class RootRunnerTest {
     grandchildHoldingThePipeDoesNotStallTheCaller();
     stdinIsClosed();
     stderrFlood();
+    v015InterruptRecovery();
     sourceContracts();
     System.out.println("PASS: RootRunner JVM tests (" + checks + " checks)");
   }
@@ -150,6 +151,84 @@ public final class RootRunnerTest {
     check(stopped.timedOut && !stopped.ok(), "a SIGSTOPped child is reported as a timeout");
     check(ms2 >= 900 && ms2 < 5000,
         "a SIGSTOPped child is killed with SIGKILL and reaped promptly (got " + ms2 + " ms)");
+  }
+
+  /**
+   * v0.1.5 audit: an interrupted long-running command is killed and reaped before the interrupt
+   * flag is restored, the caller gets a failed Result (never an exception), what was printed
+   * before the interrupt is kept, and the next command on the same runner works — the same
+   * recovery after an ordinary timeout is re-checked too.
+   */
+  private static void v015InterruptRecovery() throws Exception {
+    final RootRunner runner = new RootRunner();
+    final RootRunner.Result[] holder = new RootRunner.Result[1];
+    final boolean[] flagAfter = new boolean[1];
+    final long[] elapsed = new long[1];
+    Thread t =
+        new Thread(
+            () -> {
+              long t0 = System.nanoTime();
+              RootRunner.Result r = runner.sh("echo $$; echo partial-before-interrupt; sleep 30", 8);
+              elapsed[0] = (System.nanoTime() - t0) / 1_000_000L;
+              flagAfter[0] = Thread.currentThread().isInterrupted();
+              Thread.interrupted(); // clear before the thread ends
+              holder[0] = r;
+            });
+    t.start();
+    Thread.sleep(500);
+    long interruptedAt = System.nanoTime();
+    t.interrupt();
+    t.join(8000);
+    long afterInterruptMs = (System.nanoTime() - interruptedAt) / 1_000_000L;
+    check(!t.isAlive(), "an interrupted waitFor returns instead of hanging");
+    RootRunner.Result r = holder[0];
+    check(r != null && r.launched, "the interrupted command had launched");
+    check(r.timedOut && !r.ok() && r.exitCode == -1,
+        "an interrupted command is reported as a failed (timedOut) Result, never thrown");
+    check(afterInterruptMs < 3000,
+        "the interrupt path kills + reaps and returns promptly (got " + afterInterruptMs + " ms)");
+    check(flagAfter[0], "the interrupt flag is restored for the caller after the cleanup");
+    check(r.stdout.contains("partial-before-interrupt"),
+        "output printed before the interrupt is kept: " + r.stdout.trim());
+    // the sh child (pid printed by `echo $$`) was reaped by the interrupt path
+    int pid = -1;
+    int nl = r.stdout.indexOf('\n');
+    String firstLine = (nl >= 0 ? r.stdout.substring(0, nl) : r.stdout).trim();
+    try {
+      pid = Integer.parseInt(firstLine);
+    } catch (NumberFormatException ignored) {
+    }
+    check(pid > 0, "the fixture printed its sh pid (" + firstLine + ")");
+    if (new File("/proc").isDirectory() && pid > 0) {
+      check(!new File("/proc/" + pid).exists(),
+          "the killed child was reaped during the interrupt path (/proc/" + pid + " is gone)");
+    }
+    // recovery: the same runner answers the next command
+    RootRunner.Result next = runner.sh("printf after-interrupt", 5);
+    check(next.ok() && "after-interrupt".equals(next.stdout),
+        "the next command after an interrupted one works normally");
+    check(elapsed[0] < 6000, "the interrupted call did not wait for its 8 s timeout (got " + elapsed[0] + " ms)");
+
+    // ordinary timeout -> same-runner recovery
+    RootRunner.Result timedOut = runner.sh("sleep 30", 1);
+    check(timedOut.timedOut && !timedOut.ok(), "the watchdog timeout still fires");
+    RootRunner.Result recovered = runner.sh("printf after-timeout", 5);
+    check(recovered.ok() && "after-timeout".equals(recovered.stdout),
+        "the next command after a timed-out one works normally");
+
+    // source contract: kill/reap first (flag still clear), then bounded drain, then restore the flag
+    String src = read("src/dev/warage/padguard/RootRunner.java");
+    int catchIdx = src.indexOf("} catch (InterruptedException e) {");
+    int catchEnd = src.indexOf("} catch (RuntimeException e) {", catchIdx);
+    check(catchIdx > 0 && catchEnd > catchIdx, "the waitFor InterruptedException branch exists");
+    String branch = src.substring(catchIdx, catchEnd);
+    check(branch.indexOf("killHard(p);") > 0
+            && branch.indexOf("joinQuietly(tOut, TIMEOUT_DRAIN_JOIN_MS);") > branch.indexOf("killHard(p);")
+            && branch.indexOf("joinQuietly(tErr, TIMEOUT_DRAIN_JOIN_MS);") > branch.indexOf("joinQuietly(tOut, TIMEOUT_DRAIN_JOIN_MS);")
+            && branch.indexOf("Thread.currentThread().interrupt();") > branch.indexOf("joinQuietly(tErr, TIMEOUT_DRAIN_JOIN_MS);")
+            && branch.indexOf("Thread.currentThread().interrupt();") < branch.indexOf("return new Result(true, null, -1, true, text(out), text(err));"),
+        "interrupt branch: killHard (reap with the flag clear) -> bounded drain joins -> restore interrupt flag -> failed Result");
+    check(!branch.contains("throw new ") && !branch.contains("throw e"), "the interrupt branch never throws out of exec");
   }
 
   private static void sourceContracts() throws IOException {

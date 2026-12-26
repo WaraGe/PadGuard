@@ -95,6 +95,13 @@ public final class MainActivity extends Activity {
   private static final String P_UPDATE_PROMPTED = "update_prompted";
   private static final String P_UPDATE_PENDING = "update_pending_apk";
   private static final String P_UPDATE_ACTIVE = "update_active";
+  /**
+   * v0.1.5: last successful JSON backup (clipboard copy or file export) — when and how many
+   * tracked apps were written. Stored in "ui" prefs so the backup section's one-line caption
+   * survives a rotation and an app restart.
+   */
+  private static final String P_BACKUP_LAST_MS = "backup_last_ms";
+  private static final String P_BACKUP_LAST_COUNT = "backup_last_count";
   private static final long UPDATE_INTERVAL_MS = 24L * 60L * 60L * 1000L;
   /** v0.1.3: how long a copy button shows "✓ 복사됨" after a successful copy. */
   private static final long COPY_FEEDBACK_MS = 1800L;
@@ -156,6 +163,15 @@ public final class MainActivity extends Activity {
   private String guardNotice;
   private String guardProblem;
   private String guardError;
+  /**
+   * v0.1.5: {@link PhantomProcess#stateEpoch()} captured when the shown guardState was read.
+   * A different current epoch means PadGuard (typically the Quick Settings tile) changed the
+   * state after this read — the screen compares it on focus gain, tab select and resume and
+   * re-reads quietly instead of showing a stale verdict. -1 = never read in this instance.
+   */
+  private long guardStateEpoch = -1L;
+  /** v0.1.5: state epoch captured right before a toggle/sync re-read on the worker thread. */
+  private long guardReadEpoch = -1L;
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
   private final DeferredRecreate themeRecreate = new DeferredRecreate();
@@ -200,6 +216,13 @@ public final class MainActivity extends Activity {
   private String backupInput = "";
   /** v0.1.0: result caption of the last backup-file export ("백업 파일 저장됨 · 추적 앱 N개"). */
   private String backupExportNotice = "";
+  /**
+   * v0.1.5: last successful JSON backup (epoch ms, tracked-app count) shown as one caption line
+   * at the top of the backup section ("마지막 JSON 백업 · 12-26 15:40 · 추적 앱 5개"). Loaded from
+   * "ui" prefs in onCreate and after a delivered export result; 0 = no backup yet (hidden).
+   */
+  private long lastBackupMs;
+  private int lastBackupCount;
   /**
    * v0.1.4: rotation-safe delivery of a finished backup export/import result. The worker posts
    * to a process-wide main handler and the result goes to the activity that is on screen right
@@ -262,6 +285,7 @@ public final class MainActivity extends Activity {
     GlassLevel.migrate(langStore());
     iconId = enabledIconFromPackage();
     loadUpdateState();
+    loadLastBackup();
     adoptUpdateDownload();
     adoptUpdateCheck();
     tracked = TrackingStore.load(this);
@@ -521,6 +545,24 @@ public final class MainActivity extends Activity {
   }
 
   private boolean firstResume = true;
+
+  /**
+   * v0.1.5: the Quick Settings panel closing returns window focus to PadGuard without a resume
+   * when the activity stayed visible behind the shade. If the tile changed the restriction in a
+   * newer state epoch than the verdict on screen, re-read quietly so the Guard tab never keeps
+   * the pre-tap verdict.
+   */
+  @Override
+  public void onWindowFocusChanged(boolean hasFocus) {
+    super.onWindowFocusChanged(hasFocus);
+    if (!hasFocus) return;
+    if (Tabs.GUARD.equals(tab)
+        && !guardBusy
+        && !guardLoading
+        && PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {
+      refreshGuardQuiet();
+    }
+  }
 
   @Override
   protected void onDestroy() {
@@ -836,7 +878,15 @@ public final class MainActivity extends Activity {
     positionNavIndicator(true);
     tintNavItems();
     renderPageContent();
-    if (Tabs.GUARD.equals(tab) && guardState == null && !guardLoading) refreshGuard();
+    if (Tabs.GUARD.equals(tab) && !guardBusy && !guardLoading) {
+      if (guardState == null) {
+        refreshGuard();
+      } else if (PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {
+        // v0.1.5: the Quick Settings tile (or another PadGuard write) changed the state while
+        // another tab was showing — quietly re-read instead of keeping a stale verdict.
+        refreshGuardQuiet();
+      }
+    }
     if (Tabs.NOTIFY.equals(tab) || Tabs.SETTINGS.equals(tab)) refreshAthena(false);
   }
 
@@ -1400,6 +1450,9 @@ public final class MainActivity extends Activity {
             postUi(() -> finishToggle(failed, null, lift));
             return;
           }
+          // v0.1.5: the epoch after our own write — if the tile changes the state during or after
+          // this read, the epoch moves on and the screen re-reads quietly on the next focus gain.
+          guardReadEpoch = PhantomProcess.stateEpoch();
           PhantomProcess.State st = null;
           try {
             st = PhantomGuard.readState(MainActivity.this, true);
@@ -1415,6 +1468,7 @@ public final class MainActivity extends Activity {
     guardLoading = false;
     if (after != null) {
       guardState = after;
+      guardStateEpoch = guardReadEpoch;
       lastGuardCheckMs = System.currentTimeMillis();
     }
     if (r.ok) {
@@ -1506,6 +1560,7 @@ public final class MainActivity extends Activity {
             postUi(() -> finishSyncToggle(failed, null, persist));
             return;
           }
+          guardReadEpoch = PhantomProcess.stateEpoch();
           PhantomProcess.State st = null;
           try {
             st = PhantomGuard.readState(MainActivity.this, true);
@@ -1522,6 +1577,7 @@ public final class MainActivity extends Activity {
     guardLoading = false;
     if (after != null) {
       guardState = after;
+      guardStateEpoch = guardReadEpoch;
       lastGuardCheckMs = System.currentTimeMillis();
     }
     if (r.ok) {
@@ -1618,6 +1674,9 @@ public final class MainActivity extends Activity {
     render();
     worker.submit(
         () -> {
+          // v0.1.5: remember the state epoch this read belongs to, so a later PadGuard write
+          // (tile tap) leaves the read recognisably stale.
+          final long epochAtRead = PhantomProcess.stateEpoch();
           PhantomProcess.State st;
           String err = null;
           try {
@@ -1634,6 +1693,7 @@ public final class MainActivity extends Activity {
                 guardLoading = false;
                 if (fs != null) {
                   guardState = fs;
+                  guardStateEpoch = epochAtRead;
                   lastGuardCheckMs = readAt;
                 }
                 guardError = fe;
@@ -1648,6 +1708,7 @@ public final class MainActivity extends Activity {
     guardQuietRunning = true;
     worker.submit(
         () -> {
+          final long epochAtRead = PhantomProcess.stateEpoch();
           PhantomProcess.State st;
           try {
             st = PhantomGuard.readState(MainActivity.this, true);
@@ -1661,6 +1722,7 @@ public final class MainActivity extends Activity {
               () -> {
                 guardQuietRunning = false;
                 guardState = fs;
+                guardStateEpoch = epochAtRead;
                 lastGuardCheckMs = readAt;
                 guardError = null;
                 PhantomGuard.refreshTile(MainActivity.this);
@@ -2432,6 +2494,13 @@ public final class MainActivity extends Activity {
   private void buildBackupSection(LinearLayout card) {
     Views.divider(card);
     Views.subheading(card, Lang.t("backup_sub_title"));
+    // v0.1.5: one caption line with the last successful JSON backup — when and how many tracked
+    // apps were in it (clipboard copy or file export, kept in "ui" prefs across restarts).
+    if (lastBackupMs > 0) {
+      Views.caption(
+          card,
+          Lang.f("backup_last_caption", CheckStamp.dateClock(lastBackupMs), lastBackupCount));
+    }
     Views.caption(card, Lang.t("backup_caption"));
     LinearLayout copyRow = Views.actions(card);
     Views.button(copyRow, Lang.t("backup_copy_btn"), this::copyTrackerBackup);
@@ -2532,6 +2601,9 @@ public final class MainActivity extends Activity {
       final String json = TrackerBackup.exportJson(tracked);
       // v0.1.0: the saved-file snack and the card caption name how many tracked apps were written.
       final int exported = TrackerBackup.exportedCount(tracked);
+      // v0.1.5: the app context writes the "last JSON backup" stamp even if the screen rotates
+      // while the worker runs (the stamp is what the recreated screen reads back).
+      final Context app = getApplicationContext();
       try {
         worker.submit(
             () -> {
@@ -2541,6 +2613,7 @@ public final class MainActivity extends Activity {
                   out.write(BackupFile.encodeUtf8(json));
                   out.flush();
                 }
+                saveLastBackup(app, System.currentTimeMillis(), exported);
                 // v0.1.4: delivered through the process-wide handler so a rotation during the
                 // write still shows the caption and toast once, on the recreated screen.
                 final String saved = Lang.f("backup_file_exported_count", exported);
@@ -2582,7 +2655,37 @@ public final class MainActivity extends Activity {
   }
 
   private void copyTrackerBackup() {
-    copyText(TrackerBackup.exportJson(tracked), Lang.t("backup_copied"));
+    // v0.1.5: only a copy that really reached the clipboard counts as the last JSON backup.
+    if (!copyText(TrackerBackup.exportJson(tracked), Lang.t("backup_copied"))) return;
+    lastBackupMs = System.currentTimeMillis();
+    lastBackupCount = TrackerBackup.exportedCount(tracked);
+    saveLastBackup(this, lastBackupMs, lastBackupCount);
+    render();
+  }
+
+  /** v0.1.5: reads the persisted last-backup stamp into the fields the caption renders from. */
+  private void loadLastBackup() {
+    try {
+      SharedPreferences p = getSharedPreferences(TrackerApps.PREFS, MODE_PRIVATE);
+      lastBackupMs = SafePrefs.number(p, P_BACKUP_LAST_MS, 0L);
+      lastBackupCount = SafePrefs.integer(p, P_BACKUP_LAST_COUNT, 0);
+    } catch (RuntimeException e) {
+      lastBackupMs = 0L;
+      lastBackupCount = 0;
+    }
+  }
+
+  /** v0.1.5: persists the last successful JSON backup (when, tracked-app count) in "ui" prefs. */
+  private static void saveLastBackup(Context ctx, long whenMs, int count) {
+    if (ctx == null) return;
+    try {
+      ctx.getSharedPreferences(TrackerApps.PREFS, Context.MODE_PRIVATE)
+          .edit()
+          .putLong(P_BACKUP_LAST_MS, whenMs)
+          .putInt(P_BACKUP_LAST_COUNT, Math.max(0, count))
+          .apply();
+    } catch (RuntimeException ignored) {
+    }
   }
 
   // ---------------------------------------------------------------- v0.1.4 backup feedback delivery
@@ -2645,6 +2748,8 @@ public final class MainActivity extends Activity {
   /** One delivery of a finished export: the saved-file caption plus exactly one toast. */
   private void deliverBackupFeedback(final String saved) {
     backupExportNotice = saved;
+    // v0.1.5: the worker wrote the new last-backup stamp to prefs — pick it up for the caption.
+    loadLastBackup();
     Toast.makeText(this, saved, Toast.LENGTH_SHORT).show();
     if (Tabs.NOTIFY.equals(tab)) render();
   }
@@ -2673,6 +2778,7 @@ public final class MainActivity extends Activity {
     if (importText != null) onRestoreBackupClick(importText);
     if (notice != null && !notice.isEmpty()) {
       backupExportNotice = notice;
+      loadLastBackup();
       if (Tabs.NOTIFY.equals(tab)) render();
     }
     if (toast != null && !toast.isEmpty()) {

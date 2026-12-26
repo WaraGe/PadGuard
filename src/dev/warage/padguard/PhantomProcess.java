@@ -693,4 +693,36 @@ public final class PhantomProcess {
     if (verdict == VERDICT_RESTRICTED) return "guard_state_restricted";
     return "guard_state_unknown";
   }
+
+  // ------------------------------------- v0.1.5 Guard screen <-> Quick Settings tile epoch
+
+  /**
+   * v0.1.5: process-wide stamp bumped every time PadGuard — the Guard screen or the Quick
+   * Settings tile, which run in the same app process — writes the restriction or the
+   * DeviceConfig sync mode. The screen remembers the epoch its shown state was read in
+   * ({@code guardStateEpoch}) and compares it when the window regains focus (the Quick Settings
+   * panel closed), when the Guard tab is selected and when the activity resumes: a tile tap that
+   * happened while the screen was visible triggers one quiet re-read instead of leaving a stale
+   * verdict on screen. Read-only probes never bump it, so a probe can never cause a re-read loop.
+   */
+  private static final java.util.concurrent.atomic.AtomicLong STATE_EPOCH =
+      new java.util.concurrent.atomic.AtomicLong();
+
+  /** Current state-change stamp (see {@link #bumpStateEpoch()}). */
+  public static long stateEpoch() {
+    return STATE_EPOCH.get();
+  }
+
+  /** Records that PadGuard changed the restriction / sync state (bumps {@link #stateEpoch()}). */
+  public static void bumpStateEpoch() {
+    STATE_EPOCH.incrementAndGet();
+  }
+
+  /**
+   * True when a state read in {@code shownEpoch} is stale against {@code currentEpoch} — PadGuard
+   * changed the state after that read, so the screen should quietly re-read it.
+   */
+  public static boolean stateStale(long shownEpoch, long currentEpoch) {
+    return shownEpoch != currentEpoch;
+  }
 }

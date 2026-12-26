@@ -128,8 +128,16 @@ public class RootRunner {
     try {
       finished = p.waitFor(timeoutSec, TimeUnit.SECONDS);
     } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
+      // v0.1.5 audit: the caller thread was interrupted (shutdown/cancel). waitFor has already
+      // cleared the interrupt flag, so kill+reap the child first while the flag is clear (the
+      // old order re-interrupted before killHard, which made its reap wait throw at once and
+      // left the child unreaped), give the drain threads the same short bound a timeout uses so
+      // output printed before the interrupt is captured, and only then restore the interrupt
+      // flag for the caller. Nothing is thrown: the interrupted command is a failed Result.
       killHard(p);
+      joinQuietly(tOut, TIMEOUT_DRAIN_JOIN_MS);
+      joinQuietly(tErr, TIMEOUT_DRAIN_JOIN_MS);
+      Thread.currentThread().interrupt();
       return new Result(true, null, -1, true, text(out), text(err));
     } catch (RuntimeException e) {
       // v0.1.3 audit: a refused/illegal wait is reported as a failure, never thrown out of exec.

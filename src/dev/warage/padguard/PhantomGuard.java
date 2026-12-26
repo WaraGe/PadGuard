@@ -500,6 +500,9 @@ final class PhantomGuard {
       return new ToggleResult(false, METHOD_ROOT, false, describe(oc, r));
     }
     setRootState(c, true);
+    // v0.1.5: a write that exited 0 may have changed the verdict (even if the verify re-read below
+    // fails) — bump the process-wide state epoch so the Guard screen re-reads when it regains focus.
+    PhantomProcess.bumpStateEpoch();
 
     boolean deviceConfigOk = false;
     RootRunner.Result r2 =
@@ -557,6 +560,8 @@ final class PhantomGuard {
       return new ToggleResult(false, METHOD_ROOT, false, describe(oc, r));
     }
     setRootState(c, true);
+    // v0.1.5: the sync command exited 0 — the mode may have changed; stamp the state epoch.
+    PhantomProcess.bumpStateEpoch();
     // v0.0.3: remember a persist command that exited 0 even if the re-read could not prove it, so
     // a later "limit on" can still undo the block; a restore only clears the flag once verified.
     if (persist) setSyncSetByApp(c, true);
@@ -581,6 +586,9 @@ final class PhantomGuard {
     try {
       boolean put = Settings.Global.putInt(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want);
       int after = readMonitorValue(c);
+      // v0.1.5: the ADB-direct write landed (the path the Quick Settings tile uses) — bump the
+      // shared state epoch so the Guard screen re-reads its verdict when it regains focus.
+      if (put) PhantomProcess.bumpStateEpoch();
       if (put && after == want) {
         // v0.0.5: the global switch alone does not decide the verdict — a DeviceConfig
         // max_phantom_processes override can still carry the lifted state (China ROMs). Report
