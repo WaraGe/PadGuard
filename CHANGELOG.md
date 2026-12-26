@@ -11,7 +11,7 @@ PadGuard의 버전별 전체 변경점입니다. 최신 릴리스 요약과 다�
 - **`TrackerBackup`·`BackupFile`·`Diagnostic` 회귀 확인**: U+2028/U+2029 줄 위조 차단, `readBounded` 0바이트 스트림 64회 허용·65회째 `STALLED`, 전각/아랍어-인도 숫자 거부를 `v016Audit`으로 재고정했습니다.
 - **`PhantomGuard`·`PhantomTileService`·`MainActivity` — epoch 자기치유 · 타일/회전/다크모드 경계**: `refreshGuard`·`refreshGuardQuiet` 완료 처리와 `finishToggle`·`finishSyncToggle`이 그린 뒤 epoch가 달라졌으면 `refreshGuardQuiet()`를 한 번 더 걸어, 읽기 도중 타일 쓰기·회전 중 토글 워커 결과 유실 같은 경우에도 다음 포커스까지 묵은 판정이 남지 않습니다(읽기 전용은 여전히 epoch 미증가, 다크모드 `recreate()` 예약 시는 재생성 화면의 `onCreate`가 우선). 타일 탭 순서·`TOGGLE` 단일 실행·`listening`/`redrawAfterChange`·회전 `guardStateSaved` 복원·`DeferredRecreate`(`working()` = `guardBusy || syncBusy || updateDownloading`)·3×2 타일 매핑을 다시 고정했습니다.
 - **`RootRunner` 재확인**: `su()`/`sh()` 공용 `exec()`, U+2028/U+2029 섞인 stderr도 한 줄 `failureDetail`, 연속 명령의 출력 버퍼 비공유, `q()` 인용.
-- **테스트**: `sh tests/run-tests.sh` ALL TESTS PASSED — `PhantomProcessTest` 1,401 · `TrackerTest` 1,558 · `LangTest` 15,175 · `UiModelTest` 2,105 · `AppUpdaterTest` 789 · `SliderTouchTest` 56 · `RootRunnerTest` 91 — 합계 **21,179체크**. 새 `v016Audit`이 위 항목 전부를 검증합니다.
+- **테스트**: `sh tests/run-tests.sh` ALL TESTS PASSED — `PhantomProcessTest` 1,401 · `TrackerTest` 1,558 · `LangTest` 15,175 · `UiModelTest` 2,109 · `AppUpdaterTest` 789 · `SliderTouchTest` 56 · `RootRunnerTest` 91 — 합계 **21,179체크**. 새 `v016Audit`이 위 항목 전부를 검증합니다.
 - 버전: `v0.1.6` (`versionName="0.1.6"`, `versionCode="16"`) · UA `PadGuard/0.1.6` · 서명: 같은 전용 키 `612dfbf9…f32948c` v3-only · 권한 3개 유지(`INTERNET`, `REQUEST_INSTALL_PACKAGES`, `WRITE_SECURE_SETTINGS`).
 - 파일: `PadGuard-0.1.6.apk` 450,459 bytes · SHA-256 `ecbf35144eeef7b8151e94a3d7a7d2f3f606245c4d0cd914c9c5c118f8737a0f`.
 - 릴리스 노트: [docs/releases/v0.1.6.md](docs/releases/v0.1.6.md)
