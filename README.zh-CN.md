@@ -2,16 +2,18 @@
 
 [한국어](README.md) | [English](README.en.md) | 简体中文 | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [更新日志](CHANGELOG.md) · [v0.1.8 发布说明](docs/releases/v0.1.8.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [更新日志](CHANGELOG.md) · [v0.1.9 发布说明](docs/releases/v0.1.9.md)
 
-> **`v0.1.8` TalkBack 已选筛选/排序芯片 `chipState` · 收尾剩余 TOCTOU（`isRegularNoFollow` · `O_NOFOLLOW`/`S_ISREG` · 硬链接 `.part`）· HTML5 标签名状态 `ATTR_TAG_NAME` · `BackupStamp` `MAX_AT_MS`** — ① 通知检查标签的筛选与排序芯片在启用芯片说明末尾追加现有 `icon_selected_suffix`（“，已选择”）让 TalkBack 读出哪个已开启，② `apkFileIntact` 用 `isRegularNoFollow` 在单次 `FileChannel.open(NOFOLLOW_LINKS)` 前后检查，`UpdateFileProvider.openFile` 使用 `Os.open(O_RDONLY|O_NOFOLLOW|O_CLOEXEC)` + `fstat` `S_ISREG` + `ParcelFileDescriptor.dup`，`downloadToFile` 先删除并复查硬链接 `.part` 再用 `CREATE_NEW` 打开，③ `AppUpdater` 新增 HTML5 标签名状态 `ATTR_TAG_NAME` 以读取 `<a="x>` 之后的 canonical 链接，④ `BackupStamp` 加入 `MAX_AT_MS`（2100-01-01）时间上限。
+> **`v0.1.9` 真机反馈 — 在屏幕上说明 ADB 模式（`guard_note_max32` · `guard_note_adb_ready`）· Windows CMD 加引号的管道命令（`adbMonitorReadCommand` · `suDumpsysMaxCommand`）· 对话框 85% 高度上限、滚动、底部按钮固定（`DialogFrame` · `dialogMaxHeightPx` · `onMeasure`）· 按钮含义说明** — 状态卡片用一行说明 ADB 模式下即使 `dumpsys` 仍显示 `max_phantom_processes=32`，只要 `settings_enable_monitor_phantom_procs=0` 就已解除；管道命令一律加引号以在 Windows CMD 中运行；五个对话框的内容可滚动而底部按钮始终留在屏幕内。
 
-## v0.1.8 变更
+## v0.1.9 变更
 
-- **筛选/排序芯片 TalkBack 选择状态（`Views.chipState`、`icon_selected_suffix` 复用）**：通知检查标签 `全部 / 仅需检查`、`需要检查优先 / 按名称` 芯片中，启用芯片的 contentDescription 末尾追加现有 `，已选择`（`icon_selected_suffix`，6 种语言）并 `setSelected(true)`，TalkBack 可读出当前筛选/排序。无新字符串，399 个键、可见标签与 360 dp 布局不变。
-- **收尾剩余 TOCTOU**：`apkFileIntact` 在单次 `FileChannel.open(NOFOLLOW_LINKS)` 前后以 `regularNoFollow`/`isRegularNoFollow` 检查（含 `fileKey` 一致性）；`sha256Hex`、`verifySha256` 同样使用常规文件检查。`UpdateFileProvider.openFile` 使用 `Os.open(O_RDONLY|O_NOFOLLOW|O_CLOEXEC)` + `Os.fstat` `S_ISREG` + `ParcelFileDescriptor.dup`（`Os.close` 关闭原 fd）。`downloadToFile` 先删除并复查硬链接 `.part` 后以 `CREATE_NEW` 打开，不会截断目标文件。
-- **`AppUpdater` HTML5 标签名状态 `ATTR_TAG_NAME`**：`=`、`"`、`'`、`<` 属于标签名字符的 HTML5 标签名状态（`tagNameStep`）应用于 `tagEnd`、canonical 头部与 `elementAttr`，可读取 `<a="x>`、`<a = "x>`、`</a="x>` 之后的 canonical 链接。复核 `<link<link …>`（单一标签名）、`<3 <link …>`（文本）边界以及 `decodeNumericRefs`、`asciiEqualsIgnoreCase`、`hasRelToken`、`DECL_BOGUS`。`BackupStamp` 新增 `MAX_AT_MS`（2100-01-01）时间上限，并复核 `stateEpoch` 自愈、360 dp 预算与深色对比度。
-- **验证**：`sh tests/run-tests.sh` ALL TESTS PASSED — 21,668 项检查（399 个字符串键 · v018Audit）。发布说明：[docs/releases/v0.1.8.md](docs/releases/v0.1.8.md)
+- **真机反馈 — 在屏幕上说明 ADB 模式的实际行为**：ADB（`WRITE_SECURE_SETTINGS`）模式下 PadGuard 只切换 `settings_enable_monitor_phantom_procs`（0=解除，1=限制），`dumpsys` 中的 `max_phantom_processes=32` 可能保持不变。状态卡片用一行说明 `guard_note_max32`（`settingOnlyExplanation`）显示这一事实；在 `切换方式：WRITE_SECURE_SETTINGS (ADB)` 下方显示“准备就绪 · Athena/device_config 的‘未确认’只是需要 su 的参考值”（`guard_note_adb_ready`、`methodReadyNoteKey`）。数值行改为 `0 · 已解除（监控关）` / `1 · 限制（监控开）` 与 `需要 su（临时 root）· 仅供参考`。
+- **真机反馈 — 修复 Windows CMD 管道错误**：`suDumpsysMaxCommand()` 统一写成带引号的 `adb shell "dumpsys activity settings | grep max_phantom_processes"`，在 Windows CMD、PowerShell、macOS、Linux 中都能直接运行，说明中还给出 Windows `findstr` 替代方法。`adb shell settings get global settings_enable_monitor_phantom_procs` 有独立的一键复制按钮（`adbMonitorReadCommand`、`guard_cmd_copy_check`）和说明。
+- **对话框全面检查 — 85% 高度上限、滚动、底部按钮固定**：五个对话框都改用 `DialogFrame` + `buildDialog`：`onMeasure` 把高度限制为屏幕的 85%（`NarrowLayout.dialogMaxHeightPx`，最小 240dp），内容在 weight=1 的 `ScrollView` 中滚动，底部按钮固定在滚动区域之外的页脚。内容较短时把 weight 临时设为 0 以自然高度收拢（PayCal v0.2.3 模式）；旋转时 `onMeasure` 重新读取当前屏幕高度，已打开的对话框也重新计算宽度，在 360dp 手机、横屏和平板上按钮都不会被裁切。
+- **按钮含义与其余检查**：切换说明（`guard_toggle_tip`）写明 `解除 = 无限制（iDroid、Termux 用）· 开启 = Android 默认（32 个限制）`，并重新检查了 `MainActivity`、`PhantomGuard`、`PhantomTileService`、`Diagnostic`、`AppUpdater` 的状态显示与异常路径（新增 5 个字符串，共 404 个键）。
+- **验证**：`sh tests/run-tests.sh` ALL TESTS PASSED — 22,190 项检查（404 个字符串键 · v019Audit）。发布说明：[docs/releases/v0.1.9.md](docs/releases/v0.1.9.md)
+
 ## 功能
 
 ### 1) 子进程限制 — 快捷设置磁贴 + 一键切换
@@ -72,7 +74,7 @@
 
 ## 安装与使用
 
-1. 从 [最新发布](https://github.com/WaraGe/PadGuard/releases/latest) 下载 `PadGuard-0.1.8.apk` 并安装（可用 `.sha256` 校验）。
+1. 从 [最新发布](https://github.com/WaraGe/PadGuard/releases/latest) 下载 `PadGuard-0.1.9.apk` 并安装（可用 `.sha256` 校验）。
 2. 打开应用 → **[守护 · 磁贴]**，选择一种方式：
    - **ADB 授权（无需 root，一次）**
      ```bash
@@ -86,6 +88,7 @@
      # 限制
      adb shell settings put global settings_enable_monitor_phantom_procs 1
      ```
+     > ADB 模式只改这个值。dumpsys 的 max_phantom_processes=32 可能不变，请用 `adb shell settings get global settings_enable_monitor_phantom_procs`（0=已解除）确认；dumpsys 请用加引号的 `adb shell "dumpsys activity settings | grep max_phantom_processes"` 查看（Windows 也可用 `| findstr max_phantom_processes`）。
 3. **添加快捷设置磁贴**：下拉通知栏 → 编辑（铅笔）→ 长按 **PadGuard 子进程限制** 磁贴并拖到上方，即可在面板中直接开关。
 4. 在 **[通知检查]** 中搜索添加应用，然后用 **[电池设置] · [自动启动] · [通知设置]** 打开对应页面并允许。
 
@@ -110,13 +113,14 @@
 - 自动启动、最近任务锁定的**状态无法读取**（仅显示“快捷入口 / 手动确认”）；快速冻结仅在有 su 时通过 `pm list packages` 读取。
 - 通知状态通过 `post_notification` app-op 读取，读不到的模式显示“需要确认”。
 - ColorOS 17 上 `pm list packages -d/-e com.oplus.athena` 的实际输出、打开面板时磁贴的 su 重新探测（`refreshFromSuIfStale`）、360dp 两行图标名称与新的筛选/备份界面、损坏 APK 与 `REQUEST_INSTALL_PACKAGES` 往返仍待真机确认。
-- `boot_count` 在 ColorOS 17 上是否每次重启递增、`device_config get_sync_disabled_for_tests` / `is_sync_disabled_for_tests` 的实际输出与 `set_sync_disabled_for_tests persistent` 重启后是否保持、`dumpsys activity settings | grep max_phantom_processes` 在 ColorOS 17 的输出格式、[全部重新检查] 进度与 `onResume` 行为、磁贴 `onTileAdded`·双击闸门、自动主题切换中的 recreate 延后仍需实机确认。
+- `boot_count` 在 ColorOS 17 上是否每次重启递增、`device_config get_sync_disabled_for_tests` / `is_sync_disabled_for_tests` 的实际输出与 `set_sync_disabled_for_tests persistent` 重启后是否保持、`adb shell "dumpsys activity settings | grep max_phantom_processes"` 在 ColorOS 17 的输出格式、[全部重新检查] 进度与 `onResume` 行为、磁贴 `onTileAdded`·双击闸门、自动主题切换中的 recreate 延后仍需实机确认。
 
 - v0.0.5 同样尚未在真机验证：ColorOS 17 在 `adb shell dumpsys deviceidle whitelist +<pkg>` 后重启或更新是否重置、存在真实 DeviceConfig 覆盖时仅 ADB/su 切换的判定验证、`CACHE_EPOCH` 的磁贴探测与点击竞态，以及 360dp 下新白名单区块与详细备份原因布局。
 - v0.0.6 同样尚未在真机验证：撤销 (-) 命令在 ColorOS 17 上是否真的从 Doze 白名单中移除条目、大型 200 HTML 回退 / `readHtmlTag` 在真实代理下是否工作、新的 3:1 非文本颜色在真机屏幕上是否清晰可辨、以及 360dp 下撤销开关与说明文字的换行。
 - v0.0.7 同样尚未在真机验证：韩文/日文输入法组合输入时的搜索过滤与键盘保持、200 个应用的滚动与输入体验、360dp 下徽章换行、`presentDialog` 替换与 `onDestroy` 清理、磁贴解绑后的迟到回调与负向 root 探测的 `setRootStateIfEpoch` 竞态、Unicode 分隔符（`U+3000`、`、` 等）的剪贴板恢复。
 - v0.0.9 同样尚未在真机验证：ColorOS 17 上的 SAF 文件选择界面与建议文件名、所选文档 Uri 的写入/读取、文件选择中旋转与返回、360dp 下两个新文件按钮和“刚刚检查”说明的换行、读取 4 MB 文件的体感。
 - v0.1.0 同样尚未在真机验证：设置页 PadGuard 信息卡片的版本 pill、三个权限标签（360dp 换行）与 Athena 只读 pill，备份文件导出后的“已保存备份 · 追踪应用 N 个”提示条与说明（重建后保留），日夜切换时已打开对话框背景/文字/按钮颜色的即时变化，以及真实 GitHub 发布 HTML 上的注释与引号属性处理。
+- v0.1.9 也尚未在实机上验证：在只有 ADB 权限的 OPD2515 上点[解除限制]后的 `settings_enable_monitor_phantom_procs=0` 显示与 `guard_note_max32` 文案、Windows CMD 中带引号的 dumpsys 命令与 `findstr` 替代、360dp 手机·横屏·平板上五个对话框的滚动与底部按钮可见性（尤其更新说明较长时）、已打开的对话框旋转后宽度重算。
 - v0.1.8 也尚未在实机上验证：TalkBack 将启用的筛选/排序芯片读作“……，已选择”（实际朗读）、`cache/updates` 中链接/硬链接被 `apkFileIntact`/`UpdateFileProvider.openFile`/`downloadToFile` 拒绝并清理、标签名含 `=` 或引号的畸形标签之后的 canonical 链接、损坏的 `backup_last_ms` 被限制为 2100-01-01。
 - v0.1.7 也尚未在实机上验证：数量相同的换包后标题变为“有变更 — 请重新备份”、从 v0.1.6 升级后的无指纹印章按数量规则工作、磁贴“限制开启”后立即关闭面板时静默重读一次即恢复 `RESTRICTED`，以及真实 GitHub HTML 中数字字符引用属性的解码。
 - v0.1.6 尚未在实机验证：“与现在相同”/“有变更 — 请重新备份”提示在 360 dp 的换行与增删追踪应用后立刻变化、读取途中点磁贴或旋转中切换时的 epoch 自愈重读、真实 GitHub 页面属性值中的 `<!--` 与 bogus 声明后的 canonical 链接。
@@ -137,13 +141,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- 包名 `dev.warage.padguard` · `versionName 0.1.8` · `versionCode 18` · minSdk 28 · targetSdk 35 · 纯 Java。
-- 测试：`PhantomProcessTest`（解析、判定、命令生成、超时/拒绝处理、磁贴映射、同步模式、开机时间戳/`boot_count`、按 SDK 的检查命令、`partialLiftOnly`、磁贴闸门、Athena 只读解析、`cacheFresh`、磁贴重新探测、dumpsys 跳过非数字、切换判定、`CACHE_EPOCH`）· `TrackerTest`（追踪应用 CRUD、序列化、ColorOS 意图候选回退、`attentionFirst` 排序与删除索引映射、需要检查规则、`TrackerBackup` JSON 备份/恢复（schema/exportedAt、BOM、原因）、`BatteryWhitelist` ADB 批量命令）· `LangTest`（6 种语言 399 键完整性、占位符一致、源键存在）· `UiModelTest`（标签、分区、`DIALOG_PERCENT=0`、中性背景、明暗对比、`dock_glass_pct 0/35/100` 与 `card_glass_pct 0/20/100` 对比、5 种图标一致、48dp 触控区域、5 个不透明对话框、7 个 README 链接一致、360/800dp 布局预算、`DeferredRecreate` 状态机）· `AppUpdaterTest`（403→302 回退、SHA-256、清单 3 个权限、损坏 APK `InstallCheck.CORRUPT`、`upToDateVersion`、pending 往返顺序、HTML 200 回退 `tagFromHtml`、标签校验）· `SliderTouchTest`（触控状态机、6dp 轨道）· `RootRunnerTest`（真实 `sh` 超时、孙进程管道、stdin 关闭、20 MB stderr 洪流）— 合计 **21,668 项检查**。
+- 包名 `dev.warage.padguard` · `versionName 0.1.9` · `versionCode 19` · minSdk 28 · targetSdk 35 · 纯 Java。
+- 测试：`PhantomProcessTest`（解析、判定、命令生成、超时/拒绝处理、磁贴映射、同步模式、开机时间戳/`boot_count`、按 SDK 的检查命令、`partialLiftOnly`、磁贴闸门、Athena 只读解析、`cacheFresh`、磁贴重新探测、dumpsys 跳过非数字、切换判定、`CACHE_EPOCH`）· `TrackerTest`（追踪应用 CRUD、序列化、ColorOS 意图候选回退、`attentionFirst` 排序与删除索引映射、需要检查规则、`TrackerBackup` JSON 备份/恢复（schema/exportedAt、BOM、原因）、`BatteryWhitelist` ADB 批量命令）· `LangTest`（6 种语言 404 键完整性、占位符一致、源键存在）· `UiModelTest`（标签、分区、`DIALOG_PERCENT=0`、中性背景、明暗对比、`dock_glass_pct 0/35/100` 与 `card_glass_pct 0/20/100` 对比、5 种图标一致、48dp 触控区域、5 个不透明对话框、7 个 README 链接一致、360/800dp 布局预算、`DeferredRecreate` 状态机）· `AppUpdaterTest`（403→302 回退、SHA-256、清单 3 个权限、损坏 APK `InstallCheck.CORRUPT`、`upToDateVersion`、pending 往返顺序、HTML 200 回退 `tagFromHtml`、标签校验）· `SliderTouchTest`（触控状态机、6dp 轨道）· `RootRunnerTest`（真实 `sh` 超时、孙进程管道、stdin 关闭、20 MB stderr 洪流）— 合计 **22,190 项检查**。
 - 签名：APK Signature Scheme **v3-only** 专用密钥（`/workspace/padguard-keystore`，非公开）。
 
 ## 文件
 
-- `docs/releases/v0.1.8.md` — 发布说明（大小、哈希、证书指纹、验证）
+- `docs/releases/v0.1.9.md` — 发布说明（大小、哈希、证书指纹、验证）
 - `CHANGELOG.md` — 版本变更历史
 - `docs/icon.png` — 默认图标预览
 

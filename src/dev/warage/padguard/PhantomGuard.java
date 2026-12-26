@@ -420,8 +420,7 @@ final class PhantomGuard {
         max = PhantomProcess.parseMaxPhantom(r.stdout);
         if (max < 0) {
           RootRunner.Result d =
-              root.su("dumpsys activity settings | grep max_phantom_processes",
-                  PhantomProcess.TIMEOUT_SEC);
+              root.su(PhantomProcess.suDumpsysMaxCommand(), PhantomProcess.TIMEOUT_SEC);
           if (d.ok()) max = PhantomProcess.parseDumpsysMax(d.stdout);
         }
         // v0.0.8: root flag + DeviceConfig cache are applied together, and only when nothing

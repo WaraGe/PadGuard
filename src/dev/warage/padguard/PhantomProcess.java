@@ -494,26 +494,75 @@ public final class PhantomProcess {
   }
 
   /**
+   * v0.1.9: on-device command (run through su) that prints the max_phantom_processes value
+   * ActivityManager is actually enforcing. Kept as one constant so the PC ADB form always wraps
+   * it in quotes: {@code adb shell "dumpsys activity settings | grep max_phantom_processes"}
+   * hands the pipe to the device shell. Without the quotes Windows CMD looks for a local grep and
+   * fails with "'grep' is not recognized as an internal or external command".
+   */
+  public static String suDumpsysMaxCommand() {
+    return "dumpsys activity settings | grep " + KEY_MAX;
+  }
+
+  /**
    * ADB command that prints the value ActivityManager is actually enforcing — the fallback for
    * ROMs where {@code device_config get} answers {@code null}; needs no root.
+   *
+   * <p>v0.1.9: the pipe command is wrapped in double quotes so the whole pipeline runs on the
+   * device shell — Windows CMD, PowerShell, macOS and Linux all accept the same quoted line
+   * (Windows users who prefer a local filter can pipe the output to {@code findstr
+   * max_phantom_processes} instead).
    */
   public static String adbDumpsysMaxCommand() {
-    return "adb shell \"dumpsys activity settings | grep max_phantom_processes\"";
+    return "adb shell \"" + suDumpsysMaxCommand() + "\"";
+  }
+
+  /**
+   * v0.1.9: ADB command that reads the global monitoring switch PadGuard toggles in ADB mode
+   * ({@code settings_enable_monitor_phantom_procs}: 0 = lifted, 1 = limited). Offered with its
+   * own one-tap copy button so the user can confirm the change took effect without dumpsys
+   * (dumpsys max_phantom_processes can still read 32 in ADB mode).
+   */
+  public static String adbMonitorReadCommand() {
+    return "adb shell " + settingsReadCommand();
   }
 
   /**
    * One copyable ADB block that reads every value PadGuard's diagnostic report shows, using the
    * sync command the device's Android version actually supports (Android 12: legacy
    * {@code is_sync_disabled_for_tests}; Android 13+: {@code get_sync_disabled_for_tests}).
+   * v0.1.9: line 1 is {@link #adbMonitorReadCommand()} and the dumpsys line is the quoted form.
    */
   public static String adbVerifyScript(int sdkInt) {
-    return adbSettingsReadCommand()
+    return adbMonitorReadCommand()
         + "\n"
         + adbDeviceConfigReadCommand()
         + "\n"
         + adbSyncReadCommand(sdkInt)
         + "\n"
         + adbDumpsysMaxCommand();
+  }
+
+  /**
+   * v0.1.9: true when the Guard status card must explain that ADB mode changes only the global
+   * setting and the dumpsys {@code max_phantom_processes} value may stay 32: either PadGuard can
+   * only use the ADB permission right now (no su, so DeviceConfig is unreadable), or the lifted
+   * verdict is carried by the global setting alone.
+   */
+  public static boolean settingOnlyExplanation(
+      boolean adbGranted, boolean rootAvailable, State st) {
+    if (adbGranted && !rootAvailable) return true;
+    return st != null && st.verdict == VERDICT_LIFTED && st.source == SOURCE_SETTINGS;
+  }
+
+  /**
+   * v0.1.9: Lang key of the one-line "basic setup is ready" note under the change-method row when
+   * only {@code WRITE_SECURE_SETTINGS} (ADB) is available — Athena and DeviceConfig stay
+   * "unconfirmed" because reading them needs su, not because anything else is left to type.
+   * Null when the note does not apply.
+   */
+  public static String methodReadyNoteKey(boolean adbGranted, boolean rootAvailable) {
+    return adbGranted && !rootAvailable ? "guard_note_adb_ready" : null;
   }
 
   /**

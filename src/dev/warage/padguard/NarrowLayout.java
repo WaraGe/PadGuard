@@ -113,4 +113,28 @@ public final class NarrowLayout {
    * the 0–100% SeekBar slider; kept for budget checks of other k-up rows.
    */
   public static final int THREE_UP_FITS_MIN_DP = 523;
+
+  // ------------------------------------------------ v0.1.9 dialog height cap
+
+  /** v0.1.9: a dialog box never grows past this share (%) of the screen height (PayCal v0.2.3 rule). */
+  public static final int DIALOG_MAX_HEIGHT_PERCENT = 85;
+
+  /**
+   * v0.1.9: maximum height (px) of a dialog box — 85% of the screen height. Inside this cap the
+   * title/body scroll in a weight=1 ScrollView and the bottom buttons sit in a pinned footer, so
+   * the buttons stay on screen on a 360 dp phone, in landscape rotation and on a tablet.
+   */
+  public static int dialogMaxHeightPx(int screenHeightPx) {
+    if (screenHeightPx <= 0) return 0;
+    return (int) Math.round(screenHeightPx * (DIALOG_MAX_HEIGHT_PERCENT / 100.0));
+  }
+
+  /**
+   * v0.1.9: height (px) left for the scrolling dialog content once the pinned footer takes its
+   * share of the capped box. Always non-negative; a footer taller than the cap would leave 0.
+   */
+  public static int dialogScrollHeightPx(int screenHeightPx, int footerHeightPx) {
+    int cap = dialogMaxHeightPx(screenHeightPx);
+    return Math.max(0, cap - Math.max(0, footerHeightPx));
+  }
 }

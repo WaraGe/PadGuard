@@ -111,7 +111,7 @@ public final class LangTest {
   private static void formatting() {
     eq("2147483647 · 무제한", Lang.format("ko", "guard_val_unlimited", "2147483647"), "ko guard_val_unlimited");
     check(Lang.format("en", "guard_val_unlimited", "2147483647").contains("2147483647"), "en guard_val_unlimited");
-    eq("0 · 해제", Lang.format("ko", "guard_val_off"), "no-arg format");
+    eq("0 · 해제 (감시 끔)", Lang.format("ko", "guard_val_off"), "no-arg format (v0.1.9 names the monitoring switch)");
     String failed = Lang.format("ko", "guard_err_failed", "boom");
     check(failed.contains("boom") && !failed.contains("%1$s"), "guard_err_failed formats");
     String allCaps = Lang.format("ko", "notify_search_all_caption", 123);

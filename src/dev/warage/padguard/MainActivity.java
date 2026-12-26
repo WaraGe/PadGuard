@@ -449,16 +449,118 @@ public final class MainActivity extends Activity {
     dialogPaletteHooks.clear();
   }
 
-  /** Builds a dialog box on the fixed opaque dialog surface, tracked for a live theme flip. */
+  /**
+   * Builds the scrollable content column of a dialog (v0.1.9). The fixed opaque dialog surface
+   * and the outer padding live on the {@link DialogFrame} that {@link #buildDialog} creates, so
+   * the bottom buttons can stay pinned outside the scroll area.
+   */
   private LinearLayout dialogBox() {
     LinearLayout box = new LinearLayout(this);
     box.setOrientation(LinearLayout.VERTICAL);
     resetDialogPaletteHooks();
-    box.setBackground(LiquidGlassDrawable.dialog(this));
-    dialogPaletteHooks.add(() -> box.setBackground(LiquidGlassDrawable.dialog(this)));
     int pad = dp(22);
-    box.setPadding(pad, pad, pad, dp(16));
+    box.setPadding(pad, pad, pad, dp(6));
     return box;
+  }
+
+  /** v0.1.9: pinned bottom action column of a dialog (vertical button stack). */
+  private LinearLayout dialogButtons() {
+    LinearLayout col = new LinearLayout(this);
+    col.setOrientation(LinearLayout.VERTICAL);
+    col.setPadding(dp(22), dp(6), dp(22), dp(16));
+    return col;
+  }
+
+  /** v0.1.9: pinned bottom button row of the update dialog (later / update now). */
+  private LinearLayout dialogButtonRow() {
+    LinearLayout row = new LinearLayout(this);
+    row.setOrientation(LinearLayout.HORIZONTAL);
+    row.setPadding(dp(22), dp(6), dp(22), dp(16));
+    return row;
+  }
+
+  /**
+   * v0.1.9: builds a dialog whose content scrolls inside an 85% screen-height cap and whose
+   * buttons sit in a pinned footer outside the ScrollView — bottom buttons stay on screen on a
+   * 360 dp phone, in landscape rotation and on a tablet. The opaque dialog surface and its live
+   * theme-flip hook stay on the outer frame (dialogs are never transparent).
+   */
+  private AlertDialog buildDialog(LinearLayout content, LinearLayout buttons) {
+    DialogFrame frame = new DialogFrame(this, dialogMaxHeightPx());
+    frame.setOrientation(LinearLayout.VERTICAL);
+    frame.setBackground(LiquidGlassDrawable.dialog(this));
+    dialogPaletteHooks.add(() -> frame.setBackground(LiquidGlassDrawable.dialog(this)));
+    ScrollView sv = new ScrollView(this);
+    sv.setFillViewport(false);
+    sv.setClipToPadding(false);
+    sv.setVerticalScrollBarEnabled(true);
+    sv.addView(content, new FrameLayout.LayoutParams(-1, -2));
+    frame.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
+    if (buttons != null) frame.addView(buttons, new LinearLayout.LayoutParams(-1, -2));
+    return new AlertDialog.Builder(this).setView(frame).create();
+  }
+
+  /** v0.1.9: dialog height cap in px — 85% of screen height, never below 240 dp. */
+  private int dialogMaxHeightPx() {
+    return Math.max(
+        dp(240), NarrowLayout.dialogMaxHeightPx(getResources().getDisplayMetrics().heightPixels));
+  }
+
+  /**
+   * v0.1.9: dialog container with the height cap applied. When the content fits, the weight=1
+   * ScrollView is re-measured at natural height (weight 0 for one pass) so the box wraps short
+   * content instead of stretching; when it does not fit, the ScrollView fills the remaining
+   * height and the pinned footer buttons stay visible (PayCal v0.2.3 FormDialogBox pattern — a
+   * plain weight=1 ScrollView in a WRAP_CONTENT dialog measured 0 px and clipped the buttons).
+   */
+  static final class DialogFrame extends LinearLayout {
+    private final int maxHeightPx;
+
+    DialogFrame(Context c, int maxHeightPx) {
+      super(c);
+      this.maxHeightPx = maxHeightPx;
+      setOrientation(VERTICAL);
+    }
+
+    @Override
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+      int mode = MeasureSpec.getMode(heightMeasureSpec);
+      int size = MeasureSpec.getSize(heightMeasureSpec);
+      // Re-read the screen height on every measure so a dialog left open across a rotation
+      // caps against the current (landscape) height instead of the height it opened at.
+      int liveMax = maxHeightPx;
+      try {
+        liveMax = Math.max(
+            Views.dp(getContext(), 240),
+            NarrowLayout.dialogMaxHeightPx(getResources().getDisplayMetrics().heightPixels));
+      } catch (RuntimeException ignored) {
+      }
+      // A WRAP_CONTENT dialog can pass UNSPECIFIED (0): measure AT_MOST the cap instead.
+      int cap = mode == MeasureSpec.UNSPECIFIED ? liveMax : Math.min(liveMax, size);
+      int cappedSpec = MeasureSpec.makeMeasureSpec(Math.max(0, cap), MeasureSpec.AT_MOST);
+      super.onMeasure(widthMeasureSpec, cappedSpec);
+      ScrollView sv = scrollChild();
+      if (sv == null || sv.getChildCount() == 0) return;
+      View content = sv.getChildAt(0);
+      int inner = sv.getMeasuredHeight() - sv.getPaddingTop() - sv.getPaddingBottom();
+      if (content.getMeasuredHeight() > inner) return;
+      LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) sv.getLayoutParams();
+      if (lp.weight != 0f) {
+        lp.weight = 0f;
+        lp.height = LinearLayout.LayoutParams.WRAP_CONTENT;
+        super.onMeasure(widthMeasureSpec, cappedSpec);
+        lp.height = 0;
+        lp.weight = 1f;
+      }
+    }
+
+    private ScrollView scrollChild() {
+      for (int i = 0; i < getChildCount(); i++) {
+        View c = getChildAt(i);
+        if (c instanceof ScrollView) return (ScrollView) c;
+      }
+      return null;
+    }
   }
 
   /** Sets a dialog text colour from the current theme and records how to re-apply it. */
@@ -504,7 +606,14 @@ public final class MainActivity extends Activity {
     }
     try {
       Window w = activeDialog.getWindow();
-      if (w != null) w.getDecorView().invalidate();
+      if (w != null) {
+        // v0.1.9: rotation/config change while a dialog is open — re-apply the 90% / 520 dp
+        // width against the current screen width and invalidate (the DialogFrame re-caps its
+        // height against the live screen height on the next measure).
+        int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.9f);
+        w.setLayout(Math.min(width, dp(520)), ViewGroup.LayoutParams.WRAP_CONTENT);
+        w.getDecorView().invalidate();
+      }
     } catch (RuntimeException ignored) {
     }
   }
@@ -1192,6 +1301,11 @@ public final class MainActivity extends Activity {
 
       boolean adbOk = PhantomGuard.hasWritePermission(this);
       boolean rootOk = PhantomGuard.rootCached(this);
+      // v0.1.9: in ADB mode PadGuard only toggles settings_enable_monitor_phantom_procs, so the
+      // dumpsys max_phantom_processes value may stay 32 — say so right under the value.
+      if (PhantomProcess.settingOnlyExplanation(adbOk, rootOk, st)) {
+        Views.caption(card, Lang.t("guard_note_max32"));
+      }
       String methodVal;
       int methodColor;
       if (adbOk && rootOk) {
@@ -1209,6 +1323,12 @@ public final class MainActivity extends Activity {
       }
       guardDetailBlock(card, Lang.t("guard_detail_method"), methodVal, methodColor, false);
       Views.caption(card, Lang.t("guard_note_both"));
+      // v0.1.9: one line under "WRITE_SECURE_SETTINGS (ADB)" — setup is complete; the
+      // unconfirmed Athena/DeviceConfig rows are su-only reference values, nothing left to type.
+      final String readyNoteKey = PhantomProcess.methodReadyNoteKey(adbOk, rootOk);
+      if (readyNoteKey != null) {
+        Views.caption(card, Lang.t(readyNoteKey));
+      }
 
       // v0.0.2: DeviceConfig sync mode (device_config get_sync_disabled_for_tests)
       String syncVal = Lang.t(PhantomProcess.syncLabelKey(st.sync));
@@ -1404,6 +1524,16 @@ public final class MainActivity extends Activity {
         PhantomProcess.adbSyncCommand(false),
         Lang.t("guard_cmd_sync_copied"));
 
+    // v0.1.9: one-tap copy of the exact ADB-mode setting check — 0 = lifted, 1 = limited.
+    // dumpsys max_phantom_processes may stay 32 in ADB mode; this value is what decides.
+    Views.subheading(card, Lang.t("guard_cmd_check_label"));
+    final String monitorCmd = PhantomProcess.adbMonitorReadCommand();
+    Views.output(card, monitorCmd);
+    LinearLayout checkRow = Views.actions(card);
+    copyButton(
+        checkRow, Lang.t("guard_cmd_copy_check"), monitorCmd, Lang.t("guard_cmd_copied"));
+    Views.caption(card, Lang.t("guard_cmd_check_caption"));
+
     // v0.0.3: Android-version-aware read/verify block (Android 12 legacy vs 13+ sync command,
     // and the dumpsys effective value for ROMs where device_config get answers null).
     Views.subheading(card, Lang.t("guard_cmd_verify_label"));
@@ -1531,7 +1661,7 @@ public final class MainActivity extends Activity {
     box.addView(body);
     dialogOutput(Views.output(box, PhantomProcess.syncCommand(persist)));
     final AlertDialog[] holder = new AlertDialog[1];
-    LinearLayout buttons = Views.buttonColumn(box);
+    LinearLayout buttons = dialogButtons();
     dialogButton(
         buttons,
         Lang.t(persist ? "sync_dialog_persist_ok" : "sync_dialog_restore_ok"),
@@ -1547,7 +1677,7 @@ public final class MainActivity extends Activity {
         () -> {
           if (holder[0] != null) holder[0].dismiss();
         });
-    AlertDialog dialog = new AlertDialog.Builder(this).setView(box).create();
+    AlertDialog dialog = buildDialog(box, buttons);
     holder[0] = dialog;
     if (!presentDialog(dialog)) return;
     Window w = dialog.getWindow();
@@ -1779,7 +1909,7 @@ public final class MainActivity extends Activity {
     box.addView(body);
     dialogOutput(Views.output(box, PhantomProcess.adbGrantCommand()));
     final AlertDialog[] holder = new AlertDialog[1];
-    LinearLayout buttons = Views.buttonColumn(box);
+    LinearLayout buttons = dialogButtons();
     final Button[] copyGrantBtn = new Button[1];
     copyGrantBtn[0] =
         dialogButton(
@@ -1798,7 +1928,7 @@ public final class MainActivity extends Activity {
         () -> {
           if (holder[0] != null) holder[0].dismiss();
         });
-    AlertDialog dialog = new AlertDialog.Builder(this).setView(box).create();
+    AlertDialog dialog = buildDialog(box, buttons);
     holder[0] = dialog;
     if (!presentDialog(dialog)) return;
     Window w = dialog.getWindow();
@@ -2956,7 +3086,7 @@ public final class MainActivity extends Activity {
           R.color.op_text_muted);
     }
     final AlertDialog[] holder = new AlertDialog[1];
-    LinearLayout buttons = Views.buttonColumn(box);
+    LinearLayout buttons = dialogButtons();
     dialogButton(
         buttons,
         Lang.t("backup_merge_btn"),
@@ -2980,7 +3110,7 @@ public final class MainActivity extends Activity {
         () -> {
           if (holder[0] != null) holder[0].dismiss();
         });
-    AlertDialog dialog = new AlertDialog.Builder(this).setView(box).create();
+    AlertDialog dialog = buildDialog(box, buttons);
     holder[0] = dialog;
     if (!presentDialog(dialog)) return;
     Window w = dialog.getWindow();
@@ -3864,7 +3994,7 @@ public final class MainActivity extends Activity {
     notesView.setLineSpacing(0, 1.18f);
     box.addView(notesView);
     final AlertDialog[] holder = new AlertDialog[1];
-    LinearLayout buttons = pairRow(box);
+    LinearLayout buttons = dialogButtonRow();
     dialogButton(
         buttons,
         Lang.t("update_later"),
@@ -3880,7 +4010,7 @@ public final class MainActivity extends Activity {
           if (holder[0] != null) holder[0].dismiss();
           startUpdate(rel);
         });
-    AlertDialog dialog = new AlertDialog.Builder(this).setView(box).create();
+    AlertDialog dialog = buildDialog(box, buttons);
     holder[0] = dialog;
     if (!presentDialog(dialog)) return;
     Window w = dialog.getWindow();
@@ -4145,7 +4275,7 @@ public final class MainActivity extends Activity {
     body.setPadding(0, dp(6), 0, dp(6));
     box.addView(body);
     final AlertDialog[] holder = new AlertDialog[1];
-    LinearLayout buttons = Views.buttonColumn(box);
+    LinearLayout buttons = dialogButtons();
     dialogButton(
         buttons,
         Lang.t("update_close"),
@@ -4164,7 +4294,7 @@ public final class MainActivity extends Activity {
             openUrl(rel.htmlUrl);
           });
     }
-    AlertDialog dialog = new AlertDialog.Builder(this).setView(box).create();
+    AlertDialog dialog = buildDialog(box, buttons);
     holder[0] = dialog;
     if (!presentDialog(dialog)) return;
     Window w = dialog.getWindow();

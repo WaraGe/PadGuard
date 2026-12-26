@@ -43,6 +43,7 @@ public final class PhantomProcessTest {
     v016Audit();
     v017Audit();
     v018Recheck();
+    v019Audit();
     diagnosticReport();
     System.out.println("PASS: PhantomProcess JVM tests (" + checks + " checks)");
   }
@@ -1490,8 +1491,9 @@ public final class PhantomProcessTest {
             && onDestroy.contains("activeDialog = null;"),
         "onDestroy drops callbacks, dismisses the dialog and shuts the worker down in that order");
     check(count(main, "if (!presentDialog(dialog)) return;") == 5
-            && count(main, "new AlertDialog.Builder(this).setView(box).create()") == 5,
-        "the five custom dialogs all go through presentDialog (single window, no duplicates)");
+            && count(main, "AlertDialog dialog = buildDialog(box, buttons);") == 5
+            && count(main, "new AlertDialog.Builder(this).setView(frame).create()") == 1,
+        "the five custom dialogs all build through buildDialog and go through presentDialog (single window, no duplicates)");
     check(main.contains("out.putString(\"notifyListQuery\", notifyListQuery);")
             && main.contains("out.putBoolean(\"notifySortByName\", notifySortByName);")
             && main.contains("out.putString(\"backupInput\", backupInput);")
@@ -1687,12 +1689,16 @@ public final class PhantomProcessTest {
             && !main.contains("static final List<Runnable> dialogPaletteHooks"),
         "dialog palette hooks are per-activity instance state (cannot leak across activities)");
     for (String helper : new String[] {"private void resetDialogPaletteHooks()", "private LinearLayout dialogBox()",
+        "private LinearLayout dialogButtons()", "private LinearLayout dialogButtonRow()",
+        "private AlertDialog buildDialog(LinearLayout content, LinearLayout buttons)",
+        "static final class DialogFrame extends LinearLayout",
         "private TextView dialogText(TextView v, int colorRes)", "private TextView dialogOutput(TextView v)",
         "private Button dialogButton(LinearLayout row, String label, boolean primary, Runnable action)",
         "private void restyleActiveDialog()"}) {
-      check(main.contains(helper), "dialog palette helper exists: " + helper);
+      check(main.contains(helper), "dialog palette/scroll helper exists: " + helper);
     }
     eq(5, count(main, "LinearLayout box = dialogBox();"), "all five dialogs are built by dialogBox()");
+    eq(5, count(main, "AlertDialog dialog = buildDialog(box, buttons);"), "all five dialogs pass content + pinned buttons to buildDialog()");
     for (String sig : new String[] {"private void showSyncConfirmDialog(final boolean persist)",
         "private void showPermissionDialog()", "private void showRestoreConfirmDialog(final TrackerBackup.Result result)",
         "private void showUpdateDialog(final AppUpdater.Release rel, String currentVersion)",
@@ -2822,6 +2828,125 @@ public final class PhantomProcessTest {
     PhantomProcess.bumpStateEpoch();
     check(PhantomProcess.stateStale(atRead, PhantomProcess.stateEpoch()),
         "a write that lands during an in-flight read leaves that read recognisably stale");
+  }
+
+  /**
+   * v0.1.9 audit: ADB mode toggles only settings_enable_monitor_phantom_procs (dumpsys
+   * max_phantom_processes=32 may stay and 0 still means lifted), the Windows CMD pipe quoting,
+   * the one-tap settings check command and the Guard-status notes.
+   */
+  private static void v019Audit() throws Exception {
+    // --- dedicated settings check command + quoted pipe (Windows CMD / macOS / Linux)
+    eq("adb shell settings get global settings_enable_monitor_phantom_procs",
+        PhantomProcess.adbMonitorReadCommand(), "dedicated ADB settings check command");
+    eq(PhantomProcess.adbMonitorReadCommand(), PhantomProcess.adbVerifyScript(35).split("\n")[0],
+        "verify script line 1 is the dedicated settings check command");
+    eq("dumpsys activity settings | grep max_phantom_processes",
+        PhantomProcess.suDumpsysMaxCommand(), "on-device su dumpsys command");
+    eq("adb shell \"dumpsys activity settings | grep max_phantom_processes\"",
+        PhantomProcess.adbDumpsysMaxCommand(),
+        "ADB dumpsys command wraps the pipe in double quotes so the device shell runs it on every OS");
+    for (int sdk : new int[] {28, 30, 31, 32, 33, 34, 35, 36, 37}) {
+      String[] lines = PhantomProcess.adbVerifyScript(sdk).split("\n");
+      eq(4, lines.length, "verify script still has 4 lines (API " + sdk + ")");
+      for (String line : lines) {
+        check(line.startsWith("adb shell "), "verify line starts with adb shell: " + line);
+        if (line.contains("|")) {
+          check(line.startsWith("adb shell \"") && line.endsWith("\"")
+                  && line.indexOf('"') < line.indexOf('|') && line.lastIndexOf('"') > line.indexOf('|'),
+              "pipe line is double-quoted so the pipe runs on the device shell (API " + sdk + "): " + line);
+        }
+      }
+    }
+    String proc = read("src/dev/warage/padguard/PhantomProcess.java");
+    check(proc.contains("return \"adb shell \\\"\" + suDumpsysMaxCommand() + \"\\\"\";")
+            && proc.contains("return \"dumpsys activity settings | grep \" + KEY_MAX;"),
+        "the quoted ADB form and the on-device su form share one constant");
+    String guard = read("src/dev/warage/padguard/PhantomGuard.java");
+    check(guard.contains("root.su(PhantomProcess.suDumpsysMaxCommand(), PhantomProcess.TIMEOUT_SEC)")
+            && !guard.contains("root.su(\"dumpsys activity settings"),
+        "PhantomGuard uses the shared on-device dumpsys command constant");
+
+    // --- setting-only explanation matrix (ADB mode / setting-carried lift)
+    PhantomProcess.State adbLift = PhantomProcess.evaluate(0, -1);
+    eq(PhantomProcess.VERDICT_LIFTED, adbLift.verdict, "monitor 0 + unreadable max is lifted");
+    eq(PhantomProcess.SOURCE_SETTINGS, adbLift.source, "lift carried by the global setting alone");
+    check(PhantomProcess.settingOnlyExplanation(true, false, adbLift), "ADB-only + lifted: show the max32 note");
+    check(PhantomProcess.settingOnlyExplanation(true, false, PhantomProcess.evaluate(1, -1)),
+        "ADB-only + limited: show the max32 note");
+    check(PhantomProcess.settingOnlyExplanation(true, false, null), "ADB-only + null state: show the max32 note");
+    check(PhantomProcess.settingOnlyExplanation(false, false, adbLift),
+        "setting-only lift shows the note even without the ADB flag");
+    check(PhantomProcess.settingOnlyExplanation(false, true, adbLift),
+        "root available but lift carried by settings alone: show the note");
+    check(PhantomProcess.settingOnlyExplanation(false, true, PhantomProcess.evaluate(0, 32)),
+        "monitor 0 with max 32 (the ADB-mode dumpsys value): show the note");
+    check(!PhantomProcess.settingOnlyExplanation(true, true, PhantomProcess.evaluate(0, 2147483647L)),
+        "ADB+su with a known unlimited max: no ADB-only note needed");
+    check(!PhantomProcess.settingOnlyExplanation(false, true, PhantomProcess.evaluate(1, 32)),
+        "restricted with su: no note");
+    check(!PhantomProcess.settingOnlyExplanation(false, true, null), "no ADB and null state: no note");
+
+    // --- one-line ready notice under the change-method row
+    eq("guard_note_adb_ready", PhantomProcess.methodReadyNoteKey(true, false),
+        "ADB-only shows the one-line ready notice");
+    check(PhantomProcess.methodReadyNoteKey(false, true) == null, "su-only: no ADB ready notice");
+    check(PhantomProcess.methodReadyNoteKey(true, true) == null, "ADB+su: notice not needed");
+    check(PhantomProcess.methodReadyNoteKey(false, false) == null, "no capability: notice not shown");
+
+    // --- six-language wording of the ADB-mode facts and the button meaning
+    for (String code : Lang.CODES) {
+      String max32 = Lang.t(code, "guard_note_max32");
+      check(max32.contains("settings_enable_monitor_phantom_procs")
+              && max32.contains("max_phantom_processes") && max32.contains("32") && max32.contains("0"),
+          code + " guard_note_max32 names both keys, 32 and 0");
+      String ready = Lang.t(code, "guard_note_adb_ready");
+      check(ready.contains("su") && ready.contains("Athena"),
+          code + " ready notice says Athena is su-only");
+      String checkCap = Lang.t(code, "guard_cmd_check_caption");
+      check(checkCap.contains("0") && checkCap.contains("1") && checkCap.contains("max_phantom_processes"),
+          code + " check caption explains 0/1 and max_phantom_processes");
+      String verifyCap = Lang.t(code, "guard_cmd_verify_caption");
+      check(verifyCap.contains("findstr") && verifyCap.contains("\""),
+          code + " verify caption mentions the quoted pipe and findstr");
+      String tip = Lang.t(code, "guard_toggle_tip");
+      check(tip.contains("iDroid") && tip.contains("Termux") && tip.contains("32"),
+          code + " toggle tip states lift=unlimited(iDroid/Termux) and on=default 32");
+      check(Lang.t(code, "guard_val_off").contains("0") && Lang.t(code, "guard_val_on").contains("1"),
+          code + " settings values keep 0/1");
+      check(Lang.t(code, "guard_val_max_unknown").contains("su"),
+          code + " max-unknown row says su (reference only)");
+      check(Lang.t(code, "guard_cmd_check_label").length() > 0
+              && Lang.t(code, "guard_cmd_copy_check").length() > 0,
+          code + " check label and copy button are translated");
+    }
+    check(Lang.t("ko", "guard_val_off").contains("감시 끔") && Lang.t("ko", "guard_val_on").contains("감시 켬"),
+        "ko monitor values name the monitoring switch state (off/on)");
+
+    // --- MainActivity wiring: notes under the right rows + 1-tap settings check copy
+    String main = read("src/dev/warage/padguard/MainActivity.java");
+    String statusCard = methodBody(main, "private void buildGuardStatusCard(LinearLayout page)");
+    check(statusCard.contains("if (PhantomProcess.settingOnlyExplanation(adbOk, rootOk, st)) {")
+            && statusCard.contains("Views.caption(card, Lang.t(\"guard_note_max32\"));")
+            && statusCard.indexOf("guard_detail_max") < statusCard.indexOf("guard_note_max32")
+            && statusCard.indexOf("guard_note_max32") < statusCard.indexOf("guard_detail_method"),
+        "the max32 note sits right under the device_config max row in ADB/setting-only mode");
+    check(statusCard.contains("final String readyNoteKey = PhantomProcess.methodReadyNoteKey(adbOk, rootOk);")
+            && statusCard.contains("if (readyNoteKey != null) {")
+            && statusCard.contains("Views.caption(card, Lang.t(readyNoteKey));")
+            && statusCard.indexOf("guard_detail_method") < statusCard.indexOf("final String readyNoteKey")
+            && statusCard.indexOf("final String readyNoteKey") < statusCard.indexOf("guard_detail_sync"),
+        "the ready notice follows the change-method row (WRITE_SECURE_SETTINGS (ADB))");
+    String permCard = methodBody(main, "private void buildGuardPermissionCard(LinearLayout page)");
+    check(permCard.contains("final String monitorCmd = PhantomProcess.adbMonitorReadCommand();")
+            && permCard.contains("Views.output(card, monitorCmd);")
+            && permCard.contains("copyButton(\n        checkRow, Lang.t(\"guard_cmd_copy_check\"), monitorCmd, Lang.t(\"guard_cmd_copied\"));")
+            && permCard.contains("Views.caption(card, Lang.t(\"guard_cmd_check_caption\"));")
+            && permCard.indexOf("guard_cmd_check_label") < permCard.indexOf("guard_cmd_verify_label"),
+        "the permission card offers a 1-tap copy of the settings check command with its caption");
+    String toggleCard = methodBody(main, "private void buildGuardToggleCard(LinearLayout page)");
+    check(toggleCard.contains("Views.caption(card, Lang.t(\"guard_toggle_tip\"));"),
+        "the toggle card shows the lift=unlimited/on=default-32 caption");
   }
 
   private static void diagnosticReport() {

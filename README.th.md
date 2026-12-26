@@ -2,16 +2,18 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | ไทย
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[APK ล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) · [ประวัติการเปลี่ยนแปลง](CHANGELOG.md) · [บันทึกรีลีส v0.1.8](docs/releases/v0.1.8.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[APK ล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) · [ประวัติการเปลี่ยนแปลง](CHANGELOG.md) · [บันทึกรีลีส v0.1.8](docs/releases/v0.1.9.md)
 
-> **`v0.1.8` ชิปตัวกรอง/เรียงลำดับบอก TalkBack ว่าถูกเลือก `chipState` · ปิดช่อง TOCTOU ที่เหลือ (`isRegularNoFollow` · `O_NOFOLLOW`/`S_ISREG` · ฮาร์ดลิงก์ `.part`) · สถานะชื่อแท็ก HTML5 `ATTR_TAG_NAME` · `BackupStamp` `MAX_AT_MS`** — ① ชิปตัวกรองและเรียงลำดับของแท็บตรวจการแจ้งเตือนต่อท้ายคำอธิบายชิปที่เปิดอยู่ด้วย `icon_selected_suffix` เดิม (" , เลือกแล้ว") ให้ TalkBack อ่านว่าอันไหนเปิดอยู่, ② `apkFileIntact` ครอบ `FileChannel.open(NOFOLLOW_LINKS)` ครั้งเดียวด้วย `isRegularNoFollow` ก่อนและหลัง, `UpdateFileProvider.openFile` ใช้ `Os.open(O_RDONLY|O_NOFOLLOW|O_CLOEXEC)` + `fstat` `S_ISREG` + `ParcelFileDescriptor.dup`, `downloadToFile` ลบและตรวจซ้ำฮาร์ดลิงก์ `.part` ก่อนใช้ `CREATE_NEW`, ③ `AppUpdater` เพิ่มสถานะชื่อแท็ก HTML5 `ATTR_TAG_NAME` ให้อ่านลิงก์ canonical หลัง `<a="x>` และ ④ `BackupStamp` จำกัดเวลาไว้ที่ `MAX_AT_MS` (2100-01-01)
+> **`v0.1.9` รับฟีดแบ็กจากเครื่องจริง — อธิบายโหมด ADB บนหน้าจอ (`guard_note_max32` · `guard_note_adb_ready`) · คำสั่งไพป์ในเครื่องหมายคำพูดสำหรับ Windows CMD (`adbMonitorReadCommand` · `suDumpsysMaxCommand`) · ไดอะล็อกจำกัดความสูง 85% เลื่อนได้ และปุ่มล่างตรึงอยู่ (`DialogFrame` · `dialogMaxHeightPx` · `onMeasure`) · แคปชันความหมายปุ่ม** — การ์ดสถานะระบุว่าในโหมด ADB ถ้า `settings_enable_monitor_phantom_procs=0` ก็ปลดแล้วแม้ `dumpsys` จะยังแสดง `max_phantom_processes=32` คำสั่งที่มีไพป์ครอบด้วยเครื่องหมายคำพูดจึงรันได้ใน Windows CMD และไดอะล็อกทั้งห้าเลื่อนเนื้อหาได้โดยปุ่มล่างอยู่บนหน้าจอเสมอ
 
-## สิ่งที่เปลี่ยนใน v0.1.8
+## สิ่งที่เปลี่ยนใน v0.1.9
 
-- **สถานะการเลือกชิปตัวกรอง/เรียงลำดับสำหรับ TalkBack (`Views.chipState`, ใช้ `icon_selected_suffix` ซ้ำ)**: ชิป `ทั้งหมด / ต้องตรวจสอบ` และ `ต้องตรวจก่อน / ตามชื่อ` ของแท็บตรวจการแจ้งเตือน ชิปที่เปิดอยู่จะต่อท้าย contentDescription ด้วย `, เลือกแล้ว` เดิม (`icon_selected_suffix`, 6 ภาษา) และตั้ง `setSelected(true)` ให้ TalkBack อ่านได้ว่าตัวกรองหรือการเรียงลำดับไหนทำงานอยู่ ไม่มีข้อความใหม่—คีย์ 399 คีย์เดิม ป้ายที่มองเห็นและการจัดวาง 360 dp ก็เหมือนเดิม
-- **ปิดช่อง TOCTOU ที่เหลือ**: `apkFileIntact` ใช้ `FileChannel.open(NOFOLLOW_LINKS)` ครั้งเดียวโดยตรวจ `regularNoFollow`/`isRegularNoFollow` ก่อนและหลังเปิด (รวมถึง `fileKey` ต้องตรงกัน); `sha256Hex`/`verifySha256` ใช้การตรวจไฟล์ปกติแบบเดียวกัน `UpdateFileProvider.openFile` ใช้ `Os.open(O_RDONLY|O_NOFOLLOW|O_CLOEXEC)` + `Os.fstat` `S_ISREG` + `ParcelFileDescriptor.dup` (ปิด fd เดิมด้วย `Os.close`) `downloadToFile` ลบและตรวจซ้ำฮาร์ดลิงก์ `.part` แล้วเปิดด้วย `CREATE_NEW` จึงไม่ตัดทอนไฟล์เป้าหมาย
-- **`AppUpdater` สถานะชื่อแท็ก HTML5 `ATTR_TAG_NAME`**: สถานะชื่อแท็ก HTML5 (`tagNameStep`) ที่ `=`, `"`, `'`, `<` เป็นอักขระชื่อ ถูกใช้ใน `tagEnd`, การหาจุดสิ้นสุดส่วนหัว canonical และ `elementAttr` จึงอ่านลิงก์ canonical หลัง `<a="x>`, `<a = "x>` หรือ `</a="x>` ได้ ตรวจซ้ำขอบเขต `<link<link …>` (ชื่อแท็กรวมกัน) และ `<3 <link …>` (ข้อความ) รวมถึง `decodeNumericRefs`, `asciiEqualsIgnoreCase`, `hasRelToken`, `DECL_BOGUS` `BackupStamp` เพิ่มขีดจำกัดเวลา `MAX_AT_MS` (2100-01-01) และตรวจซ้ำการซ่อมตัวเองของ `stateEpoch`, งบ 360 dp และคอนทราสต์โหมดมืด
-- **ตรวจสอบ**: `sh tests/run-tests.sh` ALL TESTS PASSED — 21,668 การตรวจ (399 คีย์ · v018Audit) บันทึกรีลีส: [docs/releases/v0.1.8.md](docs/releases/v0.1.8.md)
+- **ฟีดแบ็กจากเครื่องจริง — อธิบายการทำงานจริงของโหมด ADB บนหน้าจอ**: ในโหมด ADB (`WRITE_SECURE_SETTINGS`) PadGuard เปลี่ยนเฉพาะ `settings_enable_monitor_phantom_procs` (0=ปลด, 1=จำกัด) เท่านั้น ค่า `max_phantom_processes=32` ใน `dumpsys` อาจยังคงเดิม การ์ดสถานะจึงแสดงข้อเท็จจริงนี้เป็นแคปชันหนึ่งบรรทัด `guard_note_max32` (`settingOnlyExplanation`) และใต้ `วิธีสลับ: WRITE_SECURE_SETTINGS (ADB)` มีข้อความพร้อมใช้งานพื้นฐาน · ค่า 'ยังไม่ยืนยัน' ของ Athena/device_config เป็นค่าอ้างอิงที่อ่านได้ด้วย su เท่านั้น (`guard_note_adb_ready`, `methodReadyNoteKey`) แถวค่าจึงอ่านเป็น `0 · ปลดแล้ว (ปิดการเฝ้าดู)` / `1 · จำกัด (เปิดการเฝ้าดู)` และ `ต้องใช้ su (root ชั่วคราว) · ค่าอ้างอิง`
+- **ฟีดแบ็กจากเครื่องจริง — แก้ปัญหาไพป์ใน Windows CMD**: `suDumpsysMaxCommand()` ถูกครอบด้วยเครื่องหมายคำพูดเป็น `adb shell "dumpsys activity settings | grep max_phantom_processes"` จึงใช้ได้ทันทีใน Windows CMD, PowerShell, macOS และ Linux พร้อมบอกทางเลือก `findstr` ของ Windows ในแคปชัน ส่วน `adb shell settings get global settings_enable_monitor_phantom_procs` มีปุ่มคัดลอกในแตะเดียวของตัวเอง (`adbMonitorReadCommand`, `guard_cmd_copy_check`) และแคปชัน
+- **ตรวจไดอะล็อกทั้งหมด — จำกัดความสูง 85% เลื่อนได้ และปุ่มล่างตรึงอยู่**: ไดอะล็อกทั้งห้าใช้ `DialogFrame` + `buildDialog` โดย `onMeasure` จำกัดความสูงที่ 85% ของหน้าจอ (`NarrowLayout.dialogMaxHeightPx` ขั้นต่ำ 240dp) เนื้อหาเลื่อนใน `ScrollView` weight=1 และปุ่มด้านล่างตรึงอยู่ในฟุตเตอร์นอกพื้นที่เลื่อน เมื่อเนื้อหาสั้นจะยุบกลับความสูงธรรมชาติ (weight 0 หนึ่งรอบ ตามแบบ PayCal v0.2.3) และเมื่อหมุนจอ `onMeasure` จะอ่านความสูงหน้าจอปัจจุบันใหม่และคำนวณความกว้างไดอะล็อกที่เปิดอยู่ใหม่ ปุ่มจึงไม่ถูกตัดบนมือถือ 360dp จอแนวนอน และแท็บเล็ต
+- **ความหมายของปุ่มและการตรวจส่วนที่เหลือ**: แคปชันปุ่มสลับ (`guard_toggle_tip`) ระบุ `ปลด = ไม่จำกัด (สำหรับ iDroid/Termux) · เปิด = ค่าเริ่มต้น Android (จำกัด 32)` และตรวจการแสดงสถานะกับเส้นทางข้อผิดพลาดใน `MainActivity`, `PhantomGuard`, `PhantomTileService`, `Diagnostic`, `AppUpdater` อีกครั้ง (สตริงใหม่ 5 รายการ รวม 404 คีย์)
+- **ตรวจสอบ**: `sh tests/run-tests.sh` ALL TESTS PASSED — 22,190 การตรวจ (404 คีย์ · v019Audit) บันทึกรีลีส: [docs/releases/v0.1.9.md](docs/releases/v0.1.9.md)
+
 ## ทำอะไรได้บ้าง
 
 ### 1) การจำกัดโปรเซสลูก — ไทล์การตั้งค่าด่วน + สลับในแตะเดียว
@@ -72,7 +74,7 @@
 
 ## ติดตั้งและใช้งาน
 
-1. ดาวน์โหลด `PadGuard-0.1.8.apk` จาก [รีลีสล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) แล้วติดตั้ง (ตรวจ `.sha256` ได้)
+1. ดาวน์โหลด `PadGuard-0.1.9.apk` จาก [รีลีสล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) แล้วติดตั้ง (ตรวจ `.sha256` ได้)
 2. เปิดแอป → แท็บ **[การ์ด · ไทล์]** แล้วเลือกวิธีใดวิธีหนึ่ง:
    - **สิทธิ์ ADB (ไม่ต้อง root ครั้งเดียว)**
      ```bash
@@ -86,6 +88,7 @@
      # จำกัด
      adb shell settings put global settings_enable_monitor_phantom_procs 1
      ```
+     > โหมด ADB เปลี่ยนเฉพาะค่านี้ ค่า max_phantom_processes=32 ใน dumpsys อาจยังเหมือนเดิม จึงให้ตรวจด้วย `adb shell settings get global settings_enable_monitor_phantom_procs` (0=ปลดแล้ว) และอ่าน dumpsys ด้วย `adb shell "dumpsys activity settings | grep max_phantom_processes"` ที่ครอบเครื่องหมายคำพูด (Windows ใช้ `| findstr max_phantom_processes` ก็ได้)
 3. **เพิ่มไทล์การตั้งค่าด่วน**: ปัดแผงการแจ้งเตือนลง → แก้ไข (ดินสอ) → กดค้างไทล์ **PadGuard จำกัดโปรเซสลูก** แล้วลากขึ้นด้านบน ตอนนี้สลับได้จากแผงโดยตรง
 4. ใน **[แจ้งเตือน]** ค้นหาและเพิ่มแอป แล้วใช้ปุ่ม **[ตั้งค่าแบตเตอรี่] · [เริ่มอัตโนมัติ] · [ตั้งค่าการแจ้งเตือน]** เปิดหน้าและอนุญาต
 
@@ -110,13 +113,14 @@
 - สถานะเริ่มอัตโนมัติและล็อกในแอปล่าสุด **อ่านไม่ได้** (แสดงเพียงทางลัด / ตรวจด้วยมือ) ส่วนหยุดแข็งเร็วอ่านผ่าน `pm list packages` เฉพาะเมื่อมี su
 - สถานะการแจ้งเตือนอ่านจาก app-op `post_notification` โหมดที่อ่านไม่ได้จะแสดง "ต้องตรวจสอบ"
 - ผลลัพธ์จริงของ `pm list packages -d/-e com.oplus.athena` บน ColorOS 17, การตรวจ su ใหม่ของไทล์เมื่อเปิดแผง (`refreshFromSuIfStale`), ชื่อไอคอนสองบรรทัดที่ 360dp กับ UI ตัวกรอง/สำรองใหม่ และการวนกลับ APK เสียกับ `REQUEST_INSTALL_PACKAGES` ยังต้องตรวจบนเครื่องจริง
-- `boot_count` เพิ่มทุกครั้งที่รีบูตบน ColorOS 17 หรือไม่, ผลจริงของ `device_config get_sync_disabled_for_tests` / `is_sync_disabled_for_tests` และการคงอยู่ของ `set_sync_disabled_for_tests persistent`, รูปแบบ `dumpsys activity settings | grep max_phantom_processes` บน ColorOS 17, ตัวหมุน [ตรวจสอบทั้งหมด] และพฤติกรรม `onResume`, เกต `onTileAdded`/แตะสองครั้งของไทล์ และการเลื่อน recreate ตอนสลับธีม ยังต้องตรวจบนอุปกรณ์จริง
+- `boot_count` เพิ่มทุกครั้งที่รีบูตบน ColorOS 17 หรือไม่, ผลจริงของ `device_config get_sync_disabled_for_tests` / `is_sync_disabled_for_tests` และการคงอยู่ของ `set_sync_disabled_for_tests persistent`, รูปแบบ `adb shell "dumpsys activity settings | grep max_phantom_processes"` บน ColorOS 17, ตัวหมุน [ตรวจสอบทั้งหมด] และพฤติกรรม `onResume`, เกต `onTileAdded`/แตะสองครั้งของไทล์ และการเลื่อน recreate ตอนสลับธีม ยังต้องตรวจบนอุปกรณ์จริง
 
 - v0.0.5 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: ColorOS 17 จะเก็บรายการ `adb shell dumpsys deviceidle whitelist +<pkg>` หลังรีบูตหรืออัปเดตแอปหรือไม่, การตรวจผลตัดสินของการสลับแบบ ADB/su เมื่อมี DeviceConfig override จริง, การแย่งกันระหว่างตรวจไทล์กับการแตะของ `CACHE_EPOCH`, และเลย์เอาต์บล็อกบัญชีอนุญาต/เหตุผลสำรองโดยละเอียดที่ 360dp
 - v0.0.6 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: คำสั่งย้อนกลับ (-) นำรายการออกจากบัญชีอนุญาต Doze ของ ColorOS 17 จริงหรือไม่, ทางสำรอง HTML 200 ขนาดใหญ่ / `readHtmlTag` ทำงานผ่านพร็อกซีจริงหรือไม่, สี non-text 3:1 ใหม่แยกแยะได้บนจอจริงหรือไม่ และปุ่มสลับ/คำอธิบายย้อนกลับตัดบรรทัดอย่างไรที่ 360dp
 - v0.0.7 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: การกรองระหว่างพิมพ์ด้วย IME เกาหลี/ญี่ปุ่นและการคงแป้นพิมพ์, การเลื่อนและพิมพ์ในรายการ 200 แอป, การตัดบรรทัดของป้ายที่ 360dp, การแทนที่ `presentDialog` และการล้างใน `onDestroy`, คอลแบ็กไทล์ที่มาถึงช้าหลังปลด และการแข่งกันของ `setRootStateIfEpoch` กับโพรบ root เชิงลบ, การกู้คืนรายการที่คั่นด้วย Unicode (`U+3000`, `、` ฯลฯ) จากคลิปบอร์ด
 - v0.0.9 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: หน้าจอเลือกไฟล์ SAF บน ColorOS 17 และชื่อไฟล์ที่เสนอ, การเขียน/อ่าน Uri เอกสารที่เลือก, การหมุน/กลับมาระหว่างเปิดตัวเลือกไฟล์, การตัดบรรทัดของปุ่มไฟล์ใหม่สองปุ่มและคำบรรยาย "ตรวจสอบเมื่อสักครู่" ที่ 360dp, ความรู้สึกของไฟล์ 4 MB
 - v0.1.0 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: การ์ดข้อมูล PadGuard ในแท็บตั้งค่า (pill เวอร์ชัน, ชิปสิทธิ์สามรายการที่ตัดบรรทัดที่ 360dp, pill Athena แบบอ่านอย่างเดียว), snack และคำบรรยาย "บันทึกไฟล์สำรองแล้ว · แอปที่ติดตาม N รายการ" หลังส่งออก (คงอยู่หลังสร้างหน้าจอใหม่), การเปลี่ยนสีพื้นหลัง/ข้อความ/ปุ่มของไดอะล็อกที่เปิดอยู่ทันทีเมื่อสลับโหมดสว่าง/มืด และการจัดการคอมเมนต์และเครื่องหมายคำพูดในหน้า HTML รีลีส GitHub จริง
+- v0.1.9 ยังไม่ได้ตรวจบนเครื่องจริง: บน OPD2515 ที่ให้สิทธิ์ ADB อย่างเดียว หลังแตะ [ปลดการจำกัด] การแสดง `settings_enable_monitor_phantom_procs=0` และข้อความ `guard_note_max32`, คำสั่ง dumpsys ที่ครอบเครื่องหมายคำพูดและทางเลือก `findstr` ใน Windows CMD, การเลื่อนและปุ่มล่างที่มองเห็นได้ของไดอะล็อกทั้งห้าบนมือถือ 360dp จอแนวนอน และแท็บเล็ต (โดยเฉพาะเมื่อบันทึกอัปเดตยาว) และการคำนวณความกว้างใหม่เมื่อหมุนจอขณะเปิดไดอะล็อก
 - v0.1.8 ก็ยังไม่ได้ตรวจบนเครื่องจริง: TalkBack อ่านชิปตัวกรอง/เรียงลำดับที่เปิดอยู่เป็น "…, เลือกแล้ว" (เสียงจริง), การสลับลิงก์/ฮาร์ดลิงก์ใน `cache/updates` ถูก `apkFileIntact`/`UpdateFileProvider.openFile`/`downloadToFile` ปฏิเสธและเก็บกวาดบน Android จริง, ลิงก์ canonical หลังแท็กเสียที่มี `=` หรือเครื่องหมายคำพูดในชื่อแท็ก, การจำกัด `backup_last_ms` ที่เสียหายเป็น 2100-01-01
 - v0.1.7 ก็ยังไม่ได้ตรวจบนเครื่องจริง: แคปชันเปลี่ยนเป็น "เปลี่ยนแล้ว — สำรองอีกครั้ง" หลังสลับแพ็กเกจจำนวนเท่าเดิม, สแตมป์ไร้ลายนิ้วมือจาก v0.1.6 ทำงานตามกฎจำนวน, การอ่านซ้ำเงียบหนึ่งครั้งคืนสถานะ `RESTRICTED` หลังแตะไทล์ "เปิดการจำกัด" แล้วปิดแผงทันที, และการถอดรหัส numeric reference ใน HTML จริงของ GitHub
 - v0.1.6 ยังไม่ได้ตรวจบนอุปกรณ์จริง: การตัดบรรทัดคำใบ้ “เหมือนตอนนี้”/“เปลี่ยนแล้ว — สำรองอีกครั้ง” ที่ 360dp และการเปลี่ยนทันทีหลังเพิ่ม/ลบแอปที่ติดตาม, การอ่านใหม่เพื่อซ่อม epoch เมื่อแตะไทล์ระหว่างอ่านหรือหมุนจอระหว่างสลับ, หน้า GitHub จริงที่มี `<!--` ในค่าแอตทริบิวต์และ canonical หลังประกาศ bogus.
@@ -137,13 +141,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- แพ็กเกจ `dev.warage.padguard` · `versionName 0.1.8` · `versionCode 18` · minSdk 28 · targetSdk 35 · Java ล้วน
-- ชุดทดสอบ: `PhantomProcessTest` (แกะค่า/ตัดสิน/สร้างคำสั่ง/จัดการหมดเวลาและปฏิเสธ/แมปไทล์/โหมดซิงก์/ตราประทับการบูต `boot_count`/คำสั่งตรวจตาม SDK/`partialLiftOnly`/เกตไทล์/แกะ Athena แบบอ่านอย่างเดียว/`cacheFresh`/ตรวจไทล์ใหม่/ข้ามรายการไม่ใช่ตัวเลขใน dumpsys/ผลตัดสินการสลับ/`CACHE_EPOCH`) · `TrackerTest` (CRUD แอปที่ติดตาม/การ serialize/ทางถอยอินเทนต์ ColorOS/ลำดับ `attentionFirst` และการแมปอินเด็กซ์ลบ/กฎต้องตรวจสอบ/`TrackerBackup` สำรอง-กู้คืน JSON (schema/exportedAt, BOM, เหตุผล), `BatteryWhitelist` คำสั่ง ADB แบบชุด) · `LangTest` (ความครบถ้วน 399 คีย์ × 6 ภาษา/พอยต์เพลซโฮลเดอร์ตรงกัน/คีย์ในซอร์สมีจริง) · `UiModelTest` (แท็บ/แยกส่วน/`DIALOG_PERCENT=0`/พื้นหลังกลาง/คอนทราสต์สว่าง-มืด/คอนทราสต์ `dock_glass_pct 0/35/100` และ `card_glass_pct 0/20/100`/ไอคอน 5 แบบสอดคล้อง/พื้นที่แตะ 48dp/กล่องทึบ 5 กล่อง/ลิงก์ README 7 ไฟล์ตรงกัน/งบเลย์เอาต์ 360/800dp/สถานะ `DeferredRecreate`) · `AppUpdaterTest` (403→302/SHA-256/สิทธิ์ 3 อย่างในแมนิเฟสต์/APK เสีย `InstallCheck.CORRUPT`/`upToDateVersion`/ลำดับ pending/HTML ฟอลแบ็ก 200 `tagFromHtml`/ตรวจสอบแท็ก) · `SliderTouchTest` (สถานะการแตะ/แทร็ก 6dp) · `RootRunnerTest` (หมดเวลา `sh` จริง/ไปป์หลาน/ปิด stdin/stderr 20 MB) — รวม **21,668 การตรวจสอบ**
+- แพ็กเกจ `dev.warage.padguard` · `versionName 0.1.9` · `versionCode 19` · minSdk 28 · targetSdk 35 · Java ล้วน
+- ชุดทดสอบ: `PhantomProcessTest` (แกะค่า/ตัดสิน/สร้างคำสั่ง/จัดการหมดเวลาและปฏิเสธ/แมปไทล์/โหมดซิงก์/ตราประทับการบูต `boot_count`/คำสั่งตรวจตาม SDK/`partialLiftOnly`/เกตไทล์/แกะ Athena แบบอ่านอย่างเดียว/`cacheFresh`/ตรวจไทล์ใหม่/ข้ามรายการไม่ใช่ตัวเลขใน dumpsys/ผลตัดสินการสลับ/`CACHE_EPOCH`) · `TrackerTest` (CRUD แอปที่ติดตาม/การ serialize/ทางถอยอินเทนต์ ColorOS/ลำดับ `attentionFirst` และการแมปอินเด็กซ์ลบ/กฎต้องตรวจสอบ/`TrackerBackup` สำรอง-กู้คืน JSON (schema/exportedAt, BOM, เหตุผล), `BatteryWhitelist` คำสั่ง ADB แบบชุด) · `LangTest` (ความครบถ้วน 404 คีย์ × 6 ภาษา/พอยต์เพลซโฮลเดอร์ตรงกัน/คีย์ในซอร์สมีจริง) · `UiModelTest` (แท็บ/แยกส่วน/`DIALOG_PERCENT=0`/พื้นหลังกลาง/คอนทราสต์สว่าง-มืด/คอนทราสต์ `dock_glass_pct 0/35/100` และ `card_glass_pct 0/20/100`/ไอคอน 5 แบบสอดคล้อง/พื้นที่แตะ 48dp/กล่องทึบ 5 กล่อง/ลิงก์ README 7 ไฟล์ตรงกัน/งบเลย์เอาต์ 360/800dp/สถานะ `DeferredRecreate`) · `AppUpdaterTest` (403→302/SHA-256/สิทธิ์ 3 อย่างในแมนิเฟสต์/APK เสีย `InstallCheck.CORRUPT`/`upToDateVersion`/ลำดับ pending/HTML ฟอลแบ็ก 200 `tagFromHtml`/ตรวจสอบแท็ก) · `SliderTouchTest` (สถานะการแตะ/แทร็ก 6dp) · `RootRunnerTest` (หมดเวลา `sh` จริง/ไปป์หลาน/ปิด stdin/stderr 20 MB) — รวม **22,190 การตรวจสอบ**
 - ลายเซ็น: APK Signature Scheme **v3-only** คีย์เฉพาะ (`/workspace/padguard-keystore`, ไม่เปิดเผย)
 
 ## ไฟล์
 
-- `docs/releases/v0.1.8.md` — บันทึกรีลีส (ขนาด, แฮช, ลายนิ้วมือใบรับรอง, การตรวจสอบ)
+- `docs/releases/v0.1.9.md` — บันทึกรีลีส (ขนาด, แฮช, ลายนิ้วมือใบรับรอง, การตรวจสอบ)
 - `CHANGELOG.md` — ประวัติเวอร์ชัน
 - `docs/icon.png` — ตัวอย่างไอคอนเริ่มต้น
 

@@ -43,6 +43,7 @@ public final class TrackerTest {
     v016Audit();
     v017Audit();
     v018Audit();
+    v019Audit();
     jumpPlans();
     jumpComponents();
     sourceContracts();
@@ -1667,8 +1668,8 @@ public final class TrackerTest {
     // --- 7. MainActivity SAF export/import + check-stamp source contracts ---
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionName=\"0.1.8\"") && manifest.contains("android:versionCode=\"18\""),
-        "manifest bumped to versionCode 18 / versionName 0.1.8");
+    check(manifest.contains("android:versionName=\"0.1.9\"") && manifest.contains("android:versionCode=\"19\""),
+        "manifest bumped to versionCode 19 / versionName 0.1.9");
     check(!manifest.contains("WRITE_EXTERNAL_STORAGE") && !manifest.contains("READ_EXTERNAL_STORAGE")
             && !manifest.contains("MANAGE_EXTERNAL_STORAGE"),
         "SAF file backup adds no storage permission to the manifest");
@@ -2210,7 +2211,7 @@ public final class TrackerTest {
             && copyButton.contains("holder[0] = b;"),
         "copyButton builds a shared Views.button wired to copyFromButton");
     String permCard = methodBody(main, "private void buildGuardPermissionCard(LinearLayout page)");
-    eq(6, count(permCard, "copyButton("), "all six ADB command copy buttons in the Guard permission card use the feedback button");
+    eq(7, count(permCard, "copyButton("), "all seven ADB command copy buttons in the Guard permission card use the feedback button (v0.1.9 adds the settings check copy)");
     check(!permCard.contains("copyText("), "the Guard permission card no longer copies without feedback");
     String permDialog = methodBody(main, "private void showPermissionDialog()");
     check(permDialog.contains("copyFromButton(") && permDialog.contains("copyGrantBtn[0]")
@@ -2662,8 +2663,8 @@ public final class TrackerTest {
     check(okEsc.valid && okEsc.packages.equals(Collections.singletonList("com.a.b")), "an ASCII \\u0063 escape still decodes");
 
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"18\"") && manifest.contains("android:versionName=\"0.1.8\""),
-        "manifest bumped to versionCode 18 / versionName 0.1.8");
+    check(manifest.contains("android:versionCode=\"19\"") && manifest.contains("android:versionName=\"0.1.9\""),
+        "manifest bumped to versionCode 19 / versionName 0.1.9");
   }
 
   /**
@@ -2829,8 +2830,8 @@ public final class TrackerTest {
           code + " last-backup caption still fits 360 dp and ends with the change hint (same wording)");
     }
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"18\"") && manifest.contains("android:versionName=\"0.1.8\""),
-        "manifest bumped to versionCode 18 / versionName 0.1.8");
+    check(manifest.contains("android:versionCode=\"19\"") && manifest.contains("android:versionName=\"0.1.9\""),
+        "manifest bumped to versionCode 19 / versionName 0.1.9");
   }
 
   /**
@@ -2975,10 +2976,61 @@ public final class TrackerTest {
             code + " active chip description is the short description plus the selected suffix (" + active.length() + "): " + active);
       }
     }
-    eq(399, Lang.keyCount(), "string table still holds 399 keys after v0.1.8 (the selected suffix is reused)");
+    eq(404, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"18\"") && manifest.contains("android:versionName=\"0.1.8\""),
-        "manifest bumped to versionCode 18 / versionName 0.1.8");
+    check(manifest.contains("android:versionCode=\"19\"") && manifest.contains("android:versionName=\"0.1.9\""),
+        "manifest bumped to versionCode 19 / versionName 0.1.9");
+  }
+
+  /**
+   * v0.1.9 audit: the five ADB-mode string keys (max32 fact note, ADB-only ready notice, settings
+   * check label/caption/copy), the updated toggle/verify captions and their 360 dp budgets.
+   */
+  private static void v019Audit() throws Exception {
+    eq(404, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
+    String[] added = {"guard_note_max32", "guard_note_adb_ready", "guard_cmd_check_label",
+        "guard_cmd_check_caption", "guard_cmd_copy_check"};
+    for (String key : added) {
+      check(Lang.hasKey(key), "v0.1.9 key exists: " + key);
+      for (String code : Lang.CODES) {
+        String v = Lang.raw(code, key);
+        check(v != null && !v.trim().isEmpty() && !v.equals(key),
+            code + " v0.1.9 key is translated: " + key);
+      }
+    }
+    for (String code : Lang.CODES) {
+      String max32 = Lang.t(code, "guard_note_max32");
+      check(max32.contains("settings_enable_monitor_phantom_procs")
+              && max32.contains("max_phantom_processes") && max32.contains("32") && max32.contains("0"),
+          code + " max32 note names both keys, 32 and 0");
+      check(max32.length() <= 160 && max32.indexOf('\n') < 0,
+          code + " max32 note fits a 360 dp caption block (" + max32.length() + ")");
+      String ready = Lang.t(code, "guard_note_adb_ready");
+      check(ready.contains("su") && ready.contains("Athena") && ready.indexOf('\n') < 0,
+          code + " ADB-only ready notice names Athena and su");
+      String checkCap = Lang.t(code, "guard_cmd_check_caption");
+      check(checkCap.contains("0") && checkCap.contains("1") && checkCap.contains("max_phantom_processes"),
+          code + " settings check caption explains 0/1 and that max may stay 32");
+      String label = Lang.t(code, "guard_cmd_copy_check");
+      check(label.length() <= 40,
+          code + " settings check copy label fits a full-width 360 dp button (" + label.length() + ")");
+      String tip = Lang.t(code, "guard_toggle_tip");
+      check(tip.contains("iDroid") && tip.contains("Termux") && tip.contains("32"),
+          code + " toggle tip spells out lift=unlimited(iDroid/Termux), on=default 32");
+      String verifyCap = Lang.t(code, "guard_cmd_verify_caption");
+      check(verifyCap.contains("findstr") && verifyCap.contains("\"") && verifyCap.indexOf('\n') < 0,
+          code + " verify caption explains the quoted pipe and Windows findstr alternative");
+      check(Lang.t(code, "guard_val_max_unknown").contains("su"),
+          code + " max-unknown value says su (reference only)");
+    }
+    check(Lang.t("ko", "guard_val_off").equals("0 · 해제 (감시 끔)")
+            && Lang.t("ko", "guard_val_on").equals("1 · 제한 (감시 켬)"),
+        "ko monitor values name the monitoring switch (감시 끔/켬)");
+    check(Lang.t("ko", "guard_note_adb_ready").startsWith("기본 사용 준비 완료"),
+        "ko ADB-only note leads with '기본 사용 준비 완료'");
+    String manifest = read("AndroidManifest.xml");
+    check(manifest.contains("android:versionCode=\"19\"") && manifest.contains("android:versionName=\"0.1.9\""),
+        "manifest bumped to versionCode 19 / versionName 0.1.9");
   }
 
   /** A stream that answers 0 bytes {@code zeros[i]} times before handing out chunk i. */
