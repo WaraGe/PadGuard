@@ -44,7 +44,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.1.2";
+  public static final String USER_AGENT = "PadGuard/0.1.3";
   public static final int TIMEOUT_MS = 8000;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
   public static final long MAX_APK_BYTES = 64L * 1024L * 1024L;
@@ -63,6 +63,15 @@ public final class AppUpdater {
    * clean IOException. Deeper documents are rejected with {@code "JSON nesting too deep"}.
    */
   public static final int MAX_JSON_DEPTH = 64;
+  /**
+   * v0.1.3 audit: how many consecutive 0-byte reads from a response stream are tolerated before the
+   * read is refused as stalled. A blocking {@code InputStream} contractually returns -1 at EOF or
+   * a positive count, but a broken proxy/cache stream that keeps answering 0 used to spin the
+   * update check / download loop forever (the same rule {@link BackupFile#MAX_ZERO_READS} set for
+   * the backup picker in v0.1.2). With 64, an occasional empty read is harmless and a dead stream
+   * fails cleanly with {@code "response stalled"} / {@code "download stalled"}.
+   */
+  public static final int MAX_ZERO_READS = 64;
 
   /** One release asset from the GitHub API. */
   public static final class Asset {
@@ -352,6 +361,7 @@ public final class AppUpdater {
     int len = 0;
     byte[] buf = new byte[16 * 1024];
     int both = 0;
+    int zeroReads = 0;
     // {resume index, mode (0 text / 1 comment / 2 declaration), sub-state, declaration kind flag}
     int[] tagResume = new int[] {0, 0, 0, 0};
     int[] elemResume = new int[] {0, 0, 0, 0};
@@ -359,7 +369,13 @@ public final class AppUpdater {
     while (true) {
       int n = in.read(buf);
       boolean eof = n < 0;
-      if (!eof && n == 0) continue;
+      if (!eof && n == 0) {
+        // v0.1.3 audit: a stream that keeps answering 0 is stalled, not slow — refuse it instead
+        // of spinning here forever.
+        if (++zeroReads > MAX_ZERO_READS) throw new IOException("response stalled");
+        continue;
+      }
+      zeroReads = 0;
       int take = 0;
       boolean overCap = false;
       if (!eof) {
@@ -1195,20 +1211,47 @@ public final class AppUpdater {
    * <p>v0.1.2 audit: a symbolic link planted at the {@code .part} path or at {@code dst} is unlinked
    * before the write. FileOutputStream follows a link and would truncate the file it points at
    * outside cache/updates; the rename below replaces the link itself, never its target.
+   *
+   * <p>v0.1.3 audit: a symbolic link at the parent ({@code updates}) directory itself is refused
+   * before anything is created or written ({@code "unsafe updates dir"}), and a response stream
+   * that keeps answering 0 is refused with {@code "download stalled"} after
+   * {@link #MAX_ZERO_READS} consecutive empty reads instead of spinning the worker forever.
    */
   public static long downloadToFile(String url, File dst) throws IOException {
     return downloadToFile(open(url, TIMEOUT_MS, DOWNLOAD_READ_TIMEOUT_MS), dst);
   }
 
+  /**
+   * v0.1.3 audit: the {@code cache/updates} directory itself must be a real directory, never a
+   * symbolic link. Every earlier guard looked at the files inside it ({@code dst}, {@code .part}),
+   * but a link planted at {@code cache/updates} pointing elsewhere let {@code mkdirs}/{@code isDirectory}
+   * pass and every write, hash and delete land in the target directory instead.
+   */
+  public static boolean updatesDirSafe(File dir) {
+    return dir != null && dir.isDirectory() && !isSymlink(dir);
+  }
+
   /** Same as {@link #downloadToFile(String, File)} with a caller-supplied connection (test seam). */
   static long downloadToFile(HttpURLConnection c, File dst) throws IOException {
     File parent = dst.getParentFile();
-    if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
-      c.disconnect();
-      throw new IOException("mkdirs failed: " + parent);
+    if (parent != null) {
+      // v0.1.3: refuse a symbolic link at the updates directory itself before anything is written.
+      if (isSymlink(parent)) {
+        c.disconnect();
+        throw new IOException("unsafe updates dir");
+      }
+      if (!parent.isDirectory() && !parent.mkdirs()) {
+        c.disconnect();
+        throw new IOException("mkdirs failed: " + parent);
+      }
+      if (isSymlink(parent)) {
+        c.disconnect();
+        throw new IOException("unsafe updates dir");
+      }
     }
     File part = new File(dst.getAbsolutePath() + ".part");
     long total = 0;
+    int zeroReads = 0;
     try {
       int code = c.getResponseCode();
       if (code != 200) throw new IOException("HTTP " + code);
@@ -1224,6 +1267,12 @@ public final class AppUpdater {
         byte[] buf = new byte[64 * 1024];
         int n;
         while ((n = in.read(buf)) != -1) {
+          // v0.1.3 audit: a stream that keeps answering 0 would otherwise spin this loop forever.
+          if (n == 0) {
+            if (++zeroReads > MAX_ZERO_READS) throw new IOException("download stalled");
+            continue;
+          }
+          zeroReads = 0;
           total += n;
           if (total > MAX_APK_BYTES) throw new IOException("APK is larger than 64 MB");
           out.write(buf, 0, n);
@@ -1259,7 +1308,14 @@ public final class AppUpdater {
     byte[] buf = new byte[16 * 1024];
     int n;
     int total = 0;
+    int zeroReads = 0;
     while ((n = in.read(buf)) != -1) {
+      // v0.1.3 audit: a stream that keeps answering 0 is refused instead of spinning forever.
+      if (n == 0) {
+        if (++zeroReads > MAX_ZERO_READS) throw new IOException("response stalled");
+        continue;
+      }
+      zeroReads = 0;
       total += n;
       if (total > cap) throw new IOException("response too large");
       out.write(buf, 0, n);
@@ -1842,10 +1898,14 @@ public final class AppUpdater {
    * {@code notes.part}), so a {@code PadGuard-} prefix now guards every pattern. A symbolic link
    * is judged by its own name and only the link is unlinked (File.delete() never follows it),
    * including a dangling link that isFile() reports as false; a real subdirectory is never
-   * touched.
+   * touched. v0.1.3: a symbolic link at {@code dir} itself is refused (returns 0) — listing and
+   * deleting through it would touch the directory it points at. Orphaned partial downloads older
+   * than {@link #ORPHAN_PART_MAX_AGE_MS} are cleaned by {@link #pruneOrphanParts}.
    */
   public static int pruneUpdateDownloads(File dir, String keepName) {
-    if (dir == null || !dir.isDirectory()) return 0;
+    // v0.1.3: a symbolic link at the updates directory is never listed or deleted through — the
+    // files behind it belong to another directory.
+    if (dir == null || isSymlink(dir) || !dir.isDirectory()) return 0;
     File[] files = dir.listFiles();
     if (files == null) return 0;
     int deleted = 0;
@@ -1861,6 +1921,48 @@ public final class AppUpdater {
       if (!apk && !part && !idsig) continue;
       if (keepName != null && (n.equals(keepName) || n.equals(keepName + ".idsig"))) continue;
       if (f.delete()) deleted++;
+    }
+    return deleted;
+  }
+
+  /**
+   * v0.1.3 audit: an unfinished download ({@code PadGuard-*.apk.part}) older than six hours is an
+   * orphan. A download that failed with the app process killed mid-write left its {@code .part}
+   * behind with no later prune to remove it (pruning only runs after a finished download or when a
+   * pending install is cleared), so the cache could keep stale partial files for good. The six
+   * hour threshold keeps a short-lived {@code .part} of a download that is still being written.
+   */
+  public static final long ORPHAN_PART_MAX_AGE_MS = 6L * 60L * 60L * 1000L;
+
+  /** True when an unfinished PadGuard download is older than {@code maxAgeMs} (strictly). */
+  public static boolean isOrphanPartStale(long lastModifiedMs, long nowMs, long maxAgeMs) {
+    if (lastModifiedMs <= 0 || maxAgeMs < 0) return false;
+    long age = nowMs - lastModifiedMs;
+    return age > maxAgeMs;
+  }
+
+  /**
+   * v0.1.3: deletes orphaned partial downloads in {@code dir}: a {@code PadGuard-*.apk.part} file
+   * whose last-modified time is more than {@code maxAgeMs} before {@code nowMs}. A symbolic link
+   * with that name is unlinked at once (never followed); unrelated {@code *.part} files and real
+   * subdirectories are left alone, like {@link #pruneUpdateDownloads}. Returns how many entries
+   * were removed. A symbolic link at {@code dir} itself is refused (nothing is listed through it).
+   */
+  public static int pruneOrphanParts(File dir, long nowMs, long maxAgeMs) {
+    if (dir == null || isSymlink(dir) || !dir.isDirectory() || maxAgeMs < 0) return 0;
+    File[] files = dir.listFiles();
+    if (files == null) return 0;
+    int deleted = 0;
+    for (File f : files) {
+      if (f == null) continue;
+      String n = f.getName();
+      if (!n.startsWith(APK_PREFIX) || !n.endsWith(APK_SUFFIX + ".part")) continue;
+      if (isSymlink(f)) {
+        if (f.delete()) deleted++;
+        continue;
+      }
+      if (!f.isFile()) continue;
+      if (isOrphanPartStale(f.lastModified(), nowMs, maxAgeMs) && f.delete()) deleted++;
     }
     return deleted;
   }

@@ -70,13 +70,18 @@ public class RootRunner {
     /** Short, user-presentable reason the command failed. */
     public String failureDetail() {
       if (!launched) {
-        return launchError == null ? Lang.t("cmd_launch_failed") : launchError;
+        // v0.1.3: the launch error is folded onto one bounded line like every other shell detail.
+        String err = PhantomProcess.oneLine(launchError, PhantomProcess.MAX_DETAIL_CHARS);
+        return err.isEmpty() ? Lang.t("cmd_launch_failed") : err;
       }
       if (timedOut) return Lang.t("cmd_timeout");
       String e = stderr == null ? "" : stderr.trim();
       String o = stdout == null ? "" : stdout.trim();
-      String detail = !e.isEmpty() ? e : o;
-      if (detail.length() > 300) detail = detail.substring(detail.length() - 300);
+      // v0.1.3 audit: shell output goes through PhantomProcess.oneLine — control characters
+      // (newlines, tabs, ESC/NUL …) collapse to single spaces and the tail is bounded to 240
+      // characters, so unlike output (or a hostile package name) cannot break the toast/callout
+      // line or flood it.
+      String detail = PhantomProcess.oneLine(!e.isEmpty() ? e : o, PhantomProcess.MAX_DETAIL_CHARS);
       return detail.isEmpty() ? ("exit code " + exitCode) : detail;
     }
   }
@@ -94,15 +99,30 @@ public class RootRunner {
     try {
       p = new ProcessBuilder(cmd).redirectErrorStream(false).start();
     } catch (IOException e) {
-      String msg = e.getMessage() == null ? e.toString() : e.getMessage();
-      return new Result(false, msg, -1, false, "", "");
+      return launchFailed(e);
+    } catch (RuntimeException e) {
+      // v0.1.3 audit: SecurityException (a denied exec) and other runtime failures of the
+      // process API come back as an honest launch failure instead of escaping the worker thread.
+      return launchFailed(e);
     }
     // None of our commands reads stdin: close the pipe so the child never waits on it.
-    closeQuietly(p.getOutputStream());
+    try {
+      closeQuietly(p.getOutputStream());
+    } catch (RuntimeException e) {
+      killHard(p);
+      return launchFailed(e);
+    }
     final ByteArrayOutputStream out = new ByteArrayOutputStream();
     final ByteArrayOutputStream err = new ByteArrayOutputStream();
-    Thread tOut = drain(p.getInputStream(), out);
-    Thread tErr = drain(p.getErrorStream(), err);
+    Thread tOut;
+    Thread tErr;
+    try {
+      tOut = drain(p.getInputStream(), out);
+      tErr = drain(p.getErrorStream(), err);
+    } catch (RuntimeException e) {
+      killHard(p);
+      return launchFailed(e);
+    }
 
     boolean finished;
     try {
@@ -111,6 +131,10 @@ public class RootRunner {
       Thread.currentThread().interrupt();
       killHard(p);
       return new Result(true, null, -1, true, text(out), text(err));
+    } catch (RuntimeException e) {
+      // v0.1.3 audit: a refused/illegal wait is reported as a failure, never thrown out of exec.
+      killHard(p);
+      return new Result(false, detailOf(e), -1, false, text(out), text(err));
     }
     boolean timedOut = !finished;
     if (timedOut) {
@@ -119,8 +143,23 @@ public class RootRunner {
     long joinMs = timedOut ? TIMEOUT_DRAIN_JOIN_MS : NORMAL_DRAIN_JOIN_MS;
     joinQuietly(tOut, joinMs);
     joinQuietly(tErr, joinMs);
-    int code = timedOut ? -1 : p.exitValue();
+    int code;
+    try {
+      code = timedOut ? -1 : p.exitValue();
+    } catch (RuntimeException e) {
+      code = -1;
+    }
     return new Result(true, null, code, timedOut, text(out), text(err));
+  }
+
+  /** v0.1.3: a launch/process API failure reduced to a Result, never thrown to the caller. */
+  private static Result launchFailed(Throwable t) {
+    return new Result(false, detailOf(t), -1, false, "", "");
+  }
+
+  private static String detailOf(Throwable t) {
+    String msg = t == null || t.getMessage() == null ? "" : t.getMessage();
+    return PhantomProcess.oneLine(msg, PhantomProcess.MAX_DETAIL_CHARS);
   }
 
   /**
@@ -138,6 +177,8 @@ public class RootRunner {
       p.waitFor(REAP_WAIT_SEC, TimeUnit.SECONDS);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
+    } catch (RuntimeException ignored) {
+      // v0.1.3: an illegal/refused reap wait must not escape the timeout path.
     }
   }
 

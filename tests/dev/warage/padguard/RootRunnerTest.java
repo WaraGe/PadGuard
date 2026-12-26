@@ -178,7 +178,7 @@ public final class RootRunnerTest {
     int join = src.indexOf("joinQuietly(tOut, joinMs);");
     check(timeoutBranch > 0 && kill > timeoutBranch && join > kill,
         "timeout -> SIGKILL + reap (killHard) -> bounded drain join");
-    check(src.indexOf("closeQuietly(p.getOutputStream());") < src.indexOf("Thread tOut = drain("),
+    check(src.indexOf("closeQuietly(p.getOutputStream());") < src.indexOf("tOut = drain(p.getInputStream(), out);"),
         "stdin is closed before the drain threads start");
     check(!src.contains("join(3000)") && !src.contains("join(3 "),
         "the old unbounded-style 3 s join override is gone");

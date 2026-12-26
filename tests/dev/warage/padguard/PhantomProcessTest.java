@@ -37,6 +37,7 @@ public final class PhantomProcessTest {
     v010Audit();
     v011Audit();
     v012Audit();
+    v013Audit();
     diagnosticReport();
     System.out.println("PASS: PhantomProcess JVM tests (" + checks + " checks)");
   }
@@ -484,8 +485,8 @@ public final class PhantomProcessTest {
     String guard = read("src/dev/warage/padguard/PhantomGuard.java");
     for (String needle : new String[] {
       "KEY_ROOT_BOOT_COUNT", "KEY_MAX_BOOT_COUNT", "static int bootCount(Context c)",
-      "PhantomProcess.BOOT_COUNT_KEY", "p.getInt(KEY_ROOT_BOOT_COUNT, -1)",
-      "p.getInt(KEY_MAX_BOOT_COUNT, -1)", "bootCount(c)",
+      "PhantomProcess.BOOT_COUNT_KEY", "SafePrefs.integer(p, KEY_ROOT_BOOT_COUNT, -1)",
+      "SafePrefs.integer(p, KEY_MAX_BOOT_COUNT, -1)", "bootCount(c)",
       "private static boolean restoreOwnSyncIfNeeded(Context c, boolean lift, RootRunner root)",
       "if (lift || !syncSetByApp(c)) return false;",
       "static int readSync(RootRunner root, int sdkInt)",
@@ -1777,10 +1778,13 @@ public final class PhantomProcessTest {
       String body = methodBody(guard, sig);
       check(body.contains("try {") && body.contains("catch (RuntimeException"),
           "prefs read guards against ClassCastException: " + sig);
-      int get = body.indexOf("getBoolean(") >= 0 ? body.indexOf("getBoolean(")
-          : body.indexOf("getLong(") >= 0 ? body.indexOf("getLong(") : body.indexOf("getInt(");
+      // v0.1.3: the typed read goes through the shared SafePrefs helper inside the try block.
+      int get = body.indexOf("SafePrefs.");
       check(get > body.indexOf("try {") && get < body.indexOf("catch (RuntimeException"),
-          "the prefs getter itself sits inside the try block: " + sig);
+          "the SafePrefs read itself sits inside the try block: " + sig);
+      check(!body.contains("p.getBoolean(") && !body.contains("p.getLong(") && !body.contains("p.getInt(")
+              && !body.contains(".getBoolean(") && !body.contains(".getLong(") && !body.contains(".getInt("),
+          "no raw SharedPreferences getter remains in " + sig);
     }
     // writes also sit inside try/catch so a corrupt prefs file cannot crash a toggle
     for (String sig : new String[] {
@@ -1917,7 +1921,7 @@ public final class PhantomProcessTest {
             && exec.indexOf("killHard(p);", exec.indexOf("boolean timedOut = !finished;")) > 0
             && exec.contains("long joinMs = timedOut ? TIMEOUT_DRAIN_JOIN_MS : NORMAL_DRAIN_JOIN_MS;")
             && exec.contains("joinQuietly(tOut, joinMs);") && exec.contains("joinQuietly(tErr, joinMs);")
-            && exec.contains("int code = timedOut ? -1 : p.exitValue();")
+            && exec.contains("code = timedOut ? -1 : p.exitValue();")
             && exec.contains("return new Result(true, null, code, timedOut, text(out), text(err));"),
         "RootRunner closes stdin, waits with a timeout, kills -> joins with bounded drain and reports timedOut honestly");
     String drain = methodBody(runner, "private static Thread drain(final InputStream in, final ByteArrayOutputStream sink)");
@@ -1973,6 +1977,148 @@ public final class PhantomProcessTest {
         "a blank or control-only value prints as unknown");
     check(Lang.hasKey("guard_checked_at") && Lang.f("guard_checked_at", "12:34").contains("12:34"),
         "the new Guard last-check caption key exists and formats its clock");
+  }
+
+  /**
+   * v0.1.3 audit: RootRunner RuntimeException boundaries and one-line shell detail (bounded and
+   * control-character free), long package/component name limits, and a fresh re-check of the
+   * Quick Settings tile's state/subtitle mapping, read order and redraw rules.
+   */
+  private static void v013Audit() throws Exception {
+    // --- 1. PhantomProcess.oneLine: control chars collapse, tail kept, bounded ---
+    eq(240, PhantomProcess.MAX_DETAIL_CHARS, "MAX_DETAIL_CHARS is 240");
+    eq("", PhantomProcess.oneLine(null, 20), "oneLine(null) -> empty");
+    eq("", PhantomProcess.oneLine("  \n\t\u0000 ", 20), "oneLine(blank/control only) -> empty");
+    eq("a b c d e", PhantomProcess.oneLine("  a\nb\r\nc\td\u0000e  ", 20),
+        "control characters and whitespace runs collapse to single spaces");
+    StringBuilder hugeRaw = new StringBuilder();
+    for (int i = 0; i < 500; i++) hugeRaw.append((char) ('a' + (i % 26)));
+    String tailCut = PhantomProcess.oneLine(hugeRaw.toString(), PhantomProcess.MAX_DETAIL_CHARS);
+    String rawTail = hugeRaw.substring(hugeRaw.length() - (PhantomProcess.MAX_DETAIL_CHARS - 1));
+    check(tailCut.length() == PhantomProcess.MAX_DETAIL_CHARS && tailCut.startsWith("…")
+            && tailCut.endsWith(rawTail),
+        "oneLine keeps the tail behind an ellipsis at MAX_DETAIL_CHARS (" + tailCut.length() + ")");
+    eq("…", PhantomProcess.oneLine("abcdef", 1), "maxChars 1 -> ellipsis only");
+    eq("", PhantomProcess.oneLine("abcdef", 0), "maxChars 0 -> empty");
+
+    // --- 2. real shell output with control characters and a flood is folded/bounded ---
+    RootRunner runner = new RootRunner();
+    RootRunner.Result control =
+        runner.sh("printf 'line1\\nline2\\tred\\000tail' >&2; exit 2", 5);
+    String detail = control.failureDetail();
+    check(control.launched && control.exitCode == 2 && !control.ok(),
+        "control-char stderr process failed with exit 2");
+    check(detail.indexOf('\n') < 0 && detail.indexOf('\r') < 0 && detail.indexOf('\t') < 0
+            && detail.indexOf('\u0000') < 0,
+        "failureDetail contains no control characters: " + detail);
+    check(detail.contains("line1 line2") && detail.endsWith("tail"),
+        "failureDetail keeps the text on one line: " + detail);
+    RootRunner.Result flood =
+        runner.sh("head -c 2000 /dev/zero | tr '\\0' 'x' >&2; exit 3", 5);
+    String floodDetail = flood.failureDetail();
+    check(floodDetail.length() == PhantomProcess.MAX_DETAIL_CHARS && floodDetail.startsWith("…"),
+        "failureDetail bounds a long stderr to MAX_DETAIL_CHARS with an ellipsis (got "
+            + floodDetail.length() + ")");
+    eq("exec failed bad line",
+        new RootRunner.Result(false, "exec failed\nbad\u0000line", -1, false, "", "").failureDetail(),
+        "a launch error is folded onto one line too");
+    eq(Lang.t("cmd_launch_failed"),
+        new RootRunner.Result(false, null, -1, false, "", "").failureDetail(),
+        "a null launch error still shows the localized default");
+    PhantomProcess.Outcome oc =
+        PhantomProcess.classify(true, false, 1, "", "nope\r\n\u001b[31mdenied\u0000now");
+    check(oc.status == PhantomProcess.OUT_DENIED && oc.detail.indexOf('\n') < 0
+            && oc.detail.indexOf('\r') < 0 && oc.detail.indexOf('\u0000') < 0
+            && oc.detail.indexOf('\u001b') < 0,
+        "classify's brief detail also collapses control characters: " + oc.detail);
+
+    // --- 3. RootRunner exec RuntimeException boundaries (source contracts) ---
+    String runnerSrc = read("src/dev/warage/padguard/RootRunner.java");
+    String exec = methodBody(runnerSrc, "private static Result exec(String[] cmd, long timeoutSec)");
+    check(count(exec, "catch (RuntimeException e)") >= 4 && count(exec, "return launchFailed(e);") >= 3,
+        "exec catches RuntimeException at start, stdin, drain, wait and exitValue boundaries");
+    check(runnerSrc.contains("private static Result launchFailed(Throwable t)")
+            && runnerSrc.contains("private static String detailOf(Throwable t)")
+            && runnerSrc.contains("return PhantomProcess.oneLine(msg, PhantomProcess.MAX_DETAIL_CHARS);"),
+        "launchFailed/detailOf reduce a RuntimeException to a one-line Result");
+    String killHard = methodBody(runnerSrc, "private static void killHard(Process p)");
+    check(count(killHard, "catch (RuntimeException ignored)") >= 2,
+        "killHard tolerates destroyForcibly and reap wait RuntimeExceptions");
+    String guard = read("src/dev/warage/padguard/PhantomGuard.java");
+    String describe = methodBody(guard, "private static String describe(PhantomProcess.Outcome oc, RootRunner.Result r)");
+    check(describe.contains("r == null ? oc.detail : r.failureDetail()"),
+        "PhantomGuard's failure text uses the sanitized RootRunner.failureDetail");
+    check(methodBody(guard, "static void refreshTile(Context c)").contains("catch (Throwable ignored)"),
+        "refreshTile tolerates a missing TileService binder");
+
+    // --- 4. long package / component names and control characters ---
+    eq(255, TrackerApps.MAX_PACKAGE_CHARS, "MAX_PACKAGE_CHARS is 255");
+    StringBuilder p255 = new StringBuilder("a.");
+    while (p255.length() < 255) p255.append('b');
+    StringBuilder p256 = new StringBuilder(p255);
+    p256.append('b');
+    check(TrackerApps.isValidPackage(p255.toString()), "a 255-character package name is accepted (Android limit)");
+    check(!TrackerApps.isValidPackage(p256.toString()), "a 256-character package name is rejected");
+    for (char c : new char[] {'\u0000', '\u0007', '\u001b', '\u007f', '\n', '\r', '\t'}) {
+      check(!TrackerApps.isValidPackage("com.a." + c + "b"),
+          "a package name with control character " + (int) c + " is rejected");
+    }
+    eq(255, SettingsJumps.MAX_COMPONENT_CHARS, "MAX_COMPONENT_CHARS is 255");
+    check(SettingsJumps.validComponent("com.oplus.battery", "com.oplus.battery.StartupActivity"),
+        "a normal explicit component is valid");
+    StringBuilder longPkg = new StringBuilder("com.oplus.");
+    while (longPkg.length() < 256) longPkg.append('x');
+    check(!SettingsJumps.validComponent(longPkg.toString(), "com.oplus.A"),
+        "a 256-character component package is rejected");
+    check(!SettingsJumps.validComponent("com.oplus.battery", "com.oplus.\nEvil"),
+        "a control character in the component class is rejected");
+    check(!SettingsJumps.validComponent("com.oplus.\u0007battery", "com.oplus.A"),
+        "a control character in the component package is rejected");
+
+    // --- 5. Quick Settings tile state/subtitle consistency re-check ---
+    java.util.Set<String> subtitleKeys = new java.util.HashSet<>();
+    int[][] verdicts = {{PhantomProcess.VERDICT_LIFTED}, {PhantomProcess.VERDICT_RESTRICTED},
+        {PhantomProcess.VERDICT_UNKNOWN}};
+    for (int[] v : verdicts) {
+      for (boolean capable : new boolean[] {true, false}) {
+        int state = PhantomProcess.tileState(v[0], capable);
+        String key = PhantomProcess.tileSubtitleKey(v[0], capable);
+        check(Lang.hasKey(key) && subtitleKeys.add(key),
+            "each verdict/capability pair has its own subtitle key: " + key);
+        if (!capable) {
+          check(state == PhantomProcess.TILE_UNAVAILABLE, "incapable tile is always UNAVAILABLE");
+        } else if (v[0] == PhantomProcess.VERDICT_LIFTED) {
+          check(state == PhantomProcess.TILE_ACTIVE, "capable + lifted -> ACTIVE");
+        } else if (v[0] == PhantomProcess.VERDICT_RESTRICTED) {
+          check(state == PhantomProcess.TILE_INACTIVE, "capable + restricted -> INACTIVE");
+        } else {
+          check(state == PhantomProcess.TILE_UNAVAILABLE, "capable + unknown -> UNAVAILABLE");
+        }
+      }
+    }
+    eq(6, subtitleKeys.size(), "six distinct tile subtitle keys for the 3x2 verdict/capability matrix");
+    String tile = read("src/dev/warage/padguard/PhantomTileService.java");
+    String update = methodBody(tile, "private void updateTile()");
+    check(update.contains("PhantomProcess.State st = PhantomGuard.readQuickState(this);")
+            && update.contains("boolean capable = PhantomGuard.capable(this);")
+            && update.indexOf("tile.setLabel(Lang.t(\"tile_label\"));") < update.indexOf("tile.setSubtitle(")
+            && update.indexOf("tile.setSubtitle(") < update.indexOf("tile.setState(state);")
+            && update.indexOf("tile.setState(state);") < update.indexOf("tile.updateTile();")
+            && update.contains("} catch (Throwable ignored) {"),
+        "updateTile reads the quick state + capability and writes label, subtitle, state, then updateTile under a Throwable guard");
+    String onClick = methodBody(tile, "public void onClick()");
+    check(onClick.indexOf("PhantomGuard.readQuickState(this)") < onClick.indexOf("PhantomProcess.targetLiftedForNextTap(st.verdict)")
+            && onClick.indexOf("PhantomProcess.targetLiftedForNextTap(st.verdict)")
+                < onClick.indexOf("PhantomGuard.hasWritePermission(this)")
+            && onClick.indexOf("PhantomGuard.hasWritePermission(this)")
+                < onClick.indexOf("PhantomGuard.toggleDirect(this, lift)")
+            && onClick.indexOf("PhantomGuard.rootCached(this)") < onClick.indexOf("PhantomGuard.toggle(app, lift)")
+            && onClick.contains("if (!r.ok) openApp();"),
+        "onClick decides the direction from the quick state, prefers the direct ADB write, then the su worker, and opens the guide on failure");
+    String redraw = methodBody(tile, "private void redrawAfterChange(Context app)");
+    check(redraw.contains("if (listening) {") && redraw.contains("updateTile();")
+            && redraw.contains("} else {") && redraw.contains("PhantomGuard.refreshTile(app);"),
+        "redrawAfterChange updates a listening tile in place and refreshes a reopened panel's tile otherwise");
   }
 
   private static void diagnosticReport() {

@@ -100,6 +100,12 @@ public final class PhantomProcess {
 
   /** Timeout for one su command (read or write), in seconds. */
   public static final long TIMEOUT_SEC = 8;
+  /**
+   * v0.1.3 audit: longest shell detail (stderr/stdout reason) shown in a toast, callout or
+   * message. Longer output keeps its tail behind an ellipsis and is folded onto one line by
+   * {@link #oneLine(String, int)} so control characters cannot garble or forge the message.
+   */
+  public static final int MAX_DETAIL_CHARS = 240;
 
   /** Snapshot of the restriction state. */
   public static final class State {
@@ -626,9 +632,36 @@ public final class PhantomProcess {
     return after.verdict == (lift ? VERDICT_LIFTED : VERDICT_RESTRICTED);
   }
 
+  /**
+   * v0.1.3 audit: collapses a shell output value onto one bounded line. Control characters
+   * (newline, CR, tab, NUL, ESC …) and whitespace runs become a single space, surrounding blanks
+   * are dropped, and a value longer than {@code maxChars} keeps its last {@code maxChars - 1}
+   * characters behind an ellipsis (the end of an error message is where the reason usually is).
+   * Returns "" for null or blank input.
+   */
+  public static String oneLine(String raw, int maxChars) {
+    if (raw == null || maxChars <= 0) return "";
+    StringBuilder sb = new StringBuilder();
+    boolean pendingSpace = false;
+    for (int i = 0; i < raw.length(); i++) {
+      char c = raw.charAt(i);
+      if (c < 0x20 || c == 0x7F || Character.isWhitespace(c)) {
+        if (sb.length() > 0) pendingSpace = true;
+        continue;
+      }
+      if (pendingSpace) {
+        sb.append(' ');
+        pendingSpace = false;
+      }
+      sb.append(c);
+    }
+    String t = sb.toString();
+    if (t.length() <= maxChars) return t;
+    return "…" + t.substring(t.length() - (maxChars - 1));
+  }
+
   private static String brief(String text) {
-    String t = text.replace('\n', ' ').trim();
-    return t.length() > 240 ? t.substring(t.length() - 240) : t;
+    return oneLine(text, MAX_DETAIL_CHARS);
   }
 
   // ---------------------------------------------------------------- Quick Settings tile

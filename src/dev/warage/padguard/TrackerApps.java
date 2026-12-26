@@ -44,11 +44,14 @@ public final class TrackerApps {
     return Collections.unmodifiableList(java.util.Arrays.asList(SUGGESTIONS));
   }
 
+  /** v0.1.3: longest package name accepted — the Android package-name limit (255 characters). */
+  public static final int MAX_PACKAGE_CHARS = 255;
+
   /** Android package name: at least two dot-separated segments, letters/digits/underscore. */
   public static boolean isValidPackage(String pkg) {
     if (pkg == null) return false;
     String s = pkg.trim();
-    if (s.isEmpty() || s.length() > 255 || !s.equals(pkg)) return false;
+    if (s.isEmpty() || s.length() > MAX_PACKAGE_CHARS || !s.equals(pkg)) return false;
     if (s.startsWith(".") || s.endsWith(".") || s.contains("..")) return false;
     String[] parts = s.split("\\.");
     if (parts.length < 2) return false;

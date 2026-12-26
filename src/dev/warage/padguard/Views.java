@@ -711,7 +711,8 @@ final class Views {
     boolean open;
     try {
       // v0.1.1: a stored value of another type used to throw ClassCastException here.
-      open = prefs.getBoolean(pref, openByDefault);
+      // v0.1.3: the read goes through the shared SafePrefs helper.
+      open = SafePrefs.bool(prefs, pref, openByDefault);
     } catch (RuntimeException e) {
       open = openByDefault;
     }

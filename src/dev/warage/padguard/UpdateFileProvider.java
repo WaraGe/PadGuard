@@ -41,6 +41,8 @@ public final class UpdateFileProvider extends ContentProvider {
    * null. The canonical-path check guarantees nothing outside that single directory is served,
    * and v0.1.2 also refuses a symbolic link outright (a link inside the folder pointing at another
    * file would pass the canonical check yet hand the installer a file PadGuard never verified).
+   * v0.1.3: a symbolic link at {@code cache/updates} itself is refused too — the canonical check
+   * alone would compare two paths inside the linked target and pass.
    */
   static File resolveApk(Context c, Uri uri) {
     if (c == null || uri == null) return null;
@@ -52,6 +54,7 @@ public final class UpdateFileProvider extends ContentProvider {
     if (path.isEmpty() || path.indexOf('/') >= 0 || name == null || !path.equals(name)) return null;
     if (!safeApkName(name)) return null;
     File dir = new File(c.getCacheDir(), DIR);
+    if (AppUpdater.isSymlink(dir)) return null;
     File file = new File(dir, name);
     try {
       String dirPath = dir.getCanonicalPath() + File.separator;

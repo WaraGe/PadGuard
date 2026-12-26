@@ -138,9 +138,10 @@ public final class LiquidGlassDrawable extends Drawable {
       SharedPreferences p = c.getSharedPreferences(GlassLevel.PREFS, Context.MODE_PRIVATE);
       if (GlassLevel.isDockKind(kind)) {
         return GlassLevel.dockPercent(
-            p.getString(GlassLevel.DOCK_KEY, null), p.getString(GlassLevel.KEY, null));
+            SafePrefs.text(p, GlassLevel.DOCK_KEY, null),
+            SafePrefs.text(p, GlassLevel.KEY, null));
       }
-      return GlassLevel.cardPercent(p.getString(GlassLevel.CARD_KEY, null));
+      return GlassLevel.cardPercent(SafePrefs.text(p, GlassLevel.CARD_KEY, null));
     } catch (RuntimeException e) {
       return GlassLevel.isDockKind(kind)
           ? GlassLevel.DEFAULT_DOCK_PERCENT

@@ -37,6 +37,7 @@ public final class TrackerTest {
     v009Audit();
     v010Audit();
     v012Audit();
+    v013Audit();
     jumpPlans();
     jumpComponents();
     sourceContracts();
@@ -723,7 +724,7 @@ public final class TrackerTest {
         "notify_whitelist_show_add", "setWhitelistRestore", "Views.actions(card)"}) {
       check(whitelist.contains(needle), "whitelist section has: " + needle);
     }
-    check(whitelist.contains("copyText(script,") && !whitelist.contains("startActivity")
+    check(whitelist.contains("copyButton(") && whitelist.contains("script,") && !whitelist.contains("startActivity")
             && !whitelist.contains(".su(") && !whitelist.contains("Runtime.getRuntime"),
         "whitelist commands (add and restore) are only copied to the clipboard — never launched or written by PadGuard");
     check(main.contains("private boolean whitelistRestore;")
@@ -1661,8 +1662,8 @@ public final class TrackerTest {
     // --- 7. MainActivity SAF export/import + check-stamp source contracts ---
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionName=\"0.1.2\"") && manifest.contains("android:versionCode=\"12\""),
-        "manifest bumped to versionCode 12 / versionName 0.1.2");
+    check(manifest.contains("android:versionName=\"0.1.3\"") && manifest.contains("android:versionCode=\"13\""),
+        "manifest bumped to versionCode 13 / versionName 0.1.3");
     check(!manifest.contains("WRITE_EXTERNAL_STORAGE") && !manifest.contains("READ_EXTERNAL_STORAGE")
             && !manifest.contains("MANAGE_EXTERNAL_STORAGE"),
         "SAF file backup adds no storage permission to the manifest");
@@ -2109,6 +2110,124 @@ public final class TrackerTest {
     check(result.contains("backup_file_export_failed") && result.contains("BackupFile.isTooLarge(t)")
             && result.contains("backup_file_read_failed") && count(result, "catch (Throwable t)") >= 2,
         "SAF export/import failures (no permission, revoked grant) become toasts instead of crashing");
+  }
+
+  /**
+   * v0.1.3 audit: SafePrefs is the single place that reads typed SharedPreferences values (zero
+   * raw getter calls left in the other source files), and the copy buttons report an honest
+   * result — success flips the button to "✓ 복사됨" for COPY_FEEDBACK_MS, failure never claims a
+   * copy and shows copy_failed_toast instead.
+   */
+  private static void v013Audit() throws Exception {
+    // --- 1. SafePrefs 전수 점검: no raw SharedPreferences getter outside SafePrefs.java ---
+    File srcDir = new File("src/dev/warage/padguard");
+    File[] files = srcDir.listFiles();
+    check(files != null && files.length >= 30, "source directory lists every class (" + (files == null ? 0 : files.length) + ")");
+    java.util.regex.Pattern rawGetter = java.util.regex.Pattern.compile(
+        "(?:(?:\\b(?:p|prefs|sp|sharedPrefs|preferences)\\b)|getSharedPreferences\\([^;]*?\\))\\s*\\.\\s*(getString|getInt|getLong|getBoolean)\\s*\\(");
+    int rawOutside = 0;
+    int rawInsideSafePrefs = 0;
+    int safeUsages = 0;
+    int scanned = 0;
+    for (File f : files) {
+      if (f == null || !f.getName().endsWith(".java")) continue;
+      scanned++;
+      String code = stripComments(read(f.getPath()));
+      int hits = countMatches(rawGetter, code);
+      if ("SafePrefs.java".equals(f.getName())) {
+        rawInsideSafePrefs = hits;
+      } else {
+        rawOutside += hits;
+        if (hits > 0) System.out.println("note: raw SharedPreferences getter in " + f.getName() + " (" + hits + ")");
+      }
+      safeUsages += count(code, "SafePrefs.");
+    }
+    eq(0, rawOutside, "no source file outside SafePrefs.java calls a raw SharedPreferences getter");
+    check(rawInsideSafePrefs >= 4, "SafePrefs.java holds the four raw getters (" + rawInsideSafePrefs + ")");
+    check(safeUsages >= 20, "every typed prefs read goes through SafePrefs (" + safeUsages + " uses)");
+    check(scanned >= 30, "scanned every source file (" + scanned + ")");
+    String safePrefs = read("src/dev/warage/padguard/SafePrefs.java");
+    for (String sig : new String[] {"static boolean bool(SharedPreferences p, String key, boolean fallback)",
+        "static int integer(SharedPreferences p, String key, int fallback)",
+        "static long number(SharedPreferences p, String key, long fallback)",
+        "static String text(SharedPreferences p, String key, String fallback)"}) {
+      String body = methodBody(safePrefs, sig);
+      check(body.contains("if (p == null) return fallback;") && body.contains("try {")
+              && body.contains("catch (RuntimeException e) {"),
+          "SafePrefs method is null-safe and type-safe: " + sig);
+    }
+    String guardCode = stripComments(read("src/dev/warage/padguard/PhantomGuard.java"));
+    check(!guardCode.contains("p.getBoolean(") && !guardCode.contains("p.getLong(")
+            && !guardCode.contains("p.getInt(") && !guardCode.contains("prefs(c).getBoolean(")
+            && !guardCode.contains("prefs(c).getInt("),
+        "PhantomGuard reads every cached value through SafePrefs");
+    for (String path : new String[] {"TrackingStore.java", "ThemePreference.java", "GlassDock.java",
+        "LiquidGlassDrawable.java", "Views.java"}) {
+      check(stripComments(read("src/dev/warage/padguard/" + path)).contains("SafePrefs."),
+          path + " reads shared preferences through SafePrefs");
+    }
+
+    // --- 2. copy feedback: honest result + "✓ 복사됨" button flip ---
+    String main = read("src/dev/warage/padguard/MainActivity.java");
+    check(main.contains("private static final long COPY_FEEDBACK_MS = 1800L;"), "COPY_FEEDBACK_MS is 1800 ms");
+    String copyText = methodBody(main, "private boolean copyText(String text, String toastMessage)");
+    check(copyText.contains("boolean copied = false;")
+            && copyText.contains("if (cm != null && text != null) {")
+            && copyText.contains("copied = true;")
+            && copyText.contains("if (copied) {")
+            && copyText.indexOf("if (copied) {") < copyText.indexOf("Toast.makeText(this, toastMessage")
+            && copyText.indexOf("} else {") > copyText.indexOf("if (copied) {")
+            && copyText.indexOf("Lang.t(\"copy_failed_toast\")") > copyText.indexOf("} else {")
+            && copyText.contains("return copied;"),
+        "copyText returns whether the clipboard write succeeded and shows the success toast only then");
+    check(!copyText.contains("catch (RuntimeException ignored) {\n    }\n    if (toastMessage != null)"),
+        "the old unconditional success toast is gone");
+    String fromButton = methodBody(main, "private void copyFromButton(final Button b, final String text, final String toastMessage)");
+    check(fromButton.contains("final String original = String.valueOf(b.getText());")
+            && fromButton.contains("if (!copyText(text, toastMessage)) return;")
+            && fromButton.contains("b.setText(Lang.t(\"copy_done_label\"));")
+            && fromButton.contains("b.setEnabled(false);")
+            && fromButton.contains("main.postDelayed(")
+            && fromButton.contains("COPY_FEEDBACK_MS);")
+            && fromButton.indexOf("b.setEnabled(true);") < fromButton.indexOf("b.setText(original);"),
+        "copyFromButton flips the button to ✓ 복사됨 on success and restores it after COPY_FEEDBACK_MS");
+    String copyButton = methodBody(main, "private Button copyButton(LinearLayout row, String label, String text, String toastMessage)");
+    check(copyButton.contains("Views.button(row, label, () -> copyFromButton(holder[0], text, toastMessage))")
+            && copyButton.contains("holder[0] = b;"),
+        "copyButton builds a shared Views.button wired to copyFromButton");
+    String permCard = methodBody(main, "private void buildGuardPermissionCard(LinearLayout page)");
+    eq(6, count(permCard, "copyButton("), "all six ADB command copy buttons in the Guard permission card use the feedback button");
+    check(!permCard.contains("copyText("), "the Guard permission card no longer copies without feedback");
+    String permDialog = methodBody(main, "private void showPermissionDialog()");
+    check(permDialog.contains("copyFromButton(") && permDialog.contains("copyGrantBtn[0]")
+            && !permDialog.contains("copyText("), "the permission dialog's grant-copy button gives the same feedback");
+    check(methodBody(main, "private void buildColorOsTipsCard(LinearLayout page)").contains("copyButton(")
+            && methodBody(main, "private void buildWhitelistSection(LinearLayout card)").contains("copyButton("),
+        "the Athena and battery-whitelist ADB copy buttons use the same feedback button");
+    check(main.contains("copyText(Diagnostic.build(diagnosticReport()), Lang.t(\"diag_copied\"))")
+            && main.contains("copyText(TrackerBackup.exportJson(tracked), Lang.t(\"backup_copied\"))"),
+        "diagnostic and backup copy still use copyText's honest success/failure toast");
+    for (String code : Lang.CODES) {
+      String done = Lang.t(code, "copy_done_label");
+      String failed = Lang.t(code, "copy_failed_toast");
+      check(done.startsWith("✓ ") && done.length() <= 20 && !done.equals("copy_done_label"),
+          code + " copy_done_label is a short ✓ confirmation: " + done);
+      check(!failed.equals("copy_failed_toast") && failed.length() <= 130
+              && failed.indexOf('\n') < 0 && !failed.contains("%"),
+          code + " copy_failed_toast is one plain sentence: " + failed);
+    }
+    eq("✓ 복사됨", Lang.t("ko", "copy_done_label"), "ko copy confirmation text");
+  }
+
+  private static String stripComments(String src) {
+    return src.replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("(?m)//.*$", "");
+  }
+
+  private static int countMatches(java.util.regex.Pattern p, String haystack) {
+    java.util.regex.Matcher m = p.matcher(haystack);
+    int n = 0;
+    while (m.find()) n++;
+    return n;
   }
 
   private static byte[] concat(byte[] a, byte[] b) {

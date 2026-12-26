@@ -26,7 +26,7 @@ final class TrackingStore {
         save(c, seed);
         return seed;
       }
-      return TrackerApps.parse(p.getString(TrackerApps.KEY, ""));
+      return TrackerApps.parse(SafePrefs.text(p, TrackerApps.KEY, ""));
     } catch (RuntimeException e) {
       return new java.util.ArrayList<>();
     }

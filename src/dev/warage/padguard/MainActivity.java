@@ -96,6 +96,8 @@ public final class MainActivity extends Activity {
   private static final String P_UPDATE_PENDING = "update_pending_apk";
   private static final String P_UPDATE_ACTIVE = "update_active";
   private static final long UPDATE_INTERVAL_MS = 24L * 60L * 60L * 1000L;
+  /** v0.1.3: how long a copy button shows "✓ 복사됨" after a successful copy. */
+  private static final long COPY_FEEDBACK_MS = 1800L;
 
   /** ColorOS Athena fast-freeze commands (only copied to the clipboard, never run by PadGuard). */
   static final String ATHENA_DISABLE_CMD = "adb shell pm disable-user --user 0 com.oplus.athena";
@@ -545,12 +547,8 @@ public final class MainActivity extends Activity {
     return new Lang.Store() {
       @Override
       public String read(String key, String fallback) {
-        try {
-          String v = prefs.getString(key, fallback);
-          return v == null ? fallback : v;
-        } catch (RuntimeException e) {
-          return fallback;
-        }
+        // v0.1.3: every typed prefs read goes through the shared SafePrefs helper.
+        return SafePrefs.text(prefs, key, fallback);
       }
 
       @Override
@@ -904,17 +902,64 @@ public final class MainActivity extends Activity {
     return row;
   }
 
-  private void copyText(String text, String toastMessage) {
+  /**
+   * v0.1.3: copies {@code text} to the clipboard and reports honestly what happened. The success
+   * message is shown only when the clipboard write actually succeeded; when the clipboard is
+   * unavailable or the write throws, {@code copy_failed_toast} tells the user to long-press the
+   * command box and copy it by hand (every ADB command is a selectable {@link Views#output} block)
+   * instead of claiming a copy that never happened. Returns true when the text reached the
+   * clipboard.
+   */
+  private boolean copyText(String text, String toastMessage) {
+    boolean copied = false;
     try {
       ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-      if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("PadGuard", text));
+      if (cm != null && text != null) {
+        cm.setPrimaryClip(ClipData.newPlainText("PadGuard", text));
+        copied = true;
+      }
     } catch (RuntimeException ignored) {
     }
-    if (toastMessage != null) Toast.makeText(this, toastMessage, Toast.LENGTH_SHORT).show();
+    if (copied) {
+      if (toastMessage != null) Toast.makeText(this, toastMessage, Toast.LENGTH_SHORT).show();
+    } else {
+      Toast.makeText(this, Lang.t("copy_failed_toast"), Toast.LENGTH_LONG).show();
+    }
+    return copied;
   }
 
-  private void copyToClipboard(String text) {
-    copyText(text, null);
+  private boolean copyToClipboard(String text) {
+    return copyText(text, null);
+  }
+
+  /**
+   * v0.1.3: the copy buttons' success feedback. On a successful copy the button itself turns into
+   * "✓ 복사됨" for {@link #COPY_FEEDBACK_MS} (in addition to the toast and the system clipboard
+   * overlay), then returns to its label; a failed copy keeps the button and shows the failure
+   * toast from {@link #copyText}. Buttons are rebuilt on every render, so the delayed restore only
+   * ever touches this instance's button and the activity handler is cleared in onDestroy.
+   */
+  private void copyFromButton(final Button b, final String text, final String toastMessage) {
+    if (b == null) return;
+    final String original = String.valueOf(b.getText());
+    if (!copyText(text, toastMessage)) return;
+    b.setText(Lang.t("copy_done_label"));
+    b.setEnabled(false);
+    main.postDelayed(
+        () -> {
+          if (isDestroyed() || isFinishing()) return;
+          b.setEnabled(true);
+          b.setText(original);
+        },
+        COPY_FEEDBACK_MS);
+  }
+
+  /** v0.1.3: a button that copies {@code text} and flips to "✓ 복사됨" on success. */
+  private Button copyButton(LinearLayout row, String label, String text, String toastMessage) {
+    final Button[] holder = new Button[1];
+    Button b = Views.button(row, label, () -> copyFromButton(holder[0], text, toastMessage));
+    holder[0] = b;
+    return b;
   }
 
   private static String message(Throwable t) {
@@ -1209,10 +1254,11 @@ public final class MainActivity extends Activity {
     Views.subheading(card, Lang.t("guard_cmd_grant_label"));
     Views.output(card, PhantomProcess.adbGrantCommand());
     LinearLayout copyGrantRow = Views.actions(card);
-    Views.button(
+    copyButton(
         copyGrantRow,
         Lang.t("guard_cmd_copy"),
-        () -> copyText(PhantomProcess.adbGrantCommand(), Lang.t("guard_cmd_grant_copied")));
+        PhantomProcess.adbGrantCommand(),
+        Lang.t("guard_cmd_grant_copied"));
 
     Views.subheading(card, Lang.t("guard_cmd_direct_title"));
     Views.output(
@@ -1222,14 +1268,16 @@ public final class MainActivity extends Activity {
             PhantomProcess.adbToggleCommand(true),
             PhantomProcess.adbToggleCommand(false)));
     LinearLayout directRow = pairRow(card);
-    Views.button(
+    copyButton(
         directRow,
         Lang.t("guard_cmd_copy_lift"),
-        () -> copyText(PhantomProcess.adbToggleCommand(true), Lang.t("guard_cmd_copied")));
-    Views.button(
+        PhantomProcess.adbToggleCommand(true),
+        Lang.t("guard_cmd_copied"));
+    copyButton(
         directRow,
         Lang.t("guard_cmd_copy_restrict"),
-        () -> copyText(PhantomProcess.adbToggleCommand(false), Lang.t("guard_cmd_copied")));
+        PhantomProcess.adbToggleCommand(false),
+        Lang.t("guard_cmd_copied"));
     Views.caption(card, Lang.t("guard_cmd_caption"));
 
     Views.subheading(card, Lang.t("guard_cmd_sync_label"));
@@ -1240,14 +1288,16 @@ public final class MainActivity extends Activity {
             PhantomProcess.adbSyncCommand(true),
             PhantomProcess.adbSyncCommand(false)));
     LinearLayout syncCopyRow = pairRow(card);
-    Views.button(
+    copyButton(
         syncCopyRow,
         Lang.t("guard_cmd_copy_sync_persist"),
-        () -> copyText(PhantomProcess.adbSyncCommand(true), Lang.t("guard_cmd_sync_copied")));
-    Views.button(
+        PhantomProcess.adbSyncCommand(true),
+        Lang.t("guard_cmd_sync_copied"));
+    copyButton(
         syncCopyRow,
         Lang.t("guard_cmd_copy_sync_restore"),
-        () -> copyText(PhantomProcess.adbSyncCommand(false), Lang.t("guard_cmd_sync_copied")));
+        PhantomProcess.adbSyncCommand(false),
+        Lang.t("guard_cmd_sync_copied"));
 
     // v0.0.3: Android-version-aware read/verify block (Android 12 legacy vs 13+ sync command,
     // and the dumpsys effective value for ROMs where device_config get answers null).
@@ -1255,10 +1305,8 @@ public final class MainActivity extends Activity {
     final String verifyScript = PhantomProcess.adbVerifyScript(Build.VERSION.SDK_INT);
     Views.output(card, verifyScript);
     LinearLayout verifyRow = Views.actions(card);
-    Views.button(
-        verifyRow,
-        Lang.t("guard_cmd_copy_verify"),
-        () -> copyText(verifyScript, Lang.t("guard_cmd_copied")));
+    copyButton(
+        verifyRow, Lang.t("guard_cmd_copy_verify"), verifyScript, Lang.t("guard_cmd_copied"));
     Views.caption(card, Lang.t("guard_cmd_verify_caption"));
   }
 
@@ -1588,11 +1636,17 @@ public final class MainActivity extends Activity {
     dialogOutput(Views.output(box, PhantomProcess.adbGrantCommand()));
     final AlertDialog[] holder = new AlertDialog[1];
     LinearLayout buttons = Views.buttonColumn(box);
-    dialogButton(
-        buttons,
-        Lang.t("guard_dialog_copy_grant"),
-        true,
-        () -> copyText(PhantomProcess.adbGrantCommand(), Lang.t("guard_cmd_grant_copied")));
+    final Button[] copyGrantBtn = new Button[1];
+    copyGrantBtn[0] =
+        dialogButton(
+            buttons,
+            Lang.t("guard_dialog_copy_grant"),
+            true,
+            () ->
+                copyFromButton(
+                    copyGrantBtn[0],
+                    PhantomProcess.adbGrantCommand(),
+                    Lang.t("guard_cmd_grant_copied")));
     dialogButton(
         buttons,
         Lang.t("guard_dialog_close"),
@@ -2256,13 +2310,11 @@ public final class MainActivity extends Activity {
         card, Lang.f("tip_athena_output", ATHENA_DISABLE_CMD, ATHENA_ENABLE_CMD));
     Views.caption(card, Lang.t("tip_athena_su_note"));
     LinearLayout copyRow = Views.actions(card);
-    Views.button(
+    copyButton(
         copyRow,
         Lang.t("tip_athena_copy"),
-        () ->
-            copyText(
-                Lang.f("tip_athena_output", ATHENA_DISABLE_CMD, ATHENA_ENABLE_CMD),
-                Lang.t("tip_athena_copied")));
+        Lang.f("tip_athena_output", ATHENA_DISABLE_CMD, ATHENA_ENABLE_CMD),
+        Lang.t("tip_athena_copied"));
     Views.callout(card, Views.Tone.WARNING, Lang.t("notify_honest_title"), Lang.t("tip_athena_warn"));
   }
 
@@ -2536,10 +2588,11 @@ public final class MainActivity extends Activity {
     LinearLayout row = Views.actions(card);
     final String copiedToast =
         Lang.f(showRestore ? "notify_whitelist_restore_copied" : "notify_whitelist_copied", count);
-    Views.button(
+    copyButton(
         row,
         Lang.f(showRestore ? "notify_whitelist_restore_copy" : "notify_whitelist_copy", count),
-        () -> copyText(script, copiedToast));
+        script,
+        copiedToast);
     Views.caption(
         card, Lang.t(showRestore ? "notify_whitelist_restore_hint" : "notify_whitelist_hint"));
   }
@@ -3224,31 +3277,19 @@ public final class MainActivity extends Activity {
    * ClassCastException when a stored value has another type (a hand-edited or restored prefs
    * file, or a key that once held a different type). Read from onCreate on the launch path, that
    * exception crashed the app before its first frame — every read now falls back to the caller's
-   * default and the next save rewrites the key with the right type.
+   * default and the next save rewrites the key with the right type. v0.1.3: all four typed reads
+   * live in one shared {@link SafePrefs} helper; these three delegate to it.
    */
   private static boolean prefBool(SharedPreferences p, String key, boolean fallback) {
-    try {
-      return p.getBoolean(key, fallback);
-    } catch (RuntimeException e) {
-      return fallback;
-    }
+    return SafePrefs.bool(p, key, fallback);
   }
 
   private static long prefLong(SharedPreferences p, String key, long fallback) {
-    try {
-      return p.getLong(key, fallback);
-    } catch (RuntimeException e) {
-      return fallback;
-    }
+    return SafePrefs.number(p, key, fallback);
   }
 
   private static String prefStr(SharedPreferences p, String key, String fallback) {
-    try {
-      String v = p.getString(key, fallback);
-      return v == null ? fallback : v;
-    } catch (RuntimeException e) {
-      return fallback;
-    }
+    return SafePrefs.text(p, key, fallback);
   }
 
   private void loadUpdateState() {
@@ -3261,6 +3302,15 @@ public final class MainActivity extends Activity {
     lastUpdateHadNewer = prefBool(p, P_UPDATE_NEWER, false);
     promptedVersion = prefStr(p, P_UPDATE_PROMPTED, "");
     pendingInstall = null;
+    // v0.1.3: a symbolic link at cache/updates itself is never trusted — pending files are
+    // neither read nor deleted through it, and orphaned partial downloads older than six hours
+    // are cleared on launch (a killed download never reaches the post-download prune).
+    File updatesDir = new File(getCacheDir(), "updates");
+    boolean updatesDirSafe = !AppUpdater.isSymlink(updatesDir);
+    if (updatesDirSafe) {
+      AppUpdater.pruneOrphanParts(
+          updatesDir, System.currentTimeMillis(), AppUpdater.ORPHAN_PART_MAX_AGE_MS);
+    }
     String pendingName = prefStr(p, P_UPDATE_PENDING, "");
     if (pendingName != null && !pendingName.isEmpty()) {
       // v0.0.8 audit: the stored pending name is untrusted input from an earlier session. Only a
@@ -3268,7 +3318,8 @@ public final class MainActivity extends Activity {
       // the installed app is offered again; a name with path parts, a missing file, or an APK
       // that is already installed clears the slot (and deletes the stale cached file).
       boolean safeName = UpdateFileProvider.safeApkName(pendingName);
-      File pendingFile = safeName ? new File(new File(getCacheDir(), "updates"), pendingName) : null;
+      File pendingFile =
+          safeName && updatesDirSafe ? new File(updatesDir, pendingName) : null;
       boolean exists = pendingFile != null && pendingFile.isFile();
       // v0.1.2: a link or a truncated/corrupt archive is not a verified pending APK either.
       boolean intact = pendingFile != null && AppUpdater.apkFileIntact(pendingFile);
@@ -3554,9 +3605,19 @@ public final class MainActivity extends Activity {
           String msg;
           boolean toast = false;
           try {
+            // v0.1.3: never download into a symbolic link at cache/updates itself, and clear
+            // orphaned .part files older than six hours before writing a new one.
+            if (AppUpdater.isSymlink(dir)) {
+              throw new IOException("unsafe updates dir");
+            }
             if (!dir.isDirectory() && !dir.mkdirs()) {
               throw new IOException("cache/updates mkdirs failed");
             }
+            if (AppUpdater.isSymlink(dir)) {
+              throw new IOException("unsafe updates dir");
+            }
+            AppUpdater.pruneOrphanParts(
+                dir, System.currentTimeMillis(), AppUpdater.ORPHAN_PART_MAX_AGE_MS);
             String assetSha = null;
             if (rel.shaUrl != null) {
               try {
@@ -3692,6 +3753,17 @@ public final class MainActivity extends Activity {
       updateMessage = Lang.t("update_cache_missing");
       saveUpdateState();
       if (Tabs.SETTINGS.equals(tab)) render();
+      return;
+    }
+    if (AppUpdater.isSymlink(apk.getParentFile())) {
+      // v0.1.3: a symbolic link at cache/updates itself is refused like a damaged archive — and
+      // nothing is deleted through the link (that would remove a file in the target directory).
+      pendingInstall = null;
+      savePendingInstall(null);
+      updateMessage = Lang.t(InstallCheck.statusKey(InstallCheck.CORRUPT));
+      saveUpdateState();
+      if (Tabs.SETTINGS.equals(tab)) render();
+      showInstallBlockedDialog(InstallCheck.CORRUPT);
       return;
     }
     if (!AppUpdater.apkFileIntact(apk)) {

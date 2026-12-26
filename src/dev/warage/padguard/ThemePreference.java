@@ -19,7 +19,7 @@ final class ThemePreference {
   static String mode(Context c) {
     String stored = "";
     try {
-      stored = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "");
+      stored = SafePrefs.text(c.getSharedPreferences(PREFS, Context.MODE_PRIVATE), KEY, "");
     } catch (RuntimeException ignored) {
     }
     return ThemeMode.normalize(stored);

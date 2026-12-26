@@ -85,7 +85,8 @@ final class GlassDock {
         android.content.SharedPreferences p =
             c.getSharedPreferences(GlassLevel.PREFS, Context.MODE_PRIVATE);
         return GlassLevel.dockPercent(
-            p.getString(GlassLevel.DOCK_KEY, null), p.getString(GlassLevel.KEY, null));
+            SafePrefs.text(p, GlassLevel.DOCK_KEY, null),
+            SafePrefs.text(p, GlassLevel.KEY, null));
       } catch (RuntimeException e) {
         return GlassLevel.DEFAULT_DOCK_PERCENT;
       }

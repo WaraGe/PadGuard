@@ -41,7 +41,7 @@ public final class AppUpdaterTest {
         "https://api.github.com/repos/WaraGe/PadGuard/releases/latest"
             .equals(AppUpdater.RELEASES_LATEST_API),
         "latest release API URL");
-    check("PadGuard/0.1.2".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.1.2");
+    check("PadGuard/0.1.3".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.1.3");
     // v1.1.9: only a manual check / check-then-install shows the busy state (busy line +
     // disabled update buttons); the silent daily auto check must not touch the UI state.
     check(!AppUpdater.checkShowsBusy(false, false),
@@ -371,7 +371,7 @@ public final class AppUpdaterTest {
     // ---- 6. Static source checks: timeouts, User-Agent, no cleartext ----
     String updaterSrc = read("src/dev/warage/padguard/AppUpdater.java");
     for (String needle : new String[] {
-      "https://api.github.com/repos/", "PadGuard/0.1.2", "setConnectTimeout(connectTimeoutMs)",
+      "https://api.github.com/repos/", "PadGuard/0.1.3", "setConnectTimeout(connectTimeoutMs)",
       "setReadTimeout(readTimeoutMs)", "MessageDigest.getInstance(\"SHA-256\")",
       "setRequestProperty(\"User-Agent\", USER_AGENT)", "MAX_NOTES_LINES = 6", "TIMEOUT_MS = 8000",
       "MAX_JSON_DEPTH = 64", "private void enter() throws IOException", "JSON nesting too deep"
@@ -858,9 +858,10 @@ public final class AppUpdaterTest {
       String load = methodBody(mainSrc, "private void loadUpdateState()");
       check(load.indexOf("boolean safeName = UpdateFileProvider.safeApkName(pendingName);") > 0
               && load.indexOf("boolean safeName = UpdateFileProvider.safeApkName(pendingName);")
-                  < load.indexOf("new File(new File(getCacheDir(), \"updates\"), pendingName)")
+                  < load.indexOf("new File(updatesDir, pendingName)")
+              && load.contains("boolean updatesDirSafe = !AppUpdater.isSymlink(updatesDir);")
               && load.indexOf("AppUpdater.pendingState(pendingName, safeName, exists, intact, versionLabel())") > 0,
-          "the pending name is validated before it becomes a file path in cache/updates");
+          "the pending name is validated before it becomes a file path in cache/updates (and a symlinked updates dir is refused)");
       check(!load.contains("new File(new File(getCacheDir(), \"updates\"), pendingName);\n      if (f.isFile())"),
           "the unvalidated v0.0.4 pending-file branch is gone");
       String updaterSrc2 = read("src/dev/warage/padguard/AppUpdater.java");
@@ -1112,8 +1113,8 @@ public final class AppUpdaterTest {
         "no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission");
     check(!manifest.contains("READ_LOGS") && !manifest.contains("BIND_ACCESSIBILITY_SERVICE"),
         "no log or accessibility permissions");
-    check(manifest.contains("android:versionName=\"0.1.2\""), "manifest versionName 0.1.2");
-    check(manifest.contains("android:versionCode=\"12\""), "manifest versionCode 12");
+    check(manifest.contains("android:versionName=\"0.1.3\""), "manifest versionName 0.1.3");
+    check(manifest.contains("android:versionCode=\"13\""), "manifest versionCode 13");
     check(manifest.contains("android:name=\".UpdateFileProvider\""), "UpdateFileProvider declared");
     check(manifest.contains("android:authorities=\"dev.warage.padguard.updates\""),
         "UpdateFileProvider authority");
@@ -1224,6 +1225,7 @@ public final class AppUpdaterTest {
     v010Audit();
     v011Audit();
     v012Audit();
+    v013Audit();
     System.out.println("PASS: AppUpdater + manifest JVM tests (" + checks + " checks)");
   }
 
@@ -1531,6 +1533,250 @@ public final class AppUpdaterTest {
             && mainSrc.contains("!UpdateFileProvider.safeApkName(rel.apkName)")
             && mainSrc.contains("pendingFile.delete();"),
         "MainActivity checks intact on pending load/install, validates the release asset name and clears damaged pending files");
+  }
+
+  /**
+   * v0.1.3 audit: HTML5 comment/CDATA/DOCTYPE boundaries re-verified as a mixed matrix at every
+   * chunk boundary, stalled response streams (0-byte reads) refused in readHtmlTag and
+   * downloadToFile, a symbolic link at the updates directory itself refused by
+   * downloadToFile / pruneUpdateDownloads / pruneOrphanParts / UpdateFileProvider / MainActivity,
+   * and orphaned partial downloads cleaned only past the six-hour boundary.
+   */
+  private static void v013Audit() throws Exception {
+    String real = "<link rel=\"canonical\" href=\"/releases/tag/v0.1.3\">";
+    String fake = "<link rel=\"canonical\" href=\"/releases/tag/v9.9.9\">";
+    String linkReal = "<a href=\"/releases/tag/v0.1.3\">x</a>";
+
+    // --- 1. HTML5 construct boundaries re-verified as a mixed matrix at every chunk boundary ---
+    assertEqualsHtml("v0.1.3", "<!-- a --!>" + real, "--!> closes the comment before the link");
+    assertEqualsHtml("v0.1.3",
+        "<!--><!---><!-- x --!><![CDATA[ a > " + fake + " ]]><!doctype html [ <!ENTITY x \"a]>\"> "
+            + fake + " ]>" + real,
+        "empty comments + --!> + CDATA + lowercase DOCTYPE subset all skip to the real canonical link");
+    assertEqualsHtml("v0.1.3", "<!-- a --!><![CDATA[ " + fake + " ]]]>" + real,
+        "--!> followed by a CDATA section ending ]]]> still finds the real link");
+    assertEqualsHtml("v0.1.3", "<!doctype html [ <!ENTITY x \"] >\"> " + fake + " ]>" + real,
+        "a ] and > inside a quoted DOCTYPE subset value do not end the subset");
+    assertEqualsHtml("v0.1.3", "<!-- <!--> -->" + real,
+        "a nested-looking <!--> closes the comment (HTML5 nested-comment error path)");
+    assertEqualsHtml("v0.1.3", "<!-- <!-- -->" + real,
+        "a nested-looking <!-- ... --> closes at the first -->");
+    assertEqualsHtml("v0.1.3",
+        "<!--><!---><!-- x --!><![CDATA[ /releases/tag/v9.9.9 ]]><!DOCTYPE html [ <!ENTITY x \"a>b\"> /releases/tag/v9.9.9 ]>"
+            + linkReal,
+        "the fallback scan skips the whole construct mix before the real link");
+    assertEqualsHtml(null, "<!-- x --!->" + real, "--!-> stays open (HTML5) and hides the link");
+    assertEqualsHtml(null, "<!--!>" + real, "<!--!> stays open (HTML5) and hides the link");
+    assertEqualsHtml(null, "<![CDATA[ " + real, "an unclosed CDATA hides the link");
+    assertEqualsHtml(null, "<!DOCTYPE html [ " + real, "an unclosed DOCTYPE subset hides the link");
+    String[] matrix = {
+      "<!--><!---><!-- x --!><![CDATA[ a > " + fake + " ]]><!doctype html [ <!ENTITY x \"a]>\"> "
+          + fake + " ]>" + real,
+      "<!-- a --!><![CDATA[ " + fake + " ]]]>" + real,
+      "<!doctype html [ <!ENTITY x \"] >\"> " + fake + " ]>" + real,
+      "<!-- <!-- -->" + real,
+      "<!--><!---><![CDATA[ /releases/tag/v9.9.9 ]]>" + linkReal
+    };
+    int badMatrixCuts = 0;
+    for (String page : matrix) {
+      final byte[] pb = page.getBytes(StandardCharsets.UTF_8);
+      for (int cut = 1; cut < pb.length; cut++) {
+        if (!"v0.1.3".equals(AppUpdater.readHtmlTag(chunkedStream(pb, cut), 65536))) badMatrixCuts++;
+      }
+    }
+    check(badMatrixCuts == 0, "the mixed construct matrix holds for every chunk boundary (bad=" + badMatrixCuts + ")");
+    String[] swallow = {"<!-- x --!->" + real, "<!--!>" + real, "<![CDATA[ " + real, "<!DOCTYPE html [ " + real};
+    int badSwallowCuts = 0;
+    for (String page : swallow) {
+      final byte[] pb = page.getBytes(StandardCharsets.UTF_8);
+      for (int cut = 1; cut < pb.length; cut++) {
+        if (AppUpdater.readHtmlTag(chunkedStream(pb, cut), 65536) != null) badSwallowCuts++;
+      }
+    }
+    check(badSwallowCuts == 0, "unclosed constructs still swallow the link at every chunk boundary (bad=" + badSwallowCuts + ")");
+
+    // --- 2. stalled response streams: consecutive 0-byte reads are refused, not looped on ---
+    eq(64, AppUpdater.MAX_ZERO_READS, "MAX_ZERO_READS is 64");
+    final byte[] realBytes = real.getBytes(StandardCharsets.UTF_8);
+    final int[] zeros = new int[] {0};
+    InputStream stalledPage = new InputStream() {
+      @Override public int read() { zeros[0]++; return zeros[0] > 500 ? -1 : 0; }
+      @Override public int read(byte[] b, int off, int len) { zeros[0]++; return zeros[0] > 500 ? -1 : 0; }
+    };
+    boolean pageStalled = false;
+    try {
+      AppUpdater.readHtmlTag(stalledPage, 65536);
+    } catch (IOException e) {
+      pageStalled = "response stalled".equals(e.getMessage());
+    }
+    check(pageStalled && zeros[0] <= AppUpdater.MAX_ZERO_READS + 1,
+        "readHtmlTag refuses a stream that keeps answering 0 with response stalled (" + zeros[0] + " reads)");
+    final int[] hiccupStage = new int[] {0};
+    InputStream hiccupPage = new InputStream() {
+      @Override public int read() { return -1; }
+      @Override public int read(byte[] b, int off, int len) {
+        if (hiccupStage[0] < 2) { hiccupStage[0]++; return 0; }
+        if (hiccupStage[0] == 2) {
+          hiccupStage[0] = 3;
+          int n = Math.min(len, realBytes.length);
+          System.arraycopy(realBytes, 0, b, off, n);
+          return n;
+        }
+        return -1;
+      }
+    };
+    check("v0.1.3".equals(AppUpdater.readHtmlTag(hiccupPage, 65536)),
+        "two empty reads followed by the page still read the tag");
+
+    File root = new File(System.getProperty("java.io.tmpdir"), "padguard-v013-" + System.nanoTime());
+    check(root.mkdirs() || root.isDirectory(), "scratch dir");
+    File dir = new File(root, "updates");
+    check(dir.mkdirs() || dir.isDirectory(), "updates dir");
+    final int[] dlZeros = new int[] {0};
+    InputStream stalledBody = new InputStream() {
+      @Override public int read() { dlZeros[0]++; return dlZeros[0] > 500 ? -1 : 0; }
+      @Override public int read(byte[] b, int off, int len) { dlZeros[0]++; return dlZeros[0] > 500 ? -1 : 0; }
+    };
+    File stalledDst = new File(dir, "PadGuard-0.1.3.apk");
+    boolean dlStalled = false;
+    try {
+      AppUpdater.downloadToFile(new FakeHttp(200, stalledBody), stalledDst);
+    } catch (IOException e) {
+      dlStalled = "download stalled".equals(e.getMessage());
+    }
+    check(dlStalled && dlZeros[0] <= AppUpdater.MAX_ZERO_READS + 1,
+        "downloadToFile refuses a stream that keeps answering 0 with download stalled (" + dlZeros[0] + " reads)");
+    check(!stalledDst.exists() && !new File(stalledDst.getAbsolutePath() + ".part").exists(),
+        "a stalled download leaves neither the APK nor a .part file behind");
+
+    // --- 3. symlink at the updates directory itself refuses writes, listing and deletion ---
+    check(AppUpdater.updatesDirSafe(dir) && !AppUpdater.updatesDirSafe(null), "updatesDirSafe: real dir true, null false");
+    File plainFile = new File(root, "plain.txt");
+    writeText(plainFile, "x");
+    check(!AppUpdater.updatesDirSafe(plainFile), "updatesDirSafe: a plain file is not an updates dir");
+    boolean linksWork = true;
+    try {
+      File outsideDir = new File(root, "outside-dir");
+      check(outsideDir.mkdirs() || outsideDir.isDirectory(), "outside dir");
+      File outsidePart = new File(outsideDir, "PadGuard-0.1.2.apk.part");
+      writeText(outsidePart, "TARGET-PART");
+      check(outsidePart.setLastModified(1000L), "old mtime on the outside part");
+      File dirLink = new File(root, "updates-link");
+      Files.createSymbolicLink(dirLink.toPath(), outsideDir.toPath());
+      check(AppUpdater.isSymlink(dirLink) && !AppUpdater.updatesDirSafe(dirLink),
+          "updatesDirSafe refuses a symbolic link at the updates directory");
+      File linkedDst = new File(dirLink, "PadGuard-0.1.3.apk");
+      boolean unsafeDir = false;
+      try {
+        AppUpdater.downloadToFile(
+            new FakeHttp(200, new ByteArrayInputStream("NEW-APK".getBytes(StandardCharsets.UTF_8))), linkedDst);
+      } catch (IOException e) {
+        unsafeDir = "unsafe updates dir".equals(e.getMessage());
+      }
+      String[] afterDl = outsideDir.list();
+      check(unsafeDir && afterDl != null && afterDl.length == 1 && "TARGET-PART".equals(readText(outsidePart)),
+          "downloadToFile refuses a symlinked updates dir and leaves the target directory untouched");
+      eq(0, AppUpdater.pruneUpdateDownloads(dirLink, null),
+          "pruneUpdateDownloads never lists or deletes through a symlinked updates dir");
+      eq(0, AppUpdater.pruneOrphanParts(dirLink, 10000L, 1L),
+          "pruneOrphanParts never lists or deletes through a symlinked updates dir");
+      check(outsidePart.isFile() && "TARGET-PART".equals(readText(outsidePart)),
+          "the files behind the symlinked updates dir stay untouched");
+    } catch (UnsupportedOperationException | IOException e) {
+      linksWork = false;
+      System.out.println("note: symlink dir tests skipped (" + e + ")");
+    }
+    check(linksWork, "the filesystem supports symbolic links for the v0.1.3 audit");
+
+    // --- 4. orphaned .part cleanup: only PadGuard-*.apk.part older than six hours ---
+    eq(6L * 60L * 60L * 1000L, AppUpdater.ORPHAN_PART_MAX_AGE_MS, "orphan threshold is six hours");
+    long now = 10_000_000_000L;
+    long max = AppUpdater.ORPHAN_PART_MAX_AGE_MS;
+    check(!AppUpdater.isOrphanPartStale(now - max, now, max), "exactly six hours old is kept (boundary)");
+    check(AppUpdater.isOrphanPartStale(now - max - 1L, now, max), "six hours + 1 ms is stale");
+    check(!AppUpdater.isOrphanPartStale(now, now, max), "a fresh part is kept");
+    check(!AppUpdater.isOrphanPartStale(now + 60_000L, now, max), "a future mtime is kept");
+    check(!AppUpdater.isOrphanPartStale(0L, now, max), "an unknown mtime is not deleted");
+    check(!AppUpdater.isOrphanPartStale(now - max - 1L, now, -1L), "a negative max age disables the cleanup");
+    File orphanDir = new File(root, "orphans");
+    check(orphanDir.mkdirs() || orphanDir.isDirectory(), "orphan dir");
+    File boundary = new File(orphanDir, "PadGuard-0.1.2.apk.part");
+    writeText(boundary, "BOUNDARY");
+    check(boundary.setLastModified(now - max), "set boundary mtime");
+    File stale = new File(orphanDir, "PadGuard-0.1.1.apk.part");
+    writeText(stale, "STALE");
+    check(stale.setLastModified(now - max - 1000L), "set stale mtime");
+    File fresh = new File(orphanDir, "PadGuard-0.1.3.apk.part");
+    writeText(fresh, "FRESH");
+    check(fresh.setLastModified(now - 60_000L), "set fresh mtime");
+    File future = new File(orphanDir, "PadGuard-0.1.4.apk.part");
+    writeText(future, "FUTURE");
+    check(future.setLastModified(now + 60_000L), "set future mtime");
+    File notesPart = new File(orphanDir, "notes.part");
+    writeText(notesPart, "NOT-OURS");
+    check(notesPart.setLastModified(now - max - 5000L), "set notes.part mtime");
+    File otherApkPart = new File(orphanDir, "Other.apk.part");
+    writeText(otherApkPart, "OTHER");
+    check(otherApkPart.setLastModified(now - max - 5000L), "set Other.apk.part mtime");
+    File completeApk = new File(orphanDir, "PadGuard-0.1.0.apk");
+    writeText(completeApk, "COMPLETE");
+    check(completeApk.setLastModified(now - max - 5000L), "set complete apk mtime");
+    File orphanSub = new File(orphanDir, "PadGuard-folder.apk.part");
+    check(orphanSub.mkdirs() || orphanSub.isDirectory(), "real directory with a .part-like name");
+    boolean linkPartUnlinked = true;
+    File outsideTarget = new File(root, "outside-target.bin");
+    writeText(outsideTarget, "KEEP-TARGET");
+    try {
+      Files.createSymbolicLink(new File(orphanDir, "PadGuard-0.0.9.apk.part").toPath(), outsideTarget.toPath());
+    } catch (UnsupportedOperationException | IOException e) {
+      linkPartUnlinked = false;
+    }
+    eq(linksWork && linkPartUnlinked ? 2 : 1, AppUpdater.pruneOrphanParts(orphanDir, now, max),
+        "pruneOrphanParts removes the stale part (and a PadGuard- .part link) only");
+    check(!stale.exists() && !new File(orphanDir, "PadGuard-0.0.9.apk.part").exists(), "stale part and part link removed");
+    check(boundary.isFile() && fresh.isFile() && future.isFile() && completeApk.isFile(),
+        "boundary, fresh, future and complete PadGuard files are kept");
+    check(notesPart.isFile() && otherApkPart.isFile() && orphanSub.isDirectory(),
+        "unrelated .part files and real directories are never touched");
+    check(outsideTarget.isFile() && "KEEP-TARGET".equals(readText(outsideTarget)),
+        "the target behind a PadGuard- .part link is untouched");
+    eq(0, AppUpdater.pruneOrphanParts(orphanDir, now, max), "a second orphan prune removes nothing");
+    eq(0, AppUpdater.pruneOrphanParts(null, now, max), "pruneOrphanParts(null) -> 0");
+    eq(0, AppUpdater.pruneOrphanParts(new File(root, "missing-dir"), now, max), "pruneOrphanParts(missing) -> 0");
+
+    // --- 5. source contracts of the v0.1.3 guards ---
+    String updater = read("src/dev/warage/padguard/AppUpdater.java");
+    for (String needle : new String[] {
+      "public static final int MAX_ZERO_READS = 64;", "throw new IOException(\"response stalled\")",
+      "throw new IOException(\"download stalled\")", "throw new IOException(\"unsafe updates dir\")",
+      "public static boolean updatesDirSafe(File dir)",
+      "public static int pruneOrphanParts(File dir, long nowMs, long maxAgeMs)",
+      "public static boolean isOrphanPartStale(long lastModifiedMs, long nowMs, long maxAgeMs)",
+      "public static final long ORPHAN_PART_MAX_AGE_MS = 6L * 60L * 60L * 1000L;",
+      "if (dir == null || isSymlink(dir) || !dir.isDirectory()) return 0;",
+      "if (dir == null || isSymlink(dir) || !dir.isDirectory() || maxAgeMs < 0) return 0;"
+    }) {
+      check(updater.contains(needle), "AppUpdater v0.1.3 guard has: " + needle);
+    }
+    String provider = read("src/dev/warage/padguard/UpdateFileProvider.java");
+    int dirLine = provider.indexOf("if (AppUpdater.isSymlink(dir)) return null;");
+    check(dirLine > provider.indexOf("File dir = new File(c.getCacheDir(), DIR);")
+            && dirLine < provider.indexOf("String dirPath = dir.getCanonicalPath()"),
+        "UpdateFileProvider refuses a symlinked cache/updates dir before the canonical check");
+    String mainSrc = read("src/dev/warage/padguard/MainActivity.java");
+    for (String needle : new String[] {
+      "boolean updatesDirSafe = !AppUpdater.isSymlink(updatesDir);",
+      "AppUpdater.pruneOrphanParts(\n          updatesDir, System.currentTimeMillis(), AppUpdater.ORPHAN_PART_MAX_AGE_MS);",
+      "if (AppUpdater.isSymlink(dir)) {\n              throw new IOException(\"unsafe updates dir\");",
+      "if (AppUpdater.isSymlink(apk.getParentFile())) {"
+    }) {
+      check(mainSrc.contains(needle), "MainActivity v0.1.3 updates-dir guard has: " + needle);
+    }
+  }
+
+  private static void assertEqualsHtml(String want, String page, String label) throws IOException {
+    String got = rt(page);
+    check(want == null ? got == null : want.equals(got), label + " (want " + want + ", got " + got + ")");
   }
 
   /**

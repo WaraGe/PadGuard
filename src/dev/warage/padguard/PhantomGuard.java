@@ -136,10 +136,10 @@ final class PhantomGuard {
   static boolean rootCached(Context c) {
     try {
       SharedPreferences p = prefs(c);
-      if (!p.getBoolean(KEY_ROOT_OK, false)) return false;
+      if (!SafePrefs.bool(p, KEY_ROOT_OK, false)) return false;
       return PhantomProcess.sameBoot(
-          p.getLong(KEY_ROOT_ELAPSED, -1L),
-          p.getInt(KEY_ROOT_BOOT_COUNT, -1),
+          SafePrefs.number(p, KEY_ROOT_ELAPSED, -1L),
+          SafePrefs.integer(p, KEY_ROOT_BOOT_COUNT, -1),
           SystemClock.elapsedRealtime(),
           bootCount(c));
     } catch (RuntimeException e) {
@@ -149,7 +149,7 @@ final class PhantomGuard {
 
   static boolean rootProbed(Context c) {
     try {
-      return prefs(c).getBoolean(KEY_ROOT_PROBED, false);
+      return SafePrefs.bool(prefs(c), KEY_ROOT_PROBED, false);
     } catch (RuntimeException e) {
       return false;
     }
@@ -248,12 +248,12 @@ final class PhantomGuard {
       if (!rootCached(c)) return -1;
       SharedPreferences p = prefs(c);
       if (!PhantomProcess.cacheFresh(
-          p.getLong(KEY_MAX_ELAPSED, -1L),
-          p.getInt(KEY_MAX_BOOT_COUNT, -1),
+          SafePrefs.number(p, KEY_MAX_ELAPSED, -1L),
+          SafePrefs.integer(p, KEY_MAX_BOOT_COUNT, -1),
           SystemClock.elapsedRealtime(),
           bootCount(c),
           MAX_CACHE_TTL_MS)) return -1;
-      return p.getLong(KEY_MAX_CACHE, -1L);
+      return SafePrefs.number(p, KEY_MAX_CACHE, -1L);
     } catch (RuntimeException e) {
       return -1;
     }
@@ -269,8 +269,8 @@ final class PhantomGuard {
     try {
       SharedPreferences p = prefs(c);
       return PhantomProcess.cacheFresh(
-          p.getLong(KEY_MAX_ELAPSED, -1L),
-          p.getInt(KEY_MAX_BOOT_COUNT, -1),
+          SafePrefs.number(p, KEY_MAX_ELAPSED, -1L),
+          SafePrefs.integer(p, KEY_MAX_BOOT_COUNT, -1),
           SystemClock.elapsedRealtime(),
           bootCount(c),
           maxAgeMs);
@@ -298,8 +298,8 @@ final class PhantomGuard {
     try {
       SharedPreferences p = prefs(c);
       return PhantomProcess.cacheFresh(
-          p.getLong(KEY_ATHENA_ELAPSED, -1L),
-          p.getInt(KEY_ATHENA_BOOT_COUNT, -1),
+          SafePrefs.number(p, KEY_ATHENA_ELAPSED, -1L),
+          SafePrefs.integer(p, KEY_ATHENA_BOOT_COUNT, -1),
           SystemClock.elapsedRealtime(),
           bootCount(c),
           maxAgeMs);
@@ -312,7 +312,7 @@ final class PhantomGuard {
   static int cachedAthena(Context c) {
     try {
       if (!athenaCacheFresh(c, ATHENA_CACHE_MS)) return PhantomProcess.ATHENA_UNKNOWN;
-      int s = prefs(c).getInt(KEY_ATHENA_STATUS, PhantomProcess.ATHENA_UNKNOWN);
+      int s = SafePrefs.integer(prefs(c), KEY_ATHENA_STATUS, PhantomProcess.ATHENA_UNKNOWN);
       return s == PhantomProcess.ATHENA_ENABLED || s == PhantomProcess.ATHENA_DISABLED
           ? s
           : PhantomProcess.ATHENA_UNKNOWN;
@@ -363,7 +363,7 @@ final class PhantomGuard {
 
   static boolean syncSetByApp(Context c) {
     try {
-      return prefs(c).getBoolean(KEY_SYNC_SET_BY_APP, false);
+      return SafePrefs.bool(prefs(c), KEY_SYNC_SET_BY_APP, false);
     } catch (RuntimeException e) {
       return false;
     }

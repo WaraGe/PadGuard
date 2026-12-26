@@ -109,9 +109,24 @@ public final class SettingsJumps {
     return Collections.unmodifiableList(out);
   }
 
-  /** True when a package / class pair is a well-formed explicit component name. */
+  /** v0.1.3: longest explicit component name accepted (the Android package-name limit). */
+  public static final int MAX_COMPONENT_CHARS = 255;
+
+  /**
+   * True when a package / class pair is a well-formed explicit component name. v0.1.3: a name
+   * longer than {@link #MAX_COMPONENT_CHARS} or containing a control character is rejected too.
+   */
   public static boolean validComponent(String pkg, String cls) {
     if (pkg == null || cls == null) return false;
+    if (pkg.length() > MAX_COMPONENT_CHARS || cls.length() > MAX_COMPONENT_CHARS) return false;
+    for (int i = 0; i < pkg.length(); i++) {
+      char c = pkg.charAt(i);
+      if (c < 0x20 || c == 0x7F) return false;
+    }
+    for (int i = 0; i < cls.length(); i++) {
+      char c = cls.charAt(i);
+      if (c < 0x20 || c == 0x7F) return false;
+    }
     if (pkg.contains("/") || cls.contains("/") || pkg.contains(" ") || cls.contains(" ")) return false;
     if (pkg.indexOf('.') <= 0 || cls.indexOf('.') <= 0) return false;
     if (pkg.startsWith(".") || pkg.endsWith(".") || cls.startsWith(".") || cls.endsWith(".")) return false;
