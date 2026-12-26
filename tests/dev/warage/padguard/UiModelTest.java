@@ -52,6 +52,7 @@ public final class UiModelTest {
     v017Features();
     v018Features();
     v019Features();
+    v0110Features();
     System.out.println("PASS: UiModel JVM tests (" + checks + " checks)");
   }
 
@@ -492,16 +493,15 @@ public final class UiModelTest {
         "the PadGuard info card has its own overline and title");
   }
 
-  // ---- 10. Six-language README set stays linked in sync (v0.1.9) ----
-  private static final String TEST_COUNT = "22,190";
+  // ---- 10. Six-language README set stays linked in sync (v0.1.10) ----
+  private static final String TEST_COUNT = "22,254";
   private static final String KEY_COUNT = "404";
   private static final String APK_SIZE = "454,555";
-  private static final String APK_SHA256 = "f2e62072ae0731370d0dcae8477deb0a5619d1b89c7401fedd0b571dc4b490f5";
+  private static final String APK_SHA256 = "15d7c4c9e7c7ba52a1d29138ddc09344d7f4b402aac485e6b5cd5646b589a4e0";
   private static final String CERT_SHA256 = "612dfbf9940eda967db27381fa92ec0fecb3b7c78b55696bd0da731e0f32948c";
-  private static final String[] V019_TOKENS = {"DialogFrame", "dialogMaxHeightPx", "onMeasure",
-      "guard_note_max32", "guard_note_adb_ready", "adbMonitorReadCommand", "guard_cmd_copy_check",
-      "findstr", "suDumpsysMaxCommand", "settingOnlyExplanation", "methodReadyNoteKey",
-      "v019Audit", "run-tests.sh"};
+  private static final String[] V0110_TOKENS = {"CappedScrollView", "setMaxHeight",
+      "dialogBudgetHeightPx", "dialogScrollMaxHeightPx", "DialogFrame", "onMeasure",
+      "dialogLayout", "v0110Audit", "run-tests.sh"};
 
   private static void readmeLinks() {
     String[] files = {
@@ -516,71 +516,71 @@ public final class UiModelTest {
         if (other.equals(f)) continue;
         check(text.contains("(" + other + ")"), f + " links to " + other);
       }
-      check(text.contains("PadGuard-0.1.9.apk"), f + " names the v0.1.9 APK");
-      check(text.contains("docs/releases/v0.1.9.md"), f + " links the v0.1.9 release notes");
-      check(text.contains("versionName 0.1.9"), f + " states versionName 0.1.9");
-      check(text.contains("versionCode 19"), f + " states versionCode 19");
-      for (String token : V019_TOKENS) {
-        check(text.contains(token), f + " documents v0.1.9: " + token);
+      check(text.contains("PadGuard-0.1.10.apk"), f + " names the v0.1.10 APK");
+      check(text.contains("docs/releases/v0.1.10.md"), f + " links the v0.1.10 release notes");
+      check(text.contains("versionName 0.1.10"), f + " states versionName 0.1.10");
+      check(text.contains("versionCode 20"), f + " states versionCode 20");
+      for (String token : V0110_TOKENS) {
+        check(text.contains(token), f + " documents v0.1.10: " + token);
       }
       check(text.contains(TEST_COUNT) && text.contains(KEY_COUNT),
-          f + " states the v0.1.9 test count and key count (" + KEY_COUNT + ")");
+          f + " states the v0.1.10 test count and key count (" + KEY_COUNT + ")");
       check(!text.contains("21,668") && !text.contains("21,413") && !text.contains("21 413")
               && !text.contains("21,179") && !text.contains("21 179") && !text.contains("20,840")
               && !text.contains("17,941") && !text.contains("17,620")
               && !text.contains("399") && !text.contains("397") && !text.contains("396")
               && !text.contains("394") && !text.contains("392"),
           f + " has no stale test count or key count");
-      check(!text.contains("PadGuard-0.1.8.apk") && !text.contains("PadGuard-0.1.7.apk")
+      check(!text.contains("PadGuard-0.1.9.apk") && !text.contains("PadGuard-0.1.8.apk") && !text.contains("PadGuard-0.1.7.apk")
               && !text.contains("PadGuard-0.1.6.apk") && !text.contains("PadGuard-0.1.5.apk")
               && !text.contains("PadGuard-0.1.4.apk") && !text.contains("PadGuard-0.1.3.apk")
               && !text.contains("PadGuard-0.1.2.apk") && !text.contains("PadGuard-0.1.0.apk"),
           f + " has no stale APK download name");
-      check(!text.contains("docs/releases/v0.1.8.md") && !text.contains("docs/releases/v0.1.7.md")
+      check(!text.contains("docs/releases/v0.1.9.md") && !text.contains("docs/releases/v0.1.8.md") && !text.contains("docs/releases/v0.1.7.md")
               && !text.contains("docs/releases/v0.1.6.md") && !text.contains("docs/releases/v0.1.5.md")
               && !text.contains("docs/releases/v0.1.4.md") && !text.contains("docs/releases/v0.1.3.md")
               && !text.contains("docs/releases/v0.1.2.md") && !text.contains("docs/releases/v0.1.0.md"),
           f + " has no stale release-notes link");
-      check(!text.contains("versionName 0.1.8") && !text.contains("versionName 0.1.7")
+      check(!text.contains("versionName 0.1.9") && !text.contains("versionName 0.1.8") && !text.contains("versionName 0.1.7")
               && !text.contains("versionName 0.1.6") && !text.contains("versionName 0.1.5")
               && !text.contains("versionName 0.1.4") && !text.contains("versionName 0.1.3")
               && !text.contains("versionName 0.1.2") && !text.contains("versionName 0.1.0"),
           f + " has no stale versionName");
-      check(!text.contains("versionCode 18") && !text.contains("versionCode 17")
+      check(!text.contains("versionCode 19") && !text.contains("versionCode 18") && !text.contains("versionCode 17")
               && !text.contains("versionCode 16") && !text.contains("versionCode 15")
               && !text.contains("versionCode 14") && !text.contains("versionCode 13")
               && !text.contains("versionCode 12") && !text.contains("versionCode 11")
               && !text.contains("versionCode 10"),
           f + " has no stale versionCode");
     }
-    File notes = new File("docs/releases/v0.1.9.md");
-    check(notes.isFile() && notes.length() > 1500, "v0.1.9 release notes exist");
-    String notesText = readQuiet("docs/releases/v0.1.9.md");
-    check(notesText.contains(APK_SIZE), "v0.1.9 notes state the APK size");
-    check(notesText.contains(APK_SHA256), "v0.1.9 notes state the APK SHA-256");
-    check(notesText.contains(CERT_SHA256), "v0.1.9 notes state the signer certificate fingerprint");
+    File notes = new File("docs/releases/v0.1.10.md");
+    check(notes.isFile() && notes.length() > 1500, "v0.1.10 release notes exist");
+    String notesText = readQuiet("docs/releases/v0.1.10.md");
+    check(notesText.contains(APK_SIZE), "v0.1.10 notes state the APK size");
+    check(notesText.contains(APK_SHA256), "v0.1.10 notes state the APK SHA-256");
+    check(notesText.contains(CERT_SHA256), "v0.1.10 notes state the signer certificate fingerprint");
     check(notesText.contains(TEST_COUNT) && notesText.contains("ALL TESTS PASSED"),
-        "v0.1.9 notes state the test result");
-    for (String token : V019_TOKENS) {
-      check(notesText.contains(token), "v0.1.9 notes describe: " + token);
+        "v0.1.10 notes state the test result");
+    for (String token : V0110_TOKENS) {
+      check(notesText.contains(token), "v0.1.10 notes describe: " + token);
     }
     check(notesText.contains("v3-only") && notesText.contains("정확히 3개")
-            && notesText.contains("versionCode 19") && notesText.contains("v0.1.8")
-            && notesText.contains("versionName 0.1.9"),
-        "v0.1.9 notes restate the signing, permission and version facts");
+            && notesText.contains("versionCode 20") && notesText.contains("v0.1.9")
+            && notesText.contains("versionName 0.1.10"),
+        "v0.1.10 notes restate the signing, permission and version facts");
     String changelog = readQuiet("CHANGELOG.md");
-    check(changelog.contains("## v0.1.9"), "CHANGELOG has the v0.1.9 section");
+    check(changelog.contains("## v0.1.10"), "CHANGELOG has the v0.1.10 section");
+    check(changelog.indexOf("## v0.1.10") < changelog.indexOf("## v0.1.9"),
+        "v0.1.10 is the newest CHANGELOG entry");
     check(changelog.indexOf("## v0.1.9") < changelog.indexOf("## v0.1.8"),
-        "v0.1.9 is the newest CHANGELOG entry");
-    check(changelog.indexOf("## v0.1.8") < changelog.indexOf("## v0.1.7"),
-        "v0.1.8 entry stays below v0.1.9");
+        "v0.1.9 entry stays below v0.1.10");
     check(changelog.indexOf("## v0.2.0") < 0, "no invented later entry");
-    String v19log = changelog.substring(changelog.indexOf("## v0.1.9"), changelog.indexOf("## v0.1.8"));
-    check(v19log.contains(TEST_COUNT) && v19log.contains(APK_SHA256) && v19log.contains(APK_SIZE)
-            && v19log.contains(KEY_COUNT),
-        "CHANGELOG v0.1.9 states the final test count, key count, APK size and hash");
-    for (String token : V019_TOKENS) {
-      check(v19log.contains(token), "CHANGELOG v0.1.9 names: " + token);
+    String v110log = changelog.substring(changelog.indexOf("## v0.1.10"), changelog.indexOf("## v0.1.9"));
+    check(v110log.contains(TEST_COUNT) && v110log.contains(APK_SHA256) && v110log.contains(APK_SIZE)
+            && v110log.contains(KEY_COUNT),
+        "CHANGELOG v0.1.10 states the final test count, key count, APK size and hash");
+    for (String token : V0110_TOKENS) {
+      check(v110log.contains(token), "CHANGELOG v0.1.10 names: " + token);
     }
   }
 
@@ -1470,30 +1470,40 @@ public final class UiModelTest {
         "the 240 dp floor never shrinks the 360 dp landscape cap");
 
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
-    // ---- DialogFrame: capped onMeasure, weight=1 ScrollView collapses when content fits
+    // ---- DialogFrame (v0.1.10): capped onMeasure without LayoutParams mutation
     String frame = methodBody(main, "static final class DialogFrame extends LinearLayout");
     check(frame.contains("private final int maxHeightPx;") && frame.contains("setOrientation(VERTICAL);"),
         "DialogFrame is a vertical container holding the height cap");
-    check(frame.contains("int liveMax = maxHeightPx;")
-            && frame.contains("NarrowLayout.dialogMaxHeightPx(getResources().getDisplayMetrics().heightPixels)")
-            && frame.contains("int cap = mode == MeasureSpec.UNSPECIFIED ? liveMax : Math.min(liveMax, size);")
-            && frame.contains("MeasureSpec.makeMeasureSpec(Math.max(0, cap), MeasureSpec.AT_MOST)")
-            && frame.contains("if (content.getMeasuredHeight() > inner) return;")
-            && frame.contains("lp.weight = 0f;") && frame.contains("lp.height = LinearLayout.LayoutParams.WRAP_CONTENT;")
-            && frame.contains("super.onMeasure(widthMeasureSpec, cappedSpec);")
-            && frame.contains("lp.height = 0;") && frame.contains("lp.weight = 1f;"),
-        "DialogFrame re-caps against the live screen height (rotation-safe, UNSPECIFIED handled), collapses to natural height when content fits, then restores weight=1");
+    check(frame.contains("getResources().getDisplayMetrics().heightPixels")
+            && frame.contains("NarrowLayout.dialogMaxHeightPx(screenHeight)")
+            && frame.contains("if (screenCap <= 0) screenCap = maxHeightPx;")
+            && frame.contains("NarrowLayout.dialogBudgetHeightPx(")
+            && frame.contains("mode != MeasureSpec.UNSPECIFIED")
+            && frame.contains("if (child instanceof CappedScrollView || child.getVisibility() == GONE) continue;")
+            && frame.contains("measureChildWithMargins(child, widthMeasureSpec, 0, footerSpec, 0);")
+            && frame.contains("scroll.setMaxHeight(NarrowLayout.dialogScrollMaxHeightPx(budget, chrome, minScroll));")
+            && frame.contains("MeasureSpec.makeMeasureSpec(Math.max(0, budget), MeasureSpec.AT_MOST)")
+            && frame.contains("MIN_DIALOG_DP = 240") && frame.contains("MIN_SCROLL_DP = 72"),
+        "DialogFrame re-caps against the live screen height (rotation-safe), measures the pinned footer first and hands the scroll budget to CappedScrollView.setMaxHeight");
+    check(!frame.contains("lp.weight") && !frame.contains("lp.height")
+            && !frame.contains("lp.width") && !frame.contains("setLayoutParams"),
+        "DialogFrame.onMeasure never rewrites child LayoutParams (no weight=1/height=0 toggle that collapsed the text to 0 px)");
     String restyle = methodBody(main, "private void restyleActiveDialog()");
     check(restyle.contains("w.setLayout(Math.min(width, dp(520)), ViewGroup.LayoutParams.WRAP_CONTENT);")
-            && restyle.contains("getResources().getDisplayMetrics().widthPixels * 0.9f"),
-        "an open dialog re-applies its 90%/520 dp width when the configuration (rotation) changes");
+            && restyle.contains("getResources().getDisplayMetrics().widthPixels * 0.9f")
+            && restyle.contains("w.getDecorView().requestLayout();")
+            && restyle.contains("w.getDecorView().invalidate();"),
+        "an open dialog re-applies its 90%/520 dp width and requests a fresh measure/layout when the configuration (rotation) changes");
     String build = methodBody(main, "private AlertDialog buildDialog(LinearLayout content, LinearLayout buttons)");
     check(build.contains("DialogFrame frame = new DialogFrame(this, dialogMaxHeightPx());")
+            && build.contains("CappedScrollView sv = new CappedScrollView(this);")
             && build.contains("sv.addView(content, new FrameLayout.LayoutParams(-1, -2));")
-            && build.contains("frame.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));")
+            && build.contains("LinearLayout.LayoutParams.MATCH_PARENT,")
+            && build.contains("LinearLayout.LayoutParams.WRAP_CONTENT,")
+            && build.contains("0f);")
             && build.contains("frame.addView(buttons, new LinearLayout.LayoutParams(-1, -2));")
             && build.indexOf("frame.addView(sv,") < build.indexOf("frame.addView(buttons,"),
-        "buildDialog adds the weight=1 ScrollView first and the buttons footer after it (pinned outside the scroll area)");
+        "buildDialog adds the CappedScrollView (MATCH_PARENT x WRAP_CONTENT, weight 0) first and the buttons footer after it (pinned outside the scroll area)");
     check(build.indexOf("sv.addView(content") < build.indexOf("frame.addView(sv,"),
         "content is inside the ScrollView, never the buttons");
     String maxH = methodBody(main, "private int dialogMaxHeightPx()");
@@ -1566,6 +1576,149 @@ public final class UiModelTest {
     }
   }
 
+  // ---- 26. v0.1.10: tablet landscape popup text fix — CappedScrollView + deterministic budget ----
+  private static void v0110Features() throws Exception {
+    // ---- deterministic budget math (pure NarrowLayout, px/dp at density 1)
+    eq(240, NarrowLayout.dialogBudgetHeightPx(0, 240, 0, true), "zero screen cap -> 240 dp floor");
+    eq(240, NarrowLayout.dialogBudgetHeightPx(-10, 240, -5, true), "negative inputs -> 240 dp floor");
+    eq(680, NarrowLayout.dialogMaxHeightPx(800), "800 px window -> 680 px 85% screen cap");
+    eq(680, NarrowLayout.dialogBudgetHeightPx(NarrowLayout.dialogMaxHeightPx(800), 240, 800, true),
+        "800 px landscape (1280x800): budget = min(680, 800) = 680 px");
+    eq(408, NarrowLayout.dialogBudgetHeightPx(NarrowLayout.dialogMaxHeightPx(480), 240, 480, true),
+        "480 dp landscape: 85% -> 408 dp budget");
+    eq(510, NarrowLayout.dialogBudgetHeightPx(NarrowLayout.dialogMaxHeightPx(600), 240, 600, true),
+        "600 dp landscape: 85% -> 510 dp budget");
+    eq(408, NarrowLayout.dialogBudgetHeightPx(408, 240, 0, false), "UNSPECIFIED window keeps the 85% cap");
+    eq(500, NarrowLayout.dialogBudgetHeightPx(680, 240, 500, true), "window shorter than the 85% cap wins");
+    eq(240, NarrowLayout.dialogBudgetHeightPx(NarrowLayout.dialogMaxHeightPx(200), 240, 200, true),
+        "a 200 dp window still gets the 240 dp floor (never a zero-height box)");
+
+    // ---- scroll max height: max(72 dp, budget - chrome)
+    int updateFooter = 82; // horizontal row: 50 dp button + 10 dp margins + 6/16 dp padding
+    check(NarrowLayout.dialogScrollMaxHeightPx(680, updateFooter, 72) == 598,
+        "800 px landscape update popup: 680 - 82 = 598 px scroll area");
+    check(NarrowLayout.dialogScrollMaxHeightPx(408, updateFooter, 72) == 326,
+        "480 dp landscape update popup: 408 - 82 = 326 dp scroll area (title/version/notes visible)");
+    check(NarrowLayout.dialogScrollMaxHeightPx(510, updateFooter, 72) == 428,
+        "600 dp landscape update popup: 510 - 82 = 428 dp scroll area");
+    check(NarrowLayout.dialogScrollMaxHeightPx(306, 202, 72) == 104,
+        "360 dp landscape 3-button footer keeps the 104 dp scroll area");
+    check(NarrowLayout.dialogScrollMaxHeightPx(240, 202, 72) == 72,
+        "tall footer in a short window -> 72 dp scroll floor, never 0");
+    check(NarrowLayout.dialogScrollMaxHeightPx(240, 400, 72) == 72,
+        "footer taller than the budget still leaves the 72 dp text floor");
+    check(NarrowLayout.dialogScrollMaxHeightPx(680, -50, 72) == 680, "negative chrome is treated as 0");
+    check(NarrowLayout.dialogScrollMaxHeightPx(0, 0, 72) == 72, "zero budget still leaves the text floor");
+    for (int h : new int[] {480, 600, 800, 1000, 1280}) {
+      int budget = NarrowLayout.dialogBudgetHeightPx(NarrowLayout.dialogMaxHeightPx(h), 240, h, true);
+      int scroll = NarrowLayout.dialogScrollMaxHeightPx(budget, updateFooter, 72);
+      check(scroll > 0 && scroll <= budget,
+          h + " px landscape: update popup scroll area is nonzero and within budget (" + scroll + ")");
+    }
+
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    String frame = methodBody(main, "static final class DialogFrame extends LinearLayout");
+    String capped = methodBody(main, "static final class CappedScrollView extends ScrollView");
+    String build = methodBody(main, "private AlertDialog buildDialog(LinearLayout content, LinearLayout buttons)");
+
+    // ---- CappedScrollView: cap inside onMeasure, never touch LayoutParams
+    check(capped.contains("private int maxHeightPx = Integer.MAX_VALUE;")
+            && capped.contains("void setMaxHeight(int px)")
+            && capped.contains("maxHeightPx = Math.max(0, px);")
+            && capped.contains("protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec)")
+            && capped.contains("if (MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.UNSPECIFIED)")
+            && capped.contains("cap = Math.min(cap, MeasureSpec.getSize(heightMeasureSpec));")
+            && capped.contains("MeasureSpec.makeMeasureSpec(Math.max(0, cap), MeasureSpec.AT_MOST)"),
+        "CappedScrollView caps the incoming height spec to AT_MOST maxHeightPx inside onMeasure");
+    check(!capped.contains("setLayoutParams") && !capped.contains("getLayoutParams")
+            && !capped.contains("lp.") && !capped.contains("setMinimumHeight"),
+        "CappedScrollView never mutates LayoutParams or a minimum height to shrink its text");
+    check(!main.contains("lp.weight = 0f;") && !main.contains("lp.weight = 1f;")
+            && !main.contains("lp.height = 0;"),
+        "MainActivity has no leftover LayoutParams weight/height toggle in dialog measuring");
+    check(!build.contains("lp.weight") && build.contains("LinearLayout.LayoutParams.WRAP_CONTENT,")
+            && build.contains("0f);"),
+        "buildDialog gives the ScrollView fixed weight 0 LayoutParams (MATCH_PARENT x WRAP_CONTENT)");
+    check(frame.contains("CappedScrollView scroll = scrollChild();")
+            && frame.contains("scroll.setMaxHeight(NarrowLayout.dialogScrollMaxHeightPx(budget, chrome, minScroll));")
+            && frame.contains("super.onMeasure(")
+            && frame.contains("MeasureSpec.makeMeasureSpec(Math.max(0, budget), MeasureSpec.AT_MOST)"),
+        "DialogFrame sets the scroll cap before the single deterministic super.onMeasure");
+    check(frame.indexOf("measureChildWithMargins(child, widthMeasureSpec, 0, footerSpec, 0);")
+            < frame.indexOf("scroll.setMaxHeight("),
+        "the pinned footer is measured before the scroll cap is computed (chrome = padding + footer)");
+
+    // ---- dialog text palette: opaque, high-contrast against the opaque dialog surface
+    Map<String, String> light = colors("res/values/colors.xml");
+    Map<String, String> dark = colors("res/values-night/colors.xml");
+    String[] textColors = {"op_text", "op_text_secondary", "op_text_muted", "op_primary"};
+    for (Map.Entry<String, Map<String, String>> e : new LinkedHashMap<String, Map<String, String>>() {{
+      put("light", light);
+      put("dark", dark);
+    }}.entrySet()) {
+      Map<String, String> c = e.getValue();
+      for (String fg : textColors) {
+        check(opaque(parseColor(c.get(fg))), e.getKey() + " dialog text " + fg + " is opaque");
+        check(ratio(c.get(fg), c.get("op_surface")) >= 4.5,
+            e.getKey() + " dialog text " + fg + " on op_surface >= 4.5:1 (" + f(ratio(c.get(fg), c.get("op_surface"))) + ")");
+      }
+      check(ratio(c.get("op_text_secondary"), c.get("op_surface_high")) >= 4.5,
+          e.getKey() + " dialog output box text on op_surface_high >= 4.5:1");
+      check(ratio(c.get("op_on_primary"), c.get("op_primary")) >= 4.5,
+          e.getKey() + " primary dialog button label >= 4.5:1");
+      check(ratio(c.get("op_on_primary_container"), c.get("op_primary_container")) >= 4.5,
+          e.getKey() + " tonal dialog button label >= 4.5:1");
+    }
+    String dtext = methodBody(main, "private TextView dialogText(TextView v, int colorRes)");
+    check(dtext.contains("v.setTextColor(ink(colorRes));")
+            && dtext.contains("dialogPaletteHooks.add(() -> v.setTextColor(ink(colorRes)));"),
+        "dialogText() paints an explicit theme color and re-applies it after a live theme flip");
+    String doutput = methodBody(main, "private TextView dialogOutput(TextView v)");
+    check(doutput.contains("dialogText(v, R.color.op_text_secondary);")
+            && doutput.contains("R.color.op_surface_high"),
+        "dialogOutput() uses secondary text on the opaque surface_high box");
+
+    // ---- update popup: title, version line, notes and footer buttons all wired with dialogText
+    String update = methodBody(main, "private void showUpdateDialog(final AppUpdater.Release rel, String currentVersion)");
+    check(update.contains("dialogText(Views.overline(box, Lang.t(\"update_overline\")), R.color.op_primary);")
+            && update.contains("dialogText(Views.title(box, Lang.f(\"update_dialog_title\", rel.version)), R.color.op_text);")
+            && update.contains("dialogText(versions, R.color.op_text_secondary);")
+            && update.contains("dialogText(Views.subheading(box, Lang.t(\"update_dialog_notes_title\")), R.color.op_text);")
+            && update.contains("dialogText(notesView, R.color.op_text_secondary);")
+            && update.contains("LinearLayout buttons = dialogButtonRow();")
+            && update.contains("dialogButton(")
+            && update.contains("buildDialog(box, buttons)"),
+        "showUpdateDialog paints overline/title/version/notes with explicit dialogText colors and pins the button row in buildDialog");
+    check(!update.contains("setAlpha") && !update.contains("Color.TRANSPARENT") && !update.contains("setTextColor(0"),
+        "the update popup never makes its text transparent");
+    for (String method : new String[] {"showPermissionDialog()", "showUpdateDialog(",
+        "showInstallBlockedDialog(", "showSyncConfirmDialog(", "showRestoreConfirmDialog("}) {
+      String body = methodBody(main, "private void " + method);
+      check(body.contains("buildDialog(box, buttons)") && body.contains("dialogText("),
+          method + " builds through the safe buildDialog frame and dialogText()");
+    }
+    String restyle = methodBody(main, "private void restyleActiveDialog()");
+    check(restyle.contains("w.setLayout(Math.min(width, dp(520)), ViewGroup.LayoutParams.WRAP_CONTENT);")
+            && restyle.contains("w.getDecorView().requestLayout();")
+            && restyle.contains("w.getDecorView().invalidate();")
+            && !restyle.contains("setMaxHeight") && !restyle.contains("lp."),
+        "restyleActiveDialog refreshes colours + width/measure on rotation without touching the scroll cap");
+
+    // ---- version pins + absolute invariants re-checked
+    String manifest = readQuiet("AndroidManifest.xml");
+    check(manifest.contains("android:versionCode=\"20\"") && manifest.contains("android:versionName=\"0.1.10\""),
+        "manifest bumped to versionCode 20 / versionName 0.1.10");
+    String updater = readQuiet("src/dev/warage/padguard/AppUpdater.java");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.10\";"),
+        "AppUpdater User-Agent is PadGuard/0.1.10");
+    eq(3, count(manifest, "uses-permission"), "the manifest still declares exactly three permissions");
+    eq(5, IconChoice.OPTIONS.length, "five icon variants remain");
+    eq(0, GlassLevel.DIALOG_PERCENT, "dialogs stay opaque (DIALOG_PERCENT = 0)");
+    eq(404, Lang.keyCount(), "string table holds 404 keys (v0.1.10 adds no UI strings)");
+    check(neutral(parseColor(light.get("op_background"))) && neutral(parseColor(dark.get("op_background"))),
+        "light/dark backgrounds stay solid neutral colors");
+  }
+
   // ---------------------------------------------------------------- helpers
 
   private static String methodBody(String src, String signature) {
@@ -1604,6 +1757,10 @@ public final class UiModelTest {
   private static boolean neutral(int argb) {
     int r = (argb >> 16) & 0xFF, g = (argb >> 8) & 0xFF, b = argb & 0xFF;
     return Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b)) <= 8;
+  }
+
+  private static boolean opaque(int argb) {
+    return ((argb >>> 24) & 0xFF) == 0xFF;
   }
 
   private static int blend(int fg, int alpha, int bg) {

@@ -137,4 +137,43 @@ public final class NarrowLayout {
     int cap = dialogMaxHeightPx(screenHeightPx);
     return Math.max(0, cap - Math.max(0, footerHeightPx));
   }
+
+  // ------------------------------------------------ v0.1.10 deterministic dialog budget
+
+  /**
+   * v0.1.10: whole-dialog height budget (px) — {@code max(240 dp floor, min(85% screen cap,
+   * window height if the window bounds the measure))}.
+   *
+   * <p>The v0.1.9 dialog tried to fit short content by flipping the ScrollView's LayoutParams
+   * ({@code height=0, weight=1} ↔ {@code WRAP_CONTENT, weight=0}) between two measure passes.
+   * On a tablet in landscape (short window height) that fragile toggle could leave the
+   * ScrollView measured at 0 px, so the update popup showed its footer buttons but no text.
+   * v0.1.10 computes the cap once, deterministically, from the live display height and the
+   * window height the system hands to the dialog, with a 240 dp floor so the box never
+   * collapses in a short landscape window.
+   *
+   * @param screenCapPx 85% of the current display height in px ({@link #dialogMaxHeightPx})
+   * @param minHeightPx 240 dp floor in px
+   * @param windowHeightPx height size the window passes to the dialog (ignored when unbounded)
+   * @param windowBounded true when the window height measure is EXACTLY or AT_MOST
+   */
+  public static int dialogBudgetHeightPx(
+      int screenCapPx, int minHeightPx, int windowHeightPx, boolean windowBounded) {
+    int capped =
+        windowBounded
+            ? Math.min(Math.max(0, screenCapPx), Math.max(0, windowHeightPx))
+            : Math.max(0, screenCapPx);
+    return Math.max(Math.max(0, minHeightPx), capped);
+  }
+
+  /**
+   * v0.1.10: maximum height (px) of the scrolling dialog content —
+   * {@code max(72 dp floor, budget - chrome)}, where chrome is the frame padding plus the pinned
+   * footer buttons. The 72 dp floor keeps the title, version line and notes scrollable even when
+   * an unusually tall footer eats the whole budget (a 360 dp landscape window still shows the
+   * 3-button footer and a 104 dp scroll area).
+   */
+  public static int dialogScrollMaxHeightPx(int budgetPx, int chromePx, int minScrollPx) {
+    return Math.max(Math.max(0, minScrollPx), budgetPx - Math.max(0, chromePx));
+  }
 }

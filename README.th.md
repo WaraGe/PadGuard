@@ -2,17 +2,15 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | ไทย
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[APK ล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) · [ประวัติการเปลี่ยนแปลง](CHANGELOG.md) · [บันทึกรีลีส v0.1.8](docs/releases/v0.1.9.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[APK ล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) · [ประวัติการเปลี่ยนแปลง](CHANGELOG.md) · [บันทึกรีลีส v0.1.10](docs/releases/v0.1.10.md)
 
-> **`v0.1.9` รับฟีดแบ็กจากเครื่องจริง — อธิบายโหมด ADB บนหน้าจอ (`guard_note_max32` · `guard_note_adb_ready`) · คำสั่งไพป์ในเครื่องหมายคำพูดสำหรับ Windows CMD (`adbMonitorReadCommand` · `suDumpsysMaxCommand`) · ไดอะล็อกจำกัดความสูง 85% เลื่อนได้ และปุ่มล่างตรึงอยู่ (`DialogFrame` · `dialogMaxHeightPx` · `onMeasure`) · แคปชันความหมายปุ่ม** — การ์ดสถานะระบุว่าในโหมด ADB ถ้า `settings_enable_monitor_phantom_procs=0` ก็ปลดแล้วแม้ `dumpsys` จะยังแสดง `max_phantom_processes=32` คำสั่งที่มีไพป์ครอบด้วยเครื่องหมายคำพูดจึงรันได้ใน Windows CMD และไดอะล็อกทั้งห้าเลื่อนเนื้อหาได้โดยปุ่มล่างอยู่บนหน้าจอเสมอ
+> **`v0.1.10` แก้ข้อความในป๊อปอัปอัปเดตหายบนแท็บเล็ตโหมดแนวนอน — `CappedScrollView` + งบความสูงแบบตายตัว (`setMaxHeight` · `dialogBudgetHeightPx` · `dialogScrollMaxHeightPx`) · `DialogFrame` `onMeasure` ไม่แก้ LayoutParams** — การสลับ weight=1 / height=0 ของ ScrollView ใน v0.1.9 ทำให้พื้นที่เลื่อนยุบเป็น 0 px ในหน้าต่างแนวนอนที่เตี้ยและข้อความในป๊อปอัปหายไป ตอนนี้วัดส่วนปุ่มล่างที่ตรึงไว้ก่อน แล้วส่ง `scrollMax = max(72dp, budget − chrome)` ให้ `CappedScrollView.setMaxHeight` และจัดวางด้วย `super.onMeasure(AT_MOST(budget))` ครั้งเดียว
 
-## สิ่งที่เปลี่ยนใน v0.1.9
+## สิ่งที่เปลี่ยนใน v0.1.10
 
-- **ฟีดแบ็กจากเครื่องจริง — อธิบายการทำงานจริงของโหมด ADB บนหน้าจอ**: ในโหมด ADB (`WRITE_SECURE_SETTINGS`) PadGuard เปลี่ยนเฉพาะ `settings_enable_monitor_phantom_procs` (0=ปลด, 1=จำกัด) เท่านั้น ค่า `max_phantom_processes=32` ใน `dumpsys` อาจยังคงเดิม การ์ดสถานะจึงแสดงข้อเท็จจริงนี้เป็นแคปชันหนึ่งบรรทัด `guard_note_max32` (`settingOnlyExplanation`) และใต้ `วิธีสลับ: WRITE_SECURE_SETTINGS (ADB)` มีข้อความพร้อมใช้งานพื้นฐาน · ค่า 'ยังไม่ยืนยัน' ของ Athena/device_config เป็นค่าอ้างอิงที่อ่านได้ด้วย su เท่านั้น (`guard_note_adb_ready`, `methodReadyNoteKey`) แถวค่าจึงอ่านเป็น `0 · ปลดแล้ว (ปิดการเฝ้าดู)` / `1 · จำกัด (เปิดการเฝ้าดู)` และ `ต้องใช้ su (root ชั่วคราว) · ค่าอ้างอิง`
-- **ฟีดแบ็กจากเครื่องจริง — แก้ปัญหาไพป์ใน Windows CMD**: `suDumpsysMaxCommand()` ถูกครอบด้วยเครื่องหมายคำพูดเป็น `adb shell "dumpsys activity settings | grep max_phantom_processes"` จึงใช้ได้ทันทีใน Windows CMD, PowerShell, macOS และ Linux พร้อมบอกทางเลือก `findstr` ของ Windows ในแคปชัน ส่วน `adb shell settings get global settings_enable_monitor_phantom_procs` มีปุ่มคัดลอกในแตะเดียวของตัวเอง (`adbMonitorReadCommand`, `guard_cmd_copy_check`) และแคปชัน
-- **ตรวจไดอะล็อกทั้งหมด — จำกัดความสูง 85% เลื่อนได้ และปุ่มล่างตรึงอยู่**: ไดอะล็อกทั้งห้าใช้ `DialogFrame` + `buildDialog` โดย `onMeasure` จำกัดความสูงที่ 85% ของหน้าจอ (`NarrowLayout.dialogMaxHeightPx` ขั้นต่ำ 240dp) เนื้อหาเลื่อนใน `ScrollView` weight=1 และปุ่มด้านล่างตรึงอยู่ในฟุตเตอร์นอกพื้นที่เลื่อน เมื่อเนื้อหาสั้นจะยุบกลับความสูงธรรมชาติ (weight 0 หนึ่งรอบ ตามแบบ PayCal v0.2.3) และเมื่อหมุนจอ `onMeasure` จะอ่านความสูงหน้าจอปัจจุบันใหม่และคำนวณความกว้างไดอะล็อกที่เปิดอยู่ใหม่ ปุ่มจึงไม่ถูกตัดบนมือถือ 360dp จอแนวนอน และแท็บเล็ต
-- **ความหมายของปุ่มและการตรวจส่วนที่เหลือ**: แคปชันปุ่มสลับ (`guard_toggle_tip`) ระบุ `ปลด = ไม่จำกัด (สำหรับ iDroid/Termux) · เปิด = ค่าเริ่มต้น Android (จำกัด 32)` และตรวจการแสดงสถานะกับเส้นทางข้อผิดพลาดใน `MainActivity`, `PhantomGuard`, `PhantomTileService`, `Diagnostic`, `AppUpdater` อีกครั้ง (สตริงใหม่ 5 รายการ รวม 404 คีย์)
-- **ตรวจสอบ**: `sh tests/run-tests.sh` ALL TESTS PASSED — 22,190 การตรวจ (404 คีย์ · v019Audit) บันทึกรีลีส: [docs/releases/v0.1.9.md](docs/releases/v0.1.9.md)
+- **แก้ข้อความป๊อปอัปอัปเดตบนแท็บเล็ตแนวนอน (`DialogFrame` · `CappedScrollView` · `onMeasure` · `setMaxHeight`)**: `DialogFrame.onMeasure` คำนวณ `budget = max(240dp, min(85% ความสูงหน้าจอ, ความสูงหน้าต่าง))` (`dialogBudgetHeightPx`) จากความสูงจอปัจจุบันทุกครั้งที่วัด วัดส่วนปุ่มล่างที่ตรึงไว้ก่อนเพื่อหา `chrome` แล้วตั้ง `scrollMax = max(72dp, budget − chrome)` (`dialogScrollMaxHeightPx`) ให้ `CappedScrollView.setMaxHeight` ส่วน `CappedScrollView.onMeasure` ตัดสเปกความสูงเป็น `AT_MOST(min(maxHeightPx, specSize))` เนื้อหาสั้นห่อตามความสูงจริง เนื้อหายาวเลื่อนได้ใน `scrollMax` โครง `dialogLayout` ใหม่ไม่แก้ LayoutParams (`weight`/`height`) ระหว่างการวัดเลย
+- **ตรวจไดอะล็อกทั้ง 5 อีกครั้ง + วัดใหม่เมื่อหมุนจอ**: สีข้อความเป็นสีธีมทึบ (`op_text` · `op_text_secondary` · `op_text_muted` · `op_primary`) ตัดกับ `op_surface` อย่างน้อย 4.5:1 ทั้งโหมดสว่างและมืด และ `restyleActiveDialog()` ใช้ความกว้าง 90%·520dp พร้อมเรียก `requestLayout()` ให้คำนวณงบความสูงใหม่ตามทิศทางจอ งบ: 480dp แนวนอน เลื่อน 326dp · 600dp 428dp · 800px (1280×800) 598dp · 360dp แนวนอน 3 ปุ่ม 104dp · พื้น 72dp
+- **ตรวจสอบ**: `sh tests/run-tests.sh` ALL TESTS PASSED — 22,254 การตรวจ (404 คีย์ · v0110Audit) บันทึกรีลีส: [docs/releases/v0.1.10.md](docs/releases/v0.1.10.md)
 
 ## ทำอะไรได้บ้าง
 
@@ -74,7 +72,7 @@
 
 ## ติดตั้งและใช้งาน
 
-1. ดาวน์โหลด `PadGuard-0.1.9.apk` จาก [รีลีสล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) แล้วติดตั้ง (ตรวจ `.sha256` ได้)
+1. ดาวน์โหลด `PadGuard-0.1.10.apk` จาก [รีลีสล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) แล้วติดตั้ง (ตรวจ `.sha256` ได้)
 2. เปิดแอป → แท็บ **[การ์ด · ไทล์]** แล้วเลือกวิธีใดวิธีหนึ่ง:
    - **สิทธิ์ ADB (ไม่ต้อง root ครั้งเดียว)**
      ```bash
@@ -120,6 +118,7 @@
 - v0.0.7 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: การกรองระหว่างพิมพ์ด้วย IME เกาหลี/ญี่ปุ่นและการคงแป้นพิมพ์, การเลื่อนและพิมพ์ในรายการ 200 แอป, การตัดบรรทัดของป้ายที่ 360dp, การแทนที่ `presentDialog` และการล้างใน `onDestroy`, คอลแบ็กไทล์ที่มาถึงช้าหลังปลด และการแข่งกันของ `setRootStateIfEpoch` กับโพรบ root เชิงลบ, การกู้คืนรายการที่คั่นด้วย Unicode (`U+3000`, `、` ฯลฯ) จากคลิปบอร์ด
 - v0.0.9 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: หน้าจอเลือกไฟล์ SAF บน ColorOS 17 และชื่อไฟล์ที่เสนอ, การเขียน/อ่าน Uri เอกสารที่เลือก, การหมุน/กลับมาระหว่างเปิดตัวเลือกไฟล์, การตัดบรรทัดของปุ่มไฟล์ใหม่สองปุ่มและคำบรรยาย "ตรวจสอบเมื่อสักครู่" ที่ 360dp, ความรู้สึกของไฟล์ 4 MB
 - v0.1.0 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: การ์ดข้อมูล PadGuard ในแท็บตั้งค่า (pill เวอร์ชัน, ชิปสิทธิ์สามรายการที่ตัดบรรทัดที่ 360dp, pill Athena แบบอ่านอย่างเดียว), snack และคำบรรยาย "บันทึกไฟล์สำรองแล้ว · แอปที่ติดตาม N รายการ" หลังส่งออก (คงอยู่หลังสร้างหน้าจอใหม่), การเปลี่ยนสีพื้นหลัง/ข้อความ/ปุ่มของไดอะล็อกที่เปิดอยู่ทันทีเมื่อสลับโหมดสว่าง/มืด และการจัดการคอมเมนต์และเครื่องหมายคำพูดในหน้า HTML รีลีส GitHub จริง
+- v0.1.10 ยังไม่ได้ตรวจบนเครื่องจริง: บน OPD2515 โหมดแนวนอน หัวข้อ บรรทัดเวอร์ชัน และบันทึกรีลีสของป๊อปอัปอัปเดตแสดงและเลื่อนได้ เมื่อหมุนจอขณะเปิดไดอะล็อก ความกว้าง (90%·สูงสุด 520dp) และงบความสูงคำนวณใหม่ และไดอะล็อกอีก 4 ตัวแสดงในแนวนอน
 - v0.1.9 ยังไม่ได้ตรวจบนเครื่องจริง: บน OPD2515 ที่ให้สิทธิ์ ADB อย่างเดียว หลังแตะ [ปลดการจำกัด] การแสดง `settings_enable_monitor_phantom_procs=0` และข้อความ `guard_note_max32`, คำสั่ง dumpsys ที่ครอบเครื่องหมายคำพูดและทางเลือก `findstr` ใน Windows CMD, การเลื่อนและปุ่มล่างที่มองเห็นได้ของไดอะล็อกทั้งห้าบนมือถือ 360dp จอแนวนอน และแท็บเล็ต (โดยเฉพาะเมื่อบันทึกอัปเดตยาว) และการคำนวณความกว้างใหม่เมื่อหมุนจอขณะเปิดไดอะล็อก
 - v0.1.8 ก็ยังไม่ได้ตรวจบนเครื่องจริง: TalkBack อ่านชิปตัวกรอง/เรียงลำดับที่เปิดอยู่เป็น "…, เลือกแล้ว" (เสียงจริง), การสลับลิงก์/ฮาร์ดลิงก์ใน `cache/updates` ถูก `apkFileIntact`/`UpdateFileProvider.openFile`/`downloadToFile` ปฏิเสธและเก็บกวาดบน Android จริง, ลิงก์ canonical หลังแท็กเสียที่มี `=` หรือเครื่องหมายคำพูดในชื่อแท็ก, การจำกัด `backup_last_ms` ที่เสียหายเป็น 2100-01-01
 - v0.1.7 ก็ยังไม่ได้ตรวจบนเครื่องจริง: แคปชันเปลี่ยนเป็น "เปลี่ยนแล้ว — สำรองอีกครั้ง" หลังสลับแพ็กเกจจำนวนเท่าเดิม, สแตมป์ไร้ลายนิ้วมือจาก v0.1.6 ทำงานตามกฎจำนวน, การอ่านซ้ำเงียบหนึ่งครั้งคืนสถานะ `RESTRICTED` หลังแตะไทล์ "เปิดการจำกัด" แล้วปิดแผงทันที, และการถอดรหัส numeric reference ใน HTML จริงของ GitHub
@@ -141,13 +140,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- แพ็กเกจ `dev.warage.padguard` · `versionName 0.1.9` · `versionCode 19` · minSdk 28 · targetSdk 35 · Java ล้วน
-- ชุดทดสอบ: `PhantomProcessTest` (แกะค่า/ตัดสิน/สร้างคำสั่ง/จัดการหมดเวลาและปฏิเสธ/แมปไทล์/โหมดซิงก์/ตราประทับการบูต `boot_count`/คำสั่งตรวจตาม SDK/`partialLiftOnly`/เกตไทล์/แกะ Athena แบบอ่านอย่างเดียว/`cacheFresh`/ตรวจไทล์ใหม่/ข้ามรายการไม่ใช่ตัวเลขใน dumpsys/ผลตัดสินการสลับ/`CACHE_EPOCH`) · `TrackerTest` (CRUD แอปที่ติดตาม/การ serialize/ทางถอยอินเทนต์ ColorOS/ลำดับ `attentionFirst` และการแมปอินเด็กซ์ลบ/กฎต้องตรวจสอบ/`TrackerBackup` สำรอง-กู้คืน JSON (schema/exportedAt, BOM, เหตุผล), `BatteryWhitelist` คำสั่ง ADB แบบชุด) · `LangTest` (ความครบถ้วน 404 คีย์ × 6 ภาษา/พอยต์เพลซโฮลเดอร์ตรงกัน/คีย์ในซอร์สมีจริง) · `UiModelTest` (แท็บ/แยกส่วน/`DIALOG_PERCENT=0`/พื้นหลังกลาง/คอนทราสต์สว่าง-มืด/คอนทราสต์ `dock_glass_pct 0/35/100` และ `card_glass_pct 0/20/100`/ไอคอน 5 แบบสอดคล้อง/พื้นที่แตะ 48dp/กล่องทึบ 5 กล่อง/ลิงก์ README 7 ไฟล์ตรงกัน/งบเลย์เอาต์ 360/800dp/สถานะ `DeferredRecreate`) · `AppUpdaterTest` (403→302/SHA-256/สิทธิ์ 3 อย่างในแมนิเฟสต์/APK เสีย `InstallCheck.CORRUPT`/`upToDateVersion`/ลำดับ pending/HTML ฟอลแบ็ก 200 `tagFromHtml`/ตรวจสอบแท็ก) · `SliderTouchTest` (สถานะการแตะ/แทร็ก 6dp) · `RootRunnerTest` (หมดเวลา `sh` จริง/ไปป์หลาน/ปิด stdin/stderr 20 MB) — รวม **22,190 การตรวจสอบ**
+- แพ็กเกจ `dev.warage.padguard` · `versionName 0.1.10` · `versionCode 20` · minSdk 28 · targetSdk 35 · Java ล้วน
+- ชุดทดสอบ: `PhantomProcessTest` (แกะค่า/ตัดสิน/สร้างคำสั่ง/จัดการหมดเวลาและปฏิเสธ/แมปไทล์/โหมดซิงก์/ตราประทับการบูต `boot_count`/คำสั่งตรวจตาม SDK/`partialLiftOnly`/เกตไทล์/แกะ Athena แบบอ่านอย่างเดียว/`cacheFresh`/ตรวจไทล์ใหม่/ข้ามรายการไม่ใช่ตัวเลขใน dumpsys/ผลตัดสินการสลับ/`CACHE_EPOCH`) · `TrackerTest` (CRUD แอปที่ติดตาม/การ serialize/ทางถอยอินเทนต์ ColorOS/ลำดับ `attentionFirst` และการแมปอินเด็กซ์ลบ/กฎต้องตรวจสอบ/`TrackerBackup` สำรอง-กู้คืน JSON (schema/exportedAt, BOM, เหตุผล), `BatteryWhitelist` คำสั่ง ADB แบบชุด) · `LangTest` (ความครบถ้วน 404 คีย์ × 6 ภาษา/พอยต์เพลซโฮลเดอร์ตรงกัน/คีย์ในซอร์สมีจริง) · `UiModelTest` (แท็บ/แยกส่วน/`DIALOG_PERCENT=0`/พื้นหลังกลาง/คอนทราสต์สว่าง-มืด/คอนทราสต์ `dock_glass_pct 0/35/100` และ `card_glass_pct 0/20/100`/ไอคอน 5 แบบสอดคล้อง/พื้นที่แตะ 48dp/กล่องทึบ 5 กล่อง/ลิงก์ README 7 ไฟล์ตรงกัน/งบเลย์เอาต์ 360/800dp/สถานะ `DeferredRecreate`) · `AppUpdaterTest` (403→302/SHA-256/สิทธิ์ 3 อย่างในแมนิเฟสต์/APK เสีย `InstallCheck.CORRUPT`/`upToDateVersion`/ลำดับ pending/HTML ฟอลแบ็ก 200 `tagFromHtml`/ตรวจสอบแท็ก) · `SliderTouchTest` (สถานะการแตะ/แทร็ก 6dp) · `RootRunnerTest` (หมดเวลา `sh` จริง/ไปป์หลาน/ปิด stdin/stderr 20 MB) — รวม **22,254 การตรวจสอบ**
 - ลายเซ็น: APK Signature Scheme **v3-only** คีย์เฉพาะ (`/workspace/padguard-keystore`, ไม่เปิดเผย)
 
 ## ไฟล์
 
-- `docs/releases/v0.1.9.md` — บันทึกรีลีส (ขนาด, แฮช, ลายนิ้วมือใบรับรอง, การตรวจสอบ)
+- `docs/releases/v0.1.10.md` — บันทึกรีลีส (ขนาด, แฮช, ลายนิ้วมือใบรับรอง, การตรวจสอบ)
 - `CHANGELOG.md` — ประวัติเวอร์ชัน
 - `docs/icon.png` — ตัวอย่างไอคอนเริ่มต้น
 

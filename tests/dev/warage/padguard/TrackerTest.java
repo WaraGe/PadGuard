@@ -1668,8 +1668,8 @@ public final class TrackerTest {
     // --- 7. MainActivity SAF export/import + check-stamp source contracts ---
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionName=\"0.1.9\"") && manifest.contains("android:versionCode=\"19\""),
-        "manifest bumped to versionCode 19 / versionName 0.1.9");
+    check(manifest.contains("android:versionName=\"0.1.10\"") && manifest.contains("android:versionCode=\"20\""),
+        "manifest bumped to versionCode 20 / versionName 0.1.10");
     check(!manifest.contains("WRITE_EXTERNAL_STORAGE") && !manifest.contains("READ_EXTERNAL_STORAGE")
             && !manifest.contains("MANAGE_EXTERNAL_STORAGE"),
         "SAF file backup adds no storage permission to the manifest");
@@ -2663,8 +2663,8 @@ public final class TrackerTest {
     check(okEsc.valid && okEsc.packages.equals(Collections.singletonList("com.a.b")), "an ASCII \\u0063 escape still decodes");
 
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"19\"") && manifest.contains("android:versionName=\"0.1.9\""),
-        "manifest bumped to versionCode 19 / versionName 0.1.9");
+    check(manifest.contains("android:versionCode=\"20\"") && manifest.contains("android:versionName=\"0.1.10\""),
+        "manifest bumped to versionCode 20 / versionName 0.1.10");
   }
 
   /**
@@ -2830,8 +2830,8 @@ public final class TrackerTest {
           code + " last-backup caption still fits 360 dp and ends with the change hint (same wording)");
     }
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"19\"") && manifest.contains("android:versionName=\"0.1.9\""),
-        "manifest bumped to versionCode 19 / versionName 0.1.9");
+    check(manifest.contains("android:versionCode=\"20\"") && manifest.contains("android:versionName=\"0.1.10\""),
+        "manifest bumped to versionCode 20 / versionName 0.1.10");
   }
 
   /**
@@ -2978,8 +2978,8 @@ public final class TrackerTest {
     }
     eq(404, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"19\"") && manifest.contains("android:versionName=\"0.1.9\""),
-        "manifest bumped to versionCode 19 / versionName 0.1.9");
+    check(manifest.contains("android:versionCode=\"20\"") && manifest.contains("android:versionName=\"0.1.10\""),
+        "manifest bumped to versionCode 20 / versionName 0.1.10");
   }
 
   /**
@@ -3029,8 +3029,8 @@ public final class TrackerTest {
     check(Lang.t("ko", "guard_note_adb_ready").startsWith("기본 사용 준비 완료"),
         "ko ADB-only note leads with '기본 사용 준비 완료'");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"19\"") && manifest.contains("android:versionName=\"0.1.9\""),
-        "manifest bumped to versionCode 19 / versionName 0.1.9");
+    check(manifest.contains("android:versionCode=\"20\"") && manifest.contains("android:versionName=\"0.1.10\""),
+        "manifest bumped to versionCode 20 / versionName 0.1.10");
   }
 
   /** A stream that answers 0 bytes {@code zeros[i]} times before handing out chunk i. */

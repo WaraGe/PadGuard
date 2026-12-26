@@ -2,17 +2,15 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | 日本語 | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [変更履歴](CHANGELOG.md) · [v0.1.9 リリースノート](docs/releases/v0.1.9.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [変更履歴](CHANGELOG.md) · [v0.1.10 リリースノート](docs/releases/v0.1.10.md)
 
-> **`v0.1.9` 実機フィードバック反映 — ADB モードの事実を画面に明記（`guard_note_max32` · `guard_note_adb_ready`）· Windows CMD 向け引用符付きパイプ（`adbMonitorReadCommand` · `suDumpsysMaxCommand`）· ダイアログの高さ 85% 上限・スクロール・下部ボタン固定（`DialogFrame` · `dialogMaxHeightPx` · `onMeasure`）· ボタンの意味のキャプション** — ADB モードでは `settings_enable_monitor_phantom_procs=0` なら `dumpsys` の `max_phantom_processes=32` が残っていても解除済みであることを状態カードに 1 行で示し、パイプを含むコマンドを常に引用符で囲んで Windows CMD でも実行できるようにし、5 つのダイアログすべてで内容はスクロール・下部ボタンは画面内に固定しました。
+> **`v0.1.10` タブレット横画面の更新ポップアップ文字非表示を修正 — `CappedScrollView` + 決定的な高さ予算（`setMaxHeight` · `dialogBudgetHeightPx` · `dialogScrollMaxHeightPx`）· `DialogFrame` `onMeasure` の LayoutParams 無変更** — v0.1.9 の weight=1 / height=0 の ScrollView LayoutParams 切替が、高さの低い横画面タブレットでスクロール領域を 0 px に潰し、ポップアップの文字を隠していました。固定フッターを先に測ってから `scrollMax = max(72dp, budget − chrome)` を `CappedScrollView.setMaxHeight` に渡し、`super.onMeasure(AT_MOST(budget))` 1 回で配置します。
 
-## v0.1.9 の変更点
+## v0.1.10 の変更点
 
-- **実機フィードバック — ADB モードの実動作を画面に明記**: ADB（`WRITE_SECURE_SETTINGS`）モードで PadGuard が切り替えるのは `settings_enable_monitor_phantom_procs`（0=解除、1=制限）だけで、`dumpsys` の `max_phantom_processes=32` はそのまま残ることがあります。状態カードにこの事実を 1 行のキャプション `guard_note_max32`（`settingOnlyExplanation`）で表示し、`切り替え方法: WRITE_SECURE_SETTINGS (ADB)` の下に「基本準備完了 · Athena・device_config の『未確認』は su がないと読めない参考値」という案内（`guard_note_adb_ready`、`methodReadyNoteKey`）を付けました。値の行も `0 · 解除（監視オフ）` / `1 · 制限（監視オン）` と `su（一時 root）が必要 · 参考値` にしました。
-- **実機フィードバック — Windows CMD のパイプエラー修正**: `suDumpsysMaxCommand()` を `adb shell "dumpsys activity settings | grep max_phantom_processes"` のように必ず引用符で囲み、Windows CMD・PowerShell・macOS・Linux でそのまま実行できるようにしました。Windows の `findstr` 代替もキャプションに記載しています。`adb shell settings get global settings_enable_monitor_phantom_procs` には専用の 1 タップコピーボタン（`adbMonitorReadCommand`、`guard_cmd_copy_check`）とキャプションを用意しました。
-- **ダイアログ全数監査 — 高さ 85% 上限・スクロール・下部ボタン固定**: 5 つのダイアログすべてを `DialogFrame` + `buildDialog` に移し、`onMeasure` が画面高さの 85%（`NarrowLayout.dialogMaxHeightPx`、最小 240dp）を上限にします。内容は weight=1 の `ScrollView` でスクロールし、下部ボタンはスクロール外のフッターに固定されます。内容が短ければ weight を 0 にして自然な高さに畳み（PayCal v0.2.3 パターン）、回転時は `onMeasure` が現在の画面高さを読み直し、開いているダイアログの幅も再計算するので、360dp の端末・横向き・タブレットでもボタンが切れません。
-- **ボタンの意味とその他の監査**: 切り替えボタンのキャプション（`guard_toggle_tip`）を「解除 = 無制限（iDroid・Termux 用）· オン = Android の既定（32 個制限）」にし、`MainActivity`・`PhantomGuard`・`PhantomTileService`・`Diagnostic`・`AppUpdater` の状態表示と例外経路を再点検しました（新規文字列 5 個、合計 404 キー）。
-- **検証**: `sh tests/run-tests.sh` ALL TESTS PASSED — 22,190 チェック（404 キー · v019Audit）。リリースノート: [docs/releases/v0.1.9.md](docs/releases/v0.1.9.md)
+- **タブレット横画面の更新ポップアップ文字修正（`DialogFrame` · `CappedScrollView` · `onMeasure` · `setMaxHeight`）**: `DialogFrame.onMeasure` は測定のたびに現在の画面高さから `budget = max(240dp, min(85% 画面高さ, ウィンドウ高さ))`（`dialogBudgetHeightPx`）を計算し、固定フッターを先に測って `chrome` を求め、`scrollMax = max(72dp, budget − chrome)`（`dialogScrollMaxHeightPx`）を `CappedScrollView.setMaxHeight` に渡します。`CappedScrollView.onMeasure` は高さ指定を `AT_MOST(min(maxHeightPx, specSize))` に切り詰め、短い内容は自然な高さに収め、長い内容は `scrollMax` 内でスクロールします。新しい `dialogLayout` は測定中に LayoutParams（`weight`/`height`）を決して書き換えません。
+- **5 つのダイアログ再点検 + 回転時の再測定**: 文字色は不透明なテーマ色（`op_text` · `op_text_secondary` · `op_text_muted` · `op_primary`）で `op_surface` 上ライト・ダークとも 4.5:1 以上。`restyleActiveDialog()` は 90%・520dp 幅を再適用し `requestLayout()` で新しい向きの高さ予算を再計算します。予算: 480dp 横 スクロール 326dp · 600dp 428dp · 800px（1280×800）598dp · 360dp 横 3 ボタン 104dp · 最低 72dp。
+- **検証**: `sh tests/run-tests.sh` ALL TESTS PASSED — 22,254 チェック（404 キー · v0110Audit）。リリースノート: [docs/releases/v0.1.10.md](docs/releases/v0.1.10.md)
 
 ## できること
 
@@ -74,7 +72,7 @@ iDroid のように数百の子プロセスを生むアプリを使うときだ�
 
 ## インストールと使い方
 
-1. [最新リリース](https://github.com/WaraGe/PadGuard/releases/latest) から `PadGuard-0.1.9.apk` をダウンロードしてインストール（`.sha256` で検証可）。
+1. [最新リリース](https://github.com/WaraGe/PadGuard/releases/latest) から `PadGuard-0.1.10.apk` をダウンロードしてインストール（`.sha256` で検証可）。
 2. アプリを開き **[ガード · タイル]** で方法を選びます。
    - **ADB 権限（root 不要・一度だけ）**
      ```bash
@@ -120,6 +118,7 @@ iDroid のように数百の子プロセスを生むアプリを使うときだ�
 - v0.0.7 も実機では未検証です：韓国語/日本語 IME の変換中の検索フィルター更新とキーボード維持、200 件リストのスクロール・入力の体感、360dp でのバッジの折り返し、`presentDialog` の置き換えと `onDestroy` の後始末、タイル解除後に遅れて届くコールバックと負の root プローブの `setRootStateIfEpoch` 競合、Unicode 区切り文字（`U+3000`・`、` など）のクリップボード復元。
 - v0.0.9 も実機では未検証です：ColorOS 17 での SAF ファイル選択画面と既定ファイル名、選んだドキュメント Uri の書き込み・読み込み、ファイル選択中の回転・復帰、360dp での新しいファイルボタン 2 つと「たった今確認」キャプションの折り返し、4 MB 上限ファイルの体感。
 - v0.1.0 も実機では未検証です：設定タブの PadGuard 情報カード（バージョン pill・権限チップ 3 つと 360dp の折り返し・Athena 読み取り専用 pill）、バックアップファイル書き出し後の「バックアップを保存 · 追跡アプリ N 件」スナックとキャプション（再生成後も保持）、昼夜切り替え中の開いたダイアログの背景・文字・ボタン色の即時変更、実際の GitHub リリース HTML でのコメント・引用符属性の処理。
+- v0.1.10 も実機では未確認です：OPD2515 の横画面で更新ポップアップのタイトル・バージョン行・リリースノートが表示されスクロールできるか、ポップアップを開いたまま回転したときの幅（90%・最大 520dp）と高さ予算の再計算、残り 4 つのダイアログの横画面表示。
 - v0.1.9 も実機では未確認です：ADB 権限だけの OPD2515 で [制限を解除] 後の `settings_enable_monitor_phantom_procs=0` 表示と `guard_note_max32` の文言、Windows CMD での引用符付き dumpsys コマンドと `findstr` 代替、360dp 端末・横向き・タブレットでの 5 ダイアログのスクロールと下部ボタン表示（特に更新ノートが長い場合）、ダイアログを開いたまま回転したときの幅再計算。
 - v0.1.8 も実機では未確認です：TalkBack が有効なフィルター/並び替えチップを「…、選択済み」と読むか（実際の発話）、`cache/updates` のリンク/ハードリンクの入れ替えを `apkFileIntact`/`UpdateFileProvider.openFile`/`downloadToFile` が拒否・整理するか、タグ名に `=` や引用符を含む壊れたタグの後の canonical リンク、壊れた `backup_last_ms` の 2100-01-01 制限。
 - v0.1.7 も実機では未確認です：件数が同じすり替えの後にキャプションが「変更あり — 再バックアップ」に変わるか、v0.1.6 から上げた端末の指紋なしスタンプが件数ルールで動くか、タイルの「制限オン」直後にパネルを閉じても静かな再読み取り1回で `RESTRICTED` になるか、実際の GitHub HTML での数値文字参照属性のデコード。
@@ -141,13 +140,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- パッケージ `dev.warage.padguard` · `versionName 0.1.9` · `versionCode 19` · minSdk 28 · targetSdk 35 · 純 Java。
-- テスト：`PhantomProcessTest`（状態解析・判定・コマンド生成・タイムアウト/拒否処理・タイル対応・同期モード・起動スタンプ/`boot_count`・SDK 別確認コマンド・`partialLiftOnly`・タイルゲート・Athena 読み取り専用解析・`cacheFresh`・タイル再プローブ・dumpsys 非数値スキップ・トグル判定・`CACHE_EPOCH`）· `TrackerTest`（追跡アプリ CRUD・シリアライズ・ColorOS インテント候補フォールバック・`attentionFirst` の並びと削除インデックス対応・要確認ルール・`TrackerBackup` JSON バックアップ/復元（schema/exportedAt・BOM・理由）、`BatteryWhitelist` ADB 一括コマンド）· `LangTest`（6 言語 404 キーの整合性・プレースホルダー一致・ソースキー存在）· `UiModelTest`（タブ・セクション分離・`DIALOG_PERCENT=0`・中性背景・ライト/ダークのコントラスト・`dock_glass_pct 0/35/100` と `card_glass_pct 0/20/100` のコントラスト・5 アイコン一致・48dp タッチ領域・5 ダイアログ不透明・7 README リンク一致・360/800dp レイアウト予算・`DeferredRecreate` 状態機械）· `AppUpdaterTest`（403→302 フォールバック・SHA-256・マニフェスト権限 3 つ・壊れた APK `InstallCheck.CORRUPT`・`upToDateVersion`・pending 往復順序・HTML 200 フォールバック `tagFromHtml`・タグ検証）· `SliderTouchTest`（タッチ状態機械・6dp トラック）· `RootRunnerTest`（実 `sh` タイムアウト・孫プロセスのパイプ・stdin クローズ・20 MB stderr 氾濫）— 合計 **22,190 チェック**。
+- パッケージ `dev.warage.padguard` · `versionName 0.1.10` · `versionCode 20` · minSdk 28 · targetSdk 35 · 純 Java。
+- テスト：`PhantomProcessTest`（状態解析・判定・コマンド生成・タイムアウト/拒否処理・タイル対応・同期モード・起動スタンプ/`boot_count`・SDK 別確認コマンド・`partialLiftOnly`・タイルゲート・Athena 読み取り専用解析・`cacheFresh`・タイル再プローブ・dumpsys 非数値スキップ・トグル判定・`CACHE_EPOCH`）· `TrackerTest`（追跡アプリ CRUD・シリアライズ・ColorOS インテント候補フォールバック・`attentionFirst` の並びと削除インデックス対応・要確認ルール・`TrackerBackup` JSON バックアップ/復元（schema/exportedAt・BOM・理由）、`BatteryWhitelist` ADB 一括コマンド）· `LangTest`（6 言語 404 キーの整合性・プレースホルダー一致・ソースキー存在）· `UiModelTest`（タブ・セクション分離・`DIALOG_PERCENT=0`・中性背景・ライト/ダークのコントラスト・`dock_glass_pct 0/35/100` と `card_glass_pct 0/20/100` のコントラスト・5 アイコン一致・48dp タッチ領域・5 ダイアログ不透明・7 README リンク一致・360/800dp レイアウト予算・`DeferredRecreate` 状態機械）· `AppUpdaterTest`（403→302 フォールバック・SHA-256・マニフェスト権限 3 つ・壊れた APK `InstallCheck.CORRUPT`・`upToDateVersion`・pending 往復順序・HTML 200 フォールバック `tagFromHtml`・タグ検証）· `SliderTouchTest`（タッチ状態機械・6dp トラック）· `RootRunnerTest`（実 `sh` タイムアウト・孫プロセスのパイプ・stdin クローズ・20 MB stderr 氾濫）— 合計 **22,254 チェック**。
 - 署名：APK Signature Scheme **v3-only** 専用キー（`/workspace/padguard-keystore`、非公開）。
 
 ## ファイル
 
-- `docs/releases/v0.1.9.md` — リリースノート（サイズ・ハッシュ・証明書指紋・検証）
+- `docs/releases/v0.1.10.md` — リリースノート（サイズ・ハッシュ・証明書指紋・検証）
 - `CHANGELOG.md` — バージョン履歴
 - `docs/icon.png` — 既定アイコンのプレビュー
 

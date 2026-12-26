@@ -2,17 +2,15 @@
 
 [한국어](README.md) | [English](README.en.md) | 简体中文 | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [更新日志](CHANGELOG.md) · [v0.1.9 发布说明](docs/releases/v0.1.9.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [更新日志](CHANGELOG.md) · [v0.1.10 发布说明](docs/releases/v0.1.10.md)
 
-> **`v0.1.9` 真机反馈 — 在屏幕上说明 ADB 模式（`guard_note_max32` · `guard_note_adb_ready`）· Windows CMD 加引号的管道命令（`adbMonitorReadCommand` · `suDumpsysMaxCommand`）· 对话框 85% 高度上限、滚动、底部按钮固定（`DialogFrame` · `dialogMaxHeightPx` · `onMeasure`）· 按钮含义说明** — 状态卡片用一行说明 ADB 模式下即使 `dumpsys` 仍显示 `max_phantom_processes=32`，只要 `settings_enable_monitor_phantom_procs=0` 就已解除；管道命令一律加引号以在 Windows CMD 中运行；五个对话框的内容可滚动而底部按钮始终留在屏幕内。
+> **`v0.1.10` 修复平板横屏更新弹窗文字消失 — `CappedScrollView` + 确定性高度预算（`setMaxHeight` · `dialogBudgetHeightPx` · `dialogScrollMaxHeightPx`）· `DialogFrame` `onMeasure` 不再改写 LayoutParams** — v0.1.9 的 weight=1 / height=0 ScrollView LayoutParams 切换在较矮的横屏平板窗口中把滚动区压成 0 px，弹窗文字全部消失。现在先测量固定的底部按钮区，再把 `scrollMax = max(72dp, budget − chrome)` 交给 `CappedScrollView.setMaxHeight`，用一次 `super.onMeasure(AT_MOST(budget))` 完成布局。
 
-## v0.1.9 变更
+## v0.1.10 变更
 
-- **真机反馈 — 在屏幕上说明 ADB 模式的实际行为**：ADB（`WRITE_SECURE_SETTINGS`）模式下 PadGuard 只切换 `settings_enable_monitor_phantom_procs`（0=解除，1=限制），`dumpsys` 中的 `max_phantom_processes=32` 可能保持不变。状态卡片用一行说明 `guard_note_max32`（`settingOnlyExplanation`）显示这一事实；在 `切换方式：WRITE_SECURE_SETTINGS (ADB)` 下方显示“准备就绪 · Athena/device_config 的‘未确认’只是需要 su 的参考值”（`guard_note_adb_ready`、`methodReadyNoteKey`）。数值行改为 `0 · 已解除（监控关）` / `1 · 限制（监控开）` 与 `需要 su（临时 root）· 仅供参考`。
-- **真机反馈 — 修复 Windows CMD 管道错误**：`suDumpsysMaxCommand()` 统一写成带引号的 `adb shell "dumpsys activity settings | grep max_phantom_processes"`，在 Windows CMD、PowerShell、macOS、Linux 中都能直接运行，说明中还给出 Windows `findstr` 替代方法。`adb shell settings get global settings_enable_monitor_phantom_procs` 有独立的一键复制按钮（`adbMonitorReadCommand`、`guard_cmd_copy_check`）和说明。
-- **对话框全面检查 — 85% 高度上限、滚动、底部按钮固定**：五个对话框都改用 `DialogFrame` + `buildDialog`：`onMeasure` 把高度限制为屏幕的 85%（`NarrowLayout.dialogMaxHeightPx`，最小 240dp），内容在 weight=1 的 `ScrollView` 中滚动，底部按钮固定在滚动区域之外的页脚。内容较短时把 weight 临时设为 0 以自然高度收拢（PayCal v0.2.3 模式）；旋转时 `onMeasure` 重新读取当前屏幕高度，已打开的对话框也重新计算宽度，在 360dp 手机、横屏和平板上按钮都不会被裁切。
-- **按钮含义与其余检查**：切换说明（`guard_toggle_tip`）写明 `解除 = 无限制（iDroid、Termux 用）· 开启 = Android 默认（32 个限制）`，并重新检查了 `MainActivity`、`PhantomGuard`、`PhantomTileService`、`Diagnostic`、`AppUpdater` 的状态显示与异常路径（新增 5 个字符串，共 404 个键）。
-- **验证**：`sh tests/run-tests.sh` ALL TESTS PASSED — 22,190 项检查（404 个字符串键 · v019Audit）。发布说明：[docs/releases/v0.1.9.md](docs/releases/v0.1.9.md)
+- **平板横屏更新弹窗文字修复（`DialogFrame` · `CappedScrollView` · `onMeasure` · `setMaxHeight`）**：`DialogFrame.onMeasure` 每次测量都用当前屏幕高度计算 `budget = max(240dp, min(85% 屏幕高度, 窗口高度))`（`dialogBudgetHeightPx`），先测量固定底部按钮得到 `chrome`，再把 `scrollMax = max(72dp, budget − chrome)`（`dialogScrollMaxHeightPx`）交给 `CappedScrollView.setMaxHeight`。`CappedScrollView.onMeasure` 把高度规格截到 `AT_MOST(min(maxHeightPx, specSize))`，短内容按其自然高度收拢，长内容在 `scrollMax` 内滚动。新的 `dialogLayout` 在测量过程中绝不改写 LayoutParams（`weight`/`height`）。
+- **五个对话框重新检查 + 旋转重测**：文字颜色都是不透明的主题色（`op_text` · `op_text_secondary` · `op_text_muted` · `op_primary`），在 `op_surface` 上亮/暗对比度均 ≥ 4.5:1；`restyleActiveDialog()` 重新应用 90%·520dp 宽度并调用 `requestLayout()`，让新的方向重新计算高度预算。预算：480dp 横屏滚动 326dp · 600dp 428dp · 800px（1280×800）598dp · 360dp 横屏三按钮 104dp · 最低 72dp。
+- **验证**：`sh tests/run-tests.sh` ALL TESTS PASSED — 22,254 项检查（404 个字符串键 · v0110Audit）。发布说明：[docs/releases/v0.1.10.md](docs/releases/v0.1.10.md)
 
 ## 功能
 
@@ -74,7 +72,7 @@
 
 ## 安装与使用
 
-1. 从 [最新发布](https://github.com/WaraGe/PadGuard/releases/latest) 下载 `PadGuard-0.1.9.apk` 并安装（可用 `.sha256` 校验）。
+1. 从 [最新发布](https://github.com/WaraGe/PadGuard/releases/latest) 下载 `PadGuard-0.1.10.apk` 并安装（可用 `.sha256` 校验）。
 2. 打开应用 → **[守护 · 磁贴]**，选择一种方式：
    - **ADB 授权（无需 root，一次）**
      ```bash
@@ -120,6 +118,7 @@
 - v0.0.7 同样尚未在真机验证：韩文/日文输入法组合输入时的搜索过滤与键盘保持、200 个应用的滚动与输入体验、360dp 下徽章换行、`presentDialog` 替换与 `onDestroy` 清理、磁贴解绑后的迟到回调与负向 root 探测的 `setRootStateIfEpoch` 竞态、Unicode 分隔符（`U+3000`、`、` 等）的剪贴板恢复。
 - v0.0.9 同样尚未在真机验证：ColorOS 17 上的 SAF 文件选择界面与建议文件名、所选文档 Uri 的写入/读取、文件选择中旋转与返回、360dp 下两个新文件按钮和“刚刚检查”说明的换行、读取 4 MB 文件的体感。
 - v0.1.0 同样尚未在真机验证：设置页 PadGuard 信息卡片的版本 pill、三个权限标签（360dp 换行）与 Athena 只读 pill，备份文件导出后的“已保存备份 · 追踪应用 N 个”提示条与说明（重建后保留），日夜切换时已打开对话框背景/文字/按钮颜色的即时变化，以及真实 GitHub 发布 HTML 上的注释与引号属性处理。
+- v0.1.10 也尚未在实机上验证：OPD2515 横屏时更新弹窗的标题、版本行和发布说明可见且可滚动，打开弹窗旋转时宽度（90%·最大 520dp）与高度预算重新计算，以及其余四个对话框的横屏显示。
 - v0.1.9 也尚未在实机上验证：在只有 ADB 权限的 OPD2515 上点[解除限制]后的 `settings_enable_monitor_phantom_procs=0` 显示与 `guard_note_max32` 文案、Windows CMD 中带引号的 dumpsys 命令与 `findstr` 替代、360dp 手机·横屏·平板上五个对话框的滚动与底部按钮可见性（尤其更新说明较长时）、已打开的对话框旋转后宽度重算。
 - v0.1.8 也尚未在实机上验证：TalkBack 将启用的筛选/排序芯片读作“……，已选择”（实际朗读）、`cache/updates` 中链接/硬链接被 `apkFileIntact`/`UpdateFileProvider.openFile`/`downloadToFile` 拒绝并清理、标签名含 `=` 或引号的畸形标签之后的 canonical 链接、损坏的 `backup_last_ms` 被限制为 2100-01-01。
 - v0.1.7 也尚未在实机上验证：数量相同的换包后标题变为“有变更 — 请重新备份”、从 v0.1.6 升级后的无指纹印章按数量规则工作、磁贴“限制开启”后立即关闭面板时静默重读一次即恢复 `RESTRICTED`，以及真实 GitHub HTML 中数字字符引用属性的解码。
@@ -141,13 +140,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- 包名 `dev.warage.padguard` · `versionName 0.1.9` · `versionCode 19` · minSdk 28 · targetSdk 35 · 纯 Java。
-- 测试：`PhantomProcessTest`（解析、判定、命令生成、超时/拒绝处理、磁贴映射、同步模式、开机时间戳/`boot_count`、按 SDK 的检查命令、`partialLiftOnly`、磁贴闸门、Athena 只读解析、`cacheFresh`、磁贴重新探测、dumpsys 跳过非数字、切换判定、`CACHE_EPOCH`）· `TrackerTest`（追踪应用 CRUD、序列化、ColorOS 意图候选回退、`attentionFirst` 排序与删除索引映射、需要检查规则、`TrackerBackup` JSON 备份/恢复（schema/exportedAt、BOM、原因）、`BatteryWhitelist` ADB 批量命令）· `LangTest`（6 种语言 404 键完整性、占位符一致、源键存在）· `UiModelTest`（标签、分区、`DIALOG_PERCENT=0`、中性背景、明暗对比、`dock_glass_pct 0/35/100` 与 `card_glass_pct 0/20/100` 对比、5 种图标一致、48dp 触控区域、5 个不透明对话框、7 个 README 链接一致、360/800dp 布局预算、`DeferredRecreate` 状态机）· `AppUpdaterTest`（403→302 回退、SHA-256、清单 3 个权限、损坏 APK `InstallCheck.CORRUPT`、`upToDateVersion`、pending 往返顺序、HTML 200 回退 `tagFromHtml`、标签校验）· `SliderTouchTest`（触控状态机、6dp 轨道）· `RootRunnerTest`（真实 `sh` 超时、孙进程管道、stdin 关闭、20 MB stderr 洪流）— 合计 **22,190 项检查**。
+- 包名 `dev.warage.padguard` · `versionName 0.1.10` · `versionCode 20` · minSdk 28 · targetSdk 35 · 纯 Java。
+- 测试：`PhantomProcessTest`（解析、判定、命令生成、超时/拒绝处理、磁贴映射、同步模式、开机时间戳/`boot_count`、按 SDK 的检查命令、`partialLiftOnly`、磁贴闸门、Athena 只读解析、`cacheFresh`、磁贴重新探测、dumpsys 跳过非数字、切换判定、`CACHE_EPOCH`）· `TrackerTest`（追踪应用 CRUD、序列化、ColorOS 意图候选回退、`attentionFirst` 排序与删除索引映射、需要检查规则、`TrackerBackup` JSON 备份/恢复（schema/exportedAt、BOM、原因）、`BatteryWhitelist` ADB 批量命令）· `LangTest`（6 种语言 404 键完整性、占位符一致、源键存在）· `UiModelTest`（标签、分区、`DIALOG_PERCENT=0`、中性背景、明暗对比、`dock_glass_pct 0/35/100` 与 `card_glass_pct 0/20/100` 对比、5 种图标一致、48dp 触控区域、5 个不透明对话框、7 个 README 链接一致、360/800dp 布局预算、`DeferredRecreate` 状态机）· `AppUpdaterTest`（403→302 回退、SHA-256、清单 3 个权限、损坏 APK `InstallCheck.CORRUPT`、`upToDateVersion`、pending 往返顺序、HTML 200 回退 `tagFromHtml`、标签校验）· `SliderTouchTest`（触控状态机、6dp 轨道）· `RootRunnerTest`（真实 `sh` 超时、孙进程管道、stdin 关闭、20 MB stderr 洪流）— 合计 **22,254 项检查**。
 - 签名：APK Signature Scheme **v3-only** 专用密钥（`/workspace/padguard-keystore`，非公开）。
 
 ## 文件
 
-- `docs/releases/v0.1.9.md` — 发布说明（大小、哈希、证书指纹、验证）
+- `docs/releases/v0.1.10.md` — 发布说明（大小、哈希、证书指纹、验证）
 - `CHANGELOG.md` — 版本变更历史
 - `docs/icon.png` — 默认图标预览
 

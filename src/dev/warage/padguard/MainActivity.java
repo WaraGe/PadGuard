@@ -484,18 +484,31 @@ public final class MainActivity extends Activity {
    * buttons sit in a pinned footer outside the ScrollView — bottom buttons stay on screen on a
    * 360 dp phone, in landscape rotation and on a tablet. The opaque dialog surface and its live
    * theme-flip hook stay on the outer frame (dialogs are never transparent).
+   *
+   * <p>v0.1.10: the scroll area is a {@link CappedScrollView} with fixed
+   * MATCH_PARENT × WRAP_CONTENT (weight 0) LayoutParams. {@link DialogFrame#onMeasure} caps its
+   * height with {@link CappedScrollView#setMaxHeight} instead of mutating LayoutParams inside
+   * measure (v0.1.9's weight=1 / height=0 ScrollView could collapse to 0 px on a short
+   * landscape tablet window and leave the update popup text invisible).
    */
   private AlertDialog buildDialog(LinearLayout content, LinearLayout buttons) {
     DialogFrame frame = new DialogFrame(this, dialogMaxHeightPx());
     frame.setOrientation(LinearLayout.VERTICAL);
     frame.setBackground(LiquidGlassDrawable.dialog(this));
     dialogPaletteHooks.add(() -> frame.setBackground(LiquidGlassDrawable.dialog(this)));
-    ScrollView sv = new ScrollView(this);
+    CappedScrollView sv = new CappedScrollView(this);
     sv.setFillViewport(false);
     sv.setClipToPadding(false);
     sv.setVerticalScrollBarEnabled(true);
     sv.addView(content, new FrameLayout.LayoutParams(-1, -2));
-    frame.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
+    // v0.1.10: fixed MATCH_PARENT x WRAP_CONTENT, weight 0 — the height cap is applied by
+    // CappedScrollView.onMeasure, never by mutating these LayoutParams.
+    LinearLayout.LayoutParams scrollLp =
+        new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            0f);
+    frame.addView(sv, scrollLp);
     if (buttons != null) frame.addView(buttons, new LinearLayout.LayoutParams(-1, -2));
     return new AlertDialog.Builder(this).setView(frame).create();
   }
@@ -507,13 +520,32 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * v0.1.9: dialog container with the height cap applied. When the content fits, the weight=1
-   * ScrollView is re-measured at natural height (weight 0 for one pass) so the box wraps short
-   * content instead of stretching; when it does not fit, the ScrollView fills the remaining
-   * height and the pinned footer buttons stay visible (PayCal v0.2.3 FormDialogBox pattern — a
-   * plain weight=1 ScrollView in a WRAP_CONTENT dialog measured 0 px and clipped the buttons).
+   * v0.1.9 / v0.1.10: dialog container that caps the scrollable content against the live screen
+   * height (85%, at least 240 dp) while the pinned footer buttons keep their natural height.
+   *
+   * <p>v0.1.10: the v0.1.9 frame re-measured a weight=1 / height=0 ScrollView by temporarily
+   * switching its LayoutParams to WRAP_CONTENT / weight 0 and restoring them to height=0 /
+   * weight=1 afterwards. On a tablet in landscape (short window height) the system could come
+   * back with the ScrollView measured at 0 px, so the update popup showed only its buttons and
+   * no text. The frame now measures the chrome (frame padding + pinned footer) first and hands
+   * the scroll budget to {@link CappedScrollView#setMaxHeight}, then lays out both children
+   * with one deterministic super.onMeasure — it never mutates LayoutParams during measure:
+   *
+   * <pre>
+   * budget    = max(240 dp, min(85% of the live display height, window height))
+   * chrome    = frame padding + pinned footer height (+ margins)
+   * scrollMax = max(72 dp, budget − chrome)
+   * </pre>
+   *
+   * <p>The ScrollView stays with wrapping LayoutParams (weight 0), so short content still wraps
+   * to its natural height and longer content scrolls inside scrollMax.
    */
   static final class DialogFrame extends LinearLayout {
+    /** Floor (dp) of the dialog box, same as v0.1.9. */
+    static final int MIN_DIALOG_DP = 240;
+    /** Floor (dp) kept for the scrolling text even when the footer is unusually tall. */
+    static final int MIN_SCROLL_DP = 72;
+
     private final int maxHeightPx;
 
     DialogFrame(Context c, int maxHeightPx) {
@@ -524,42 +556,84 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-      int mode = MeasureSpec.getMode(heightMeasureSpec);
-      int size = MeasureSpec.getSize(heightMeasureSpec);
+      Context c = getContext();
+      int minHeight = Views.dp(c, MIN_DIALOG_DP);
+      int minScroll = Views.dp(c, MIN_SCROLL_DP);
       // Re-read the screen height on every measure so a dialog left open across a rotation
       // caps against the current (landscape) height instead of the height it opened at.
-      int liveMax = maxHeightPx;
+      int screenHeight = 0;
       try {
-        liveMax = Math.max(
-            Views.dp(getContext(), 240),
-            NarrowLayout.dialogMaxHeightPx(getResources().getDisplayMetrics().heightPixels));
+        screenHeight = getResources().getDisplayMetrics().heightPixels;
       } catch (RuntimeException ignored) {
+        screenHeight = 0;
       }
-      // A WRAP_CONTENT dialog can pass UNSPECIFIED (0): measure AT_MOST the cap instead.
-      int cap = mode == MeasureSpec.UNSPECIFIED ? liveMax : Math.min(liveMax, size);
-      int cappedSpec = MeasureSpec.makeMeasureSpec(Math.max(0, cap), MeasureSpec.AT_MOST);
-      super.onMeasure(widthMeasureSpec, cappedSpec);
-      ScrollView sv = scrollChild();
-      if (sv == null || sv.getChildCount() == 0) return;
-      View content = sv.getChildAt(0);
-      int inner = sv.getMeasuredHeight() - sv.getPaddingTop() - sv.getPaddingBottom();
-      if (content.getMeasuredHeight() > inner) return;
-      LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) sv.getLayoutParams();
-      if (lp.weight != 0f) {
-        lp.weight = 0f;
-        lp.height = LinearLayout.LayoutParams.WRAP_CONTENT;
-        super.onMeasure(widthMeasureSpec, cappedSpec);
-        lp.height = 0;
-        lp.weight = 1f;
+      int screenCap = NarrowLayout.dialogMaxHeightPx(screenHeight);
+      if (screenCap <= 0) screenCap = maxHeightPx;
+      int mode = MeasureSpec.getMode(heightMeasureSpec);
+      int size = MeasureSpec.getSize(heightMeasureSpec);
+      int budget =
+          NarrowLayout.dialogBudgetHeightPx(
+              screenCap, minHeight, size, mode != MeasureSpec.UNSPECIFIED);
+      // Measure the pinned footer (any non-scroll child) first: its natural height is the chrome
+      // the scrolling text must leave room for.
+      int chrome = getPaddingTop() + getPaddingBottom();
+      int footerSpec = MeasureSpec.makeMeasureSpec(Math.max(0, budget), MeasureSpec.AT_MOST);
+      for (int i = 0; i < getChildCount(); i++) {
+        View child = getChildAt(i);
+        if (child instanceof CappedScrollView || child.getVisibility() == GONE) continue;
+        measureChildWithMargins(child, widthMeasureSpec, 0, footerSpec, 0);
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) child.getLayoutParams();
+        chrome += child.getMeasuredHeight() + lp.topMargin + lp.bottomMargin;
       }
+      CappedScrollView scroll = scrollChild();
+      if (scroll != null) {
+        scroll.setMaxHeight(NarrowLayout.dialogScrollMaxHeightPx(budget, chrome, minScroll));
+      }
+      super.onMeasure(
+          widthMeasureSpec,
+          MeasureSpec.makeMeasureSpec(Math.max(0, budget), MeasureSpec.AT_MOST));
     }
 
-    private ScrollView scrollChild() {
+    private CappedScrollView scrollChild() {
       for (int i = 0; i < getChildCount(); i++) {
         View c = getChildAt(i);
-        if (c instanceof ScrollView) return (ScrollView) c;
+        if (c instanceof CappedScrollView) return (CappedScrollView) c;
       }
       return null;
+    }
+  }
+
+  /**
+   * v0.1.10: dialog ScrollView with a deterministic height ceiling enforced inside onMeasure
+   * (the height spec is capped to AT_MOST maxHeightPx). Fill-viewport stays off, so short content
+   * still wraps to its natural height and long content scrolls inside the ceiling. The cap is
+   * applied to the measure spec only — LayoutParams are never rewritten between measure passes,
+   * so the text area cannot vanish on a short landscape window.
+   */
+  static final class CappedScrollView extends ScrollView {
+    private int maxHeightPx = Integer.MAX_VALUE;
+
+    CappedScrollView(Context c) {
+      super(c);
+    }
+
+    void setMaxHeight(int px) {
+      maxHeightPx = Math.max(0, px);
+    }
+
+    int maxHeight() {
+      return maxHeightPx;
+    }
+
+    @Override
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+      int cap = maxHeightPx;
+      if (MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+        cap = Math.min(cap, MeasureSpec.getSize(heightMeasureSpec));
+      }
+      super.onMeasure(
+          widthMeasureSpec,
+          MeasureSpec.makeMeasureSpec(Math.max(0, cap), MeasureSpec.AT_MOST));
     }
   }
 
@@ -610,8 +684,11 @@ public final class MainActivity extends Activity {
         // v0.1.9: rotation/config change while a dialog is open — re-apply the 90% / 520 dp
         // width against the current screen width and invalidate (the DialogFrame re-caps its
         // height against the live screen height on the next measure).
+        // v0.1.10: also requestLayout so the live height budget and the CappedScrollView cap are
+        // re-measured for the new orientation instead of only repainting the old boxes.
         int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.9f);
         w.setLayout(Math.min(width, dp(520)), ViewGroup.LayoutParams.WRAP_CONTENT);
+        w.getDecorView().requestLayout();
         w.getDecorView().invalidate();
       }
     } catch (RuntimeException ignored) {
