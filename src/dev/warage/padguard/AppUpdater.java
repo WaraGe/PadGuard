@@ -47,7 +47,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.1.6";
+  public static final String USER_AGENT = "PadGuard/0.1.7";
   public static final int TIMEOUT_MS = 8000;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
   public static final long MAX_APK_BYTES = 64L * 1024L * 1024L;
@@ -1131,12 +1131,135 @@ public final class AppUpdater {
         i = j;
       }
       if (matches) {
+        // v0.1.7: HTML5 attribute values decode numeric character references (&#47; & etc.).
         return valEnd <= valStart
             ? ""
-            : new String(data, valStart, valEnd - valStart, StandardCharsets.UTF_8);
+            : decodeNumericRefs(new String(data, valStart, valEnd - valStart, StandardCharsets.UTF_8));
       }
     }
     return null;
+  }
+
+  /**
+   * v0.1.7: decodes HTML5 numeric character references in an attribute value — {@code &#65;} /
+   * {@code &#x41;} (decimal or hex, upper- or lower-case {@code x}, trailing {@code ;} optional)
+   * — with the HTML5 numeric character reference end state:
+   *
+   * <ul>
+   *   <li>{@code &#0;}, a surrogate ({@code 0xD800–0xDFFF}) and anything above {@code 0x10FFFF}
+   *       become U+FFFD (never a NUL or a lone surrogate that could sneak past a comparison);
+   *   <li>the C1 controls {@code 0x80–0x9F} map through the windows-1252 table HTML5 mandates
+   *       ({@code &#128;} → € U+20AC, {@code &#x99;} → ™, …; the five unmapped codes 0x81, 0x8D,
+   *       0x8F, 0x90, 0x9D stay as they are);
+   *   <li>in an attribute value the historical rule applies: a reference WITHOUT the trailing
+   *       {@code ;} that is followed by {@code =} or an ASCII alphanumeric is NOT decoded (so
+   *       {@code href="/releases/tag/v1&#65=2"} stays literal), while one followed by a quote, a
+   *       space or the end of the value is;
+   *   <li>{@code &#} / {@code &#x} with no digits, a full-width digit ({@code &#４７;}) and a
+   *       non-ASCII letter stay literal — only ASCII digits are read.
+   * </ul>
+   *
+   * <p>Named references ({@code &amp;}, {@code &sol;}, …) are deliberately left as written: the
+   * scanner only needs the numeric forms to stay spec-correct on attribute values, and the tag /
+   * rel checks after decoding accept only plain ASCII anyway. A reference that decodes to U+FFFD
+   * or a lookalike can never match a release tag or {@code canonical}. Every character is
+   * visited once (linear), and the digit run is saturated at 0x110000 so a 1 MB run of digits
+   * cannot overflow the accumulator.
+   */
+  static String decodeNumericRefs(String raw) {
+    if (raw == null || raw.indexOf('&') < 0) return raw == null ? "" : raw;
+    StringBuilder sb = new StringBuilder(raw.length());
+    int n = raw.length();
+    for (int i = 0; i < n; i++) {
+      char c = raw.charAt(i);
+      if (c != '&' || i + 2 >= n || raw.charAt(i + 1) != '#') {
+        sb.append(c);
+        continue;
+      }
+      int j = i + 2;
+      boolean hex = raw.charAt(j) == 'x' || raw.charAt(j) == 'X';
+      if (hex) j++;
+      int digitsStart = j;
+      int base = hex ? 16 : 10;
+      int value = 0;
+      while (j < n) {
+        int d = refDigit(raw.charAt(j), hex);
+        if (d < 0) break;
+        if (value <= 0x10FFFF) {
+          value = value * base + d;
+          if (value > 0x10FFFF) value = 0x110000;
+        }
+        j++;
+      }
+      if (j == digitsStart) {
+        // "&#" / "&#x" with no ASCII digit is not a character reference: literal text.
+        sb.append(c);
+        continue;
+      }
+      boolean semicolon = j < n && raw.charAt(j) == ';';
+      char next = j < n ? raw.charAt(j) : 0;
+      if (!semicolon && (next == '=' || isAsciiAlnum(next))) {
+        // HTML5 historical attribute rule: an unterminated reference before '=' or a letter/digit
+        // stays literal.
+        sb.append(c);
+        continue;
+      }
+      sb.appendCodePoint(numericRefCodePoint(value));
+      i = semicolon ? j : j - 1;
+    }
+    return sb.toString();
+  }
+
+  /** One ASCII digit of {@code &#…} (decimal) or {@code &#x…} (hex), or -1. */
+  private static int refDigit(char c, boolean hex) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (hex) {
+      if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+      if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    }
+    return -1;
+  }
+
+  private static boolean isAsciiAlnum(char c) {
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+  }
+
+  /** HTML5 numeric character reference end state → code point. */
+  private static int numericRefCodePoint(int value) {
+    if (value == 0 || value > 0x10FFFF || (value >= 0xD800 && value <= 0xDFFF)) return 0xFFFD;
+    if (value >= 0x80 && value <= 0x9F) {
+      switch (value) {
+        case 0x80: return 0x20AC;
+        case 0x82: return 0x201A;
+        case 0x83: return 0x0192;
+        case 0x84: return 0x201E;
+        case 0x85: return 0x2026;
+        case 0x86: return 0x2020;
+        case 0x87: return 0x2021;
+        case 0x88: return 0x02C6;
+        case 0x89: return 0x2030;
+        case 0x8A: return 0x0160;
+        case 0x8B: return 0x2039;
+        case 0x8C: return 0x0152;
+        case 0x8E: return 0x017D;
+        case 0x91: return 0x2018;
+        case 0x92: return 0x2019;
+        case 0x93: return 0x201C;
+        case 0x94: return 0x201D;
+        case 0x95: return 0x2022;
+        case 0x96: return 0x2013;
+        case 0x97: return 0x2014;
+        case 0x98: return 0x02DC;
+        case 0x99: return 0x2122;
+        case 0x9A: return 0x0161;
+        case 0x9B: return 0x203A;
+        case 0x9C: return 0x0153;
+        case 0x9E: return 0x017E;
+        case 0x9F: return 0x0178;
+        default: return value; // 0x81, 0x8D, 0x8F, 0x90, 0x9D are not mapped by windows-1252
+      }
+    }
+    return value;
   }
 
   private static boolean equalsAsciiIgnoreCase(byte[] data, int from, int to, String name) {

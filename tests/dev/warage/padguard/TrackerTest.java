@@ -41,6 +41,7 @@ public final class TrackerTest {
     v014Audit();
     v015Audit();
     v016Audit();
+    v017Audit();
     jumpPlans();
     jumpComponents();
     sourceContracts();
@@ -1665,8 +1666,8 @@ public final class TrackerTest {
     // --- 7. MainActivity SAF export/import + check-stamp source contracts ---
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionName=\"0.1.6\"") && manifest.contains("android:versionCode=\"16\""),
-        "manifest bumped to versionCode 16 / versionName 0.1.6");
+    check(manifest.contains("android:versionName=\"0.1.7\"") && manifest.contains("android:versionCode=\"17\""),
+        "manifest bumped to versionCode 17 / versionName 0.1.7");
     check(!manifest.contains("WRITE_EXTERNAL_STORAGE") && !manifest.contains("READ_EXTERNAL_STORAGE")
             && !manifest.contains("MANAGE_EXTERNAL_STORAGE"),
         "SAF file backup adds no storage permission to the manifest");
@@ -2094,9 +2095,9 @@ public final class TrackerTest {
     String quiet = methodBody(main, "private void refreshGuardQuiet()");
     check(quiet.contains("lastGuardCheckMs = readAt;") && quiet.contains("final long readAt = System.currentTimeMillis();"),
         "refreshGuardQuiet also updates the last-check stamp");
-    check(methodBody(main, "private void finishToggle(PhantomGuard.ToggleResult r, PhantomProcess.State after, boolean lift)")
+    check(methodBody(main, "private void finishToggle(")
             .contains("lastGuardCheckMs = System.currentTimeMillis();")
-            && methodBody(main, "private void finishSyncToggle(\n      PhantomGuard.ToggleResult r, PhantomProcess.State after, boolean persist)")
+            && methodBody(main, "private void finishSyncToggle(")
                 .contains("lastGuardCheckMs = System.currentTimeMillis();"),
         "toggle and sync completions refresh the stamp with the re-read state");
     check(main.contains("out.putLong(\"guardCheckMs\", lastGuardCheckMs);")
@@ -2583,14 +2584,14 @@ public final class TrackerTest {
     // --- 2. MainActivity caption wiring ---
     String main = read("src/dev/warage/padguard/MainActivity.java");
     String backupSection = methodBody(main, "private void buildBackupSection(LinearLayout card)");
-    check(backupSection.contains("Lang.t(TrackerBackup.backupStateKey(lastBackupCount, TrackerBackup.exportedCount(tracked)))")
+    check(backupSection.contains("lastBackup.stateKey(")
             && backupSection.contains("\"backup_state_same\"") == false
-            && backupSection.contains("CheckStamp.dateClock(lastBackupMs)")
-            && backupSection.contains("lastBackupCount,") && backupSection.contains("backupState")
-            && backupSection.indexOf("backupStateKey(") < backupSection.indexOf("Views.caption("),
-        "the backup caption appends the change hint computed from the backup-time count and the current tracked count");
-    check(backupSection.indexOf("if (lastBackupMs > 0) {") > 0
-            && backupSection.indexOf("if (lastBackupMs > 0) {") < backupSection.indexOf("Views.caption(card, Lang.t(\"backup_caption\"));"),
+            && backupSection.contains("CheckStamp.dateClock(lastBackup.whenMs)")
+            && backupSection.contains("lastBackup.count,") && backupSection.contains("backupState")
+            && backupSection.indexOf("lastBackup.stateKey(") < backupSection.indexOf("Views.caption("),
+        "the backup caption appends the change hint computed from the backup stamp and the current tracked list (v0.1.7: fingerprint)");
+    check(backupSection.indexOf("if (lastBackup.whenMs > 0) {") > 0
+            && backupSection.indexOf("if (lastBackup.whenMs > 0) {") < backupSection.indexOf("Views.caption(card, Lang.t(\"backup_caption\"));"),
         "the hint is part of the last-backup caption shown only when a backup exists");
 
     // --- 3. regression: U+2028 / U+2029 line-break handling ---
@@ -2660,8 +2661,175 @@ public final class TrackerTest {
     check(okEsc.valid && okEsc.packages.equals(Collections.singletonList("com.a.b")), "an ASCII \\u0063 escape still decodes");
 
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"16\"") && manifest.contains("android:versionName=\"0.1.6\""),
-        "manifest bumped to versionCode 16 / versionName 0.1.6");
+    check(manifest.contains("android:versionCode=\"17\"") && manifest.contains("android:versionName=\"0.1.7\""),
+        "manifest bumped to versionCode 17 / versionName 0.1.7");
+  }
+
+  /**
+   * v0.1.7 audit: backup content fingerprint — TrackerBackup.backupSignature (SHA-256 of the
+   * canonical tracked-app set) and BackupStamp (time + count + signature; same-count swap is
+   * detected, legacy count-only stamps keep the v0.1.6 count rule, malformed pref values
+   * normalize to ""), plus the MainActivity wiring (backup_last_sig pref, BackupStamp field,
+   * copy/export stamping) and the unchanged JSON format / caption contract.
+   */
+  private static void v017Audit() throws Exception {
+    // --- 1. backupSignature: canonical SHA-256 of the exported package set ---
+    eq(64, BackupStamp.SIGNATURE_CHARS, "SIGNATURE_CHARS is the 64-char SHA-256 hex length");
+    eq("padguard.tracked_apps.v1\n", TrackerBackup.SIGNATURE_DOMAIN, "signature domain prefix is versioned");
+    eq("9db7f36bcb316685f64f39d8ece8451bb98939a05253f2f7df482e1617101e4d",
+        TrackerBackup.backupSignature(Collections.<String>emptyList()), "empty list signature (domain prefix only)");
+    eq("9db7f36bcb316685f64f39d8ece8451bb98939a05253f2f7df482e1617101e4d",
+        TrackerBackup.backupSignature(null), "null list hashes like the empty list");
+    eq("9db7f36bcb316685f64f39d8ece8451bb98939a05253f2f7df482e1617101e4d",
+        TrackerBackup.backupSignature(Arrays.asList("bad name", "com.", "..", "com..x")),
+        "a list with only invalid entries hashes like the empty list");
+    String sigAB = TrackerBackup.backupSignature(Arrays.asList("com.a.one", "com.b.two"));
+    eq("f2ec30e50310618c022cb87b50d8e9fb1a8f9ed8930f4e1dfa7631e5b519c8e0", sigAB,
+        "known vector for [com.a.one, com.b.two] (sorted canonical form)");
+    eq(sigAB, TrackerBackup.backupSignature(Arrays.asList("com.b.two", "com.a.one")),
+        "the fingerprint is order-independent (same set, different order)");
+    eq(sigAB, TrackerBackup.backupSignature(Arrays.asList("com.b.two", "com.a.one", "com.b.two", "bad name", "com.a.one")),
+        "duplicates and invalid entries are dropped exactly like exportJson");
+    String sigSwap = TrackerBackup.backupSignature(Arrays.asList("com.a.one", "com.b.three"));
+    eq("c91c380d58289a6155f7c51c355ee2af56213ca281e316826efe1dcc9990d312", sigSwap,
+        "known vector for the swapped list [com.a.one, com.b.three]");
+    check(!sigAB.equals(sigSwap), "swapping one package for another changes the fingerprint even with the same count");
+    check(!sigAB.equals(TrackerBackup.backupSignature(Arrays.asList("com.a.one"))), "removing an app changes the fingerprint");
+    check(!sigAB.equals(TrackerBackup.backupSignature(Arrays.asList("com.a.one", "com.b.two", "com.c.three"))),
+        "adding an app changes the fingerprint");
+    for (String listLabel : new String[] {"empty", "ab", "swap"}) {
+      String sig = listLabel.equals("empty")
+          ? TrackerBackup.backupSignature(Collections.<String>emptyList())
+          : listLabel.equals("ab")
+              ? sigAB
+              : sigSwap;
+      check(BackupStamp.isWellFormedSignature(sig) && sig.length() == 64
+              && sig.equals(sig.toLowerCase(java.util.Locale.ROOT)),
+          "backupSignature returns 64 lower-case hex chars (" + listLabel + ")");
+    }
+    // the fingerprint covers the same entries the JSON backup writes
+    List<String> messy = Arrays.asList("com.b.two", "com.a.one", "com.a.one", "bad name", "com.c.three");
+    TrackerBackup.Result roundTrip = TrackerBackup.parse(TrackerBackup.exportJson(messy, "2026-12-26T16:00:00+09:00"));
+    check(roundTrip.valid && TrackerBackup.backupSignature(roundTrip.packages).equals(TrackerBackup.backupSignature(messy)),
+        "parsing the exported JSON back gives the same fingerprint (valid, de-duplicated entries)");
+    check(!TrackerBackup.exportJson(messy, "2026-12-26T16:00:00+09:00").contains("signature")
+            && !TrackerBackup.exportJson(messy, "2026-12-26T16:00:00+09:00").contains("sig"),
+        "the JSON backup format itself is unchanged (schema 2, no new field; the fingerprint stays local)");
+
+    // --- 2. BackupStamp: normalization + comparison rules ---
+    BackupStamp none = BackupStamp.none();
+    check(none.whenMs == 0L && none.count == 0 && none.signature.isEmpty() && !none.hasSignature() && !none.present(),
+        "BackupStamp.none() is the hidden never-backed-up stamp");
+    BackupStamp made = BackupStamp.of(1_800_000_000_000L, Arrays.asList("com.b.two", "com.a.one", "bad name"));
+    check(made.present() && made.whenMs == 1_800_000_000_000L && made.count == 2 && sigAB.equals(made.signature)
+            && made.hasSignature(),
+        "BackupStamp.of snapshots the valid tracked count and the fingerprint");
+    BackupStamp clamped = new BackupStamp(-5L, -3, null);
+    check(clamped.whenMs == 0L && clamped.count == 0 && clamped.signature.isEmpty(), "constructor clamps negatives and null signature");
+    BackupStamp upper = new BackupStamp(1L, 1, "  " + sigAB.toUpperCase(java.util.Locale.ROOT) + " ");
+    check(sigAB.equals(upper.signature), "an upper-case signature with outer spaces normalizes to the lower-case digest");
+    for (String badSig : new String[] {
+      "", "abc", sigAB.substring(1), sigAB + "0", "g" + sigAB.substring(1), sigAB.replace('a', 'ａ'),
+      "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz", null
+    }) {
+      eq("", BackupStamp.normalizeSignature(badSig), "a malformed signature normalizes to \"\" (" + badSig + ")");
+    }
+    check(!BackupStamp.isWellFormedSignature(sigAB.toUpperCase(java.util.Locale.ROOT)),
+        "isWellFormedSignature accepts lower-case hex only (normalizeSignature is the entry point)");
+
+    // same signature as the live list
+    check(made.sameAsNow(2, sigAB), "same fingerprint -> same as now");
+    eq(TrackerBackup.BACKUP_STATE_SAME, made.stateKey(2, sigAB), "state key same");
+    check(made.sameAsNow(2, TrackerBackup.backupSignature(Arrays.asList("com.a.one", "com.b.two"))),
+        "a reordered list still hashes to the same fingerprint -> same as now");
+    // the v0.1.7 fix: same count, swapped package -> changed
+    check(!made.sameAsNow(2, sigSwap), "same count but a swapped package -> changed (v0.1.6 count rule missed this)");
+    eq(TrackerBackup.BACKUP_STATE_CHANGED, made.stateKey(2, sigSwap), "state key changed on a same-count swap");
+    check(!made.sameAsNow(2, TrackerBackup.backupSignature(Arrays.asList("com.a.one", "com.b.two", "com.c.three"))),
+        "one app added -> changed");
+    check(!made.sameAsNow(1, TrackerBackup.backupSignature(Collections.singletonList("com.a.one"))),
+        "one app removed -> changed");
+    check(!made.sameAsNow(2, ""), "a missing current fingerprint never matches a signature stamp");
+    check(!made.sameAsNow(2, "not-a-digest"), "a malformed current fingerprint never matches a signature stamp");
+    eq(TrackerBackup.BACKUP_STATE_CHANGED, made.stateKey(0, ""), "missing current fingerprint -> changed");
+    // an empty backup vs an empty list: the empty-list digest matches
+    BackupStamp emptyMade = BackupStamp.of(10L, Collections.<String>emptyList());
+    check(emptyMade.sameAsNow(0, TrackerBackup.backupSignature(Collections.<String>emptyList())),
+        "an empty backup matches an empty tracked list (same as v0.1.6 0 = 0)");
+    check(!emptyMade.sameAsNow(0, sigAB), "an empty backup vs a non-empty list -> changed");
+    // legacy stamps (v0.1.5/v0.1.6, no fingerprint): count rule only
+    BackupStamp legacy = new BackupStamp(1_800_000_000_000L, 5, "");
+    check(!legacy.hasSignature() && legacy.whenMs > 0, "a v0.1.5/v0.1.6 stamp has a time and count but no signature");
+    check(legacy.sameAsNow(5, sigAB), "legacy stamp: 5 -> 5 apps is same (v0.1.6 count rule)");
+    check(legacy.sameAsNow(5, sigSwap), "legacy stamp: count equal is same even when the list was swapped (documented limit)");
+    check(!legacy.sameAsNow(6, sigAB) && !legacy.sameAsNow(4, sigAB), "legacy stamp: added/removed app -> changed");
+    eq(TrackerBackup.BACKUP_STATE_SAME, legacy.stateKey(5, "whatever"), "legacy state key same");
+    eq(TrackerBackup.BACKUP_STATE_CHANGED, legacy.stateKey(6, sigAB), "legacy state key changed");
+    BackupStamp legacyEmpty = new BackupStamp(1L, 0, "");
+    check(legacyEmpty.sameAsNow(0, ""), "legacy empty stamp vs empty list -> same");
+    check(!legacyEmpty.sameAsNow(1, sigAB), "legacy empty stamp vs one app -> changed");
+    // a corrupted stored signature falls back to the legacy count rule (never a bogus signature match)
+    BackupStamp corrupted = new BackupStamp(1L, 3, "zzzz");
+    check(!corrupted.hasSignature(), "a corrupted stored signature normalizes to \"\" (legacy fallback)");
+    check(corrupted.sameAsNow(3, sigAB) && !corrupted.sameAsNow(4, sigAB),
+        "corrupted signature falls back to the count rule honestly");
+
+    // --- 3. MainActivity wiring ---
+    String main = read("src/dev/warage/padguard/MainActivity.java");
+    check(main.contains("private static final String P_BACKUP_LAST_SIG = \"backup_last_sig\";")
+            && main.contains("private BackupStamp lastBackup = BackupStamp.none();"),
+        "the last-backup stamp is a BackupStamp with a backup_last_sig pref key");
+    String backupSection = methodBody(main, "private void buildBackupSection(LinearLayout card)");
+    check(backupSection.contains("if (lastBackup.whenMs > 0) {")
+            && backupSection.contains("lastBackup.stateKey(")
+            && backupSection.contains("TrackerBackup.exportedCount(tracked), TrackerBackup.backupSignature(tracked)));")
+            && backupSection.contains("CheckStamp.dateClock(lastBackup.whenMs),")
+            && backupSection.contains("lastBackup.count,")
+            && backupSection.indexOf("lastBackup.stateKey(") < backupSection.indexOf("backupState));")
+            && backupSection.indexOf("if (lastBackup.whenMs > 0) {")
+                < backupSection.indexOf("Views.caption(card, Lang.t(\"backup_caption\"));"),
+        "the caption compares the stored stamp (count + fingerprint) with the live tracked list on every render");
+    String copy = methodBody(main, "private void copyTrackerBackup()");
+    check(copy.indexOf("if (!copyText(TrackerBackup.exportJson(tracked), Lang.t(\"backup_copied\"))) return;") > 0
+            && copy.contains("lastBackup = BackupStamp.of(System.currentTimeMillis(), tracked);")
+            && copy.contains("saveLastBackup(this, lastBackup);")
+            && copy.indexOf("saveLastBackup(this, lastBackup);") < copy.indexOf("render();"),
+        "a successful clipboard copy stores the stamp (time + count + fingerprint) and re-renders");
+    String result = methodBody(main, "protected void onActivityResult(int requestCode, int resultCode, Intent data)");
+    int sigAt = result.indexOf("final String signature = TrackerBackup.backupSignature(tracked);");
+    int flushAt = result.indexOf("out.flush();");
+    int saveAt = result.indexOf("saveLastBackup(app, new BackupStamp(System.currentTimeMillis(), exported, signature));");
+    int postAt = result.indexOf("postBackupExportResult(saved);");
+    check(sigAt > 0 && sigAt < result.indexOf("worker.submit(")
+            && flushAt > 0 && saveAt > flushAt && saveAt < postAt,
+        "file export captures the fingerprint on the UI thread and saves the stamp after the write, before delivering the result");
+    String load = methodBody(main, "private void loadLastBackup()");
+    check(load.contains("lastBackup =")
+            && load.contains("new BackupStamp(")
+            && load.contains("SafePrefs.number(p, P_BACKUP_LAST_MS, 0L),")
+            && load.contains("SafePrefs.integer(p, P_BACKUP_LAST_COUNT, 0),")
+            && load.contains("SafePrefs.text(p, P_BACKUP_LAST_SIG, \"\"));")
+            && load.contains("lastBackup = BackupStamp.none();"),
+        "loadLastBackup rebuilds the BackupStamp from the three 'ui' prefs through SafePrefs");
+    String save = methodBody(main, "private static void saveLastBackup(Context ctx, BackupStamp stamp)");
+    check(save.contains("if (ctx == null || stamp == null) return;")
+            && save.contains(".putLong(P_BACKUP_LAST_MS, stamp.whenMs)")
+            && save.contains(".putInt(P_BACKUP_LAST_COUNT, stamp.count)")
+            && save.contains(".putString(P_BACKUP_LAST_SIG, stamp.signature)")
+            && save.contains(".apply();"),
+        "saveLastBackup persists the normalized stamp fields under one editor.apply()");
+    check(!main.contains("P_BACKUP_LAST_STATE"), "the change hint itself is still never persisted as a state flag");
+    // the v0.1.6 caption strings are unchanged (same keys, same 3 placeholders)
+    for (String code : Lang.CODES) {
+      String sameCap = Lang.format(code, "backup_last_caption", "12-26 15:40", 123, Lang.t(code, TrackerBackup.BACKUP_STATE_SAME));
+      String chgCap = Lang.format(code, "backup_last_caption", "12-26 15:40", 123, Lang.t(code, TrackerBackup.BACKUP_STATE_CHANGED));
+      check(sameCap.length() <= 80 && chgCap.length() <= 80 && sameCap.endsWith(Lang.t(code, TrackerBackup.BACKUP_STATE_SAME))
+              && chgCap.endsWith(Lang.t(code, TrackerBackup.BACKUP_STATE_CHANGED)),
+          code + " last-backup caption still fits 360 dp and ends with the change hint (same wording)");
+    }
+    String manifest = read("AndroidManifest.xml");
+    check(manifest.contains("android:versionCode=\"17\"") && manifest.contains("android:versionName=\"0.1.7\""),
+        "manifest bumped to versionCode 17 / versionName 0.1.7");
   }
 
   /** A stream that answers 0 bytes {@code zeros[i]} times before handing out chunk i. */

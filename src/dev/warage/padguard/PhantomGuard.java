@@ -479,6 +479,9 @@ final class PhantomGuard {
       ToggleResult direct = toggleDirect(c, lift);
       if (direct.ok) {
         boolean syncRestored = restoreOwnSyncIfNeeded(c, lift, null);
+        // v0.1.7: undoing PadGuard's own sync block is a second state change after the direct
+        // write's bump — bump again so a quiet re-read that saw the old sync mode is stale.
+        if (syncRestored) PhantomProcess.bumpStateEpoch();
         return new ToggleResult(true, direct.method, direct.deviceConfigOk, null, syncRestored);
       }
     }
@@ -511,10 +514,18 @@ final class PhantomGuard {
     // Keep the tile's cached DeviceConfig value in step with what was just written; when the
     // command failed keep the previous known value rather than pretending the default is back.
     setCachedMax(c, deviceConfigOk ? PhantomProcess.deviceConfigMaxFor(lift) : prevMax);
+    // v0.1.7: the settings write bumped the epoch above, but the DeviceConfig write lands later
+    // (a second su command). A Guard quiet re-read that starts between the two — panel closed
+    // right after the tap — can read the pre-write max_phantom_processes while its epoch still
+    // looks current and draw a stale verdict (e.g. LIFTED after a "limit on" tap); bump again now
+    // that the DeviceConfig step and the cache are done so that reading is recognised as stale.
+    PhantomProcess.bumpStateEpoch();
 
     // Turning the limit back on also undoes a DeviceConfig sync block PadGuard itself applied.
     // A sync block the user set by hand (not through PadGuard) is left alone.
     boolean syncRestored = restoreOwnSyncIfNeeded(c, lift, root);
+    // v0.1.7: the sync restore is one more state change after the bumps above.
+    if (syncRestored) PhantomProcess.bumpStateEpoch();
 
     int after = readMonitorValue(c);
     // v0.0.5: verify the full verdict (settings + DeviceConfig), not only the settings value.

@@ -41,7 +41,7 @@ public final class AppUpdaterTest {
         "https://api.github.com/repos/WaraGe/PadGuard/releases/latest"
             .equals(AppUpdater.RELEASES_LATEST_API),
         "latest release API URL");
-    check("PadGuard/0.1.6".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.1.6");
+    check("PadGuard/0.1.7".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.1.7");
     // v1.1.9: only a manual check / check-then-install shows the busy state (busy line +
     // disabled update buttons); the silent daily auto check must not touch the UI state.
     check(!AppUpdater.checkShowsBusy(false, false),
@@ -371,7 +371,7 @@ public final class AppUpdaterTest {
     // ---- 6. Static source checks: timeouts, User-Agent, no cleartext ----
     String updaterSrc = read("src/dev/warage/padguard/AppUpdater.java");
     for (String needle : new String[] {
-      "https://api.github.com/repos/", "PadGuard/0.1.6", "setConnectTimeout(connectTimeoutMs)",
+      "https://api.github.com/repos/", "PadGuard/0.1.7", "setConnectTimeout(connectTimeoutMs)",
       "setReadTimeout(readTimeoutMs)", "MessageDigest.getInstance(\"SHA-256\")",
       "setRequestProperty(\"User-Agent\", USER_AGENT)", "MAX_NOTES_LINES = 6", "TIMEOUT_MS = 8000",
       "MAX_JSON_DEPTH = 64", "private void enter() throws IOException", "JSON nesting too deep"
@@ -1113,8 +1113,8 @@ public final class AppUpdaterTest {
         "no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission");
     check(!manifest.contains("READ_LOGS") && !manifest.contains("BIND_ACCESSIBILITY_SERVICE"),
         "no log or accessibility permissions");
-    check(manifest.contains("android:versionName=\"0.1.6\""), "manifest versionName 0.1.6");
-    check(manifest.contains("android:versionCode=\"16\""), "manifest versionCode 16");
+    check(manifest.contains("android:versionName=\"0.1.7\""), "manifest versionName 0.1.7");
+    check(manifest.contains("android:versionCode=\"17\""), "manifest versionCode 17");
     check(manifest.contains("android:name=\".UpdateFileProvider\""), "UpdateFileProvider declared");
     check(manifest.contains("android:authorities=\"dev.warage.padguard.updates\""),
         "UpdateFileProvider authority");
@@ -1229,6 +1229,7 @@ public final class AppUpdaterTest {
     v014Audit();
     v015Audit();
     v016Audit();
+    v017Audit();
     System.out.println("PASS: AppUpdater + manifest JVM tests (" + checks + " checks)");
   }
 
@@ -1855,15 +1856,15 @@ public final class AppUpdaterTest {
 
     // --- 5. source contracts ---
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.6\";"), "User-Agent is PadGuard/0.1.6");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.7\";"), "User-Agent is PadGuard/0.1.7");
     check(updater.contains("private static boolean isShaLineBreak(char c)")
             && updater.contains("c == '\\n' || c == '\\r' || c == '\\u2028' || c == '\\u2029'")
             && updater.contains("if (ch <= 0x1F || (ch >= 0x7F && ch <= 0x9F)) return null;")
             && updater.contains("if (ch == '\\u2028' || ch == '\\u2029' || ch == '\\u3000' || ch == '\\uFEFF') {"),
         "parseSha256File uses the shared line-break helper and rejects control/invisible filename characters (v0.1.5 widened to C1)");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"16\"") && manifest.contains("android:versionName=\"0.1.6\""),
-        "manifest is bumped to versionCode 16 / versionName 0.1.6");
+    check(manifest.contains("android:versionCode=\"17\"") && manifest.contains("android:versionName=\"0.1.7\""),
+        "manifest is bumped to versionCode 17 / versionName 0.1.7");
   }
 
   /**
@@ -2061,9 +2062,9 @@ public final class AppUpdaterTest {
 
     // manifest / User-Agent pins for v0.1.5
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"16\"") && manifest.contains("android:versionName=\"0.1.6\""),
-        "manifest is bumped to versionCode 16 / versionName 0.1.6");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.6\";"), "User-Agent is PadGuard/0.1.6");
+    check(manifest.contains("android:versionCode=\"17\"") && manifest.contains("android:versionName=\"0.1.7\""),
+        "manifest is bumped to versionCode 17 / versionName 0.1.7");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.7\";"), "User-Agent is PadGuard/0.1.7");
   }
 
   /**
@@ -2287,9 +2288,240 @@ public final class AppUpdaterTest {
 
     // manifest / User-Agent pins for v0.1.6
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"16\"") && manifest.contains("android:versionName=\"0.1.6\""),
-        "manifest is bumped to versionCode 16 / versionName 0.1.6");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.6\";"), "User-Agent is PadGuard/0.1.6");
+    check(manifest.contains("android:versionCode=\"17\"") && manifest.contains("android:versionName=\"0.1.7\""),
+        "manifest is bumped to versionCode 17 / versionName 0.1.7");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.7\";"), "User-Agent is PadGuard/0.1.7");
+  }
+
+  /**
+   * v0.1.7 audit: HTML5 numeric character references in attribute values (decodeNumericRefs) —
+   * &#0; / surrogates / above U+10FFFF → U+FFFD, C1 0x80–0x9F → windows-1252, the HTML5 attribute
+   * "no ; before = or alphanumeric stays literal" rule, single-pass (no re-decoding), decimal /
+   * hex / leading zeros / missing semicolon, rel / href / meta property+content decoding, every
+   * chunk boundary, linear time on huge digit runs; plus boundary re-checks of tagEnd, DECL_BOGUS,
+   * asciiEqualsIgnoreCase, hasRelToken and NOFOLLOW_LINKS.
+   */
+  private static void v017Audit() throws Exception {
+    // --- 1. pure numeric reference decoding matrix ---
+    eq("/", AppUpdater.decodeNumericRefs("&#47;"), "decimal reference &#47; -> '/'");
+    eq("/", AppUpdater.decodeNumericRefs("&#x2F;"), "hex reference &#x2F; -> '/'");
+    eq("/", AppUpdater.decodeNumericRefs("&#X2f;"), "upper-case X and lower-case hex digits");
+    eq("/", AppUpdater.decodeNumericRefs("&#000000000000000047;"), "leading zeros do not change the code point");
+    eq("/", AppUpdater.decodeNumericRefs("&#47"), "a missing ';' at the end of the value still decodes");
+    eq("/ x", AppUpdater.decodeNumericRefs("&#47 x"), "a missing ';' before a space still decodes");
+    eq("&#47x", AppUpdater.decodeNumericRefs("&#47x"), "attribute rule: no ';' before an ASCII letter stays literal");
+    eq("&#47=", AppUpdater.decodeNumericRefs("&#47="), "attribute rule: no ';' before '=' stays literal");
+    eq("/x", AppUpdater.decodeNumericRefs("&#47;x"), "a terminated reference followed by a letter decodes");
+    eq("&#;", AppUpdater.decodeNumericRefs("&#;"), "&# with no digits is literal text");
+    eq("&#x;", AppUpdater.decodeNumericRefs("&#x;"), "&#x with no hex digits is literal text");
+    eq("&#xZ;", AppUpdater.decodeNumericRefs("&#xZ;"), "&#x before a non-hex letter is literal text");
+    eq("&#４７;", AppUpdater.decodeNumericRefs("&#４７;"), "full-width digits are not ASCII digits (literal)");
+    eq("&amp;", AppUpdater.decodeNumericRefs("&amp;"), "named references are left as written");
+    eq("AB", AppUpdater.decodeNumericRefs("&#65;&#66;"), "adjacent references decode in order");
+    eq("AB", AppUpdater.decodeNumericRefs("&#65&#66;"), "unterminated references decode when not followed by =/alnum");
+    eq("&#65;", AppUpdater.decodeNumericRefs("&#38;#65;"), "decoded output is never re-scanned (single pass)");
+    eq("\t", AppUpdater.decodeNumericRefs("&#9;"), "&#9; -> TAB");
+    eq(" ", AppUpdater.decodeNumericRefs("&#32;"), "&#32; -> SPACE");
+    eq("€", AppUpdater.decodeNumericRefs("&#128;"), "C1 0x80 -> windows-1252 € (U+20AC)");
+    eq("€", AppUpdater.decodeNumericRefs("&#x80;"), "C1 0x80 hex -> €");
+    eq("™", AppUpdater.decodeNumericRefs("&#x99;"), "C1 0x99 -> windows-1252 ™ (U+2122)");
+    eq("Ÿ", AppUpdater.decodeNumericRefs("&#159;"), "C1 0x9F -> windows-1252 Ÿ (U+0178)");
+    eq("–", AppUpdater.decodeNumericRefs("&#150;"), "C1 0x96 -> en dash");
+    eq("\u0081", AppUpdater.decodeNumericRefs("&#x81;"), "unmapped C1 0x81 stays U+0081");
+    eq("\u008D", AppUpdater.decodeNumericRefs("&#x8D;"), "unmapped C1 0x8D stays U+008D");
+    eq("\u008F", AppUpdater.decodeNumericRefs("&#x8F;"), "unmapped C1 0x8F stays U+008F");
+    eq("\u0090", AppUpdater.decodeNumericRefs("&#x90;"), "unmapped C1 0x90 stays U+0090");
+    eq("\u009D", AppUpdater.decodeNumericRefs("&#x9D;"), "unmapped C1 0x9D stays U+009D");
+    eq("\uFFFD", AppUpdater.decodeNumericRefs("&#0;"), "&#0; -> U+FFFD (never NUL)");
+    eq("\uFFFD", AppUpdater.decodeNumericRefs("&#x0;"), "&#x0; -> U+FFFD");
+    eq("\uFFFD", AppUpdater.decodeNumericRefs("&#55296;"), "a decimal surrogate (0xD800) -> U+FFFD");
+    eq("\uFFFD", AppUpdater.decodeNumericRefs("&#xD800;"), "high surrogate -> U+FFFD");
+    eq("\uFFFD", AppUpdater.decodeNumericRefs("&#xDFFF;"), "low surrogate -> U+FFFD");
+    eq("\uFFFD", AppUpdater.decodeNumericRefs("&#x110000;"), "above U+10FFFF -> U+FFFD");
+    eq("\uFFFD", AppUpdater.decodeNumericRefs("&#1114112;"), "decimal 0x110000 -> U+FFFD");
+    eq("\uFFFD", AppUpdater.decodeNumericRefs("&#999999999999999999999999;"), "a huge number saturates to U+FFFD (no overflow)");
+    eq("\uFFFD", AppUpdater.decodeNumericRefs("&#xFFFFFFFFFFFFFFFFFF;"), "a huge hex number saturates to U+FFFD");
+    String maxCp = AppUpdater.decodeNumericRefs("&#x10FFFF;");
+    check(maxCp.length() == 2 && maxCp.codePointAt(0) == 0x10FFFF, "U+10FFFF itself is valid (surrogate pair, not FFFD)");
+    String supplementary = AppUpdater.decodeNumericRefs("&#128512;");
+    check(supplementary.length() == 2 && supplementary.codePointAt(0) == 0x1F600, "a supplementary code point becomes a surrogate pair");
+    check(AppUpdater.decodeNumericRefs(null).isEmpty(), "null -> empty");
+    eq("plain", AppUpdater.decodeNumericRefs("plain"), "text without '&' is returned unchanged");
+    eq("\uFFFD\uFFFD\uFFFD", AppUpdater.decodeNumericRefs("&#x110000;&#0;&#xD800;"), "every invalid reference maps to U+FFFD");
+
+    // --- 2. readHtmlTag decodes rel / href / meta property+content ---
+    String real = "<link rel=\"canonical\" href=\"/releases/tag/v0.1.7\">";
+    String earlier = "<a href=\"/releases/tag/v9.9.9\">x</a>";
+    assertEqualsHtml("v0.1.7", earlier + "<link rel=\"canon&#105;cal\" href=\"/releases/tag/v0.1.7\">",
+        "a decimal reference inside rel decodes before the token check (rel=canon&#105;cal -> canonical)");
+    assertEqualsHtml("v0.1.7", earlier + "<link rel=\"&#99;anonical\" href=\"/releases/tag/v0.1.7\">",
+        "a reference at the start of rel decodes too");
+    assertEqualsHtml("v0.1.7", earlier + "<link rel=\"canonical\" href=\"&#47;releases&#47;tag&#47;v0.1.7\">",
+        "decimal &#47; references build the /releases/tag/ href");
+    assertEqualsHtml("v0.1.7", earlier + "<link rel=\"canonical\" href=\"&#x2F;releases&#x2f;tag&#x2f;v0.1.7\">",
+        "hex &#x2F; references build the href");
+    assertEqualsHtml("v0.1.7", earlier + "<link rel=canonical href=&#47;releases/tag/v0.1.7>",
+        "an unquoted attribute value with a numeric reference decodes too");
+    assertEqualsHtml("v0.1.7", earlier + "<meta property=\"og&#58;url\" content=\"&#47;releases/tag/v0.1.7\">",
+        "meta og:url with &#58; (colon) and an encoded content URL is canonical");
+    assertEqualsHtml("v0.1.7", earlier + "<meta name=\"twitter&#58;url\" content=\"/releases/tag/v0.1.7\">",
+        "meta twitter:url with an encoded colon is canonical");
+    assertEqualsHtml("v0.1.7", earlier + "<link rel=\"canonical&#32;alternate\" href=\"/releases/tag/v0.1.7\">",
+        "&#32; decodes to an HTML5 space and separates rel tokens");
+    assertEqualsHtml("v0.1.7", earlier + "<link rel=\"canonical&#32\" href=\"/releases/tag/v0.1.7\">",
+        "a missing ';' before the closing quote still decodes (quote is not = or alnum)");
+    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical&#32x\" href=\"/releases/tag/v0.1.7\">",
+        "attribute rule: &#32 before a letter without ';' stays literal, so the token is not canonical");
+    assertEqualsHtml("v0.1.7", earlier + "<link rel=\"alternate&#9;canonical\" href=\"/releases/tag/v0.1.7\">",
+        "&#9; (TAB) is an HTML5 space between rel tokens");
+    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"alternate&#11;canonical\" href=\"/releases/tag/v0.1.7\">",
+        "&#11; (vertical tab) is NOT an HTML5 space, so the token list is not canonical");
+    assertEqualsHtml("v0.1.7", earlier + "<link rel=\"CANON&#73;CAL\" href=\"/releases/tag/v0.1.7\">",
+        "decoded rel still folds ASCII case only (CANONICAL)");
+    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canon&#305;cal\" href=\"/releases/tag/v0.1.7\">",
+        "&#305; decodes to dotless ı which is not i (no Unicode fold)");
+    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canon&#x130;cal\" href=\"/releases/tag/v0.1.7\">",
+        "&#x130; decodes to İ which is not I");
+    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical&#128;\" href=\"/releases/tag/v0.1.7\">",
+        "&#128; decodes to the windows-1252 € so the token is not canonical");
+    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical&#x2028;alternate\" href=\"/releases/tag/v0.1.7\">",
+        "&#x2028; (line separator) is not an HTML5 rel-token space");
+    assertEqualsHtml("v0.1.7", earlier + "<link rel=\"canonical\" href=\"/releases/tag/v0.1&#46;7\">",
+        "&#46; decodes to '.' inside the tag");
+    assertEqualsHtml("v0.1.7", earlier + "<link rel=\"canonical\" href=\"/releases/tag/v0.1.7&#63;x=1\">",
+        "&#63; decodes to '?' so the query is cut from the tag");
+    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical\" href=\"/releases/tag/v0.1.7&#0;\">",
+        "&#0; -> U+FFFD inside the tag is rejected (canonical falls back to the earlier valid link)");
+    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical\" href=\"/releases/tag/v0.1.7&#x110000;\">",
+        "&#x110000; -> U+FFFD inside the tag is rejected");
+    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical\" href=\"/releases/tag/v0.1.7&#xD800;\">",
+        "a surrogate reference inside the tag is rejected");
+    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical\" href=\"/releases/tag/v0.1.7&#128;\">",
+        "€ (windows-1252 from &#128;) inside the tag is rejected");
+    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical\" href=\"/releases/tag/v0.1.7&#x212A;\">",
+        "Kelvin sign from &#x212A; inside the tag is rejected (ASCII tag only)");
+    assertEqualsHtml("v0.1.7A", earlier + "<link rel=\"canonical\" href=\"/releases/tag/v0.1.7&#65\">",
+        "&#65 without ';' before the closing quote decodes to 'A' (the URL really has that letter)");
+    assertEqualsHtml("v0.1.7", "<link rel=\"canonical\" href=\"/releases/tag/v0.1.7&#0;\">",
+        "with no earlier link, the invalid canonical falls through to the raw fallback marker (documented fallback)");
+    // invalid UTF-8 next to a numeric reference: the replacement char stays, no match
+    byte[] badHead = (earlier + "<link rel=\"canon").getBytes(StandardCharsets.UTF_8);
+    byte[] badTail = "&#105;cal\" href=\"/releases/tag/v0.1.7\">".getBytes(StandardCharsets.UTF_8);
+    byte[] badMixed = new byte[badHead.length + 1 + badTail.length];
+    System.arraycopy(badHead, 0, badMixed, 0, badHead.length);
+    badMixed[badHead.length] = (byte) 0xFF;
+    System.arraycopy(badTail, 0, badMixed, badHead.length + 1, badTail.length);
+    eq("v9.9.9", rtBytes(badMixed), "invalid UTF-8 byte + numeric reference in rel: U+FFFD stays and the token is not canonical");
+
+    // --- 3. boundaries re-check: entities do not change tokenizing ---
+    assertEqualsHtml("v0.1.7",
+        "<div title=\"&#34;><link rel='canonical' href='/releases/tag/v9.9.9'>&#34;\">" + real,
+        "a quote written as &#34; is not attribute syntax: the element ends at the raw quote and the real canonical is read");
+    assertEqualsHtml("v0.1.7", "<div title=\"&#62;\">" + real,
+        "a '>' written as &#62; inside a quoted value stays attribute data");
+    assertEqualsHtml("v0.1.7", "<!-x &#34;>" + real,
+        "a bogus declaration still ends at the first raw '>' even when an entity looks like a quote");
+    assertEqualsHtml("v0.1.7", "<?xml &#62;?>" + real, "a <? bogus comment ends at its raw '>' and the canonical after it is read");
+    assertEqualsHtml("v0.1.7", "<div data-x=\"<![CDATA[\">" + real, "tagEnd still treats <![CDATA[ in a quoted value as data");
+    assertEqualsHtml("v0.1.7", earlier + "<a href=\"/releases/tag/v0.1.7\">" + real,
+        "the fallback link is still found before a canonical element");
+
+    // --- 4. every rule holds at every chunk boundary ---
+    String[][] pages = {
+      {earlier + "<link rel=\"canon&#105;cal\" href=\"/releases/tag/v0.1.7\">", "v0.1.7"},
+      {earlier + "<link rel=\"canonical\" href=\"&#47;releases&#x2F;tag&#47;v0.1.7\">", "v0.1.7"},
+      {earlier + "<link rel=\"canonical&#32;alternate\" href=\"/releases/tag/v0.1.7\">", "v0.1.7"},
+      {earlier + "<link rel=\"canonical&#32x\" href=\"/releases/tag/v0.1.7\">", "v9.9.9"},
+      {earlier + "<link rel=\"canonical\" href=\"/releases/tag/v0.1.7&#0;\">", "v9.9.9"},
+      {earlier + "<meta property=\"og&#58;url\" content=\"/releases/tag/v0.1.7\">", "v0.1.7"},
+      {earlier + "<link rel=\"canonical\" href=\"/releases/tag/v0.1&#46;7&#63;q=1\">", "v0.1.7"},
+      {"<div title=\"&#34;><link rel='canonical' href='/releases/tag/v9.9.9'>&#34;\">" + real, "v0.1.7"}
+    };
+    int badCuts = 0;
+    for (String[] entry : pages) {
+      final byte[] pb = entry[0].getBytes(StandardCharsets.UTF_8);
+      for (int cut = 1; cut < pb.length; cut++) {
+        String got = AppUpdater.readHtmlTag(chunkedStream(pb, cut), 65536);
+        if (got == null || !got.equals(entry[1])) badCuts++;
+      }
+    }
+    check(badCuts == 0, "v0.1.7 numeric-reference pages hold at every chunk boundary (bad=" + badCuts + ")");
+
+    // --- 5. huge digit runs stay linear and saturate ---
+    String digits = repeat('9', 500_000);
+    long t0 = System.nanoTime();
+    String hugeRef = AppUpdater.decodeNumericRefs("&#" + digits + ";");
+    long hugeRefMs = (System.nanoTime() - t0) / 1_000_000L;
+    check("\uFFFD".equals(hugeRef) && hugeRefMs < 500L,
+        "500k-digit reference saturates to U+FFFD in linear time (" + hugeRefMs + " ms)");
+    StringBuilder manyRefs = new StringBuilder(1_700_000);
+    String refLead = "<link rel=\"canonical\" href=\"/releases/tag/v0.1.7&#";
+    String refTail = ";\">";
+    int refPad = 3800;
+    while (manyRefs.length() + refLead.length() + refPad + refTail.length() + real.length() < 1_700_000) {
+      manyRefs.append(refLead).append(repeat('9', refPad)).append(refTail);
+    }
+    manyRefs.append(real);
+    long t1 = System.nanoTime();
+    String manyGot = AppUpdater.readHtmlTag(
+        new ByteArrayInputStream(manyRefs.toString().getBytes(StandardCharsets.US_ASCII)), AppUpdater.MAX_HTML_BYTES);
+    long manyMs = (System.nanoTime() - t1) / 1_000_000L;
+    check("v0.1.7".equals(manyGot) && manyMs < 2000L,
+        "~1.7 MB of 3,800-digit references in <link> elements is decoded in linear time and the real canonical after them is read ("
+            + manyMs + " ms)");
+
+    // --- 6. source contracts + boundary re-checks ---
+    String updater = read("src/dev/warage/padguard/AppUpdater.java");
+    check(updater.contains("static String decodeNumericRefs(String raw)")
+            && updater.contains("decodeNumericRefs(new String(data, valStart, valEnd - valStart, StandardCharsets.UTF_8))")
+            && updater.contains("private static int refDigit(char c, boolean hex)")
+            && updater.contains("private static int numericRefCodePoint(int value)")
+            && updater.contains("value == 0 || value > 0x10FFFF || (value >= 0xD800 && value <= 0xDFFF)) return 0xFFFD;")
+            && updater.contains("case 0x80: return 0x20AC;")
+            && updater.contains("case 0x9F: return 0x0178;")
+            && updater.contains("if (!semicolon && (next == '=' || isAsciiAlnum(next))) {"),
+        "attribute values decode numeric references (U+FFFD mapping + windows-1252 table + HTML5 attribute rule)");
+    check(updater.contains("private static int tagEnd(byte[] data, int len, int lt, boolean eof)")
+            && updater.contains("private static final int DECL_BOGUS = 9;")
+            && updater.contains("private static boolean asciiEqualsIgnoreCase(CharSequence s, int from, int to, String name)")
+            && updater.contains("private static boolean hasRelToken(String rel, String want)")
+            && updater.contains("private static final int TAG_END_OVERSIZE = -3;")
+            && updater.contains("private static final int ATTR_TAG_END = 9;"),
+        "v0.1.6 boundaries are intact: tagEnd, DECL_BOGUS, asciiEqualsIgnoreCase, hasRelToken");
+    check(updater.contains("private static FileChannel openReadNoFollow(File file) throws IOException")
+            && updater.contains("private static FileChannel openWriteNoFollow(File file) throws IOException")
+            && updater.contains("LinkOption.NOFOLLOW_LINKS")
+            && !updater.contains("new FileInputStream(")
+            && !updater.contains("new FileOutputStream(")
+            && !updater.contains("new RandomAccessFile("),
+        "NOFOLLOW_LINKS file opens are unchanged (TOCTOU defense)");
+    // runtime re-check: a symbolic link still fails the NOFOLLOW open
+    File root = new File(System.getProperty("java.io.tmpdir"), "padguard-v017-" + System.nanoTime());
+    check(root.mkdirs() || root.isDirectory(), "scratch dir");
+    File realFile = new File(root, "real.bin");
+    writeText(realFile, "v017-content");
+    boolean linksWork = true;
+    File linkFile = new File(root, "link.apk");
+    try {
+      Files.createSymbolicLink(linkFile.toPath(), realFile.toPath());
+    } catch (UnsupportedOperationException | IOException e) {
+      linksWork = false;
+    }
+    if (linksWork) {
+      boolean refused = false;
+      try {
+        AppUpdater.sha256Hex(linkFile);
+      } catch (IOException e) {
+        refused = true;
+      }
+      check(refused && !AppUpdater.verifySha256(linkFile, AppUpdater.sha256Hex(realFile))
+              && !AppUpdater.apkFileIntact(linkFile),
+          "sha256Hex / verifySha256 / apkFileIntact still refuse a symbolic link through NOFOLLOW_LINKS");
+    }
+    String manifest = read("AndroidManifest.xml");
+    check(manifest.contains("android:versionCode=\"17\"") && manifest.contains("android:versionName=\"0.1.7\""),
+        "manifest is bumped to versionCode 17 / versionName 0.1.7");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.7\";"), "User-Agent is PadGuard/0.1.7");
   }
 
   private static void assertEqualsHtml(String want, String page, String label) throws IOException {

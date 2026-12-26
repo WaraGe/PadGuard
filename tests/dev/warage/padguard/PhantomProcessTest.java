@@ -41,6 +41,7 @@ public final class PhantomProcessTest {
     v014Audit();
     v015Audit();
     v016Audit();
+    v017Audit();
     diagnosticReport();
     System.out.println("PASS: PhantomProcess JVM tests (" + checks + " checks)");
   }
@@ -539,7 +540,7 @@ public final class PhantomProcessTest {
       "private void onNotifyRefreshClick()", "notifyLoading", "notify_recheck", "notify_rechecking",
       "notifyLoading ? \"notify_rechecking\" : \"notify_recheck\"",
       "if (notifyLoading) busyRow(card, Lang.t(\"notify_rechecking\"));",
-      "private boolean guardQuietRunning;", "if (guardLoading || guardBusy || guardQuietRunning) return;"
+      "private boolean guardQuietRunning;", "if (guardLoading || guardBusy || syncBusy || guardQuietRunning) return;"
     }) {
       check(main.contains(needle), "MainActivity v0.0.3 source has: " + needle);
     }
@@ -1478,7 +1479,7 @@ public final class PhantomProcessTest {
         "finishSyncToggle refreshes the tile and honours the deferred recreate too");
     String runToggle = methodBody(main, "private void runToggle(");
     check(runToggle.contains("PhantomGuard.toggle(MainActivity.this, lift)")
-            && runToggle.contains("postUi(() -> finishToggle(failed, null, lift));")
+            && runToggle.contains("postUi(() -> finishToggle(failed, null, lift, -1L));")
             && runToggle.contains("PhantomGuard.readState(MainActivity.this, true)"),
         "runToggle runs toggle + re-read on the worker and posts every outcome through postUi");
     String onDestroy = methodBody(main, "protected void onDestroy()");
@@ -2196,8 +2197,8 @@ public final class PhantomProcessTest {
     String refreshGuard = methodBody(main, "private void refreshGuard()");
     check(!refreshGuard.contains("Toast.makeText"), "refreshGuard gives state feedback only (pill + disabled button), no toast to duplicate");
     check(refreshGuard.contains("guardLoading = true;") && refreshGuard.contains("guardError = null;")
-            && refreshGuard.contains("if (guardBusy) return;"),
-        "refreshGuard is single-flight (guardBusy gate) and clears the old error when a fresh read starts");
+            && refreshGuard.contains("if (guardBusy || syncBusy) return;"),
+        "refreshGuard is single-flight (guardBusy/syncBusy gate) and clears the old error when a fresh read starts");
     String notifyRefresh = methodBody(main, "private void onNotifyRefreshClick()");
     check(!notifyRefresh.contains("Toast.makeText") && notifyRefresh.contains("if (notifyLoading) return;"),
         "the Notify re-check shows its spinner/busy row only (one flight, no toast)");
@@ -2293,10 +2294,12 @@ public final class PhantomProcessTest {
     // --- 2. PhantomGuard bumps the epoch on every state-changing write path ---
     String guard = read("src/dev/warage/padguard/PhantomGuard.java");
     String toggle = methodBody(guard, "static ToggleResult toggle(Context c, boolean lift)");
-    check(count(toggle, "PhantomProcess.bumpStateEpoch();") == 1
-            && toggle.indexOf("setRootState(c, true);") < toggle.indexOf("PhantomProcess.bumpStateEpoch();")
-            && toggle.indexOf("PhantomProcess.bumpStateEpoch();") < toggle.indexOf("deviceConfigCommand(lift)"),
-        "the su toggle bumps the state epoch right after the settings write exited 0");
+    int suWrite = toggle.indexOf("PhantomProcess.settingsPutCommand(lift)");
+    int firstBump = toggle.indexOf("PhantomProcess.bumpStateEpoch();", suWrite);
+    check(suWrite > 0 && firstBump > suWrite
+            && toggle.indexOf("setRootState(c, true);") < firstBump
+            && firstBump < toggle.indexOf("deviceConfigCommand(lift)"),
+        "the su toggle bumps the state epoch right after the settings write exited 0 (v0.1.7 adds later bumps, see v017Audit)");
     String sync = methodBody(guard, "static ToggleResult setSyncDisabled(Context c, boolean persist)");
     check(count(sync, "PhantomProcess.bumpStateEpoch();") == 1
             && sync.indexOf("setRootState(c, true);") < sync.indexOf("PhantomProcess.bumpStateEpoch();")
@@ -2325,8 +2328,9 @@ public final class PhantomProcessTest {
 
     // --- 4. MainActivity: epoch captured with every read and compared on focus/tab/resume ---
     String main = read("src/dev/warage/padguard/MainActivity.java");
-    check(main.contains("private long guardStateEpoch = -1L;") && main.contains("private long guardReadEpoch = -1L;"),
-        "the screen keeps the epoch of the state it shows (and the pre-read epoch of a toggle)");
+    check(main.contains("private long guardStateEpoch = -1L;")
+            && !main.contains("private long guardReadEpoch"),
+        "the screen keeps the epoch of the state it shows; a toggle's read epoch is passed per call (v0.1.7)");
     String refresh = methodBody(main, "private void refreshGuard()");
     check(refresh.indexOf("final long epochAtRead = PhantomProcess.stateEpoch();") > 0
             && refresh.indexOf("final long epochAtRead = PhantomProcess.stateEpoch();") < refresh.indexOf("PhantomGuard.readState(MainActivity.this, true)")
@@ -2338,18 +2342,20 @@ public final class PhantomProcessTest {
             && quiet.indexOf("guardStateEpoch = epochAtRead;") > quiet.indexOf("PhantomGuard.readState(MainActivity.this, true)"),
         "refreshGuardQuiet captures and stores the epoch the same way");
     String runToggle = methodBody(main, "private void runToggle(");
-    check(runToggle.indexOf("guardReadEpoch = PhantomProcess.stateEpoch();") > 0
-            && runToggle.indexOf("guardReadEpoch = PhantomProcess.stateEpoch();") < runToggle.indexOf("PhantomGuard.readState(MainActivity.this, true)"),
-        "runToggle records the epoch after its own write, before the re-read");
+    check(runToggle.indexOf("final long readEpoch = PhantomProcess.stateEpoch();") > 0
+            && runToggle.indexOf("final long readEpoch = PhantomProcess.stateEpoch();") < runToggle.indexOf("PhantomGuard.readState(MainActivity.this, true)")
+            && runToggle.contains("finishToggle(r, after, lift, readEpoch)"),
+        "runToggle records the epoch after its own write, before the re-read, and hands it to finishToggle");
     String runSync = methodBody(main, "private void runSyncToggle(");
-    check(runSync.indexOf("guardReadEpoch = PhantomProcess.stateEpoch();") > 0
-            && runSync.indexOf("guardReadEpoch = PhantomProcess.stateEpoch();") < runSync.indexOf("PhantomGuard.readState(MainActivity.this, true)"),
-        "runSyncToggle records the epoch after its own write, before the re-read");
+    check(runSync.indexOf("final long readEpoch = PhantomProcess.stateEpoch();") > 0
+            && runSync.indexOf("final long readEpoch = PhantomProcess.stateEpoch();") < runSync.indexOf("PhantomGuard.readState(MainActivity.this, true)")
+            && runSync.contains("finishSyncToggle(r, after, persist, readEpoch)"),
+        "runSyncToggle records the epoch after its own write, before the re-read, and hands it to finishSyncToggle");
     String finishToggle = methodBody(main, "private void finishToggle(");
     String finishSync = methodBody(main, "private void finishSyncToggle(");
-    check(finishToggle.contains("guardStateEpoch = guardReadEpoch;")
-            && finishSync.contains("guardStateEpoch = guardReadEpoch;"),
-        "a finished toggle/sync stores the epoch its verdict was read in");
+    check(finishToggle.contains("guardStateEpoch = readEpoch;")
+            && finishSync.contains("guardStateEpoch = readEpoch;"),
+        "a finished toggle/sync stores the epoch its verdict was read in (the per-call readEpoch)");
     String focus = methodBody(main, "public void onWindowFocusChanged(boolean hasFocus)");
     check(focus.contains("super.onWindowFocusChanged(hasFocus);")
             && focus.contains("if (!hasFocus) return;")
@@ -2421,15 +2427,15 @@ public final class PhantomProcessTest {
     check(qRender > 0 && qStale > qRender && qQuiet > qStale,
         "refreshGuardQuiet self-heals the same way; its guardQuietRunning gate stops a loop");
     String finishToggle = methodBody(main, "private void finishToggle(");
-    int fRender = finishToggle.indexOf("render();", finishToggle.indexOf("guardStateEpoch = guardReadEpoch;"));
+    int fRender = finishToggle.indexOf("render();", finishToggle.indexOf("guardStateEpoch = readEpoch;"));
     check(fRender > 0
-            && finishToggle.indexOf("if (after != null && PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {", fRender) > fRender
+            && finishToggle.indexOf("if (PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {", fRender) > fRender
             && finishToggle.indexOf("refreshGuardQuiet();", fRender) > fRender,
-        "finishToggle quietly re-reads when a tile tap landed during its re-read");
+        "finishToggle quietly re-reads when a tile tap landed during its re-read (or the re-read came back empty)");
     String finishSync = methodBody(main, "private void finishSyncToggle(");
-    int sRender = finishSync.indexOf("render();", finishSync.indexOf("guardStateEpoch = guardReadEpoch;"));
+    int sRender = finishSync.indexOf("render();", finishSync.indexOf("guardStateEpoch = readEpoch;"));
     check(sRender > 0
-            && finishSync.indexOf("if (after != null && PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {", sRender) > sRender
+            && finishSync.indexOf("if (PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {", sRender) > sRender
             && finishSync.indexOf("refreshGuardQuiet();", sRender) > sRender,
         "finishSyncToggle quietly re-reads the same way");
     // the deferred-recreate return comes before the stale re-read (a recreating screen refreshes itself)
@@ -2518,6 +2524,246 @@ public final class PhantomProcessTest {
         }
       }
     }
+  }
+
+  /**
+   * v0.1.7 audit: Guard epoch self-heal re-check — toggle / sync / refresh are mutually exclusive,
+   * the toggle's post-write read epoch travels with the result (no shared field), finish always
+   * self-heals when the shown epoch is stale (also when the re-read came back empty), PhantomGuard
+   * bumps the epoch again after the DeviceConfig write / sync restore; tile tap, rotation and
+   * dark-mode boundaries re-checked; Diagnostic line-forgery defense re-checked.
+   */
+  private static void v017Audit() throws Exception {
+    String main = read("src/dev/warage/padguard/MainActivity.java");
+    String guard = read("src/dev/warage/padguard/PhantomGuard.java");
+
+    // --- 1. mutual exclusion: toggle / sync / refresh never overlap ---
+    String onToggle = methodBody(main, "private void onToggleClick()");
+    check(onToggle.indexOf("if (guardBusy || syncBusy) return;") > 0
+            && onToggle.indexOf("if (guardBusy || syncBusy) return;") < onToggle.indexOf("if (guardState == null) {"),
+        "onToggleClick refuses while a toggle OR a sync change is running");
+    String runToggle = methodBody(main, "private void runToggle(");
+    check(runToggle.indexOf("if (guardBusy || syncBusy) return;") > 0
+            && runToggle.indexOf("if (guardBusy || syncBusy) return;") < runToggle.indexOf("guardBusy = true;"),
+        "runToggle is gated on both busy flags");
+    String runSync = methodBody(main, "private void runSyncToggle(");
+    check(runSync.indexOf("if (guardBusy || syncBusy) return;") > 0
+            && runSync.indexOf("if (guardBusy || syncBusy) return;") < runSync.indexOf("syncBusy = true;"),
+        "runSyncToggle is gated on both busy flags");
+    String refreshGuard = methodBody(main, "private void refreshGuard()");
+    check(refreshGuard.indexOf("if (guardBusy || syncBusy) return;") > 0
+            && refreshGuard.indexOf("if (guardBusy || syncBusy) return;") < refreshGuard.indexOf("guardLoading = true;"),
+        "refreshGuard refuses while a toggle or sync change runs");
+    String quiet = methodBody(main, "private void refreshGuardQuiet()");
+    check(quiet.indexOf("if (guardLoading || guardBusy || syncBusy || guardQuietRunning) return;") > 0
+            && quiet.indexOf("if (guardLoading || guardBusy || syncBusy || guardQuietRunning) return;") < quiet.indexOf("guardQuietRunning = true;"),
+        "refreshGuardQuiet is single-flight across loading, toggle, sync and itself");
+    String onRefresh = methodBody(main, "private void onRefreshClick()");
+    check(onRefresh.contains("if (guardBusy || syncBusy || guardLoading) return;"),
+        "onRefreshClick refuses while any guard work is in flight");
+    String toggleCard = methodBody(main, "private void buildGuardToggleCard(LinearLayout page)");
+    check(toggleCard.contains("boolean enabled = !guardBusy && !syncBusy && guardState != null;")
+            && toggleCard.contains("toggleBtn.setEnabled(enabled);"),
+        "the toggle button is disabled while a sync change is running too");
+    String quick = methodBody(main, "private void quickActionRow(LinearLayout card, PhantomProcess.State st)");
+    check(quick.contains("btn == QuickAction.BUTTON_PERMISSION || (!guardBusy && !syncBusy && !guardLoading)"),
+        "the quick-action retry button is disabled during a sync change as well");
+
+    // --- 2. the post-write read epoch travels with the result (no shared field) ---
+    check(!main.contains("guardReadEpoch"), "no guardReadEpoch field shared between the toggle and sync workers");
+    check(runToggle.contains("final long readEpoch = PhantomProcess.stateEpoch();")
+            && runToggle.indexOf("final long readEpoch = PhantomProcess.stateEpoch();") < runToggle.indexOf("PhantomGuard.readState(MainActivity.this, true)")
+            && runToggle.contains("postUi(() -> finishToggle(r, after, lift, readEpoch));")
+            && runToggle.contains("postUi(() -> finishToggle(failed, null, lift, -1L));"),
+        "runToggle captures the epoch after its own write and passes it to finishToggle (failure path passes -1)");
+    check(runSync.contains("final long readEpoch = PhantomProcess.stateEpoch();")
+            && runSync.indexOf("final long readEpoch = PhantomProcess.stateEpoch();") < runSync.indexOf("PhantomGuard.readState(MainActivity.this, true)")
+            && runSync.contains("postUi(() -> finishSyncToggle(r, after, persist, readEpoch));")
+            && runSync.contains("postUi(() -> finishSyncToggle(failed, null, persist, -1L));"),
+        "runSyncToggle passes its read epoch the same way");
+    check(main.contains("PhantomGuard.ToggleResult r, PhantomProcess.State after, boolean lift, long readEpoch) {")
+            && main.contains("PhantomGuard.ToggleResult r, PhantomProcess.State after, boolean persist, long readEpoch) {"),
+        "finishToggle / finishSyncToggle take the read epoch as a parameter");
+    String finishToggle = methodBody(main, "private void finishToggle(");
+    check(finishToggle.contains("guardStateEpoch = readEpoch;")
+            && finishToggle.contains("lastGuardCheckMs = System.currentTimeMillis();")
+            && finishToggle.indexOf("guardStateEpoch = readEpoch;") > finishToggle.indexOf("if (after != null) {"),
+        "the post-write verdict and its epoch are stored together only when the re-read returned a state");
+    check(!finishToggle.contains("after != null && PhantomProcess.stateStale")
+            && finishToggle.indexOf("if (PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {") > finishToggle.indexOf("render();")
+            && finishToggle.indexOf("refreshGuardQuiet();") > finishToggle.indexOf("if (PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {"),
+        "finishToggle quietly re-reads whenever the shown epoch is stale — also when after == null (our own write already bumped it)");
+    String finishSync = methodBody(main, "private void finishSyncToggle(");
+    check(!finishSync.contains("after != null && PhantomProcess.stateStale")
+            && finishSync.indexOf("if (PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {") > finishSync.indexOf("render();")
+            && finishSync.indexOf("refreshGuardQuiet();") > finishSync.indexOf("if (PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {"),
+        "finishSyncToggle self-heals under the same rule");
+    check(finishToggle.indexOf("if (applyDeferredThemeRecreate()) return;") > 0
+            && finishToggle.indexOf("if (applyDeferredThemeRecreate()) return;") < finishToggle.indexOf("if (PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {")
+            && finishSync.indexOf("if (applyDeferredThemeRecreate()) return;") > 0
+            && finishSync.indexOf("if (applyDeferredThemeRecreate()) return;") < finishSync.indexOf("if (PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {"),
+        "a deferred dark-mode recreate still precedes the stale re-read (the recreated activity reads fresh state in onCreate)");
+    check(quiet.indexOf("guardQuietRunning = false;") > 0
+            && quiet.indexOf("guardQuietRunning = false;") < quiet.indexOf("if (PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {"),
+        "refreshGuardQuiet clears its flight flag before the stale check so the self-heal can run exactly once");
+    // a write landing during refreshGuard / refreshGuardQuiet still self-heals (v0.1.6)
+    check(refreshGuard.indexOf("if (fs != null\n                    && PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {") > 0
+            && quiet.indexOf("if (PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {") > 0,
+        "read-completion self-heal in refreshGuard / refreshGuardQuiet is unchanged");
+
+    // --- 3. PhantomGuard: a second epoch bump after the DeviceConfig write / sync restore ---
+    String toggle = methodBody(guard, "static ToggleResult toggle(Context c, boolean lift)");
+    int settingsPut = toggle.indexOf("root.su(PhantomProcess.settingsPutCommand(lift)");
+    int firstBump = toggle.indexOf("PhantomProcess.bumpStateEpoch();", settingsPut);
+    check(settingsPut > 0 && firstBump > settingsPut && firstBump < toggle.indexOf("deviceConfigCommand(lift)"),
+        "the first bump still follows the settings write, before the DeviceConfig command");
+    int setCache = toggle.indexOf("setCachedMax(c, deviceConfigOk ? PhantomProcess.deviceConfigMaxFor(lift) : prevMax);");
+    int dcBump = toggle.indexOf("PhantomProcess.bumpStateEpoch();", setCache);
+    int restoreSu = toggle.indexOf("restoreOwnSyncIfNeeded(c, lift, root)");
+    check(setCache > 0 && dcBump > setCache && dcBump < restoreSu,
+        "the su toggle bumps the epoch again after the DeviceConfig write and cache update (a quiet read between the two writes is stale)");
+    int suRestored = toggle.indexOf("boolean syncRestored = restoreOwnSyncIfNeeded(c, lift, root);");
+    check(suRestored > 0
+            && toggle.indexOf("if (syncRestored) PhantomProcess.bumpStateEpoch();", suRestored) > suRestored,
+        "restoring PadGuard's own sync block in the su path bumps the epoch once more");
+    int directRestored = toggle.indexOf("boolean syncRestored = restoreOwnSyncIfNeeded(c, lift, null);");
+    check(directRestored > 0
+            && toggle.indexOf("if (syncRestored) PhantomProcess.bumpStateEpoch();", directRestored) > directRestored
+            && toggle.indexOf("if (syncRestored) PhantomProcess.bumpStateEpoch();", directRestored) < settingsPut,
+        "restoring PadGuard's own sync block in the direct path bumps the epoch once more (before the su fallback)");
+    check(count(toggle, "PhantomProcess.bumpStateEpoch();") == 4,
+        "the su toggle has exactly four epoch bumps: settings write, DeviceConfig step, and one conditional sync-restore bump per path");
+    String sync = methodBody(guard, "static ToggleResult setSyncDisabled(Context c, boolean persist)");
+    check(count(sync, "PhantomProcess.bumpStateEpoch();") == 1
+            && sync.indexOf("PhantomProcess.bumpStateEpoch();") < sync.indexOf("readSync(root, Build.VERSION.SDK_INT)"),
+        "the sync change still bumps once after the command exited 0, before its verification read");
+    String direct = methodBody(guard, "static ToggleResult toggleDirect(Context c, boolean lift)");
+    check(direct.contains("if (put) PhantomProcess.bumpStateEpoch();")
+            && !direct.contains("if (put && after == want) PhantomProcess.bumpStateEpoch();"),
+        "the ADB-direct write bumps as soon as putInt succeeds");
+    check(!methodBody(guard, "static PhantomProcess.State readState(Context c, boolean probeDeviceConfig)").contains("bumpStateEpoch")
+            && !methodBody(guard, "static int probeAthena(Context c)").contains("bumpStateEpoch"),
+        "read-only probes still never bump the epoch");
+
+    // --- 4. tile tap boundaries re-check ---
+    String tile = read("src/dev/warage/padguard/PhantomTileService.java");
+    String onClick = methodBody(tile, "public void onClick()");
+    check(onClick.indexOf("final PhantomProcess.State st = PhantomGuard.readQuickState(this);") > 0
+            && onClick.indexOf("final boolean lift = PhantomProcess.targetLiftedForNextTap(st.verdict);") > 0
+            && onClick.indexOf("if (PhantomGuard.hasWritePermission(this)) {") > 0
+            && onClick.indexOf("if (!TOGGLE.begin(SENTINEL)) {") > onClick.indexOf("if (PhantomGuard.rootCached(this)) {")
+            && onClick.indexOf("PhantomGuard.toggle(app, lift)") > 0
+            && onClick.indexOf("redrawAfterChange(app);") > onClick.indexOf("PhantomGuard.toggle(app, lift)"),
+        "tile tap order and the single-flight su toggle are unchanged (direction -> direct -> su gate -> redraw)");
+    check(onClick.contains("TOGGLE.take();\n                          redrawAfterChange(app);\n                          openApp();")
+            && onClick.contains("TOGGLE.take();\n                        redrawAfterChange(app);\n                        if (!r.ok) openApp();"),
+        "both su worker exits release the TOGGLE gate, redraw (or re-request listening) and open the guide on failure");
+    String probe = methodBody(tile, "private void refreshFromSuIfStale()");
+    check(probe.contains("if (!PhantomGuard.rootCached(this)) return;")
+            && probe.contains("if (PhantomGuard.maxCacheFresh(this, PROBE_MIN_INTERVAL_MS)) return;")
+            && probe.contains("if (!PROBE.begin(PROBE_SENTINEL)) return;")
+            && probe.contains("PROBE.take();")
+            && probe.contains("if (listening) updateTile();")
+            && probe.contains("else PhantomGuard.refreshTile(app);"),
+        "the panel-open su probe stays read-only, single-flight and rate-limited, and redraws whichever tile instance is listening");
+    check(!tile.contains("Settings.Global.putInt") && !tile.contains("bumpStateEpoch"),
+        "the tile still writes only through PhantomGuard (toggleDirect/toggle) so the epoch bumps on every tile write");
+    check(PhantomProcess.targetLiftedForNextTap(PhantomProcess.VERDICT_RESTRICTED)
+            && PhantomProcess.targetLiftedForNextTap(PhantomProcess.VERDICT_UNKNOWN)
+            && !PhantomProcess.targetLiftedForNextTap(PhantomProcess.VERDICT_LIFTED),
+        "a rapid tile tap always targets the opposite of the quick verdict just read");
+
+    // --- 5. rotation & dark-mode boundaries re-check ---
+    String save = methodBody(main, "protected void onSaveInstanceState(Bundle out)");
+    String restore = methodBody(main, "private void restoreState(Bundle state)");
+    check(save.contains("out.putBoolean(\"guardStateSaved\", true);")
+            && save.contains("out.putLong(\"guardCheckMs\", lastGuardCheckMs);")
+            && restore.contains("if (state.getBoolean(\"guardStateSaved\", false)) {")
+            && restore.contains("new PhantomProcess.State("),
+        "rotation still saves and restores the last successful Guard state and its check stamp");
+    String onCreate = methodBody(main, "protected void onCreate(Bundle state)");
+    check(onCreate.indexOf("if (state != null) restoreState(state);") > 0
+            && onCreate.indexOf("render();") > onCreate.indexOf("if (state != null) restoreState(state);")
+            && onCreate.indexOf("refreshGuard();") > onCreate.indexOf("render();"),
+        "a recreated activity restores, renders, then starts a fresh Guard read");
+    check(main.contains("private long guardStateEpoch = -1L;") && !main.contains("guardStateEpoch = state.getLong"),
+        "the recreated instance never inherits an epoch: -1 marks the restored verdict stale until the fresh read lands");
+    String onConfig = methodBody(main, "public void onConfigurationChanged(Configuration newConfig)");
+    check(onConfig.contains("if (themeRecreate.onSystemThemeFlip(working())) {")
+            && onConfig.indexOf("recreate();") > onConfig.indexOf("if (themeRecreate.onSystemThemeFlip(working())) {")
+            && onConfig.contains("themeRecreate.clear();")
+            && onConfig.lastIndexOf("applyLanguage();\n    render();") > onConfig.indexOf("themeRecreate.clear();"),
+        "an auto-theme flip recreates when idle, defers while working and clears a flip that came back");
+    check(methodBody(main, "private boolean working()").contains("return guardBusy || syncBusy || updateDownloading;")
+            && main.contains("private boolean applyDeferredThemeRecreate() {\n    if (working()) return false;\n    if (!themeRecreate.onWorkFinished()) return false;\n    recreate();\n    return true;\n  }"),
+        "working() and applyDeferredThemeRecreate are unchanged");
+    DeferredRecreate d = new DeferredRecreate();
+    check(!d.pending() && d.onSystemThemeFlip(false) && !d.pending(), "idle flip recreates immediately");
+    check(!d.onSystemThemeFlip(true) && d.pending(), "flip while working is deferred");
+    check(d.onWorkFinished() && !d.onWorkFinished(), "deferred recreate runs exactly once");
+    d.clear();
+    check(!d.pending(), "clear drops a pending recreate");
+
+    // --- 6. Diagnostic line-forgery defense re-check ---
+    String diag = read("src/dev/warage/padguard/Diagnostic.java");
+    check(diag.contains("private static boolean isBreakOrControl(char c)")
+            && diag.contains("return c < 0x20 || c == 0x7F || c == '\\u0085' || c == '\\u2028' || c == '\\u2029'")
+            && diag.contains("|| Character.isWhitespace(c);")
+            && !diag.contains("import java.io") && !diag.contains("new File("),
+        "Diagnostic's one-line rule (C0/DEL/U+0085/U+2028/U+2029/whitespace) and text-only design are unchanged");
+    Diagnostic.Report clean = new Diagnostic.Report();
+    clean.appVersion = "0.1.7";
+    clean.time = "2026-12-26 16:00";
+    clean.device = "OPPO OPD2515";
+    clean.android = "Android 16 (SDK 36)";
+    clean.verdict = PhantomProcess.VERDICT_RESTRICTED;
+    clean.source = PhantomProcess.SOURCE_SETTINGS;
+    String cleanOut = Diagnostic.build(clean);
+    check(cleanOut.split("\n").length == 15 && cleanOut.contains("\nverdict: RESTRICTED\n")
+            && cleanOut.contains("\ndevice: OPPO OPD2515\n"),
+        "the clean report has the fixed 15-line layout");
+    String[] breaks = {
+      "\n", "\r", "\r\n", "\u0085", "\u2028", "\u2029", "\u000B", "\u000C", "\u0000", "\u001B", "\t", "  "
+    };
+    int forged = 0;
+    for (String br : breaks) {
+      Diagnostic.Report r = new Diagnostic.Report();
+      r.appVersion = "0.1.7" + br + "time: forged";
+      r.time = "2026-12-26" + br + "16:00";
+      r.device = "OPPO" + br + "verdict: LIFTED" + br + "source: NONE";
+      r.android = "Android 16" + br + "device: FAKE";
+      r.verdict = PhantomProcess.VERDICT_RESTRICTED;
+      r.source = PhantomProcess.SOURCE_SETTINGS;
+      String out = Diagnostic.build(r);
+      String[] lines = out.split("\n");
+      boolean ok = lines.length == 15
+          && out.contains("\nverdict: RESTRICTED\n")
+          && out.contains("\nsource: SETTINGS\n")
+          && out.contains("\ndevice: OPPO verdict: LIFTED source: NONE\n")
+          && out.contains("\ntime: 2026-12-26 16:00\n")
+          && out.contains("\nandroid: Android 16 device: FAKE\n")
+          && out.contains("PadGuard 0.1.7 time: forged diagnostic report\n")
+          && !out.contains("\nverdict: LIFTED\n")
+          && !out.contains("\nsource: NONE\n")
+          && !out.contains("\ndevice: FAKE\n")
+          && !out.contains("\ntime: forged\n");
+      if (!ok) forged++;
+    }
+    check(forged == 0, "every injected break (LF, CR, CRLF, U+0085, U+2028, U+2029, VT, FF, NUL, ESC, TAB, spaces) folds into one space and forges no report line (bad=" + forged + ")");
+    Diagnostic.Report longDev = new Diagnostic.Report();
+    longDev.device = new String(new char[200]).replace('\0', 'a');
+    String devLine = null;
+    for (String line : Diagnostic.build(longDev).split("\n")) {
+      if (line.startsWith("device: ")) devLine = line;
+    }
+    check(devLine != null && devLine.length() == "device: ".length() + Diagnostic.MAX_FIELD_CHARS
+            && devLine.endsWith("\u2026"),
+        "an over-long device value is cut to MAX_FIELD_CHARS on one line with an ellipsis (length="
+            + (devLine == null ? -1 : devLine.length()) + ")");
+    Diagnostic.Report wsOnly = new Diagnostic.Report();
+    wsOnly.device = " \n\t\u2028 ";
+    check(Diagnostic.build(wsOnly).contains("\ndevice: unknown\n"),
+        "a value made only of breaks/spaces still prints as unknown");
   }
 
   private static void diagnosticReport() {

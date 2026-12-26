@@ -4,6 +4,9 @@
 // are covered by the desktop JVM tests.
 package dev.warage.padguard;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -12,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TimeZone;
+import java.util.TreeSet;
 
 /**
  * Backup and restore for the notification guard's tracked-app list, as a tiny JSON document the
@@ -167,16 +171,67 @@ public final class TrackerBackup {
    * ({@code currentCount}). A negative backup count (the "never backed up" marker) never
    * matches. The count is the number of exported tracked apps ({@link #exportedCount(List)}), so
    * invalid or duplicate entries never make the two numbers disagree.
+   *
+   * <p>v0.1.7: the screen now compares through {@link BackupStamp#sameAsNow(int, String)} with the
+   * content fingerprint ({@link #backupSignature(List)}), which also catches a same-count swap;
+   * this count rule stays as the legacy fallback for stamps saved before the fingerprint existed.
    */
   public static boolean backupSameAsNow(int backupCount, int currentCount) {
     return backupCount >= 0 && backupCount == currentCount;
   }
 
-  /** v0.1.6: Lang key of the last-backup change hint (same / changed since the backup). */
+  /** v0.1.6: Lang key of the last-backup change hint (count-only legacy rule; see BackupStamp). */
   public static String backupStateKey(int backupCount, int currentCount) {
     return backupSameAsNow(backupCount, currentCount)
         ? BACKUP_STATE_SAME
         : BACKUP_STATE_CHANGED;
+  }
+
+  /**
+   * v0.1.7: domain prefix mixed into {@link #backupSignature(List)} so the fingerprint is
+   * specific to the tracked-app list format (and to this encoding).
+   */
+  public static final String SIGNATURE_DOMAIN = "padguard.tracked_apps.v1\n";
+
+  /**
+   * v0.1.7: SHA-256 content fingerprint of the tracked-app package list — 64 lower-case hex
+   * characters.
+   *
+   * <p>The canonical form is the domain prefix {@link #SIGNATURE_DOMAIN} followed by every valid,
+   * de-duplicated package name in ascending order ({@link TreeSet}, which for the ASCII package
+   * alphabet is byte order), one per line. It therefore hashes the SAME set of entries
+   * {@link #exportJson(List)} writes — invalid entries are dropped and duplicates collapse — but
+   * is independent of list order: reordering the same apps still matches the backup, while adding,
+   * removing or <b>swapping</b> a package changes it even when the count stays the same.
+   *
+   * <p>An empty (or all-invalid / null) list still hashes the domain prefix, so an empty backup and
+   * an empty tracked list compare equal the same way the v0.1.6 count rule treated 0 = 0. The
+   * signature is always a well-formed digest; {@link BackupStamp} compares it with the stamp of
+   * the last backup.
+   */
+  public static String backupSignature(List<String> packages) {
+    TreeSet<String> sorted = new TreeSet<>();
+    if (packages != null) {
+      for (String p : packages) {
+        if (TrackerApps.isValidPackage(p)) sorted.add(p);
+      }
+    }
+    StringBuilder text = new StringBuilder(SIGNATURE_DOMAIN);
+    for (String p : sorted) text.append(p).append('\n');
+    try {
+      byte[] digest =
+          MessageDigest.getInstance("SHA-256")
+              .digest(text.toString().getBytes(StandardCharsets.UTF_8));
+      StringBuilder hex = new StringBuilder(digest.length * 2);
+      for (byte b : digest) {
+        hex.append(Character.forDigit((b >> 4) & 0xF, 16));
+        hex.append(Character.forDigit(b & 0xF, 16));
+      }
+      return hex.toString();
+    } catch (NoSuchAlgorithmException e) {
+      // Every Java/Android runtime ships SHA-256 (required by the spec).
+      throw new IllegalStateException("SHA-256 unavailable", e);
+    }
   }
 
   /**

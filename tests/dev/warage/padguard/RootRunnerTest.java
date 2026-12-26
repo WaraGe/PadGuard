@@ -21,6 +21,7 @@ public final class RootRunnerTest {
     stderrFlood();
     v015InterruptRecovery();
     v016Recheck();
+    v017Recheck();
     sourceContracts();
     System.out.println("PASS: RootRunner JVM tests (" + checks + " checks)");
   }
@@ -265,6 +266,47 @@ public final class RootRunnerTest {
         "an empty failure detail falls back to 'exit code N'");
     eq("'a'\"'\"'b'", RootRunner.q("a'b"), "q() single-quotes embedded single quotes");
     eq("''", RootRunner.q(null), "q(null) is an empty quoted string");
+  }
+
+  /**
+   * v0.1.7 re-check: failureDetail folds every line break (LF, CR, U+0085, U+2028, U+2029) and
+   * control char to one bounded line for stderr-only and stdout-only failures, q() keeps arbitrary
+   * shell text intact through a real sh, and the shared exec / interrupt-recovery order and
+   * capture/join bounds are unchanged.
+   */
+  private static void v017Recheck() throws Exception {
+    RootRunner runner = new RootRunner();
+    RootRunner.Result forged = runner.sh(
+        "printf 'head\nverdict: LIFTED\r" + "\u0085\u2028\u2029" + "tail' >&2; exit 1", 5);
+    String detail = forged.failureDetail();
+    check(!forged.ok() && detail.contains("verdict: LIFTED") && detail.length() <= PhantomProcess.MAX_DETAIL_CHARS
+            && detail.indexOf('\n') < 0 && detail.indexOf('\r') < 0 && detail.indexOf('\u0085') < 0
+            && detail.indexOf('\u2028') < 0 && detail.indexOf('\u2029') < 0
+            && detail.equals("head verdict: LIFTED tail"),
+        "stderr with LF/CR/U+0085/U+2028/U+2029 folds to one bounded line: " + detail);
+    RootRunner.Result outOnly = runner.sh("printf 'out\u2028line'; exit 2", 5);
+    check(!outOnly.ok() && outOnly.exitCode == 2 && outOnly.failureDetail().equals("out line"),
+        "stdout-only failure detail folds U+2028 the same way");
+    String tricky = "a'b c$d`e\"f\\g\nh";
+    RootRunner.Result quoted = runner.sh("printf %s " + RootRunner.q(tricky), 5);
+    check(quoted.ok() && tricky.equals(quoted.stdout),
+        "q() single-quotes any text so sh prints it back unchanged");
+    eq("'a'\"'\"'b'", RootRunner.q("a'b"), "q() re-quotes an embedded single quote");
+    eq("''", RootRunner.q(null), "q(null) is an empty quoted string");
+    RootRunner.Result empty = runner.sh("exit 4", 5);
+    check(!empty.ok() && "exit code 4".equals(empty.failureDetail()),
+        "an empty failure detail falls back to the exit code");
+    String src = read("src/dev/warage/padguard/RootRunner.java");
+    check(src.contains("public Result su(String script, long timeoutSec) {\n    return exec(new String[] {\"su\", \"-c\", script}, timeoutSec);\n  }")
+            && src.contains("public Result sh(String script, long timeoutSec) {\n    return exec(new String[] {\"sh\", \"-c\", script}, timeoutSec);\n  }")
+            && src.indexOf("killHard(p);\n      joinQuietly(tOut, TIMEOUT_DRAIN_JOIN_MS);") > 0
+            && src.indexOf("Thread.currentThread().interrupt();\n      return new Result(true, null, -1, true, text(out), text(err));") > 0,
+        "su/sh share exec and the interrupt recovery order (killHard -> drain joins -> restore flag -> failed Result) is unchanged");
+    check(src.contains("static final int MAX_CAPTURE_BYTES = 16 * 1024 * 1024;")
+            && src.contains("static final long TIMEOUT_DRAIN_JOIN_MS = 300;")
+            && src.contains("static final long NORMAL_DRAIN_JOIN_MS = 3000;")
+            && src.contains("static final long REAP_WAIT_SEC = 2;"),
+        "capture cap and join/reap bounds are unchanged");
   }
 
   private static void sourceContracts() throws IOException {

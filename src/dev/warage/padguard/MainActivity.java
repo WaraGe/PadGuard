@@ -98,10 +98,12 @@ public final class MainActivity extends Activity {
   /**
    * v0.1.5: last successful JSON backup (clipboard copy or file export) — when and how many
    * tracked apps were written. Stored in "ui" prefs so the backup section's one-line caption
-   * survives a rotation and an app restart.
+   * survives a rotation and an app restart. v0.1.7 adds the package-list fingerprint
+   * ({@code backup_last_sig}, SHA-256) so a same-count swap is detected too.
    */
   private static final String P_BACKUP_LAST_MS = "backup_last_ms";
   private static final String P_BACKUP_LAST_COUNT = "backup_last_count";
+  private static final String P_BACKUP_LAST_SIG = "backup_last_sig";
   private static final long UPDATE_INTERVAL_MS = 24L * 60L * 60L * 1000L;
   /** v0.1.3: how long a copy button shows "✓ 복사됨" after a successful copy. */
   private static final long COPY_FEEDBACK_MS = 1800L;
@@ -168,10 +170,13 @@ public final class MainActivity extends Activity {
    * A different current epoch means PadGuard (typically the Quick Settings tile) changed the
    * state after this read — the screen compares it on focus gain, tab select and resume and
    * re-reads quietly instead of showing a stale verdict. -1 = never read in this instance.
+   *
+   * <p>v0.1.7: a toggle/sync worker no longer keeps its post-write epoch in a field shared by both
+   * workers — it is passed to {@code finishToggle}/{@code finishSyncToggle} with the result, and
+   * toggle, sync change and refresh are mutually exclusive, so two in-flight workers can never
+   * overwrite each other's epoch, loading flag or verdict.
    */
   private long guardStateEpoch = -1L;
-  /** v0.1.5: state epoch captured right before a toggle/sync re-read on the worker thread. */
-  private long guardReadEpoch = -1L;
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
   private final DeferredRecreate themeRecreate = new DeferredRecreate();
@@ -219,10 +224,11 @@ public final class MainActivity extends Activity {
   /**
    * v0.1.5: last successful JSON backup (epoch ms, tracked-app count) shown as one caption line
    * at the top of the backup section ("마지막 JSON 백업 · 12-26 15:40 · 추적 앱 5개"). Loaded from
-   * "ui" prefs in onCreate and after a delivered export result; 0 = no backup yet (hidden).
+   * "ui" prefs in onCreate and after a delivered export result; whenMs 0 = no backup yet (hidden).
+   * v0.1.7: a {@link BackupStamp} that also carries the SHA-256 fingerprint of the backed-up
+   * package list, so the change hint catches a same-count swap ("바꿔치기") as well.
    */
-  private long lastBackupMs;
-  private int lastBackupCount;
+  private BackupStamp lastBackup = BackupStamp.none();
   /**
    * v0.1.4: rotation-safe delivery of a finished backup export/import result. The worker posts
    * to a process-wide main handler and the result goes to the activity that is on screen right
@@ -1287,7 +1293,8 @@ public final class MainActivity extends Activity {
                   : R.drawable.op_ic_refresh,
               Lang.t(btnKey),
               btn == QuickAction.BUTTON_PERMISSION ? this::showPermissionDialog : this::onRefreshClick);
-      boolean enabled = btn == QuickAction.BUTTON_PERMISSION || (!guardBusy && !guardLoading);
+      boolean enabled =
+          btn == QuickAction.BUTTON_PERMISSION || (!guardBusy && !syncBusy && !guardLoading);
       b.setEnabled(enabled);
       b.setAlpha(enabled ? 1f : 0.45f);
       row.addView(b);
@@ -1316,7 +1323,7 @@ public final class MainActivity extends Activity {
             row,
             Lang.t(guardBusy ? "guard_btn_working" : (lifted ? "guard_btn_restrict" : "guard_btn_lift")),
             this::onToggleClick);
-    boolean enabled = !guardBusy && guardState != null;
+    boolean enabled = !guardBusy && !syncBusy && guardState != null;
     toggleBtn.setEnabled(enabled);
     toggleBtn.setAlpha(enabled ? 1f : 0.45f);
 
@@ -1419,7 +1426,7 @@ public final class MainActivity extends Activity {
   }
 
   private void onToggleClick() {
-    if (guardBusy) return;
+    if (guardBusy || syncBusy) return;
     if (guardState == null) {
       refreshGuard();
       return;
@@ -1433,7 +1440,7 @@ public final class MainActivity extends Activity {
   }
 
   private void runToggle(final boolean lift) {
-    if (guardBusy) return;
+    if (guardBusy || syncBusy) return;
     guardBusy = true;
     guardNotice = null;
     guardProblem = null;
@@ -1447,28 +1454,30 @@ public final class MainActivity extends Activity {
             final PhantomGuard.ToggleResult failed =
                 new PhantomGuard.ToggleResult(
                     false, PhantomGuard.METHOD_ROOT, false, Lang.f("guard_err_failed", message(t)));
-            postUi(() -> finishToggle(failed, null, lift));
+            postUi(() -> finishToggle(failed, null, lift, -1L));
             return;
           }
           // v0.1.5: the epoch after our own write — if the tile changes the state during or after
           // this read, the epoch moves on and the screen re-reads quietly on the next focus gain.
-          guardReadEpoch = PhantomProcess.stateEpoch();
+          // v0.1.7: carried to finishToggle as a local (no field shared with the sync worker).
+          final long readEpoch = PhantomProcess.stateEpoch();
           PhantomProcess.State st = null;
           try {
             st = PhantomGuard.readState(MainActivity.this, true);
           } catch (Throwable ignored) {
           }
           final PhantomProcess.State after = st;
-          postUi(() -> finishToggle(r, after, lift));
+          postUi(() -> finishToggle(r, after, lift, readEpoch));
         });
   }
 
-  private void finishToggle(PhantomGuard.ToggleResult r, PhantomProcess.State after, boolean lift) {
+  private void finishToggle(
+      PhantomGuard.ToggleResult r, PhantomProcess.State after, boolean lift, long readEpoch) {
     guardBusy = false;
     guardLoading = false;
     if (after != null) {
       guardState = after;
-      guardStateEpoch = guardReadEpoch;
+      guardStateEpoch = readEpoch;
       lastGuardCheckMs = System.currentTimeMillis();
     }
     if (r.ok) {
@@ -1486,7 +1495,9 @@ public final class MainActivity extends Activity {
     render();
     // v0.1.6: a tile tap that landed during this toggle's re-read leaves guardStateEpoch behind
     // the live epoch — re-read quietly now instead of showing a stale verdict until focus moves.
-    if (after != null && PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {
+    // v0.1.7: also when the post-write re-read came back empty (after == null) — our own write
+    // already bumped the epoch, so the verdict still on screen is stale and retried quietly.
+    if (PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {
       refreshGuardQuiet();
     }
   }
@@ -1562,27 +1573,27 @@ public final class MainActivity extends Activity {
             final PhantomGuard.ToggleResult failed =
                 new PhantomGuard.ToggleResult(
                     false, PhantomGuard.METHOD_ROOT, false, Lang.f("guard_err_failed", message(t)));
-            postUi(() -> finishSyncToggle(failed, null, persist));
+            postUi(() -> finishSyncToggle(failed, null, persist, -1L));
             return;
           }
-          guardReadEpoch = PhantomProcess.stateEpoch();
+          final long readEpoch = PhantomProcess.stateEpoch();
           PhantomProcess.State st = null;
           try {
             st = PhantomGuard.readState(MainActivity.this, true);
           } catch (Throwable ignored) {
           }
           final PhantomProcess.State after = st;
-          postUi(() -> finishSyncToggle(r, after, persist));
+          postUi(() -> finishSyncToggle(r, after, persist, readEpoch));
         });
   }
 
   private void finishSyncToggle(
-      PhantomGuard.ToggleResult r, PhantomProcess.State after, boolean persist) {
+      PhantomGuard.ToggleResult r, PhantomProcess.State after, boolean persist, long readEpoch) {
     syncBusy = false;
     guardLoading = false;
     if (after != null) {
       guardState = after;
-      guardStateEpoch = guardReadEpoch;
+      guardStateEpoch = readEpoch;
       lastGuardCheckMs = System.currentTimeMillis();
     }
     if (r.ok) {
@@ -1595,7 +1606,8 @@ public final class MainActivity extends Activity {
     PhantomGuard.refreshTile(this);
     if (applyDeferredThemeRecreate()) return;
     render();
-    if (after != null && PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {
+    // v0.1.7: same self-heal as finishToggle, also when the re-read came back empty.
+    if (PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {
       refreshGuardQuiet();
     }
   }
@@ -1676,7 +1688,7 @@ public final class MainActivity extends Activity {
   }
 
   private void refreshGuard() {
-    if (guardBusy) return;
+    if (guardBusy || syncBusy) return;
     guardLoading = true;
     guardError = null;
     render();
@@ -1721,7 +1733,7 @@ public final class MainActivity extends Activity {
   }
 
   private void refreshGuardQuiet() {
-    if (guardLoading || guardBusy || guardQuietRunning) return;
+    if (guardLoading || guardBusy || syncBusy || guardQuietRunning) return;
     guardQuietRunning = true;
     worker.submit(
         () -> {
@@ -2519,17 +2531,21 @@ public final class MainActivity extends Activity {
     // v0.1.5: one caption line with the last successful JSON backup — when and how many tracked
     // apps were in it (clipboard copy or file export, kept in "ui" prefs across restarts).
     // v0.1.6: a change hint at the end — `지금과 같음` / `이후 변경됨 — 다시 백업하세요` — compares
-    // the tracked-app count recorded at backup time with the current tracked-app count, so a
-    // backup made before apps were added or removed reads differently from a fresh one.
-    if (lastBackupMs > 0) {
+    // the backup stamp with the tracked list right now. v0.1.7: the stamp carries the SHA-256
+    // fingerprint of the backed-up package list, so adding/removing an app AND swapping one app
+    // for another with the same count both read "changed"; a legacy count-only stamp keeps the
+    // v0.1.6 count rule. The hint is derived on every render, never stored as a state flag.
+    if (lastBackup.whenMs > 0) {
       String backupState =
-          Lang.t(TrackerBackup.backupStateKey(lastBackupCount, TrackerBackup.exportedCount(tracked)));
+          Lang.t(
+              lastBackup.stateKey(
+                  TrackerBackup.exportedCount(tracked), TrackerBackup.backupSignature(tracked)));
       Views.caption(
           card,
           Lang.f(
               "backup_last_caption",
-              CheckStamp.dateClock(lastBackupMs),
-              lastBackupCount,
+              CheckStamp.dateClock(lastBackup.whenMs),
+              lastBackup.count,
               backupState));
     }
     Views.caption(card, Lang.t("backup_caption"));
@@ -2632,6 +2648,9 @@ public final class MainActivity extends Activity {
       final String json = TrackerBackup.exportJson(tracked);
       // v0.1.0: the saved-file snack and the card caption name how many tracked apps were written.
       final int exported = TrackerBackup.exportedCount(tracked);
+      // v0.1.7: the fingerprint of the list that is being written, captured with the JSON on the
+      // UI thread so a rotation mid-write still records what this file holds.
+      final String signature = TrackerBackup.backupSignature(tracked);
       // v0.1.5: the app context writes the "last JSON backup" stamp even if the screen rotates
       // while the worker runs (the stamp is what the recreated screen reads back).
       final Context app = getApplicationContext();
@@ -2644,7 +2663,7 @@ public final class MainActivity extends Activity {
                   out.write(BackupFile.encodeUtf8(json));
                   out.flush();
                 }
-                saveLastBackup(app, System.currentTimeMillis(), exported);
+                saveLastBackup(app, new BackupStamp(System.currentTimeMillis(), exported, signature));
                 // v0.1.4: delivered through the process-wide handler so a rotation during the
                 // write still shows the caption and toast once, on the recreated screen.
                 final String saved = Lang.f("backup_file_exported_count", exported);
@@ -2688,32 +2707,42 @@ public final class MainActivity extends Activity {
   private void copyTrackerBackup() {
     // v0.1.5: only a copy that really reached the clipboard counts as the last JSON backup.
     if (!copyText(TrackerBackup.exportJson(tracked), Lang.t("backup_copied"))) return;
-    lastBackupMs = System.currentTimeMillis();
-    lastBackupCount = TrackerBackup.exportedCount(tracked);
-    saveLastBackup(this, lastBackupMs, lastBackupCount);
+    // v0.1.7: the stamp snapshots the same list just copied (count + SHA-256 fingerprint).
+    lastBackup = BackupStamp.of(System.currentTimeMillis(), tracked);
+    saveLastBackup(this, lastBackup);
     render();
   }
 
-  /** v0.1.5: reads the persisted last-backup stamp into the fields the caption renders from. */
+  /**
+   * v0.1.5: reads the persisted last-backup stamp into the field the caption renders from.
+   * v0.1.7: the fingerprint is read through SafePrefs too; a missing (pre-v0.1.7) or malformed
+   * value normalizes to "" and the stamp falls back to the v0.1.6 count rule.
+   */
   private void loadLastBackup() {
     try {
       SharedPreferences p = getSharedPreferences(TrackerApps.PREFS, MODE_PRIVATE);
-      lastBackupMs = SafePrefs.number(p, P_BACKUP_LAST_MS, 0L);
-      lastBackupCount = SafePrefs.integer(p, P_BACKUP_LAST_COUNT, 0);
+      lastBackup =
+          new BackupStamp(
+              SafePrefs.number(p, P_BACKUP_LAST_MS, 0L),
+              SafePrefs.integer(p, P_BACKUP_LAST_COUNT, 0),
+              SafePrefs.text(p, P_BACKUP_LAST_SIG, ""));
     } catch (RuntimeException e) {
-      lastBackupMs = 0L;
-      lastBackupCount = 0;
+      lastBackup = BackupStamp.none();
     }
   }
 
-  /** v0.1.5: persists the last successful JSON backup (when, tracked-app count) in "ui" prefs. */
-  private static void saveLastBackup(Context ctx, long whenMs, int count) {
-    if (ctx == null) return;
+  /**
+   * v0.1.5: persists the last successful JSON backup (when, tracked-app count) in "ui" prefs.
+   * v0.1.7: stores the already-normalized signature next to them as {@code backup_last_sig}.
+   */
+  private static void saveLastBackup(Context ctx, BackupStamp stamp) {
+    if (ctx == null || stamp == null) return;
     try {
       ctx.getSharedPreferences(TrackerApps.PREFS, Context.MODE_PRIVATE)
           .edit()
-          .putLong(P_BACKUP_LAST_MS, whenMs)
-          .putInt(P_BACKUP_LAST_COUNT, Math.max(0, count))
+          .putLong(P_BACKUP_LAST_MS, stamp.whenMs)
+          .putInt(P_BACKUP_LAST_COUNT, stamp.count)
+          .putString(P_BACKUP_LAST_SIG, stamp.signature)
           .apply();
     } catch (RuntimeException ignored) {
     }
@@ -3554,7 +3583,7 @@ public final class MainActivity extends Activity {
   }
 
   private void onRefreshClick() {
-    if (guardBusy || guardLoading) return;
+    if (guardBusy || syncBusy || guardLoading) return;
     AppCatalog.invalidate();
     refreshGuard();
   }
