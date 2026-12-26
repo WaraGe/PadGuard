@@ -44,6 +44,7 @@ public final class UiModelTest {
     v009Features();
     v010Features();
     v011Features();
+    v012Features();
     System.out.println("PASS: UiModel JVM tests (" + checks + " checks)");
   }
 
@@ -479,11 +480,11 @@ public final class UiModelTest {
         "the PadGuard info card has its own overline and title");
   }
 
-  // ---- 10. Six-language README set stays linked in sync (v0.1.1) ----
-  private static final String TEST_COUNT = "17,398";
-  private static final String KEY_COUNT = "391";
+  // ---- 10. Six-language README set stays linked in sync (v0.1.2) ----
+  private static final String TEST_COUNT = "17,620";
+  private static final String KEY_COUNT = "392";
   private static final String APK_SIZE = "442,267";
-  private static final String APK_SHA256 = "81cb6a27f6b0da224d103af8914b8635fb842914e94e29698ac744d92f820116";
+  private static final String APK_SHA256 = "847cdebe6525b6478e1d29696e114f1acca7af2ff5ed55910c525ede50413c68";
 
   private static void readmeLinks() {
     String[] files = {
@@ -498,67 +499,67 @@ public final class UiModelTest {
         if (other.equals(f)) continue;
         check(text.contains("(" + other + ")"), f + " links to " + other);
       }
-      check(text.contains("PadGuard-0.1.1.apk"), f + " names the v0.1.1 APK");
-      check(text.contains("docs/releases/v0.1.1.md"), f + " links the v0.1.1 release notes");
-      check(text.contains("versionName 0.1.1"), f + " states versionName 0.1.1");
-      check(text.contains("versionCode 11"), f + " states versionCode 11");
-      for (String token : new String[] {"QuickAction", "quickActionRow", "prefBool", "prefLong",
-          "prefStr", "Views.disclosure", "ClassCastException", "skipComment", "skipDeclaration",
-          "classifyConstruct", "<!-->", "<!--->", "]]>", "CDATA", "v011Audit", "run-tests.sh"}) {
-        check(text.contains(token), f + " documents v0.1.1: " + token);
+      check(text.contains("PadGuard-0.1.2.apk"), f + " names the v0.1.2 APK");
+      check(text.contains("docs/releases/v0.1.2.md"), f + " links the v0.1.2 release notes");
+      check(text.contains("versionName 0.1.2"), f + " states versionName 0.1.2");
+      check(text.contains("versionCode 12"), f + " states versionCode 12");
+      for (String token : new String[] {"guard_checked_at", "COMMENT_END_BANG", "--!>",
+          "isSymlink", "apkFileIntact", "verifySha256", "downloadToFile", "pruneUpdateDownloads",
+          "UpdateFileProvider", "InstallCheck.CORRUPT", "BackupFile.STALLED", "MAX_ZERO_READS",
+          "TrackerBackup", "Diagnostic.MAX_FIELD_CHARS", "PhantomTileService.redrawAfterChange",
+          "v012Audit", "run-tests.sh"}) {
+        check(text.contains(token), f + " documents v0.1.2: " + token);
       }
       check(text.contains(TEST_COUNT) && text.contains(KEY_COUNT),
-          f + " states the v0.1.1 test count and key count (" + KEY_COUNT + ")");
-      check(!text.contains("16,921") && !text.contains("TESTCOUNT") && !text.contains("385"),
-          f + " has no stale v0.1.0 test count or key count");
-      check(!text.contains("PadGuard-0.1.0.apk") && !text.contains("PadGuard-0.0.9.apk")
-              && !text.contains("PadGuard-0.0.8.apk"),
+          f + " states the v0.1.2 test count and key count (" + KEY_COUNT + ")");
+      check(!text.contains("17,398") && !text.contains("16,921") && !text.contains("391"),
+          f + " has no stale v0.1.1 test count or key count");
+      check(!text.contains("PadGuard-0.1.1.apk") && !text.contains("PadGuard-0.1.0.apk")
+              && !text.contains("PadGuard-0.0.9.apk") && !text.contains("PadGuard-0.0.8.apk"),
           f + " has no stale APK download name");
-      check(!text.contains("docs/releases/v0.1.0.md") && !text.contains("docs/releases/v0.0.9.md")
-              && !text.contains("docs/releases/v0.0.8.md"),
+      check(!text.contains("docs/releases/v0.1.1.md") && !text.contains("docs/releases/v0.1.0.md")
+              && !text.contains("docs/releases/v0.0.9.md") && !text.contains("docs/releases/v0.0.8.md"),
           f + " has no stale release-notes link");
-      check(!text.contains("versionName 0.1.0") && !text.contains("versionName 0.0.9")
-              && !text.contains("versionName 0.0.8"),
+      check(!text.contains("versionName 0.1.1") && !text.contains("versionName 0.1.0")
+              && !text.contains("versionName 0.0.9") && !text.contains("versionName 0.0.8"),
           f + " has no stale versionName");
-      check(!text.contains("versionCode 10") && !text.contains("versionCode 9 ")
-              && !text.contains("versionCode 8 "),
+      check(!text.contains("versionCode 11") && !text.contains("versionCode 10")
+              && !text.contains("versionCode 9 ") && !text.contains("versionCode 8 "),
           f + " has no stale versionCode");
     }
-    File notes = new File("docs/releases/v0.1.1.md");
-    check(notes.isFile() && notes.length() > 500, "v0.1.1 release notes exist");
-    String notesText = readQuiet("docs/releases/v0.1.1.md");
-    check(notesText.contains(APK_SIZE), "v0.1.1 notes state the APK size");
-    check(notesText.contains(APK_SHA256), "v0.1.1 notes state the APK SHA-256");
+    File notes = new File("docs/releases/v0.1.2.md");
+    check(notes.isFile() && notes.length() > 1500, "v0.1.2 release notes exist");
+    String notesText = readQuiet("docs/releases/v0.1.2.md");
+    check(notesText.contains(APK_SIZE), "v0.1.2 notes state the APK size");
+    check(notesText.contains(APK_SHA256), "v0.1.2 notes state the APK SHA-256");
     check(notesText.contains("612dfbf9940eda967db27381fa92ec0fecb3b7c78b55696bd0da731e0f32948c"),
-        "v0.1.1 notes state the signer certificate fingerprint");
+        "v0.1.2 notes state the signer certificate fingerprint");
     check(notesText.contains(TEST_COUNT) && notesText.contains("ALL TESTS PASSED"),
-        "v0.1.1 notes state the test result");
-    for (String token : new String[] {"QuickAction", "quick_badge_need_perm", "prefBool", "prefLong",
-        "prefStr", "ClassCastException", "skipComment", "skipDeclaration", "classifyConstruct",
-        "<!-->", "<!--->", "]]>", "CDATA_OPEN", "DOCTYPE_OPEN", "MAX_JSON_DEPTH",
-        "topLevelValueStart", "response too large", "MAX_TAG_BYTES", "v011Audit"}) {
-      check(notesText.contains(token), "v0.1.1 notes describe: " + token);
+        "v0.1.2 notes state the test result");
+    for (String token : new String[] {"isSymlink", "apkFileIntact", "COMMENT_END_BANG", "--!>",
+        "STALLED", "MAX_ZERO_READS", "MAX_FIELD_CHARS", "guard_checked_at", "redrawAfterChange",
+        "pendingState", "verifySha256", "pruneUpdateDownloads", "v012Audit"}) {
+      check(notesText.contains(token), "v0.1.2 notes describe: " + token);
     }
     check(notesText.contains("v3-only") && notesText.contains("정확히 3개")
-            && notesText.contains("versionCode 11") && notesText.contains("v0.1.0"),
-        "v0.1.1 notes restate the signing, permission and version facts");
+            && notesText.contains("versionCode 12") && notesText.contains("v0.1.1"),
+        "v0.1.2 notes restate the signing, permission and version facts");
     String changelog = readQuiet("CHANGELOG.md");
-    check(changelog.contains("## v0.1.1"), "CHANGELOG has the v0.1.1 section");
+    check(changelog.contains("## v0.1.2"), "CHANGELOG has the v0.1.2 section");
+    check(changelog.indexOf("## v0.1.2") < changelog.indexOf("## v0.1.1"),
+        "v0.1.2 is the newest CHANGELOG entry");
     check(changelog.indexOf("## v0.1.1") < changelog.indexOf("## v0.1.0"),
-        "v0.1.1 is the newest CHANGELOG entry");
-    check(changelog.indexOf("## v0.1.0") < changelog.indexOf("## v0.0.9"),
-        "v0.1.0 entry stays below v0.1.1");
-    check(changelog.indexOf("## v0.1.2") < 0, "no invented later entry");
-    String v11 = changelog.substring(changelog.indexOf("## v0.1.1"), changelog.indexOf("## v0.1.0"));
-    check(v11.contains(TEST_COUNT) && v11.contains(APK_SHA256) && v11.contains(APK_SIZE)
-            && v11.contains(KEY_COUNT),
-        "CHANGELOG v0.1.1 states the final test count, key count, APK size and hash");
-    for (String token : new String[] {"QuickAction", "quickActionRow", "prefBool", "ClassCastException",
-        "skipComment", "skipDeclaration", "classifyConstruct", "<!-->", "<!--->", "CDATA_OPEN"}) {
-      check(v11.contains(token), "CHANGELOG v0.1.1 names: " + token);
+        "v0.1.1 entry stays below v0.1.2");
+    check(changelog.indexOf("## v0.1.3") < 0, "no invented later entry");
+    String v12 = changelog.substring(changelog.indexOf("## v0.1.2"), changelog.indexOf("## v0.1.1"));
+    check(v12.contains(TEST_COUNT) && v12.contains(APK_SHA256) && v12.contains(APK_SIZE)
+            && v12.contains(KEY_COUNT),
+        "CHANGELOG v0.1.2 states the final test count, key count, APK size and hash");
+    for (String token : new String[] {"guard_checked_at", "COMMENT_END_BANG", "isSymlink",
+        "apkFileIntact", "STALLED", "MAX_FIELD_CHARS", "redrawAfterChange", "v012Audit"}) {
+      check(v12.contains(token), "CHANGELOG v0.1.2 names: " + token);
     }
   }
-
 
   // ---- 11. Narrow (360 dp) vs tablet (800 dp+) layout budgets (v0.0.4) ----
   private static void narrowLayout() {
@@ -884,7 +885,7 @@ public final class UiModelTest {
         "the export caption survives recreation");
 
     // key count and the 13 new strings in all six languages
-    eq(391, Lang.keyCount(), "string table now holds 391 keys (385 + 6 v0.1.1 quick-badge keys)");
+    eq(392, Lang.keyCount(), "string table now holds 392 keys (385 + 6 v0.1.1 quick-badge keys + 1 v0.1.2 last-check key)");
     String[] newKeys = {"app_overline", "app_info_title", "app_info_summary", "app_info_version_label",
         "app_info_version_unknown", "app_info_perms_label", "app_info_perm_granted",
         "app_info_perm_not_granted", "app_info_perms_note", "app_info_athena_label",
@@ -978,7 +979,7 @@ public final class UiModelTest {
     eq("quick_badge_unknown", QuickAction.badgeKey(QuickAction.STATE_UNKNOWN), "unknown badge key");
 
     // --- the six new strings in all six languages and their 360 dp budget ---
-    eq(391, Lang.keyCount(), "string table holds 391 keys after v0.1.1");
+    eq(392, Lang.keyCount(), "string table holds 392 keys after v0.1.2 (391 + guard_checked_at)");
     String[] newKeys = {"quick_badge_need_perm", "quick_badge_ready_adb", "quick_badge_ready_root",
         "quick_badge_ready_both", "quick_badge_unknown", "quick_badge_perm_btn"};
     for (String key : newKeys) {
@@ -1054,6 +1055,35 @@ public final class UiModelTest {
     check(disc.contains("try {") && disc.contains("open = prefs.getBoolean(pref, openByDefault);")
             && disc.contains("} catch (RuntimeException e) {"),
         "Views.disclosure guards its stored open/closed flag against a type mismatch");
+  }
+
+  // ---- 18. v0.1.2: Guard last-check caption ("최근 점검 · 12:34") ----
+  private static void v012Features() {
+    check(Lang.hasKey("guard_checked_at"), "the last-check caption key exists");
+    for (String code : Lang.CODES) {
+      String v = Lang.raw(code, "guard_checked_at");
+      check(v != null && !v.trim().isEmpty() && !v.equals("guard_checked_at"), code + " translates guard_checked_at");
+      check(v != null && v.contains("%1$s") && !v.contains("\n") && v.length() <= 40,
+          code + " guard_checked_at takes a clock placeholder, stays one line and fits a caption (" + v + ")");
+    }
+    eq("최근 점검 · 12:34", Lang.format("ko", "guard_checked_at", "12:34"), "ko caption text");
+    eq("Last checked · 12:34", Lang.format("en", "guard_checked_at", "12:34"), "en caption text");
+    // The clock comes from the existing pure-Java CheckStamp (HH:mm), never a raw millisecond value.
+    check(CheckStamp.clock(0L).isEmpty(), "CheckStamp stays empty without a stamp");
+    check(CheckStamp.clock(System.currentTimeMillis()).matches("\\d{2}:\\d{2}"),
+        "CheckStamp formats HH:mm for the caption");
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    String status = methodBody(main, "private void buildGuardStatusCard(LinearLayout page)");
+    check(status.contains("if (lastGuardCheckMs > 0) {\n      Views.caption(card, Lang.f(\"guard_checked_at\", CheckStamp.clock(lastGuardCheckMs)));\n    }"),
+        "the Guard status card renders the last-check caption only when a stamp exists");
+    check(status.indexOf("if (lastGuardCheckMs > 0)") < status.indexOf("quickActionRow(card, st);"),
+        "the caption sits above the quick-action badge/divider, right under the verdict description");
+    check(main.contains("private long lastGuardCheckMs;") && main.contains("out.putLong(\"guardCheckMs\", lastGuardCheckMs);")
+            && main.contains("lastGuardCheckMs = state.getLong(\"guardCheckMs\", 0L);"),
+        "the last-check stamp is a saved field restored after rotation");
+    for (String token : new String[] {"lastGuardCheckMs = readAt;", "lastGuardCheckMs = System.currentTimeMillis();"}) {
+      check(main.contains(token), "MainActivity updates the stamp on a successful read/toggle: " + token);
+    }
   }
 
   // ---------------------------------------------------------------- helpers

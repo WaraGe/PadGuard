@@ -36,6 +36,7 @@ public final class TrackerTest {
     v008Audit();
     v009Audit();
     v010Audit();
+    v012Audit();
     jumpPlans();
     jumpComponents();
     sourceContracts();
@@ -1660,8 +1661,8 @@ public final class TrackerTest {
     // --- 7. MainActivity SAF export/import + check-stamp source contracts ---
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionName=\"0.1.1\"") && manifest.contains("android:versionCode=\"11\""),
-        "manifest bumped to versionCode 11 / versionName 0.1.1");
+    check(manifest.contains("android:versionName=\"0.1.2\"") && manifest.contains("android:versionCode=\"12\""),
+        "manifest bumped to versionCode 12 / versionName 0.1.2");
     check(!manifest.contains("WRITE_EXTERNAL_STORAGE") && !manifest.contains("READ_EXTERNAL_STORAGE")
             && !manifest.contains("MANAGE_EXTERNAL_STORAGE"),
         "SAF file backup adds no storage permission to the manifest");
@@ -1989,6 +1990,125 @@ public final class TrackerTest {
         "ko Athena pill reads '읽기 전용 · 활성'");
     check(Lang.format("ko", "app_info_perms_label", 3).equals("권한 (3개)"),
         "ko permissions label reads '권한 (3개)'");
+  }
+
+  /**
+   * v0.1.2 audit: BackupFile refuses a stalled stream instead of spinning forever, TrackerBackup
+   * tolerates a stray BOM inside a damaged document, and the Guard card's last-check caption is
+   * wired to the successful state reads (kept across rotation).
+   */
+  private static void v012Audit() throws Exception {
+    // --- 1. BackupFile: a stream that keeps answering 0 is refused, not looped on ---
+    final int[] zeroCalls = new int[] {0};
+    InputStream stalled = new InputStream() {
+      @Override public int read() { zeroCalls[0]++; return 0; }
+      @Override public int read(byte[] b, int off, int len) { zeroCalls[0]++; return 0; }
+    };
+    boolean stalledThrew = false;
+    try {
+      BackupFile.readBounded(stalled, 1024);
+    } catch (IOException e) {
+      stalledThrew = BackupFile.STALLED.equals(e.getMessage());
+    }
+    check(stalledThrew && zeroCalls[0] <= BackupFile.MAX_ZERO_READS + 1,
+        "a stream returning 0 forever is refused with STALLED after at most MAX_ZERO_READS (" + zeroCalls[0] + ")");
+    check(BackupFile.MAX_ZERO_READS == 64 && BackupFile.MAX_ZERO_READS > 1,
+        "MAX_ZERO_READS is a small positive bound (64)");
+    // Empty reads that are followed by real data do not trip the guard (a provider may return 0 once).
+    InputStream hiccup = new InputStream() {
+      private int stage = 0;
+      @Override public int read() { return 'a'; }
+      @Override public int read(byte[] b, int off, int len) {
+        if (stage == 0) { stage = 1; return 0; }
+        if (stage == 1) { stage = 2; return 0; }
+        if (stage == 2) { stage = 3; b[off] = 'a'; b[off + 1] = 'b'; b[off + 2] = 'c'; return 3; }
+        return -1;
+      }
+    };
+    eq("abc", BackupFile.decodeUtf8(BackupFile.readBounded(hiccup, 16)),
+        "two empty reads followed by data still read the file");
+    // A file over the cap still reports TOO_LARGE (not STALLED).
+    boolean stillTooLarge = false;
+    try {
+      BackupFile.readBounded(new ByteArrayInputStream(new byte[20]), 10);
+    } catch (IOException e) {
+      stillTooLarge = BackupFile.isTooLarge(e);
+    }
+    check(stillTooLarge, "the 4 MB / maxBytes refusal keeps its TOO_LARGE message");
+
+    // --- 2. TrackerBackup: a stray U+FEFF inside a damaged JSON document is whitespace ---
+    TrackerBackup.Result bomBeforeKey = TrackerBackup.parse("{\uFEFF\"packages\":[\"com.a.b\"]}");
+    check(bomBeforeKey.valid && bomBeforeKey.packages.equals(Collections.singletonList("com.a.b")),
+        "a BOM right after the opening brace no longer makes the document bad_json");
+    TrackerBackup.Result bomAfterComma = TrackerBackup.parse(
+        "{\"app\":\"PadGuard\",\uFEFF\"schema\":2,\"packages\":[\"com.a.b\"]}");
+    check(bomAfterComma.valid && bomAfterComma.packages.size() == 1,
+        "a BOM after a comma between members is ignored");
+    TrackerBackup.Result bomInArray = TrackerBackup.parse(
+        "{\"app\":\"PadGuard\",\"schema\":2,\"packages\":[\uFEFF\"com.a.b\", \"com.c.d\"]}");
+    check(bomInArray.valid && bomInArray.ignored == 0 && bomInArray.packages.size() == 2,
+        "a BOM before an array element does not make that entry invalid");
+    TrackerBackup.Result bomEntry = TrackerBackup.parse(
+        "{\"app\":\"PadGuard\",\"schema\":2,\"packages\":[\"\uFEFFcom.a.b\uFEFF\"]}");
+    check(bomEntry.valid && bomEntry.packages.equals(Collections.singletonList("com.a.b")),
+        "a BOM at the edge of an entry is trimmed, not kept in the package name");
+    TrackerBackup.Result bomInside = TrackerBackup.parse(
+        "{\"app\":\"PadGuard\",\"schema\":2,\"packages\":[\"com.a.\uFEFFb\"]}");
+    check(!bomInside.valid && TrackerBackup.REASON_NO_VALID_PACKAGES.equals(bomInside.reason),
+        "a BOM inside a package name is still rejected");
+    TrackerBackup.Result doubleBom = TrackerBackup.parse(
+        "\uFEFF\uFEFF{\"packages\":[\"com.a.b\"]}");
+    check(doubleBom.valid && doubleBom.packages.size() == 1, "repeated leading BOMs still strip");
+    // A document that is still genuinely corrupt stays bad_json.
+    TrackerBackup.Result broken = TrackerBackup.parse("{\"packages\":[\"com.a.b\"");
+    check(!broken.valid && TrackerBackup.REASON_BAD_JSON.equals(broken.reason),
+        "a truncated JSON document is still bad_json");
+    eq("", TrackerBackup.parse("{\"packages\":[\"com.a.b\"]}").reason, "a clean document is still valid");
+
+    // --- 3. Guard last-check caption (v0.1.2 practical improvement) source contract ---
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    String status = methodBody(main, "private void buildGuardStatusCard(LinearLayout page)");
+    int afterDesc = status.indexOf("card.addView(d);");
+    check(afterDesc > 0 && status.indexOf("if (lastGuardCheckMs > 0)", afterDesc) > afterDesc
+            && status.contains("Views.caption(card, Lang.f(\"guard_checked_at\", CheckStamp.clock(lastGuardCheckMs)));"),
+        "the Guard status card shows the last-check caption under the description when a stamp exists");
+    String refreshGuard = methodBody(main, "private void refreshGuard()");
+    check(refreshGuard.contains("final long readAt = System.currentTimeMillis();")
+            && refreshGuard.indexOf("if (fs != null) {") > 0
+            && refreshGuard.indexOf("lastGuardCheckMs = readAt;", refreshGuard.indexOf("if (fs != null) {"))
+                < refreshGuard.indexOf("guardError = fe;"),
+        "refreshGuard stamps the time only when the read returned a state (never on a failed read)");
+    String quiet = methodBody(main, "private void refreshGuardQuiet()");
+    check(quiet.contains("lastGuardCheckMs = readAt;") && quiet.contains("final long readAt = System.currentTimeMillis();"),
+        "refreshGuardQuiet also updates the last-check stamp");
+    check(methodBody(main, "private void finishToggle(PhantomGuard.ToggleResult r, PhantomProcess.State after, boolean lift)")
+            .contains("lastGuardCheckMs = System.currentTimeMillis();")
+            && methodBody(main, "private void finishSyncToggle(\n      PhantomGuard.ToggleResult r, PhantomProcess.State after, boolean persist)")
+                .contains("lastGuardCheckMs = System.currentTimeMillis();"),
+        "toggle and sync completions refresh the stamp with the re-read state");
+    check(main.contains("out.putLong(\"guardCheckMs\", lastGuardCheckMs);")
+            && main.contains("lastGuardCheckMs = state.getLong(\"guardCheckMs\", 0L);"),
+        "the last-check stamp survives rotation via the saved instance state");
+    for (String code : Lang.CODES) {
+      String cap = Lang.format(code, "guard_checked_at", "12:34");
+      check(cap.contains("12:34") && !cap.contains("%1$s") && cap.length() <= 40,
+          code + " last-check caption formats its clock and fits a caption line: " + cap);
+    }
+    check(Lang.format("ko", "guard_checked_at", "12:34").equals("최근 점검 · 12:34"),
+        "ko last-check caption reads '최근 점검 · 12:34'");
+
+    // --- 4. Restore/export without permissions: per-app checks never throw and file failures toast ---
+    String appStatus = readQuiet("src/dev/warage/padguard/AppStatus.java");
+    check(count(appStatus, "catch (Throwable") >= 2,
+        "AppStatus battery/notification checks catch every Throwable (restore on a restricted device still renders)");
+    String catalog = readQuiet("src/dev/warage/padguard/AppCatalog.java");
+    check(methodBody(catalog, "static boolean isInstalled(Context c, String pkg)").contains("catch (Throwable t)")
+            && methodBody(catalog, "static synchronized List<App> installed(Context c)").contains("catch (Throwable ignored)"),
+        "AppCatalog catches Throwable for the installed check and the app list");
+    String result = methodBody(main, "protected void onActivityResult(int requestCode, int resultCode, Intent data)");
+    check(result.contains("backup_file_export_failed") && result.contains("BackupFile.isTooLarge(t)")
+            && result.contains("backup_file_read_failed") && count(result, "catch (Throwable t)") >= 2,
+        "SAF export/import failures (no permission, revoked grant) become toasts instead of crashing");
   }
 
   private static byte[] concat(byte[] a, byte[] b) {

@@ -440,6 +440,7 @@ public final class Lang {
       {"backup_file_unavailable", "이 기기에는 파일 선택 화면이 없어요. 복사·붙여넣기를 대신 쓸 수 있어요.", "No file picker is available on this device. You can copy and paste instead.", "此设备没有文件选择界面。可以改用复制粘贴。", "この端末にはファイル選択画面がありません。コピー＆貼り付けを代わりに使えます。", "На этом устройстве нет выбора файлов. Вместо этого можно копировать и вставлять.", "อุปกรณ์นี้ไม่มีหน้าจอเลือกไฟล์ ใช้คัดลอกและวางแทนได้"},
       {"backup_invalid_too_deep", "JSON 중첩이 너무 깊어(최대 64단계) 읽을 수 없어요.", "The JSON is nested too deeply to read (64 levels max).", "JSON 嵌套过深（最多 64 层），无法读取。", "JSON の入れ子が深すぎて（最大 64 段）読み取れません。", "Слишком глубокая вложенность JSON (максимум 64 уровня).", "JSON ซ้อนกันลึกเกินไป (สูงสุด 64 ระดับ) จึงอ่านไม่ได้"},
       {"notify_checked_at", "방금 점검 · %1$s", "Just checked · %1$s", "刚刚检查 · %1$s", "たった今確認 · %1$s", "Только что проверено · %1$s", "ตรวจสอบเมื่อสักครู่ · %1$s"},
+      {"guard_checked_at", "최근 점검 · %1$s", "Last checked · %1$s", "最近检查 · %1$s", "最終確認 · %1$s", "Последняя проверка · %1$s", "ตรวจสอบล่าสุด · %1$s"},
 
       {"app_overline", "APP INFO", "APP INFO", "应用信息", "アプリ情報", "О ПРИЛОЖЕНИИ", "ข้อมูลแอป"},
       {"app_info_title", "PadGuard 정보", "About PadGuard", "关于 PadGuard", "PadGuard について", "О PadGuard", "เกี่ยวกับ PadGuard"},

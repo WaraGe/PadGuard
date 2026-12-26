@@ -44,6 +44,11 @@ import android.service.quicksettings.TileService;
  * it in the background and the tile redraws. A {@code device_config put/delete} done with ADB
  * while the screen was off no longer leaves the tile on a stale cached verdict; the probe never
  * writes anything and is single-flight and rate-limited.
+ *
+ * <p>v0.1.2 audit: after a slow su toggle finishes, the label/subtitle are refreshed even when the
+ * panel was closed and reopened while su ran ({@link #redrawAfterChange}: the old instance is no
+ * longer listening, so the system is asked to redraw the current one — the same rule the probe
+ * path already followed).
  */
 public final class PhantomTileService extends TileService {
   private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -126,6 +131,7 @@ public final class PhantomTileService extends TileService {
       // thread. A failed write opens the app guide instead.
       PhantomGuard.ToggleResult r = PhantomGuard.toggleDirect(this, lift);
       updateTile();
+      if (!listening) PhantomGuard.refreshTile(getApplicationContext());
       if (!r.ok) openApp();
       return;
     }
@@ -149,7 +155,7 @@ public final class PhantomTileService extends TileService {
                     MAIN.post(
                         () -> {
                           TOGGLE.take();
-                          updateTile();
+                          redrawAfterChange(app);
                           openApp();
                         });
                     return;
@@ -157,7 +163,7 @@ public final class PhantomTileService extends TileService {
                   MAIN.post(
                       () -> {
                         TOGGLE.take();
-                        updateTile();
+                        redrawAfterChange(app);
                         if (!r.ok) openApp();
                       });
                 },
@@ -171,6 +177,21 @@ public final class PhantomTileService extends TileService {
     }
     // Neither permission nor a known root: open the app's guide (honest — nothing was changed).
     openApp();
+  }
+
+  /**
+   * v0.1.2 audit: redraws the tile after a state change. A listening instance updates its label,
+   * subtitle and state in place; an instance that is no longer listening (the panel was closed
+   * and reopened while a slow su toggle ran, so a new service instance owns the visible tile) asks
+   * the system for a listening callback instead, so the visible tile never keeps the old
+   * label/subtitle until the panel is reopened again.
+   */
+  private void redrawAfterChange(Context app) {
+    if (listening) {
+      updateTile();
+    } else {
+      PhantomGuard.refreshTile(app);
+    }
   }
 
   private void updateTile() {

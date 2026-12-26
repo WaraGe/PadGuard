@@ -12,6 +12,9 @@ package dev.warage.padguard;
 public final class Diagnostic {
   private Diagnostic() {}
 
+  /** Longest value one report line prints; a longer value is cut with an ellipsis. */
+  public static final int MAX_FIELD_CHARS = 80;
+
   /** Notification states, the same numeric contract as {@code AppStatus}. */
   public static final int NOTIF_UNKNOWN = -1;
   public static final int NOTIF_BLOCKED = 0;
@@ -183,9 +186,38 @@ public final class Diagnostic {
     }
   }
 
+  /**
+   * v0.1.2 audit: one report value stays on one line. Control characters (newline, carriage
+   * return, tab, NUL …) become a single space and whitespace runs collapse, so a device model or
+   * any other supplied value can never forge an extra "verdict:" / "source:" line in the shared
+   * report; values longer than {@link #MAX_FIELD_CHARS} are cut with an ellipsis and blank values
+   * still print as "unknown".
+   */
   private static String text(String s) {
     if (s == null) return "unknown";
-    String t = s.trim();
-    return t.isEmpty() ? "unknown" : t;
+    StringBuilder sb = new StringBuilder();
+    boolean pendingSpace = false;
+    boolean cut = false;
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c < 0x20 || c == 0x7F || Character.isWhitespace(c)) {
+        if (sb.length() > 0) pendingSpace = true;
+        continue;
+      }
+      if (pendingSpace && sb.length() < MAX_FIELD_CHARS) sb.append(' ');
+      pendingSpace = false;
+      if (sb.length() >= MAX_FIELD_CHARS) {
+        cut = true;
+        break;
+      }
+      sb.append(c);
+    }
+    String t = sb.toString().trim();
+    if (t.isEmpty()) return "unknown";
+    if (cut) {
+      if (t.length() > MAX_FIELD_CHARS - 1) t = t.substring(0, MAX_FIELD_CHARS - 1);
+      return t + "…";
+    }
+    return t;
   }
 }

@@ -304,7 +304,7 @@ public final class TrackerBackup {
     int i = open + 1;
     while (i < t.length()) {
       char c = t.charAt(i);
-      if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+      if (isJsonWs(c)) {
         i++;
         continue;
       }
@@ -359,7 +359,7 @@ public final class TrackerBackup {
         ignored++;
         continue;
       }
-      String p = s == null ? "" : s.trim();
+      String p = trimEntry(s);
       if (p.startsWith("package:")) p = p.substring("package:".length()).trim();
       if (!TrackerApps.isValidPackage(p)) {
         ignored++;
@@ -403,7 +403,7 @@ public final class TrackerBackup {
     if (n == 0 || t.charAt(0) != '{') return FIELD_MALFORMED;
     int i = 1;
     while (i < n) {
-      while (i < n && (Character.isWhitespace(t.charAt(i)) || t.charAt(i) == ',')) i++;
+      while (i < n && (isJsonWs(t.charAt(i)) || t.charAt(i) == ',')) i++;
       if (i >= n) return FIELD_MALFORMED; // unterminated object
       char c = t.charAt(i);
       if (c == '}') return FIELD_ABSENT;
@@ -412,10 +412,10 @@ public final class TrackerBackup {
       if (keyEnd < 0) return FIELD_MALFORMED;
       String key = unescape(t.substring(i + 1, keyEnd));
       i = keyEnd + 1;
-      while (i < n && Character.isWhitespace(t.charAt(i))) i++;
+      while (i < n && isJsonWs(t.charAt(i))) i++;
       if (i >= n || t.charAt(i) != ':') return FIELD_MALFORMED;
       i++;
-      while (i < n && Character.isWhitespace(t.charAt(i))) i++;
+      while (i < n && isJsonWs(t.charAt(i))) i++;
       if (i >= n) return FIELD_MALFORMED;
       if (name.equals(key)) return i;
       int next = skipValue(t, i, MAX_JSON_DEPTH);
@@ -464,7 +464,7 @@ public final class TrackerBackup {
     int p = i;
     while (p < n) {
       char ch = t.charAt(p);
-      if (ch == ',' || ch == '}' || ch == ']' || Character.isWhitespace(ch)) break;
+      if (ch == ',' || ch == '}' || ch == ']' || isJsonWs(ch)) break;
       p++;
     }
     return p == i ? FIELD_MALFORMED : p;
@@ -509,7 +509,7 @@ public final class TrackerBackup {
     int p = v;
     while (p < t.length()) {
       char ch = t.charAt(p);
-      if (ch == ',' || ch == '}' || ch == ']' || Character.isWhitespace(ch)) break;
+      if (ch == ',' || ch == '}' || ch == ']' || isJsonWs(ch)) break;
       p++;
     }
     out[0] = t.substring(v, p);
@@ -653,7 +653,7 @@ public final class TrackerBackup {
       if (token.length() == 0) continue;
       String raw = token.toString();
       token.setLength(0);
-      String p = raw.trim();
+      String p = trimEntry(raw);
       // v0.0.6 audit: "package: com.foo" (a space after the prefix) splits into a bare
       // "package:" token plus the name — the bare prefix is not a bad entry and must not be
       // counted as ignored.
@@ -673,6 +673,26 @@ public final class TrackerBackup {
       return Result.invalid(ignored > 0 ? REASON_NO_VALID_PACKAGES : REASON_EMPTY, ignored);
     }
     return Result.ok(out, ignored, "");
+  }
+
+  /**
+   * v0.1.2 audit: whitespace in the JSON scanners also includes a stray U+FEFF byte-order mark.
+   * A file that went through an editor or a concatenation tool can carry a BOM inside the
+   * document ({@code {\uFEFF"packages":…}} or after a comma); v0.1.0 rejected that as bad_json
+   * even though a BOM at the start or end of the text was already ignored.
+   */
+  private static boolean isJsonWs(char c) {
+    return Character.isWhitespace(c) || c == '\uFEFF';
+  }
+
+  /** Trims whitespace and stray U+FEFF around an entry (v0.1.2). */
+  private static String trimEntry(String s) {
+    if (s == null) return "";
+    int a = 0;
+    int b = s.length();
+    while (a < b && isJsonWs(s.charAt(a))) a++;
+    while (b > a && isJsonWs(s.charAt(b - 1))) b--;
+    return s.substring(a, b);
   }
 
   /**

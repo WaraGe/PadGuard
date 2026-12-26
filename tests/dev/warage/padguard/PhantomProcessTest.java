@@ -36,6 +36,7 @@ public final class PhantomProcessTest {
     v009Audit();
     v010Audit();
     v011Audit();
+    v012Audit();
     diagnosticReport();
     System.out.println("PASS: PhantomProcess JVM tests (" + checks + " checks)");
   }
@@ -309,8 +310,9 @@ public final class PhantomProcessTest {
     String onClickBody = methodBody(tile, "public void onClick()");
     check(onClickBody.indexOf("if (!TOGGLE.begin(SENTINEL))") < onClickBody.indexOf("new Thread("),
         "the in-flight gate is checked before a su worker thread is started");
-    check(onClickBody.indexOf("TOGGLE.take()") < onClickBody.indexOf("updateTile();", onClickBody.indexOf("TOGGLE.take()")),
-        "the gate is released before the tile refresh");
+    int takeAt = onClickBody.indexOf("TOGGLE.take()");
+    check(takeAt > 0 && onClickBody.indexOf("redrawAfterChange(app);", takeAt) > takeAt,
+        "the gate is released before the tile redraw after a su toggle (v0.1.2: redrawAfterChange)");
     check(onClickBody.contains("new Thread(") && onClickBody.indexOf("new Thread(") < onClickBody.lastIndexOf("openApp()"),
         "su toggle runs on a worker thread before the openApp fallback");
 
@@ -1852,6 +1854,125 @@ public final class PhantomProcessTest {
     String added = methodBody(tile, "public void onTileAdded()");
     check(added.indexOf("updateTile();") > 0 && added.indexOf("PhantomGuard.refreshTile(this);") > added.indexOf("updateTile();"),
         "onTileAdded draws right away and asks for a listening callback");
+  }
+
+  /**
+   * v0.1.2 audit: tile redraw after a slow su toggle (reopened panel gets fresh label/subtitle),
+   * tile verdict/state consistency, RootRunner timeout/kill/drain contracts and the diagnostic
+   * report's one-line-per-value sanitization.
+   */
+  private static void v012Audit() throws Exception {
+    String tile = read("src/dev/warage/padguard/PhantomTileService.java");
+    String onClick = methodBody(tile, "public void onClick()");
+    String redraw = methodBody(tile, "private void redrawAfterChange(Context app)");
+    check(redraw.contains("if (listening) {") && redraw.contains("updateTile();")
+            && redraw.contains("} else {") && redraw.contains("PhantomGuard.refreshTile(app);"),
+        "redrawAfterChange updates a listening tile in place and refreshes the system tile otherwise");
+    int tryBlock = onClick.indexOf("r = PhantomGuard.toggle(app, lift);");
+    int catchBlock = onClick.indexOf("catch (Throwable t)", tryBlock);
+    int okRedraw = onClick.indexOf("redrawAfterChange(app);", catchBlock);
+    check(tryBlock > 0 && catchBlock > tryBlock
+            && onClick.indexOf("redrawAfterChange(app);", tryBlock) > 0
+            && okRedraw > catchBlock
+            && onClick.indexOf("openApp();", catchBlock) > catchBlock
+            && onClick.indexOf("if (!r.ok) openApp();", okRedraw) > okRedraw,
+        "both su toggle outcomes (result and thrown) redraw the tile before any openApp fallback");
+    int directToggle = onClick.indexOf("PhantomGuard.toggleDirect(this, lift);");
+    int directUpdate = onClick.indexOf("updateTile();", directToggle);
+    int directRefresh = onClick.indexOf("if (!listening) PhantomGuard.refreshTile(getApplicationContext());", directUpdate);
+    check(directToggle > 0 && directUpdate > directToggle && directRefresh > directUpdate,
+        "the direct ADB toggle also refreshes the system tile when this instance is no longer listening");
+    // verdict / subtitle / state mapping stays consistent for every combination.
+    int[][] verdicts = {{PhantomProcess.VERDICT_LIFTED}, {PhantomProcess.VERDICT_RESTRICTED},
+        {PhantomProcess.VERDICT_UNKNOWN}};
+    for (int[] v : verdicts) {
+      int verdict = v[0];
+      for (boolean capable : new boolean[] {true, false}) {
+        int state = PhantomProcess.tileState(verdict, capable);
+        String key = PhantomProcess.tileSubtitleKey(verdict, capable);
+        boolean active = state == PhantomProcess.TILE_ACTIVE;
+        boolean inactive = state == PhantomProcess.TILE_INACTIVE;
+        check(active == (capable && verdict == PhantomProcess.VERDICT_LIFTED)
+                && inactive == (capable && verdict == PhantomProcess.VERDICT_RESTRICTED),
+            "tile state matches verdict/capability (verdict=" + verdict + ", capable=" + capable + ")");
+        check(key != null && Lang.hasKey(key), "tile subtitle key exists: " + key);
+        check((key.contains("lifted") || key.contains("restricted") || key.contains("unknown") || key.contains("need_perm")),
+            "tile subtitle key names the verdict/capability: " + key);
+      }
+    }
+    String update = methodBody(tile, "private void updateTile()");
+    check(update.indexOf("tile.setLabel(Lang.t(\"tile_label\"));") < update.indexOf("tile.setSubtitle(")
+            && update.indexOf("tile.setSubtitle(") < update.indexOf("tile.setState(state);")
+            && update.indexOf("tile.setState(state);") < update.indexOf("tile.updateTile();"),
+        "updateTile rewrites label, subtitle and state on every refresh before tile.updateTile()");
+    check(tile.contains("public void onStopListening()") && tile.contains("listening = false;")
+            && methodBody(tile, "public void onStartListening()").indexOf("listening = true;") > 0,
+        "listening is set on start and cleared on stop (the flag redrawAfterChange reads)");
+
+    // RootRunner: timeout kill, bounded drain, stdin close and the capture cap stay in place.
+    String runner = read("src/dev/warage/padguard/RootRunner.java");
+    String exec = methodBody(runner, "private static Result exec(String[] cmd, long timeoutSec)");
+    check(exec.indexOf("closeQuietly(p.getOutputStream());") < exec.indexOf("p.waitFor(timeoutSec, TimeUnit.SECONDS)")
+            && exec.indexOf("boolean timedOut = !finished;") > 0
+            && exec.indexOf("killHard(p);", exec.indexOf("boolean timedOut = !finished;")) > 0
+            && exec.contains("long joinMs = timedOut ? TIMEOUT_DRAIN_JOIN_MS : NORMAL_DRAIN_JOIN_MS;")
+            && exec.contains("joinQuietly(tOut, joinMs);") && exec.contains("joinQuietly(tErr, joinMs);")
+            && exec.contains("int code = timedOut ? -1 : p.exitValue();")
+            && exec.contains("return new Result(true, null, code, timedOut, text(out), text(err));"),
+        "RootRunner closes stdin, waits with a timeout, kills -> joins with bounded drain and reports timedOut honestly");
+    String drain = methodBody(runner, "private static Thread drain(final InputStream in, final ByteArrayOutputStream sink)");
+    check(drain.contains("if (sink.size() < MAX_CAPTURE_BYTES)")
+            && drain.contains("MAX_CAPTURE_BYTES - sink.size()")
+            && drain.contains("t.setDaemon(true);"),
+        "RootRunner drain keeps reading past the 16 MB cap without blocking and runs as a daemon");
+    String killHard = methodBody(runner, "private static void killHard(Process p)");
+    check(killHard.indexOf("p.destroyForcibly();") > 0
+            && killHard.indexOf("p.waitFor(REAP_WAIT_SEC, TimeUnit.SECONDS)") > 0,
+        "RootRunner kills with SIGKILL and reaps with a bounded wait");
+    String interrupted = exec.substring(exec.indexOf("catch (InterruptedException e)"));
+    check(interrupted.indexOf("Thread.currentThread().interrupt();") >= 0
+            && interrupted.indexOf("killHard(p);") > 0
+            && interrupted.indexOf("return new Result(true, null, -1, true, text(out), text(err));") > 0,
+        "an interrupt also kills the child and reports timedOut instead of a fake success");
+
+    // Diagnostic: one value stays on one line; control chars collapse, long values are cut.
+    Diagnostic.Report inj = new Diagnostic.Report();
+    inj.appVersion = "0.1.2";
+    inj.time = "2026-12-26 12:00";
+    inj.device = "OPPO Pad\nverdict: LIFTED\r\nsource: SETTINGS\tX";
+    inj.android = "Android 16 (SDK 36)";
+    String built = Diagnostic.build(inj);
+    int verdictLines = 0;
+    for (String line : built.split("\\n", -1)) {
+      check(line.indexOf('\r') < 0 && line.indexOf('\t') < 0 && line.indexOf('\0') < 0,
+          "no control characters in a report line: " + line);
+      check(line.trim().isEmpty() || line.matches("[^\\n]+"), "line is printable text");
+      if (line.startsWith("verdict:")) verdictLines++;
+    }
+    eq(1, verdictLines, "a newline in a value cannot forge a second verdict: line");
+    check(built.contains("device: OPPO Pad verdict: LIFTED source: SETTINGS X\n"),
+        "control characters and whitespace runs in a value collapse to single spaces");
+    check(built.contains("verdict: UNKNOWN\n"), "the real verdict line is still the single authority");
+    Diagnostic.Report longRep = new Diagnostic.Report();
+    StringBuilder huge = new StringBuilder();
+    for (int i = 0; i < 5000; i++) huge.append('A');
+    longRep.device = huge.toString();
+    String longBuilt = Diagnostic.build(longRep);
+    String deviceLine = "";
+    for (String line : longBuilt.split("\\n")) {
+      if (line.startsWith("device: ")) deviceLine = line;
+    }
+    check(deviceLine.length() <= "device: ".length() + Diagnostic.MAX_FIELD_CHARS
+            && deviceLine.endsWith("…"),
+        "an over-long value is cut to MAX_FIELD_CHARS with an ellipsis (" + deviceLine.length() + ")");
+    Diagnostic.Report blankRep = new Diagnostic.Report();
+    blankRep.device = "  \n\t\u0000 ";
+    blankRep.appVersion = "\r\n";
+    String blankBuilt = Diagnostic.build(blankRep);
+    check(blankBuilt.contains("device: unknown\n") && blankBuilt.startsWith("PadGuard diagnostic report\n"),
+        "a blank or control-only value prints as unknown");
+    check(Lang.hasKey("guard_checked_at") && Lang.f("guard_checked_at", "12:34").contains("12:34"),
+        "the new Guard last-check caption key exists and formats its clock");
   }
 
   private static void diagnosticReport() {

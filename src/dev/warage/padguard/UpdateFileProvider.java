@@ -38,7 +38,9 @@ public final class UpdateFileProvider extends ContentProvider {
 
   /**
    * Resolves the requested Uri to a real .apk file directly inside {@code cache/updates/}, or
-   * null. The canonical-path check guarantees nothing outside that single directory is served.
+   * null. The canonical-path check guarantees nothing outside that single directory is served,
+   * and v0.1.2 also refuses a symbolic link outright (a link inside the folder pointing at another
+   * file would pass the canonical check yet hand the installer a file PadGuard never verified).
    */
   static File resolveApk(Context c, Uri uri) {
     if (c == null || uri == null) return null;
@@ -58,6 +60,7 @@ public final class UpdateFileProvider extends ContentProvider {
     } catch (java.io.IOException e) {
       return null;
     }
+    if (AppUpdater.isSymlink(file)) return null;
     return file.isFile() ? file : null;
   }
 

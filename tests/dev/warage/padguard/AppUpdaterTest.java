@@ -41,7 +41,7 @@ public final class AppUpdaterTest {
         "https://api.github.com/repos/WaraGe/PadGuard/releases/latest"
             .equals(AppUpdater.RELEASES_LATEST_API),
         "latest release API URL");
-    check("PadGuard/0.1.1".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.1.1");
+    check("PadGuard/0.1.2".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.1.2");
     // v1.1.9: only a manual check / check-then-install shows the busy state (busy line +
     // disabled update buttons); the silent daily auto check must not touch the UI state.
     check(!AppUpdater.checkShowsBusy(false, false),
@@ -371,7 +371,7 @@ public final class AppUpdaterTest {
     // ---- 6. Static source checks: timeouts, User-Agent, no cleartext ----
     String updaterSrc = read("src/dev/warage/padguard/AppUpdater.java");
     for (String needle : new String[] {
-      "https://api.github.com/repos/", "PadGuard/0.1.1", "setConnectTimeout(connectTimeoutMs)",
+      "https://api.github.com/repos/", "PadGuard/0.1.2", "setConnectTimeout(connectTimeoutMs)",
       "setReadTimeout(readTimeoutMs)", "MessageDigest.getInstance(\"SHA-256\")",
       "setRequestProperty(\"User-Agent\", USER_AGENT)", "MAX_NOTES_LINES = 6", "TIMEOUT_MS = 8000",
       "MAX_JSON_DEPTH = 64", "private void enter() throws IOException", "JSON nesting too deep"
@@ -859,7 +859,7 @@ public final class AppUpdaterTest {
       check(load.indexOf("boolean safeName = UpdateFileProvider.safeApkName(pendingName);") > 0
               && load.indexOf("boolean safeName = UpdateFileProvider.safeApkName(pendingName);")
                   < load.indexOf("new File(new File(getCacheDir(), \"updates\"), pendingName)")
-              && load.indexOf("AppUpdater.pendingState(pendingName, safeName, exists, versionLabel())") > 0,
+              && load.indexOf("AppUpdater.pendingState(pendingName, safeName, exists, intact, versionLabel())") > 0,
           "the pending name is validated before it becomes a file path in cache/updates");
       check(!load.contains("new File(new File(getCacheDir(), \"updates\"), pendingName);\n      if (f.isFile())"),
           "the unvalidated v0.0.4 pending-file branch is gone");
@@ -1112,8 +1112,8 @@ public final class AppUpdaterTest {
         "no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission");
     check(!manifest.contains("READ_LOGS") && !manifest.contains("BIND_ACCESSIBILITY_SERVICE"),
         "no log or accessibility permissions");
-    check(manifest.contains("android:versionName=\"0.1.1\""), "manifest versionName 0.1.1");
-    check(manifest.contains("android:versionCode=\"11\""), "manifest versionCode 11");
+    check(manifest.contains("android:versionName=\"0.1.2\""), "manifest versionName 0.1.2");
+    check(manifest.contains("android:versionCode=\"12\""), "manifest versionCode 12");
     check(manifest.contains("android:name=\".UpdateFileProvider\""), "UpdateFileProvider declared");
     check(manifest.contains("android:authorities=\"dev.warage.padguard.updates\""),
         "UpdateFileProvider authority");
@@ -1193,7 +1193,7 @@ public final class AppUpdaterTest {
         "update status messages name the right version when installed is newer than GitHub latest");
     check(mainSrc.contains("AppUpdater.upToDateVersion(versionLabel(), lastUpdateTag)"),
         "reconcileUpdateState also uses upToDateVersion");
-    check(mainSrc.contains("AppUpdater.pendingState(pendingName, safeName, exists, versionLabel())")
+    check(mainSrc.contains("AppUpdater.pendingState(pendingName, safeName, exists, intact, versionLabel())")
             && mainSrc.contains("boolean safeName = UpdateFileProvider.safeApkName(pendingName);")
             && mainSrc.contains("if (pending == AppUpdater.PENDING_USE) {")
             && mainSrc.contains("else if (pending == AppUpdater.PENDING_CLEAR) {")
@@ -1223,6 +1223,7 @@ public final class AppUpdaterTest {
 
     v010Audit();
     v011Audit();
+    v012Audit();
     System.out.println("PASS: AppUpdater + manifest JVM tests (" + checks + " checks)");
   }
 
@@ -1345,6 +1346,191 @@ public final class AppUpdaterTest {
     }) {
       check(updater.contains(needle), "AppUpdater v0.1.1 HTML skipper has: " + needle);
     }
+  }
+
+  /**
+   * v0.1.2 audit: HTML5 {@code --!>} comment ending, prefix-scoped .part/.idsig cleanup, symbolic
+   * links (apkFileIntact / verifySha256 / pruneUpdateDownloads / downloadToFile / UpdateFileProvider),
+   * and the pending-install slot refusing links and damaged archives.
+   */
+  private static void v012Audit() throws Exception {
+    String real = "<link rel=\"canonical\" href=\"/releases/tag/v0.1.2\">";
+    String fake = "<link rel=\"canonical\" href=\"/releases/tag/v9.9.9\">";
+    String linkReal = "<a href=\"/releases/tag/v0.1.2\">x</a>";
+
+    // --- 1. HTML5 comment end bang state: a comment ending with "--!>" closes (v0.1.2 fix) ---
+    eq("v0.1.2", rt("<!-- a --!>" + real), "--!> closes the comment so the canonical after it is read");
+    eq("v0.1.2", rt("<!-- a --!>" + linkReal), "--!> closes the comment for the fallback link scan too");
+    eq("v0.1.2", rt("x<!-- y --!>z" + real), "--!> in the middle of the page closes the comment");
+    eq("v0.1.2", rt("<!-- --!x -->" + real), "--! followed by another character stays in the comment until -->");
+    eq("v0.1.2", rt("<!-- --!-->" + real), "--!- then --> still closes the comment");
+    eq("v0.1.2", rt("<!-- a --!--!>" + real), "a second --!> closes the comment");
+    eq(null, rt("<!--!>" + real), "<!--!> is not an empty comment (HTML5): the comment stays open");
+    eq(null, rt("<!-- --!->" + real), "--!-> (dash after the bang) does not close the comment");
+    eq(null, rt("<!-- --!" + real), "--! at the end of an unclosed comment swallows the rest");
+    eq(null, rt("<!-- --! x" + real), "--! then text without --> stays open");
+    // Every chunk boundary of the --!> pages (canonical and fallback).
+    int badCuts = 0;
+    for (String page : new String[] {"<!-- a --!>" + real, "x<!-- y --!>z" + linkReal,
+        "<!-- --!-->" + real + fake, "<!-- --!>-->" + real}) {
+      final byte[] pb = page.getBytes(StandardCharsets.UTF_8);
+      for (int cut = 1; cut < pb.length; cut++) {
+        String got = AppUpdater.readHtmlTag(chunkedStream(pb, cut), 65536);
+        if (got == null || !got.startsWith("v0.1.")) badCuts++;
+      }
+    }
+    check(badCuts == 0, "--!> comment ending holds for every chunk boundary (bad=" + badCuts + ")");
+    // A page with many --!> comments stays linear.
+    StringBuilder bangs = new StringBuilder(2_000_100);
+    for (int i = 0; i < 200_000; i++) bangs.append("<!--a--!>");
+    bangs.append(real);
+    long tBang = System.nanoTime();
+    String bangGot = AppUpdater.readHtmlTag(
+        new ByteArrayInputStream(bangs.toString().getBytes(StandardCharsets.US_ASCII)), 2 * 1024 * 1024);
+    long bangMs = (System.nanoTime() - tBang) / 1_000_000L;
+    check("v0.1.2".equals(bangGot) && bangMs < 2000L,
+        "200k --!> comments (1.8 MB) are skipped in linear time (" + bangMs + " ms)");
+
+    // --- 2. pendingState with the intact flag ---
+    eq(AppUpdater.PENDING_USE,
+        AppUpdater.pendingState("PadGuard-0.1.3.apk", true, true, true, "0.1.2"),
+        "valid + exists + intact + newer -> PENDING_USE");
+    eq(AppUpdater.PENDING_CLEAR,
+        AppUpdater.pendingState("PadGuard-0.1.3.apk", true, true, false, "0.1.2"),
+        "a present but damaged pending APK -> PENDING_CLEAR");
+    eq(AppUpdater.PENDING_CLEAR,
+        AppUpdater.pendingState("PadGuard-0.1.3.apk", true, true, false, "0.1.0"),
+        "a symlink/damaged file is cleared even when its version is newer");
+    eq(AppUpdater.PENDING_NONE,
+        AppUpdater.pendingState("", true, false, false, "0.1.2"),
+        "no pending name stays PENDING_NONE whatever the flags say");
+
+    // --- 3. apkFileIntact: a real ZIP is intact; empty/text/truncated/dir/link are not ---
+    File root = new File(System.getProperty("java.io.tmpdir"), "padguard-v012-" + System.nanoTime());
+    check(root.mkdirs() || root.isDirectory(), "scratch dir");
+    File goodZip = new File(root, "PadGuard-0.1.2.apk");
+    try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(new FileOutputStream(goodZip))) {
+      z.putNextEntry(new java.util.zip.ZipEntry("classes.dex"));
+      z.write("dex-bytes".getBytes(StandardCharsets.US_ASCII));
+      z.closeEntry();
+    }
+    check(AppUpdater.apkFileIntact(goodZip), "a real ZIP archive is intact");
+    File emptyFile = new File(root, "empty.apk");
+    writeText(emptyFile, "");
+    check(!AppUpdater.apkFileIntact(emptyFile), "an empty file is not intact");
+    File textFile = new File(root, "text.apk");
+    writeText(textFile, repeat('x', 100));
+    check(!AppUpdater.apkFileIntact(textFile), "a non-ZIP file is not intact");
+    byte[] zipBytes = Files.readAllBytes(goodZip.toPath());
+    File cutZip = new File(root, "cut.apk");
+    Files.write(cutZip.toPath(), Arrays.copyOf(zipBytes, zipBytes.length / 2));
+    check(!AppUpdater.apkFileIntact(cutZip), "a truncated ZIP (no EOCD) is not intact (" + zipBytes.length + " bytes)");
+    check(!AppUpdater.apkFileIntact(root), "a directory is not intact");
+    check(!AppUpdater.apkFileIntact(new File(root, "missing.apk")), "a missing file is not intact");
+    check(!AppUpdater.apkFileIntact(null), "null is not intact");
+    boolean linksWork = true;
+    try {
+      File linkToZip = new File(root, "link.apk");
+      Files.createSymbolicLink(linkToZip.toPath(), goodZip.toPath());
+      check(AppUpdater.isSymlink(linkToZip) && !AppUpdater.isSymlink(goodZip), "isSymlink tells a link from a real file");
+      check(!AppUpdater.apkFileIntact(linkToZip), "a symbolic link to a real ZIP is not an intact update APK");
+      // verifySha256 refuses a link even when the linked content matches the hash.
+      String zipSha = AppUpdater.sha256Hex(zipBytes);
+      check(AppUpdater.verifySha256(goodZip, zipSha), "the real ZIP passes verifySha256");
+      check(!AppUpdater.verifySha256(linkToZip, zipSha), "a symbolic link is refused by verifySha256");
+
+      // --- 4. pruneUpdateDownloads: PadGuard- prefix scope + links unlinked, targets untouched ---
+      File dir = new File(root, "updates");
+      check(dir.mkdirs() || dir.isDirectory(), "updates dir");
+      File outside = new File(root, "outside.txt");
+      writeText(outside, "KEEP-OUTSIDE");
+      File keepApk = new File(dir, "PadGuard-0.1.2.apk");
+      writeText(keepApk, "KEEP-APK");
+      File oldApk = new File(dir, "PadGuard-0.1.0.apk");
+      writeText(oldApk, "OLD-APK");
+      File stalePart = new File(dir, "PadGuard-0.1.1.apk.part");
+      writeText(stalePart, "OLD-PART");
+      File otherPart = new File(dir, "notes.part");
+      writeText(otherPart, "NOT-OURS-PART");
+      File otherApkPart = new File(dir, "Other.apk.part");
+      writeText(otherApkPart, "NOT-OURS-APK-PART");
+      File orphanIdsig = new File(dir, "PadGuard-0.1.1.apk.idsig");
+      writeText(orphanIdsig, "IDSIG");
+      File otherIdsig = new File(dir, "Other.apk.idsig");
+      writeText(otherIdsig, "OTHER-IDSIG");
+      File linkApk = new File(dir, "PadGuard-0.0.9.apk");
+      Files.createSymbolicLink(linkApk.toPath(), outside.toPath());
+      File dangling = new File(dir, "PadGuard-0.0.8.apk.part");
+      Files.createSymbolicLink(dangling.toPath(), new File(root, "does-not-exist").toPath());
+      File subDir = new File(dir, "PadGuard-folder.apk");
+      check(subDir.mkdirs() || subDir.isDirectory(), "a real directory named like an APK");
+      int removed = AppUpdater.pruneUpdateDownloads(dir, "PadGuard-0.1.2.apk");
+      check(removed == 5, "prune removes old apk + stale part + idsig + 2 links only (got " + removed + ")");
+      check(keepApk.isFile() && "KEEP-APK".equals(readText(keepApk)), "the kept verified APK stays");
+      check(!oldApk.exists() && !stalePart.exists() && !orphanIdsig.exists(), "PadGuard-* old apk/part/idsig removed");
+      check(otherPart.isFile() && otherApkPart.isFile() && otherIdsig.isFile(),
+          "files without the PadGuard- prefix are never deleted (notes.part, Other.apk.part, Other.apk.idsig)");
+      check(!linkApk.exists() && outside.isFile() && "KEEP-OUTSIDE".equals(readText(outside)),
+          "a PadGuard- link is unlinked and its target outside the cache is untouched");
+      check(!dangling.exists(), "a dangling PadGuard- link is unlinked too");
+      check(subDir.isDirectory(), "a real subdirectory is never touched");
+      eq(1, AppUpdater.pruneUpdateDownloads(dir, null), "prune(dir, null) removes only the remaining PadGuard- APK");
+      check(otherPart.isFile() && otherApkPart.isFile() && otherIdsig.isFile() && subDir.isDirectory(),
+          "prune(dir, null) still leaves unrelated files and directories alone");
+      eq(0, AppUpdater.pruneUpdateDownloads(null, null), "prune null dir -> 0");
+
+      // --- 5. downloadToFile / verify: a link at .part or at dst is unlinked, never written through ---
+      File outsideTarget = new File(root, "outside-target.bin");
+      writeText(outsideTarget, "ORIGINAL-TARGET");
+      File dst = new File(dir, "PadGuard-0.1.3.apk");
+      File partLink = new File(dst.getAbsolutePath() + ".part");
+      Files.createSymbolicLink(partLink.toPath(), outsideTarget.toPath());
+      long n1 = AppUpdater.downloadToFile(
+          new FakeHttp(200, new ByteArrayInputStream("NEW-APK".getBytes(StandardCharsets.UTF_8))), dst);
+      check(n1 == 7 && dst.isFile() && !AppUpdater.isSymlink(dst) && "NEW-APK".equals(readText(dst)),
+          "a symlink at the .part path is unlinked and replaced by the real download");
+      check("ORIGINAL-TARGET".equals(readText(outsideTarget)),
+          "the file behind the .part symlink is never truncated or written");
+      check(!partLink.exists(), "no .part link is left behind after the rename");
+      File dstLink = new File(dir, "PadGuard-0.1.4.apk");
+      Files.createSymbolicLink(dstLink.toPath(), outsideTarget.toPath());
+      long n2 = AppUpdater.downloadToFile(
+          new FakeHttp(200, new ByteArrayInputStream("NEW-APK-2".getBytes(StandardCharsets.UTF_8))), dstLink);
+      check(n2 == 9 && dstLink.isFile() && !AppUpdater.isSymlink(dstLink)
+              && "NEW-APK-2".equals(readText(dstLink)),
+          "a symlink at the destination is replaced by the verified download file");
+      check("ORIGINAL-TARGET".equals(readText(outsideTarget)),
+          "the destination link's target is never overwritten");
+    } catch (UnsupportedOperationException | IOException e) {
+      linksWork = false;
+      System.out.println("note: symlink tests skipped (" + e + ")");
+    }
+    check(linksWork, "the filesystem supports symbolic links for the v0.1.2 audit");
+
+    // --- 6. source contracts of the new guards ---
+    String updater = read("src/dev/warage/padguard/AppUpdater.java");
+    for (String needle : new String[] {
+      "COMMENT_END_BANG", "static boolean isSymlink(File f)",
+      "public static boolean apkFileIntact(File file)", "validEocdAt(",
+      "private static int le16(", "private static long le32(",
+      "boolean prefixed = n.startsWith(APK_PREFIX);", "APK_SUFFIX + \".part\"",
+      "APK_SUFFIX + \".idsig\"", "if (file == null || isSymlink(file) || !file.isFile() || expectedHex == null)",
+      "if (isSymlink(part) && !part.delete() && isSymlink(part))",
+      "if (isSymlink(dst) && !dst.delete() && isSymlink(dst))",
+      "if (file == null || isSymlink(file) || !file.isFile()) return false;"
+    }) {
+      check(updater.contains(needle), "AppUpdater v0.1.2 guard has: " + needle);
+    }
+    String provider = read("src/dev/warage/padguard/UpdateFileProvider.java");
+    check(provider.contains("if (AppUpdater.isSymlink(file)) return null;"),
+        "UpdateFileProvider refuses a symbolic link inside cache/updates");
+    String mainSrc = read("src/dev/warage/padguard/MainActivity.java");
+    check(mainSrc.contains("boolean intact = pendingFile != null && AppUpdater.apkFileIntact(pendingFile);")
+            && mainSrc.contains("AppUpdater.pendingState(pendingName, safeName, exists, intact, versionLabel())")
+            && mainSrc.contains("if (!AppUpdater.apkFileIntact(apk)) {")
+            && mainSrc.contains("!UpdateFileProvider.safeApkName(rel.apkName)")
+            && mainSrc.contains("pendingFile.delete();"),
+        "MainActivity checks intact on pending load/install, validates the release asset name and clears damaged pending files");
   }
 
   /**

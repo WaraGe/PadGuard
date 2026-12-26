@@ -177,6 +177,12 @@ public final class MainActivity extends Activity {
    * time of the checks on screen, never a stale promise.
    */
   private long lastNotifyCheckMs;
+  /**
+   * v0.1.2: when the Guard state on screen was last read successfully ("최근 점검 · 12:34"). Set
+   * only when a state read actually returned a verdict (initial read, re-check, toggle, sync), so
+   * the caption never claims a check that failed; kept across rotation via the saved state.
+   */
+  private long lastGuardCheckMs;
   /** v0.0.7: one live snapshot of the tracked apps per render (search/filters reuse it). */
   private Map<String, TrackedRow> trackedRows;
   /** v0.0.7: the one custom dialog on screen — duplicates are replaced, dismissed in onDestroy. */
@@ -308,6 +314,7 @@ public final class MainActivity extends Activity {
     out.putString("notifyListQuery", notifyListQuery);
     out.putBoolean("notifySortByName", notifySortByName);
     out.putString("backupExportNotice", backupExportNotice);
+    out.putLong("guardCheckMs", lastGuardCheckMs);
   }
 
   private void restoreState(Bundle state) {
@@ -327,6 +334,7 @@ public final class MainActivity extends Activity {
     notifySortByName = state.getBoolean("notifySortByName", false);
     String notice = state.getString("backupExportNotice");
     backupExportNotice = notice == null ? "" : notice;
+    lastGuardCheckMs = state.getLong("guardCheckMs", 0L);
   }
 
   /**
@@ -989,6 +997,10 @@ public final class MainActivity extends Activity {
     d.setLineSpacing(0, 1.22f);
     d.setPadding(0, dp(12), 0, dp(2));
     card.addView(d);
+    // v0.1.2: when the verdict above was last read (kept across rotation; hidden until a read succeeds).
+    if (lastGuardCheckMs > 0) {
+      Views.caption(card, Lang.f("guard_checked_at", CheckStamp.clock(lastGuardCheckMs)));
+    }
 
     if (st != null) {
       // v0.1.1: one-line quick-action badge (can PadGuard act now? what is the one tap to fix it?)
@@ -1305,7 +1317,10 @@ public final class MainActivity extends Activity {
   private void finishToggle(PhantomGuard.ToggleResult r, PhantomProcess.State after, boolean lift) {
     guardBusy = false;
     guardLoading = false;
-    if (after != null) guardState = after;
+    if (after != null) {
+      guardState = after;
+      lastGuardCheckMs = System.currentTimeMillis();
+    }
     if (r.ok) {
       guardNotice = Lang.t(lift ? "guard_notice_lifted" : "guard_notice_restricted");
       if (!lift && r.syncRestored) {
@@ -1409,7 +1424,10 @@ public final class MainActivity extends Activity {
       PhantomGuard.ToggleResult r, PhantomProcess.State after, boolean persist) {
     syncBusy = false;
     guardLoading = false;
-    if (after != null) guardState = after;
+    if (after != null) {
+      guardState = after;
+      lastGuardCheckMs = System.currentTimeMillis();
+    }
     if (r.ok) {
       guardNotice = Lang.t(persist ? "guard_notice_sync_persisted" : "guard_notice_sync_restored_now");
       guardProblem = null;
@@ -1514,10 +1532,14 @@ public final class MainActivity extends Activity {
           }
           final PhantomProcess.State fs = st;
           final String fe = err;
+          final long readAt = System.currentTimeMillis();
           postUi(
               () -> {
                 guardLoading = false;
-                if (fs != null) guardState = fs;
+                if (fs != null) {
+                  guardState = fs;
+                  lastGuardCheckMs = readAt;
+                }
                 guardError = fe;
                 PhantomGuard.refreshTile(MainActivity.this);
                 render();
@@ -1538,10 +1560,12 @@ public final class MainActivity extends Activity {
             return;
           }
           final PhantomProcess.State fs = st;
+          final long readAt = System.currentTimeMillis();
           postUi(
               () -> {
                 guardQuietRunning = false;
                 guardState = fs;
+                lastGuardCheckMs = readAt;
                 guardError = null;
                 PhantomGuard.refreshTile(MainActivity.this);
                 render();
@@ -3246,11 +3270,13 @@ public final class MainActivity extends Activity {
       boolean safeName = UpdateFileProvider.safeApkName(pendingName);
       File pendingFile = safeName ? new File(new File(getCacheDir(), "updates"), pendingName) : null;
       boolean exists = pendingFile != null && pendingFile.isFile();
-      int pending = AppUpdater.pendingState(pendingName, safeName, exists, versionLabel());
+      // v0.1.2: a link or a truncated/corrupt archive is not a verified pending APK either.
+      boolean intact = pendingFile != null && AppUpdater.apkFileIntact(pendingFile);
+      int pending = AppUpdater.pendingState(pendingName, safeName, exists, intact, versionLabel());
       if (pending == AppUpdater.PENDING_USE) {
         pendingInstall = pendingFile;
       } else if (pending == AppUpdater.PENDING_CLEAR) {
-        if (exists) {
+        if (pendingFile != null) {
           //noinspection ResultOfMethodCallIgnored
           pendingFile.delete();
         }
@@ -3497,7 +3523,8 @@ public final class MainActivity extends Activity {
 
   private void startUpdate(final AppUpdater.Release rel) {
     if (updateChecking || updateDownloading) return;
-    if (rel == null || rel.apkUrl == null || rel.apkName == null) {
+    if (rel == null || rel.apkUrl == null || rel.apkName == null
+        || !UpdateFileProvider.safeApkName(rel.apkName)) {
       updateMessage = Lang.t("update_no_asset");
       saveUpdateState();
       if (Tabs.SETTINGS.equals(tab)) render();
@@ -3665,6 +3692,19 @@ public final class MainActivity extends Activity {
       updateMessage = Lang.t("update_cache_missing");
       saveUpdateState();
       if (Tabs.SETTINGS.equals(tab)) render();
+      return;
+    }
+    if (!AppUpdater.apkFileIntact(apk)) {
+      // v0.1.2: a symbolic link (the installer would follow it outside cache/updates) or a
+      // truncated / corrupt archive is never offered to the installer.
+      //noinspection ResultOfMethodCallIgnored
+      apk.delete();
+      pendingInstall = null;
+      savePendingInstall(null);
+      updateMessage = Lang.t(InstallCheck.statusKey(InstallCheck.CORRUPT));
+      saveUpdateState();
+      if (Tabs.SETTINGS.equals(tab)) render();
+      showInstallBlockedDialog(InstallCheck.CORRUPT);
       return;
     }
     final String reason = installCompatibility(apk);

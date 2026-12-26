@@ -44,6 +44,14 @@ public final class BackupFile {
   public static final int MAX_BYTES = 4 * 1024 * 1024;
   /** Message of the IOException thrown when a picked file is larger than {@link #MAX_BYTES}. */
   public static final String TOO_LARGE = "backup file too large";
+  /**
+   * v0.1.2: message of the IOException thrown when a picked document stream keeps returning 0
+   * bytes instead of blocking or ending (a broken DocumentsProvider). Without the guard the
+   * import worker looped on that stream forever.
+   */
+  public static final String STALLED = "backup stream stalled";
+  /** Consecutive empty reads tolerated before a stream is treated as stalled. */
+  public static final int MAX_ZERO_READS = 64;
 
   /** Default save-picker name for {@code epochMs} in {@code tz}: PadGuard-backup-20261226-0630.json. */
   public static String suggestedName(long epochMs, TimeZone tz) {
@@ -72,7 +80,9 @@ public final class BackupFile {
   /**
    * Reads the whole stream up to {@code maxBytes}. More than {@code maxBytes} throws
    * {@link IOException} with the {@link #TOO_LARGE} message; the stream is left to the caller
-   * (try-with-resources) to close.
+   * (try-with-resources) to close. v0.1.2: a stream that answers 0 for
+   * {@link #MAX_ZERO_READS} reads in a row is refused with {@link #STALLED} instead of spinning
+   * forever.
    */
   public static byte[] readBounded(InputStream in, int maxBytes) throws IOException {
     if (in == null) throw new IOException("no input stream");
@@ -80,9 +90,14 @@ public final class BackupFile {
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     byte[] buf = new byte[16 * 1024];
     int total = 0;
+    int emptyReads = 0;
     int n;
     while ((n = in.read(buf)) != -1) {
-      if (n == 0) continue;
+      if (n == 0) {
+        if (++emptyReads >= MAX_ZERO_READS) throw new IOException(STALLED);
+        continue;
+      }
+      emptyReads = 0;
       total += n;
       if (total > maxBytes) throw new IOException(TOO_LARGE);
       out.write(buf, 0, n);

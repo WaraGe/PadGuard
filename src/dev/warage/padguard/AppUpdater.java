@@ -10,6 +10,7 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -43,7 +44,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.1.1";
+  public static final String USER_AGENT = "PadGuard/0.1.2";
   public static final int TIMEOUT_MS = 8000;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
   public static final long MAX_APK_BYTES = 64L * 1024L * 1024L;
@@ -341,6 +342,10 @@ public final class AppUpdater {
    * end at {@code ]]>} (a {@code >} inside one no longer exposes the rest of the section), a
    * DOCTYPE internal subset {@code [ … ]} is skipped as one declaration, and the fallback scan now
    * also skips declarations, processing instructions and CDATA instead of only comments.
+   *
+   * <p>v0.1.2 audit: the HTML5 "incorrectly closed comment" ending {@code --!>} closes a comment
+   * too (comment end bang state), exactly like {@code -->}. v0.1.1 only recognised {@code -->},
+   * so a page whose comment ends with {@code --!>} swallowed every later canonical link.
    */
   static String readHtmlTag(InputStream in, int cap) throws IOException {
     byte[] data = new byte[16 * 1024];
@@ -392,13 +397,15 @@ public final class AppUpdater {
 
   /**
    * Comment sub-states kept in {@code st[2]}. HTML5 closes {@code <!-->} (no content) and
-   * {@code <!--->} (one leading dash) immediately; a later {@code -->} closes a normal comment.
+   * {@code <!--->} (one leading dash) immediately; a later {@code -->} closes a normal comment,
+   * and {@code --!>} (comment end bang state, v0.1.2) closes it as well.
    */
   private static final int COMMENT_START = 0;
   private static final int COMMENT_START_DASH = 1;
   private static final int COMMENT_BODY = 2;
   private static final int COMMENT_DASH = 3;
   private static final int COMMENT_DASH_DASH = 4;
+  private static final int COMMENT_END_BANG = 5;
 
   /** Declaration sub-states kept in {@code st[2]}; {@code st[3]} marks a DOCTYPE (internal subset). */
   private static final int DECL_PLAIN = 0;
@@ -426,6 +433,11 @@ public final class AppUpdater {
    * and {@code <!--->} close right away as the HTML5 tokenizer does; v0.1.0 waited for a
    * {@code -->} that never came, so it swallowed the rest of the page and missed the canonical
    * link that followed. Every byte is visited once per call, so the skip stays linear.
+   *
+   * <p>v0.1.2: the HTML5 comment end bang state is implemented too — after two dashes a {@code !}
+   * waits one byte, and a following {@code >} closes the comment ({@code --!>}). A {@code -} after
+   * the bang falls back to the one-dash state and anything else back into the body, exactly as
+   * the HTML5 tokenizer does; {@code <!--!>} is still an ordinary unclosed comment.
    */
   private static int skipComment(byte[] data, int from, int len, int[] cs) {
     int state = cs[0];
@@ -452,10 +464,21 @@ public final class AppUpdater {
         case COMMENT_DASH:
           state = c == '-' ? COMMENT_DASH_DASH : COMMENT_BODY;
           break;
-        default: // COMMENT_DASH_DASH: "-->" closes; further dashes stay in this state
+        case COMMENT_END_BANG: // just after "--!": '>' closes, '-' goes back to one dash
           if (c == '>') {
             cs[0] = COMMENT_START;
             return i + 1;
+          }
+          state = c == '-' ? COMMENT_DASH : COMMENT_BODY;
+          break;
+        default: // COMMENT_DASH_DASH: "-->" and "--!>" close; further dashes stay here
+          if (c == '>') {
+            cs[0] = COMMENT_START;
+            return i + 1;
+          }
+          if (c == '!') {
+            state = COMMENT_END_BANG;
+            break;
           }
           state = c == '-' ? COMMENT_DASH_DASH : COMMENT_BODY;
           break;
@@ -1168,6 +1191,10 @@ public final class AppUpdater {
    * destination (rename(2) replaces it atomically); the old APK is deleted first only when the
    * platform refuses that rename, so a crash mid-replace cannot lose the previously verified
    * download.
+   *
+   * <p>v0.1.2 audit: a symbolic link planted at the {@code .part} path or at {@code dst} is unlinked
+   * before the write. FileOutputStream follows a link and would truncate the file it points at
+   * outside cache/updates; the rename below replaces the link itself, never its target.
    */
   public static long downloadToFile(String url, File dst) throws IOException {
     return downloadToFile(open(url, TIMEOUT_MS, DOWNLOAD_READ_TIMEOUT_MS), dst);
@@ -1185,6 +1212,13 @@ public final class AppUpdater {
     try {
       int code = c.getResponseCode();
       if (code != 200) throw new IOException("HTTP " + code);
+      // v0.1.2: never open/write through a symbolic link (see the method note above).
+      if (isSymlink(part) && !part.delete() && isSymlink(part)) {
+        throw new IOException("unsafe part file");
+      }
+      if (isSymlink(dst) && !dst.delete() && isSymlink(dst)) {
+        throw new IOException("unsafe dest file");
+      }
       try (InputStream in = c.getInputStream();
           FileOutputStream out = new FileOutputStream(part)) {
         byte[] buf = new byte[64 * 1024];
@@ -1618,10 +1652,105 @@ public final class AppUpdater {
    */
   public static int pendingState(
       String pendingFileName, boolean validName, boolean fileExists, String currentVersion) {
+    return pendingState(pendingFileName, validName, fileExists, true, currentVersion);
+  }
+
+  /**
+   * v0.1.2 audit: same decision with a separate "file is intact" flag. A recorded pending APK
+   * whose file is present but is a symbolic link or a damaged archive (0 bytes, not a ZIP,
+   * truncated before the end-of-central-directory record) is forgotten and deleted just like a
+   * missing one, instead of being offered to the system installer where it fails with a cryptic
+   * parse error — or, for a link, makes the installer follow it outside cache/updates.
+   */
+  public static int pendingState(
+      String pendingFileName,
+      boolean validName,
+      boolean fileExists,
+      boolean fileIntact,
+      String currentVersion) {
     if (pendingFileName == null || pendingFileName.isEmpty()) return PENDING_NONE;
-    if (!validName || !fileExists) return PENDING_CLEAR;
+    if (!validName || !fileExists || !fileIntact) return PENDING_CLEAR;
     if (!pendingStillUseful(pendingFileName, currentVersion)) return PENDING_CLEAR;
     return PENDING_USE;
+  }
+
+  /**
+   * v0.1.2: true when {@code f} itself is a symbolic link (checked without following it).
+   * {@link java.nio.file.Files#isSymbolicLink} exists from Android API 26 (minSdk 28). A link is
+   * never a verified update file: File.isFile()/length()/FileOutputStream all follow it, so a link
+   * planted at cache/updates/PadGuard-&lt;v&gt;.apk (or its .part) could otherwise make PadGuard
+   * read, hash, overwrite or hand to the installer whatever file it points at.
+   */
+  static boolean isSymlink(File f) {
+    if (f == null) return false;
+    try {
+      return java.nio.file.Files.isSymbolicLink(f.toPath());
+    } catch (RuntimeException | Error e) {
+      return false;
+    }
+  }
+
+  /**
+   * v0.1.2: cheap structural check of a cached APK file on disk (no full read): it must not be a
+   * symbolic link, and its size, ZIP local-header signature and end-of-central-directory record
+   * (in the last 22 + 65,535 bytes) must be consistent. Returns false for missing files,
+   * directories, links, empty files and truncated/corrupt archives.
+   */
+  public static boolean apkFileIntact(File file) {
+    if (file == null || isSymlink(file) || !file.isFile()) return false;
+    long length = file.length();
+    if (length < 22L) return false;
+    try (RandomAccessFile raf = new RandomAccessFile(file, "r")) {
+      byte[] head = new byte[4];
+      raf.readFully(head);
+      boolean startZip =
+          head[0] == 'P'
+              && head[1] == 'K'
+              && ((head[2] == 3 && head[3] == 4) || (head[2] == 5 && head[3] == 6));
+      if (!startZip) return false;
+      int tailLen = (int) Math.min(length, 22L + 0xFFFFL);
+      byte[] tail = new byte[tailLen];
+      raf.seek(length - tailLen);
+      raf.readFully(tail);
+      long base = length - tailLen;
+      for (int i = tailLen - 22; i >= 0; i--) {
+        if (tail[i] == 'P' && tail[i + 1] == 'K' && tail[i + 2] == 5 && tail[i + 3] == 6) {
+          if (validEocdAt(tail, i, base, length)) return true;
+        }
+      }
+      return false;
+    } catch (IOException | RuntimeException e) {
+      return false;
+    }
+  }
+
+  /** EOCD check for a window starting at absolute offset {@code base} of a {@code total}-byte file. */
+  private static boolean validEocdAt(byte[] b, int pos, long base, long total) {
+    if (pos < 0 || pos + 22 > b.length) return false;
+    int disk = le16(b, pos + 4);
+    int cdDisk = le16(b, pos + 6);
+    int entriesDisk = le16(b, pos + 8);
+    int entries = le16(b, pos + 10);
+    long cdSize = le32(b, pos + 12);
+    long cdOffset = le32(b, pos + 16);
+    int commentLen = le16(b, pos + 20);
+    if (disk != 0 || cdDisk != 0) return false;
+    if (entriesDisk != entries) return false;
+    long absPos = base + pos;
+    if (absPos + 22L + commentLen != total) return false;
+    if (cdOffset + cdSize > absPos) return false;
+    return true;
+  }
+
+  private static int le16(byte[] b, int pos) {
+    return (b[pos] & 0xff) | ((b[pos + 1] & 0xff) << 8);
+  }
+
+  private static long le32(byte[] b, int pos) {
+    return (b[pos] & 0xffL)
+        | ((b[pos + 1] & 0xffL) << 8)
+        | ((b[pos + 2] & 0xffL) << 16)
+        | ((b[pos + 3] & 0xffL) << 24);
   }
 
   // ---------------------------------------------------------------- SHA-256
@@ -1657,9 +1786,9 @@ public final class AppUpdater {
     }
   }
 
-  /** True only when the file exists and its SHA-256 equals {@code expectedHex}. */
+  /** True only when the file is a regular (not symbolic-link) file and its SHA-256 equals {@code expectedHex}. */
   public static boolean verifySha256(File file, String expectedHex) {
-    if (file == null || !file.isFile() || expectedHex == null) return false;
+    if (file == null || isSymlink(file) || !file.isFile() || expectedHex == null) return false;
     String want = parseSha256File(expectedHex);
     if (want == null) return false;
     try {
@@ -1701,11 +1830,19 @@ public final class AppUpdater {
   }
 
   /**
-   * Deletes older downloaded update APKs ({@code PadGuard-*.apk}) and stale {@code *.part} files
-   * from {@code dir}, keeping {@code keepName} (the verified APK that is being installed now; pass
-   * null to clear the whole download cache once the update is installed). Returns how many files
-   * were removed. v1.1.5: PadGuard never pruned cache/updates, so every in-app update left the
-   * previous ~0.5 MB APK behind for good (PadCTS already cleaned up on commit).
+   * Deletes stale update files from {@code dir}, keeping {@code keepName} (the verified APK that is
+   * being installed now; pass null to clear the whole download cache once the update is installed).
+   * Returns how many files were removed. v1.1.5: PadGuard never pruned cache/updates, so every
+   * in-app update left the previous ~0.5 MB APK behind for good (PadCTS already cleaned up on
+   * commit).
+   *
+   * <p>v0.1.2 audit: only PadGuard's own files are touched — {@code PadGuard-*.apk}, a leftover
+   * partial download {@code PadGuard-*.apk.part} and an orphan {@code PadGuard-*.apk.idsig}. The
+   * old rule deleted any {@code *.part} in the directory (including another file's
+   * {@code notes.part}), so a {@code PadGuard-} prefix now guards every pattern. A symbolic link
+   * is judged by its own name and only the link is unlinked (File.delete() never follows it),
+   * including a dangling link that isFile() reports as false; a real subdirectory is never
+   * touched.
    */
   public static int pruneUpdateDownloads(File dir, String keepName) {
     if (dir == null || !dir.isDirectory()) return 0;
@@ -1713,12 +1850,17 @@ public final class AppUpdater {
     if (files == null) return 0;
     int deleted = 0;
     for (File f : files) {
-      if (f == null || !f.isFile()) continue;
+      if (f == null) continue;
       String n = f.getName();
-      if (keepName != null && n.equals(keepName)) continue;
-      boolean oldApk = n.startsWith(APK_PREFIX) && n.endsWith(APK_SUFFIX);
-      boolean part = n.endsWith(".part");
-      if ((oldApk || part) && f.delete()) deleted++;
+      boolean link = isSymlink(f);
+      if (!link && !f.isFile()) continue;
+      boolean prefixed = n.startsWith(APK_PREFIX);
+      boolean apk = prefixed && n.endsWith(APK_SUFFIX);
+      boolean part = prefixed && n.endsWith(APK_SUFFIX + ".part");
+      boolean idsig = prefixed && n.endsWith(APK_SUFFIX + ".idsig");
+      if (!apk && !part && !idsig) continue;
+      if (keepName != null && (n.equals(keepName) || n.equals(keepName + ".idsig"))) continue;
+      if (f.delete()) deleted++;
     }
     return deleted;
   }
