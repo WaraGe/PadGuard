@@ -1,3 +1,5 @@
+<div align="center">
+
 # PadGuard
 
 한국어 | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
@@ -104,3 +106,5 @@ sh tests/run-tests.sh      # ALL TESTS PASSED
 ## 라이선스
 
 GPL-3.0-only. 자세한 내용은 [LICENSE](LICENSE) · [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)를 참고하세요.
+
+</div>
