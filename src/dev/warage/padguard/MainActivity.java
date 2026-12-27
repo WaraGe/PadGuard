@@ -196,6 +196,14 @@ public final class MainActivity extends Activity {
   private int adbShellKind = PhantomProcess.SHELL_CMD;
   /** v0.1.14: most history entries the Guard history card lists (the log itself keeps 16). */
   private static final int HISTORY_VISIBLE = 6;
+  /** v0.1.15: last app version whose What's New notice was shown/dismissed ("ui" prefs). */
+  private static final String P_LAST_SEEN_VERSION = "last_seen_version";
+  /** v0.1.15: true while the one-line "vX.Y.Z 새 기능 보기" badge should show on the Guard tab. */
+  private boolean whatsNewVisible;
+  /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
+  private static final String[] WHATS_NEW_KEYS = {
+    "whatsnew_v0115_1", "whatsnew_v0115_2", "whatsnew_v0115_3", "whatsnew_v0115_4", "whatsnew_v0115_5"
+  };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
   private final DeferredRecreate themeRecreate = new DeferredRecreate();
@@ -320,10 +328,15 @@ public final class MainActivity extends Activity {
     synchronized (BACKUP_FEEDBACK_LOCK) {
       backupHost = this;
     }
+    // v0.1.15: remember whether this is a fresh install before anything writes a preference —
+    // the What's New notice shows once after an update and never on a fresh install.
+    SharedPreferences uiPrefs = getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE);
+    boolean firstRun = uiPrefs.getAll().isEmpty();
     applyLanguage();
     GlassLevel.migrate(langStore());
     iconId = enabledIconFromPackage();
     loadUpdateState();
+    initWhatsNew(uiPrefs, firstRun);
     loadLastBackup();
     reloadGuardHistory();
     adoptUpdateDownload();
@@ -1367,12 +1380,411 @@ public final class MainActivity extends Activity {
     refresh.setAlpha(running ? 0.5f : 1f);
     Views.header(page, Lang.t("page_guard_title"), Lang.t("page_guard_summary"), refresh);
 
+    buildWhatsNewBadge(page);
+    buildServiceDoctorCard(page);
+    buildOemGuideCard(page);
     buildGuardStatusCard(page);
     buildGuardToggleCard(page);
     buildGuardHistoryCard(page);
     buildGuardPermissionCard(page);
     buildGuardTileCard(page);
     footer(page);
+  }
+
+  // ---------------------------------------------------------------- v0.1.15 Service Doctor / OEM guide
+
+  /**
+   * v0.1.15: "Service Doctor" traffic-light checklist card (Shizuku+ · DKMA Monster benchmark).
+   * Seven rows of live readings: ✓ confirmed, ! needs you, ? unsupported/unknown. A value
+   * Android cannot read is never shown green (the OEM row is always "manual action needed").
+   */
+  private void buildServiceDoctorCard(LinearLayout page) {
+    LinearLayout card = Views.card(page);
+    Views.cardHeader(
+        card, Lang.t("doctor_overline"), Lang.t("doctor_title"), Lang.t("doctor_summary"));
+    List<ServiceDoctor.Check> rows = ServiceDoctor.checks(doctorInputs());
+    LinearLayout pillWrap = new LinearLayout(this);
+    pillWrap.setOrientation(LinearLayout.HORIZONTAL);
+    pillWrap.addView(
+        Views.levelPill(this, ServiceDoctor.summaryLevel(rows), ServiceDoctor.summaryText(rows)));
+    card.addView(pillWrap);
+    Views.caption(card, Lang.t("doctor_legend"));
+    for (int i = 0; i < rows.size(); i++) {
+      if (i > 0) Views.divider(card);
+      doctorRow(card, rows.get(i));
+    }
+    LinearLayout row = Views.actions(card);
+    View recheck =
+        Views.tonalTextButton(
+            this, Lang.t("refresh"), R.drawable.op_ic_refresh, Lang.t("refresh_desc"), this::onRefreshClick);
+    boolean enabled = !guardBusy && !syncBusy && !guardLoading;
+    recheck.setEnabled(enabled);
+    recheck.setAlpha(enabled ? 1f : 0.45f);
+    row.addView(recheck);
+  }
+
+  /** v0.1.15: one Service Doctor row — symbol + title + detail + state pill + optional ? help. */
+  private void doctorRow(LinearLayout card, final ServiceDoctor.Check c) {
+    LinearLayout row = new LinearLayout(this);
+    row.setOrientation(LinearLayout.HORIZONTAL);
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    row.setPadding(0, dp(8), 0, dp(8));
+    TextView sym = new TextView(this);
+    sym.setText(ServiceDoctor.symbol(c.state));
+    Views.textSize(sym, Views.TITLE);
+    sym.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+    sym.setTextColor(Views.levelColor(this, ServiceDoctor.level(c.state)));
+    sym.setGravity(Gravity.CENTER);
+    row.addView(sym, new LinearLayout.LayoutParams(dp(26), -2));
+
+    LinearLayout words = new LinearLayout(this);
+    words.setOrientation(LinearLayout.VERTICAL);
+    LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(0, -2, 1f);
+    wp.setMargins(0, 0, dp(c.helpTerm != null ? 4 : 0), 0);
+    row.addView(words, wp);
+
+    TextView name = new TextView(this);
+    name.setText(Lang.t(c.titleKey));
+    Views.textSize(name, Views.BODY);
+    name.setTypeface(Views.medium());
+    name.setTextColor(ink(R.color.op_text));
+    name.setSingleLine(false);
+    name.setMaxLines(2);
+    words.addView(name);
+
+    TextView detail = new TextView(this);
+    detail.setText(c.detail);
+    Views.textSize(detail, Views.CAPTION);
+    detail.setTextColor(ink(R.color.op_text_secondary));
+    detail.setLineSpacing(0, 1.14f);
+    detail.setPadding(0, dp(2), 0, 0);
+    words.addView(detail);
+
+    TextView pill =
+        Views.levelPill(
+            this, ServiceDoctor.level(c.state), Lang.t(ServiceDoctor.stateLabelKey(c.state)));
+    LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-2, -2);
+    plp.setMargins(0, dp(4), 0, 0);
+    words.addView(pill, plp);
+
+    if (c.helpTerm != null) {
+      row.addView(
+          Views.iconButton(
+              this,
+              R.drawable.op_ic_help,
+              Glossary.helpDescription(c.helpTerm),
+              () -> showGlossaryDialog(c.helpTerm)));
+    }
+    card.addView(row, new LinearLayout.LayoutParams(-1, -2));
+  }
+
+  /** v0.1.15: live readings for the Service Doctor card (never guesses: unknown stays unknown). */
+  private ServiceDoctor.Inputs doctorInputs() {
+    ServiceDoctor.Inputs in = new ServiceDoctor.Inputs();
+    in.adbGranted = PhantomGuard.hasWritePermission(this);
+    PhantomProcess.State st = guardState;
+    in.monitor = st != null ? st.monitor : PhantomGuard.readMonitorValue(this);
+    in.maxPhantom = st != null ? st.maxPhantom : -1;
+    in.sync = st != null ? st.sync : PhantomProcess.SYNC_UNKNOWN;
+    in.rootCached = PhantomGuard.rootCached(this);
+    in.rootProbed = PhantomGuard.rootProbed(this);
+    in.batteryIgnoring = batteryIgnoring();
+    in.bgAppOp = backgroundAppOp();
+    in.standbyBucket = appStandbyBucket();
+    in.oem = detectedOem();
+    return in;
+  }
+
+  /** PowerManager.isIgnoringBatteryOptimizations(PadGuard) — no extra permission needed. */
+  private boolean batteryIgnoring() {
+    try {
+      android.os.PowerManager pm = getSystemService(android.os.PowerManager.class);
+      return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+    } catch (Throwable t) {
+      return false;
+    }
+  }
+
+  /** AppOpsManager mode of RUN_ANY_IN_BACKGROUND for PadGuard (API 29+ uses the safe getter). */
+  private int backgroundAppOp() {
+    try {
+      android.app.AppOpsManager ops = getSystemService(android.app.AppOpsManager.class);
+      if (ops == null) return ServiceDoctor.APPOP_UNKNOWN;
+      String op = ServiceDoctor.OP_RUN_ANY_IN_BACKGROUND;
+      int uid = android.os.Process.myUid();
+      if (Build.VERSION.SDK_INT >= 29) {
+        return ops.unsafeCheckOpNoThrow(op, uid, getPackageName());
+      }
+      @SuppressWarnings("deprecation")
+      int mode = ops.checkOpNoThrow(op, uid, getPackageName());
+      return mode;
+    } catch (Throwable t) {
+      return ServiceDoctor.APPOP_UNKNOWN;
+    }
+  }
+
+  /** UsageStatsManager.getAppStandbyBucket() (API 28+) for PadGuard itself. */
+  private int appStandbyBucket() {
+    try {
+      android.app.usage.UsageStatsManager usm =
+          getSystemService(android.app.usage.UsageStatsManager.class);
+      if (usm == null) return ServiceDoctor.BUCKET_UNKNOWN;
+      return usm.getAppStandbyBucket();
+    } catch (Throwable t) {
+      return ServiceDoctor.BUCKET_UNKNOWN;
+    }
+  }
+
+  /**
+   * v0.1.15: detects the OEM from Build.MANUFACTURER / BRAND plus the ColorOS / OxygenOS /
+   * HyperOS / Funtouch build properties (read through reflection inside a try/catch — a
+   * hidden-API refusal simply falls back to the manufacturer / brand check).
+   */
+  private String detectedOem() {
+    StringBuilder props = new StringBuilder();
+    try {
+      Class<?> sp = Class.forName("android.os.SystemProperties");
+      java.lang.reflect.Method get = sp.getMethod("get", String.class, String.class);
+      String[] keys = {
+        "ro.build.version.oplusrom",
+        "ro.build.version.opporom",
+        "ro.build.version.oxygenos",
+        "ro.build.version.coloros",
+        "ro.mi.os.version.name",
+        "ro.miui.ui.version.name",
+        "ro.vivo.os.version"
+      };
+      for (String k : keys) {
+        Object v = get.invoke(null, k, "");
+        if (v != null && !String.valueOf(v).isEmpty()) {
+          props.append(k).append('=').append(v).append('\n');
+        }
+      }
+    } catch (Throwable ignored) {
+    }
+    return OemGuide.detect(Build.MANUFACTURER, Build.BRAND, props.toString());
+  }
+
+  /**
+   * v0.1.15: OEM auto-detect → three core settings guide (DKMA Monster / DontKillMyApp). The
+   * three steps open the vendor screen (or the public battery-optimization list) and always end
+   * on the App info fallback; PadGuard never changes these vendor toggles itself.
+   */
+  private void buildOemGuideCard(LinearLayout page) {
+    final String oem = detectedOem();
+    LinearLayout card = Views.card(page);
+    Views.cardHeader(
+        card,
+        Lang.t("oem_overline"),
+        Lang.t("oem_title"),
+        Lang.f("oem_summary", Lang.t(OemGuide.nameKey(oem))));
+    Views.caption(card, Lang.f("oem_rank", Lang.t(OemGuide.aggressionKey(oem))));
+    for (String step : OemGuide.STEPS) {
+      Views.subheading(card, Lang.t(OemGuide.stepTitleKey(step)));
+      Views.body(card, Lang.t(OemGuide.bodyKey(oem, step)));
+      LinearLayout row = Views.actions(card);
+      Views.button(row, Lang.t(OemGuide.stepButtonKey(step)), () -> openOemStep(oem, step));
+    }
+    Views.caption(card, Lang.t("oem_note"));
+  }
+
+  /** v0.1.15: tries one OEM guide step's safe intent chain; toasts when nothing opens. */
+  private void openOemStep(String oem, String step) {
+    List<OemGuide.Jump> plan = OemGuide.plan(oem, step);
+    for (OemGuide.Jump jump : plan) {
+      Intent intent;
+      if (jump.explicitComponent()) {
+        intent = new Intent();
+        intent.setComponent(new ComponentName(jump.pkg, jump.cls));
+      } else {
+        intent = new Intent(jump.action);
+        if (jump.dataUri != null) intent.setData(Uri.parse(jump.dataUri));
+      }
+      if (jump.fallback || jump.explicitComponent()) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+      try {
+        startActivity(intent);
+        return;
+      } catch (RuntimeException e) {
+        // ActivityNotFoundException / SecurityException (non-exported vendor screen): try next.
+      }
+    }
+    Toast.makeText(this, Lang.t("oem_open_failed"), Toast.LENGTH_LONG).show();
+  }
+
+  // ---------------------------------------------------------------- v0.1.15 glossary / What's New
+
+  /** v0.1.15: compact in-app explanation dialog for one hard term (6 languages). */
+  private void showGlossaryDialog(final String termId) {
+    if (isDestroyed() || isFinishing()) return;
+    if (!Glossary.valid(termId)) return;
+    LinearLayout box = dialogBox();
+    dialogText(Views.overline(box, Lang.t("gloss_overline")), R.color.op_primary);
+    TextView term = new TextView(this);
+    term.setText(Glossary.term(termId));
+    Views.textSize(term, UiMetrics.DIALOG_TITLE_SP);
+    term.setTypeface(Typeface.MONOSPACE);
+    dialogText(term, R.color.op_text);
+    term.setLineSpacing(0, 1.15f);
+    term.setPadding(0, 0, 0, dp(4));
+    box.addView(term);
+    TextView body = new TextView(this);
+    body.setText(Lang.t(Glossary.descKey(termId)));
+    Views.textSize(body, UiMetrics.DIALOG_BODY_SP);
+    dialogText(body, R.color.op_text_secondary);
+    body.setLineSpacing(0, 1.2f);
+    body.setPadding(0, dp(4), 0, dp(4));
+    box.addView(body);
+    final AlertDialog[] holder = new AlertDialog[1];
+    LinearLayout buttons = dialogButtons();
+    dialogButton(
+        buttons,
+        Lang.t("update_close"),
+        true,
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+        });
+    AlertDialog dialog = buildDialog(box, buttons);
+    holder[0] = dialog;
+    if (!presentDialog(dialog)) return;
+    applyDialogWindow(dialog);
+  }
+
+  /** v0.1.15: subheading with a compact ? glossary button on the right (e.g. Athena). */
+  private void subheadingWithHelp(LinearLayout card, String text, final String termId) {
+    LinearLayout row = new LinearLayout(this);
+    row.setOrientation(LinearLayout.HORIZONTAL);
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    row.setPadding(0, dp(12), 0, dp(2));
+    TextView t = new TextView(this);
+    t.setText(text);
+    Views.textSize(t, Views.HEADING - 2);
+    t.setTypeface(Views.medium());
+    t.setTextColor(ink(R.color.op_text));
+    row.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+    row.addView(
+        Views.iconButton(
+            this,
+            R.drawable.op_ic_help,
+            Glossary.helpDescription(termId),
+            () -> showGlossaryDialog(termId)));
+    card.addView(row, new LinearLayout.LayoutParams(-1, -2));
+  }
+
+  /**
+   * v0.1.15: stores the running version as last_seen_version. A fresh install records it
+   * silently (no notice); an upgrade from an older version shows the one-line badge once until
+   * it is dismissed or opened.
+   */
+  private void initWhatsNew(SharedPreferences p, boolean firstRun) {
+    String cur = AppUpdater.normalizeVersion(versionLabel());
+    if (cur.isEmpty()) {
+      whatsNewVisible = false;
+      return;
+    }
+    String seen = AppUpdater.normalizeVersion(prefStr(p, P_LAST_SEEN_VERSION, ""));
+    if (firstRun) {
+      p.edit().putString(P_LAST_SEEN_VERSION, cur).apply();
+      whatsNewVisible = false;
+      return;
+    }
+    if (seen.equals(cur)) {
+      whatsNewVisible = false;
+      return;
+    }
+    // Upgrade from an older build (or a build that did not store the key yet): show once.
+    if (seen.isEmpty() || AppUpdater.isNewer(seen, cur)) {
+      whatsNewVisible = true;
+      return;
+    }
+    // A newer version was stored before (downgrade): remember this one silently.
+    p.edit().putString(P_LAST_SEEN_VERSION, cur).apply();
+    whatsNewVisible = false;
+  }
+
+  /** v0.1.15: marks the current version as seen (the notice never shows again for it). */
+  private void markWhatsNewSeen() {
+    String cur = AppUpdater.normalizeVersion(versionLabel());
+    if (!cur.isEmpty()) {
+      getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
+          .edit()
+          .putString(P_LAST_SEEN_VERSION, cur)
+          .apply();
+    }
+    whatsNewVisible = false;
+  }
+
+  private void dismissWhatsNew() {
+    markWhatsNewSeen();
+    render();
+  }
+
+  /**
+   * v0.1.15: one-line dismissible "vX.Y.Z 새 기능 보기" notice at the top of the Guard tab
+   * (Shizuku+ What's New). Tapping opens the highlights dialog; X dismisses.
+   */
+  private void buildWhatsNewBadge(LinearLayout page) {
+    if (!whatsNewVisible) return;
+    final String label = Lang.f("whatsnew_badge", versionLabel());
+    LinearLayout row = new LinearLayout(this);
+    row.setOrientation(LinearLayout.HORIZONTAL);
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    row.setClickable(true);
+    row.setFocusable(true);
+    row.setContentDescription(label);
+    int fg = ink(R.color.op_on_primary_container);
+    row.setBackground(
+        new RippleDrawable(
+            ColorStateList.valueOf((fg & 0x00ffffff) | 0x33000000),
+            Views.rounded(this, ink(R.color.op_primary_container), 14),
+            null));
+    row.setPadding(dp(14), dp(6), dp(2), dp(6));
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+    lp.setMargins(0, 0, 0, dp(12));
+    page.addView(row, lp);
+    TextView text = new TextView(this);
+    text.setText(label);
+    Views.textSize(text, UiMetrics.BUTTON_TEXT_SP);
+    text.setTypeface(Views.medium());
+    text.setTextColor(fg);
+    text.setSingleLine(true);
+    text.setEllipsize(TextUtils.TruncateAt.END);
+    row.addView(text, new LinearLayout.LayoutParams(0, -2, 1f));
+    row.addView(
+        Views.iconButton(
+            this, R.drawable.op_ic_close, Lang.t("whatsnew_dismiss"), this::dismissWhatsNew));
+    row.setOnClickListener(v -> showWhatsNewDialog());
+  }
+
+  /** v0.1.15: the one-time What's New highlights dialog. Closing it marks the version seen. */
+  private void showWhatsNewDialog() {
+    if (isDestroyed() || isFinishing()) return;
+    LinearLayout box = dialogBox();
+    dialogText(Views.overline(box, Lang.t("whatsnew_overline")), R.color.op_primary);
+    dialogText(Views.title(box, Lang.f("whatsnew_title", versionLabel())), R.color.op_text);
+    for (String key : WHATS_NEW_KEYS) {
+      TextView line = new TextView(this);
+      line.setText("• " + Lang.t(key));
+      Views.textSize(line, UiMetrics.DIALOG_BODY_SP);
+      dialogText(line, R.color.op_text_secondary);
+      line.setLineSpacing(0, 1.2f);
+      line.setPadding(0, dp(3), 0, dp(3));
+      box.addView(line);
+    }
+    final AlertDialog[] holder = new AlertDialog[1];
+    LinearLayout buttons = dialogButtons();
+    dialogButton(
+        buttons,
+        Lang.t("update_close"),
+        true,
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+          markWhatsNewSeen();
+          render();
+        });
+    AlertDialog dialog = buildDialog(box, buttons);
+    holder[0] = dialog;
+    if (!presentDialog(dialog)) return;
+    applyDialogWindow(dialog);
   }
 
   /**
@@ -1539,6 +1951,21 @@ public final class MainActivity extends Activity {
   /** One label/value detail block (label above the value so long keys never clip on narrow screens). */
   private void guardDetailBlock(
       LinearLayout card, String label, String value, int valueColorRes, boolean monoKey) {
+    guardDetailBlock(card, label, value, valueColorRes, monoKey, null);
+  }
+
+  /**
+   * v0.1.15: same block with a compact ? glossary button beside the label for the hard terms
+   * (settings_enable_monitor_phantom_procs, max_phantom_processes=32, device_config,
+   * WRITE_SECURE_SETTINGS).
+   */
+  private void guardDetailBlock(
+      LinearLayout card,
+      String label,
+      String value,
+      int valueColorRes,
+      boolean monoKey,
+      final String helpTerm) {
     LinearLayout block = new LinearLayout(this);
     block.setOrientation(LinearLayout.VERTICAL);
     block.setPadding(0, dp(7), 0, dp(7));
@@ -1548,7 +1975,21 @@ public final class MainActivity extends Activity {
     l.setTypeface(monoKey ? Typeface.MONOSPACE : Typeface.create("sans-serif", Typeface.NORMAL));
     l.setTextColor(ink(R.color.op_text_muted));
     l.setLineSpacing(0, 1.12f);
-    block.addView(l);
+    if (helpTerm == null) {
+      block.addView(l);
+    } else {
+      LinearLayout head = new LinearLayout(this);
+      head.setOrientation(LinearLayout.HORIZONTAL);
+      head.setGravity(Gravity.CENTER_VERTICAL);
+      head.addView(l, new LinearLayout.LayoutParams(0, -2, 1f));
+      head.addView(
+          Views.iconButton(
+              this,
+              R.drawable.op_ic_help,
+              Glossary.helpDescription(helpTerm),
+              () -> showGlossaryDialog(helpTerm)));
+      block.addView(head, new LinearLayout.LayoutParams(-1, -2));
+    }
     TextView v = new TextView(this);
     v.setText(value);
     Views.textSize(v, Views.BODY);
@@ -1631,7 +2072,7 @@ public final class MainActivity extends Activity {
         monColor = R.color.op_text_secondary;
       }
       guardDetailBlock(
-          card, Lang.t("guard_detail_settings"), monVal, monColor, true);
+          card, Lang.t("guard_detail_settings"), monVal, monColor, true, Glossary.MONITOR);
 
       String maxVal;
       int maxColor;
@@ -1651,7 +2092,7 @@ public final class MainActivity extends Activity {
         maxVal = Lang.f("guard_val_limit", st.maxPhantom);
         maxColor = R.color.op_warning;
       }
-      guardDetailBlock(card, Lang.t("guard_detail_max"), maxVal, maxColor, true);
+      guardDetailBlock(card, Lang.t("guard_detail_max"), maxVal, maxColor, true, Glossary.MAX32);
 
       boolean adbOk = PhantomGuard.hasWritePermission(this);
       boolean rootOk = PhantomGuard.rootCached(this);
@@ -1675,7 +2116,7 @@ public final class MainActivity extends Activity {
         methodVal = Lang.t("guard_method_none");
         methodColor = R.color.op_text_secondary;
       }
-      guardDetailBlock(card, Lang.t("guard_detail_method"), methodVal, methodColor, false);
+      guardDetailBlock(card, Lang.t("guard_detail_method"), methodVal, methodColor, false, Glossary.WSS);
       Views.caption(card, Lang.t("guard_note_both"));
       // v0.1.9: one line under "WRITE_SECURE_SETTINGS (ADB)" — setup is complete; the
       // unconfirmed Athena/DeviceConfig rows are su-only reference values, nothing left to type.
@@ -1696,7 +2137,7 @@ public final class MainActivity extends Activity {
       } else {
         syncColor = R.color.op_text_secondary;
       }
-      guardDetailBlock(card, Lang.t("guard_detail_sync"), syncVal, syncColor, true);
+      guardDetailBlock(card, Lang.t("guard_detail_sync"), syncVal, syncColor, true, Glossary.DEVICE_CONFIG);
       Views.caption(card, Lang.t("guard_sync_note"));
       if (PhantomProcess.partialLiftOnly(st)) {
         Views.caption(card, Lang.t("guard_note_partial"));
@@ -2994,7 +3435,7 @@ public final class MainActivity extends Activity {
     Views.body(card, Lang.t("tip_lock_body"));
     Views.subheading(card, Lang.t("tip_autostart_title"));
     Views.body(card, Lang.t("tip_autostart_body"));
-    Views.subheading(card, Lang.t("tip_athena_title"));
+    subheadingWithHelp(card, Lang.t("tip_athena_title"), Glossary.ATHENA);
     Views.body(card, Lang.t("tip_athena_body"));
     // v0.0.4: read-only Athena status pill (su probe). 활성 / 비활성화됨 / 미확인 — never auto-changed.
     String athenaPill =

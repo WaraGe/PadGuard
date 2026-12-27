@@ -175,7 +175,16 @@ public final class GuardHistory {
   public static List<Entry> entries(String encoded) {
     List<Entry> out = new ArrayList<>();
     if (encoded == null || encoded.isEmpty()) return out;
-    String text = encoded.length() > MAX_ENCODED_CHARS ? encoded.substring(0, MAX_ENCODED_CHARS) : encoded;
+    String text = encoded;
+    if (text.length() > MAX_ENCODED_CHARS) {
+      // v0.1.15 audit: a blind substring(0, MAX_ENCODED_CHARS) could cut a valid-looking line in
+      // the middle of its last number (e.g. "…|0|000…0" truncated to a run of zeros decodes as
+      // a fabricated entry with toSync = 0). Cut back to the last complete line instead; a single
+      // oversized line with no newline inside the bound contains nothing trustworthy.
+      int nl = text.lastIndexOf('\n', MAX_ENCODED_CHARS - 1);
+      if (nl < 0) return out;
+      text = text.substring(0, nl);
+    }
     String[] lines = text.split("\\r?\\n", -1);
     for (String line : lines) {
       if (out.size() >= MAX_ENTRIES) break;

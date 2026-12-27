@@ -48,6 +48,7 @@ public final class PhantomProcessTest {
     v0112Audit();
     v0113Audit();
     v0114Audit();
+    v0115Audit();
     diagnosticReport();
     System.out.println("PASS: PhantomProcess JVM tests (" + checks + " checks)");
   }
@@ -1494,10 +1495,10 @@ public final class PhantomProcessTest {
             && onDestroy.indexOf("activeDialog.dismiss();") < onDestroy.indexOf("worker.shutdown();")
             && onDestroy.contains("activeDialog = null;"),
         "onDestroy drops callbacks, dismisses the dialog and shuts the worker down in that order");
-    check(count(main, "if (!presentDialog(dialog)) return;") == 6
-            && count(main, "AlertDialog dialog = buildDialog(box, buttons);") == 6
+    check(count(main, "if (!presentDialog(dialog)) return;") == 8
+            && count(main, "AlertDialog dialog = buildDialog(box, buttons);") == 8
             && count(main, "new AlertDialog.Builder(this).setView(frame).create()") == 1,
-        "the six custom dialogs (v0.1.14 adds the clear-history confirm) all build through buildDialog and go through presentDialog (single window, no duplicates)");
+        "the eight custom dialogs (v0.1.15 adds the glossary ? and What's New dialogs) all build through buildDialog and go through presentDialog (single window, no duplicates)");
     check(main.contains("out.putString(\"notifyListQuery\", notifyListQuery);")
             && main.contains("out.putBoolean(\"notifySortByName\", notifySortByName);")
             && main.contains("out.putString(\"backupInput\", backupInput);")
@@ -1701,8 +1702,8 @@ public final class PhantomProcessTest {
         "private void restyleActiveDialog()"}) {
       check(main.contains(helper), "dialog palette/scroll helper exists: " + helper);
     }
-    eq(6, count(main, "LinearLayout box = dialogBox();"), "all six dialogs are built by dialogBox()");
-    eq(6, count(main, "AlertDialog dialog = buildDialog(box, buttons);"), "all six dialogs pass content + pinned buttons to buildDialog()");
+    eq(8, count(main, "LinearLayout box = dialogBox();"), "all eight dialogs are built by dialogBox()");
+    eq(8, count(main, "AlertDialog dialog = buildDialog(box, buttons);"), "all eight dialogs pass content + pinned buttons to buildDialog()");
     for (String sig : new String[] {"private void showSyncConfirmDialog(final boolean persist)",
         "private void showPermissionDialog()", "private void showRestoreConfirmDialog(final TrackerBackup.Result result)",
         "private void showUpdateDialog(final AppUpdater.Release rel, String currentVersion)",
@@ -2995,7 +2996,7 @@ public final class PhantomProcessTest {
             && dock.contains("boolean accessible = am != null && am.isTouchExplorationEnabled();"),
         "GlassDock scroll listener is null-safe when no AccessibilityManager exists");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"24\"") && manifest.contains("android:versionName=\"0.1.14\""),
+    check(manifest.contains("android:versionCode=\"25\"") && manifest.contains("android:versionName=\"0.1.15\""),
         "manifest is versionCode 23 / versionName 0.1.13");
   }
 
@@ -3138,7 +3139,7 @@ public final class PhantomProcessTest {
     check(single.length() <= 3 && !loneSurrogate(single) && single.startsWith("…"),
         "oneLine max 3 with a trailing emoji never splits the pair: " + single);
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"24\"") && manifest.contains("android:versionName=\"0.1.14\""),
+    check(manifest.contains("android:versionCode=\"25\"") && manifest.contains("android:versionName=\"0.1.15\""),
         "manifest is versionCode 23 / versionName 0.1.13");
   }
 
@@ -3524,10 +3525,10 @@ public final class PhantomProcessTest {
     check(!manifest.contains("RECEIVE_BOOT_COMPLETED") && !manifest.contains("BOOT_COMPLETED")
             && !manifest.contains("<receiver"),
         "no boot permission / receiver was added for the v0.1.14 state-change detection");
-    check(manifest.contains("versionCode=\"24\"") && manifest.contains("versionName=\"0.1.14\""),
+    check(manifest.contains("versionCode=\"25\"") && manifest.contains("versionName=\"0.1.15\""),
         "manifest is versionCode 24 / versionName 0.1.14");
-    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/0.1.14\""),
-        "AppUpdater USER_AGENT is PadGuard/0.1.14");
+    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/0.1.15\""),
+        "AppUpdater USER_AGENT is PadGuard/0.1.15");
 
     // --- 4. screen / guard / tile wiring
     String main = read("src/dev/warage/padguard/MainActivity.java");
@@ -3626,6 +3627,479 @@ public final class PhantomProcessTest {
         check(w <= badgeBudget, code + " " + key + " fits the 360 dp one-line badge (" + w + " <= " + badgeBudget + ")");
       }
     }
+  }
+
+  /**
+   * v0.1.15 audit: Service Doctor traffic-light rules (honest unknown / never green OEM row /
+   * standby-bucket + app-op row), the glossary terms, the OEM guide detection + safe intent
+   * plans, the API 28 DeviceConfig guard scan, the prefixed secret-key leak fix and the
+   * GuardHistory boundary / full-width digit fixes.
+   */
+  private static void v0115Audit() throws Exception {
+    Lang.setActive("ko");
+
+    // ---- 1. ServiceDoctor: states, symbols, honest rules
+    eq("✓", ServiceDoctor.symbol(ServiceDoctor.STATE_OK), "OK symbol is ✓");
+    eq("!", ServiceDoctor.symbol(ServiceDoctor.STATE_MANUAL), "manual symbol is !");
+    eq("?", ServiceDoctor.symbol(ServiceDoctor.STATE_UNKNOWN), "unknown symbol is ?");
+    eq("doctor_state_ok", ServiceDoctor.stateLabelKey(ServiceDoctor.STATE_OK), "OK label key");
+    eq("doctor_state_manual", ServiceDoctor.stateLabelKey(ServiceDoctor.STATE_MANUAL), "manual label key");
+    eq("doctor_state_unknown", ServiceDoctor.stateLabelKey(ServiceDoctor.STATE_UNKNOWN), "unknown label key");
+    check(ServiceDoctor.level(ServiceDoctor.STATE_OK) == Readiness.Level.OK
+            && ServiceDoctor.level(ServiceDoctor.STATE_MANUAL) == Readiness.Level.WARN
+            && ServiceDoctor.level(ServiceDoctor.STATE_UNKNOWN) == Readiness.Level.INFO,
+        "state levels: OK green, manual amber, unknown neutral info");
+    eq(7, ServiceDoctor.CHECK_IDS.length, "seven Service Doctor checks (6 requested + background bucket)");
+    eq(ServiceDoctor.CHECK_PERMISSION, ServiceDoctor.CHECK_IDS[0], "check 1 is the permission");
+    eq(ServiceDoctor.CHECK_MONITOR, ServiceDoctor.CHECK_IDS[1], "check 2 is the monitor switch");
+    eq(ServiceDoctor.CHECK_SYNC, ServiceDoctor.CHECK_IDS[2], "check 3 is the DeviceConfig sync");
+    eq(ServiceDoctor.CHECK_ROOT, ServiceDoctor.CHECK_IDS[3], "check 4 is root/su");
+    eq(ServiceDoctor.CHECK_BATTERY, ServiceDoctor.CHECK_IDS[4], "check 5 is battery optimization");
+    eq(ServiceDoctor.CHECK_OEM, ServiceDoctor.CHECK_IDS[5], "check 6 is the OEM manager");
+    eq(ServiceDoctor.CHECK_BG, ServiceDoctor.CHECK_IDS[6], "check 7 is the background bucket/app-op");
+
+    ServiceDoctor.Inputs full = new ServiceDoctor.Inputs();
+    full.adbGranted = true;
+    full.monitor = 0;
+    full.maxPhantom = 2147483647L;
+    full.sync = PhantomProcess.SYNC_PERSISTENT;
+    full.rootCached = true;
+    full.rootProbed = true;
+    full.batteryIgnoring = true;
+    full.bgAppOp = ServiceDoctor.APPOP_ALLOWED;
+    full.standbyBucket = ServiceDoctor.BUCKET_ACTIVE;
+    full.oem = OemGuide.COLOROS;
+    java.util.List<ServiceDoctor.Check> rows = ServiceDoctor.checks(full);
+    eq(7, rows.size(), "checks() returns seven rows");
+    eq(ServiceDoctor.STATE_OK, rows.get(0).state, "granted permission is OK");
+    eq(ServiceDoctor.STATE_OK, rows.get(1).state, "readable monitor switch is OK");
+    eq(ServiceDoctor.STATE_OK, rows.get(2).state, "sync read with su is OK");
+    eq(ServiceDoctor.STATE_OK, rows.get(3).state, "cached su is OK");
+    eq(ServiceDoctor.STATE_OK, rows.get(4).state, "battery exempt is OK");
+    eq(ServiceDoctor.STATE_MANUAL, rows.get(5).state, "OEM row is NEVER green even with everything else OK");
+    eq(ServiceDoctor.STATE_OK, rows.get(6).state, "active bucket + allowed app-op is OK");
+    eq(6, ServiceDoctor.count(rows, ServiceDoctor.STATE_OK), "six OK rows in the full case");
+    eq(1, ServiceDoctor.count(rows, ServiceDoctor.STATE_MANUAL), "one manual row (the OEM row)");
+    eq(0, ServiceDoctor.count(rows, ServiceDoctor.STATE_UNKNOWN), "no unknown rows in the full case");
+    eq("6 확인 · 1 수동 필요 · 0 미확인", ServiceDoctor.summaryText(rows), "summary text counts each state");
+    eq(Readiness.Level.WARN, ServiceDoctor.summaryLevel(rows), "a manual row makes the overall pill amber");
+
+    // OEM row is manual for every OEM id
+    for (String oem : OemGuide.IDS) {
+      ServiceDoctor.Inputs oi = new ServiceDoctor.Inputs();
+      oi.adbGranted = true;
+      oi.monitor = 1;
+      oi.rootCached = true;
+      oi.sync = PhantomProcess.SYNC_NONE;
+      oi.batteryIgnoring = true;
+      oi.bgAppOp = ServiceDoctor.APPOP_DEFAULT;
+      oi.standbyBucket = ServiceDoctor.BUCKET_FREQUENT;
+      oi.oem = oem;
+      java.util.List<ServiceDoctor.Check> or = ServiceDoctor.checks(oi);
+      ServiceDoctor.Check oc = or.get(5);
+      eq(ServiceDoctor.STATE_MANUAL, oc.state, "OEM check stays manual for " + oem);
+      check(oc.detail.contains(Lang.t(OemGuide.nameKey(oem))), "OEM detail names the detected maker: " + oem);
+      check(oc.detail.equals(Lang.format("ko", "doctor_oem_manual", Lang.t(OemGuide.nameKey(oem)))),
+          "OEM detail uses the doctor_oem_manual line for " + oem);
+    }
+
+    // ADB-only, no su: sync honestly unknown with the manual ADB command, root manual, battery manual
+    ServiceDoctor.Inputs adbOnly = new ServiceDoctor.Inputs();
+    adbOnly.adbGranted = true;
+    adbOnly.monitor = 0;
+    adbOnly.rootCached = false;
+    adbOnly.rootProbed = true;
+    adbOnly.batteryIgnoring = false;
+    adbOnly.oem = OemGuide.GENERIC;
+    java.util.List<ServiceDoctor.Check> ar = ServiceDoctor.checks(adbOnly);
+    eq(ServiceDoctor.STATE_UNKNOWN, ar.get(2).state, "sync without su is honest unknown");
+    check(ar.get(2).detail.contains("device_config get_sync_disabled_for_tests"),
+        "the unknown sync row carries the manual ADB command");
+    eq(ServiceDoctor.STATE_MANUAL, ar.get(3).state, "probed-negative su is manual");
+    eq(ServiceDoctor.STATE_MANUAL, ar.get(4).state, "battery optimization still on is manual");
+    eq(ServiceDoctor.STATE_UNKNOWN, ar.get(6).state, "unreadable app-op + bucket is unknown (never OK)");
+    check(ar.get(6).detail.equals(Lang.t("doctor_bg_unknown")), "unknown background row uses doctor_bg_unknown");
+    check(ar.get(1).detail.contains(Lang.t("guard_val_off")), "monitor row shows the 0 value");
+
+    // su not probed yet → unknown; su with unreadable sync → unknown
+    ServiceDoctor.Inputs unprobed = new ServiceDoctor.Inputs();
+    unprobed.rootCached = false;
+    unprobed.rootProbed = false;
+    unprobed.monitor = -1;
+    java.util.List<ServiceDoctor.Check> ur = ServiceDoctor.checks(unprobed);
+    eq(ServiceDoctor.STATE_MANUAL, ur.get(0).state, "permission missing without ADB is manual");
+    eq(ServiceDoctor.STATE_UNKNOWN, ur.get(1).state, "unset monitor switch is unknown");
+    check(ur.get(1).detail.equals(Lang.t("doctor_monitor_unknown")), "unset monitor detail uses doctor_monitor_unknown");
+    eq(ServiceDoctor.STATE_UNKNOWN, ur.get(3).state, "never-probed su is unknown");
+    ServiceDoctor.Inputs syncUnknown = new ServiceDoctor.Inputs();
+    syncUnknown.rootCached = true;
+    syncUnknown.rootProbed = true;
+    syncUnknown.sync = PhantomProcess.SYNC_UNKNOWN;
+    syncUnknown.monitor = 1;
+    java.util.List<ServiceDoctor.Check> sr = ServiceDoctor.checks(syncUnknown);
+    eq(ServiceDoctor.STATE_UNKNOWN, sr.get(2).state, "su available but sync unreadable is unknown");
+    check(sr.get(2).detail.equals(Lang.t("doctor_sync_unknown")), "unreadable sync uses doctor_sync_unknown");
+
+    // background row: ignored app-op or a restricting bucket is manual; good bucket + default OK
+    ServiceDoctor.Inputs bg = new ServiceDoctor.Inputs();
+    bg.adbGranted = true;
+    bg.monitor = 0;
+    bg.bgAppOp = ServiceDoctor.APPOP_IGNORED;
+    bg.standbyBucket = ServiceDoctor.BUCKET_ACTIVE;
+    bg.oem = OemGuide.COLOROS;
+    eq(ServiceDoctor.STATE_MANUAL, ServiceDoctor.checks(bg).get(6).state, "ignored background app-op is manual");
+    bg.bgAppOp = ServiceDoctor.APPOP_ALLOWED;
+    bg.standbyBucket = ServiceDoctor.BUCKET_RARE;
+    ServiceDoctor.Check rare = ServiceDoctor.checks(bg).get(6);
+    eq(ServiceDoctor.STATE_MANUAL, rare.state, "RARE bucket is manual");
+    check(rare.detail.contains(Lang.t("doctor_bucket_rare")), "manual row names the RARE bucket");
+    for (int restricted : new int[] {ServiceDoctor.BUCKET_RESTRICTED, ServiceDoctor.BUCKET_NEVER}) {
+      bg.standbyBucket = restricted;
+      eq(ServiceDoctor.STATE_MANUAL, ServiceDoctor.checks(bg).get(6).state, "bucket " + restricted + " is manual");
+    }
+    bg.standbyBucket = ServiceDoctor.BUCKET_WORKING_SET;
+    bg.bgAppOp = ServiceDoctor.APPOP_DEFAULT;
+    eq(ServiceDoctor.STATE_OK, ServiceDoctor.checks(bg).get(6).state, "working-set bucket + default app-op is OK");
+    bg.bgAppOp = ServiceDoctor.APPOP_UNKNOWN;
+    bg.standbyBucket = ServiceDoctor.BUCKET_EXEMPTED;
+    eq(ServiceDoctor.STATE_OK, ServiceDoctor.checks(bg).get(6).state, "exempted bucket is OK even if the app-op is unreadable");
+    check(ServiceDoctor.bucketGood(ServiceDoctor.BUCKET_FREQUENT) && !ServiceDoctor.bucketGood(ServiceDoctor.BUCKET_RARE)
+            && !ServiceDoctor.bucketGood(ServiceDoctor.BUCKET_RESTRICTED) && !ServiceDoctor.bucketGood(ServiceDoctor.BUCKET_NEVER),
+        "bucketGood breaks between FREQUENT and RARE");
+    eq("doctor_bucket_unknown", ServiceDoctor.bucketKey(999), "unknown bucket value maps to doctor_bucket_unknown");
+    eq(Lang.t("doctor_bucket_unknown"), ServiceDoctor.bucketName(-1), "bucketName(-1) is localized unknown");
+
+    // help terms
+    eq(Glossary.WSS, ServiceDoctor.helpTerm(ServiceDoctor.CHECK_PERMISSION, OemGuide.COLOROS), "permission ? is WRITE_SECURE_SETTINGS");
+    eq(Glossary.MONITOR, ServiceDoctor.helpTerm(ServiceDoctor.CHECK_MONITOR, OemGuide.COLOROS), "monitor ? is the global key");
+    eq(Glossary.DEVICE_CONFIG, ServiceDoctor.helpTerm(ServiceDoctor.CHECK_SYNC, OemGuide.COLOROS), "sync ? is device_config");
+    eq(Glossary.ATHENA, ServiceDoctor.helpTerm(ServiceDoctor.CHECK_OEM, OemGuide.COLOROS), "ColorOS OEM ? is Athena");
+    eq(Glossary.ATHENA, ServiceDoctor.helpTerm(ServiceDoctor.CHECK_OEM, OemGuide.OXYGENOS), "OxygenOS OEM ? is Athena");
+    check(ServiceDoctor.helpTerm(ServiceDoctor.CHECK_OEM, OemGuide.ONEUI) == null, "non-ColorOS OEM has no Athena help");
+    check(ServiceDoctor.helpTerm(ServiceDoctor.CHECK_ROOT, OemGuide.COLOROS) == null
+            && ServiceDoctor.helpTerm(ServiceDoctor.CHECK_BATTERY, OemGuide.COLOROS) == null
+            && ServiceDoctor.helpTerm(ServiceDoctor.CHECK_BG, OemGuide.COLOROS) == null,
+        "root / battery / background rows carry no ? help");
+    for (String code : Lang.CODES) {
+      for (String id : ServiceDoctor.CHECK_IDS) {
+        check(Lang.hasKey(ServiceDoctor.titleKey(id)), "check title key exists: " + id);
+        check(!Lang.t(code, ServiceDoctor.titleKey(id)).isEmpty(), code + " title exists: " + id);
+      }
+      for (int st : new int[] {ServiceDoctor.STATE_OK, ServiceDoctor.STATE_MANUAL, ServiceDoctor.STATE_UNKNOWN}) {
+        check(Lang.hasKey(ServiceDoctor.stateLabelKey(st)), "state label key exists: " + st);
+      }
+      for (int b : new int[] {ServiceDoctor.BUCKET_UNKNOWN, ServiceDoctor.BUCKET_EXEMPTED, ServiceDoctor.BUCKET_ACTIVE,
+          ServiceDoctor.BUCKET_WORKING_SET, ServiceDoctor.BUCKET_FREQUENT, ServiceDoctor.BUCKET_RARE,
+          ServiceDoctor.BUCKET_RESTRICTED, ServiceDoctor.BUCKET_NEVER}) {
+        check(!Lang.t(code, ServiceDoctor.bucketKey(b)).equals(ServiceDoctor.bucketKey(b)), code + " bucket label " + b);
+      }
+    }
+    // summaryLevel with synthetic lists (constructor is package-private for tests)
+    ServiceDoctor.Check okRow = new ServiceDoctor.Check("x", ServiceDoctor.STATE_OK, "doctor_check_root", "d", null);
+    ServiceDoctor.Check unknownRow = new ServiceDoctor.Check("x", ServiceDoctor.STATE_UNKNOWN, "doctor_check_root", "d", null);
+    ServiceDoctor.Check manualRow = new ServiceDoctor.Check("x", ServiceDoctor.STATE_MANUAL, "doctor_check_root", "d", null);
+    eq(Readiness.Level.OK, ServiceDoctor.summaryLevel(java.util.Arrays.asList(okRow)), "all OK summary is green");
+    eq(Readiness.Level.INFO, ServiceDoctor.summaryLevel(java.util.Arrays.asList(okRow, unknownRow)), "unknown only summary is neutral");
+    eq(Readiness.Level.WARN, ServiceDoctor.summaryLevel(java.util.Arrays.asList(okRow, unknownRow, manualRow)), "manual summary is amber");
+
+    // ---- 2. Glossary
+    eq(5, Glossary.IDS.length, "five glossary terms");
+    eq("settings_enable_monitor_phantom_procs", Glossary.term(Glossary.MONITOR), "monitor term literal");
+    eq("max_phantom_processes=32", Glossary.term(Glossary.MAX32), "max32 term literal");
+    eq("device_config", Glossary.term(Glossary.DEVICE_CONFIG), "device_config term literal");
+    eq("Athena", Glossary.term(Glossary.ATHENA), "Athena term literal");
+    eq("WRITE_SECURE_SETTINGS", Glossary.term(Glossary.WSS), "WSS term literal");
+    check(Glossary.valid(Glossary.MONITOR) && !Glossary.valid("bogus") && !Glossary.valid(null), "Glossary.valid");
+    eq("", Glossary.term("bogus"), "unknown term has no literal");
+    check(Glossary.descKey("bogus") == null && Glossary.descKey(null) == null, "unknown term has no desc key");
+    for (String id : Glossary.IDS) {
+      eq("gloss_" + id + "_desc", Glossary.descKey(id), "desc key for " + id);
+      for (String code : Lang.CODES) {
+        String desc = Lang.t(code, Glossary.descKey(id));
+        check(!desc.isEmpty() && !desc.equals(Glossary.descKey(id)), code + " has a glossary line for " + id);
+      }
+    }
+    for (String code : Lang.CODES) {
+      check(!Lang.t(code, "gloss_btn_desc").isEmpty() && !Lang.t(code, "gloss_overline").isEmpty(),
+          code + " has glossary overline + ? button description");
+    }
+    check(Glossary.helpDescription(Glossary.WSS).contains("WRITE_SECURE_SETTINGS")
+            && Glossary.helpDescription(Glossary.WSS).contains(Lang.t("gloss_btn_desc")),
+        "the ? description names the term next to its active-language label");
+    check(Glossary.descKey(Glossary.ATHENA) != null && !Lang.t("ko", "gloss_athena_desc").contains("com.oplus"),
+        "Athena explanation stays a one-line plain description");
+
+    // ---- 3. OemGuide detection + plans
+    eq(OemGuide.COLOROS, OemGuide.detect("OPPO", "OPPO", ""), "OPPO -> ColorOS");
+    eq(OemGuide.COLOROS, OemGuide.detect("realme", "realme", ""), "realme -> ColorOS family");
+    eq(OemGuide.OXYGENOS, OemGuide.detect("OnePlus", "OnePlus", "ro.build.version.oplusrom=v15"), "OnePlus wins over OPlus props");
+    eq(OemGuide.ONEUI, OemGuide.detect("samsung", "samsung", ""), "Samsung -> One UI");
+    eq(OemGuide.HYPEROS, OemGuide.detect("Xiaomi", "Redmi", ""), "Xiaomi / Redmi -> HyperOS");
+    eq(OemGuide.FUNTOUCH, OemGuide.detect("vivo", "vivo", ""), "vivo -> Funtouch");
+    eq(OemGuide.FUNTOUCH, OemGuide.detect("iQOO", "vivo", ""), "iQOO -> Funtouch");
+    eq(OemGuide.GENERIC, OemGuide.detect("Google", "google", ""), "Pixel -> generic");
+    eq(OemGuide.GENERIC, OemGuide.detect(null, null, null), "null inputs -> generic");
+    eq(OemGuide.COLOROS, OemGuide.detect("unknown", "unknown", "ro.build.version.coloros=15"), "ColorOS prop detects OPPO");
+    eq(OemGuide.OXYGENOS, OemGuide.detect("unknown", "unknown", "ro.build.version.oxygenos=14"), "OxygenOS prop detects OnePlus");
+    eq(OemGuide.HYPEROS, OemGuide.detect("unknown", "unknown", "ro.mi.os.version.name=OS3"), "HyperOS prop detects Xiaomi");
+    eq(OemGuide.FUNTOUCH, OemGuide.detect("unknown", "unknown", "ro.vivo.os.version=5"), "Funtouch prop detects vivo");
+    eq(OemGuide.GENERIC, OemGuide.normalize("bogus"), "normalize maps unknown OEM to generic");
+    eq(OemGuide.GENERIC, OemGuide.normalize(null), "normalize maps null OEM to generic");
+    eq(OemGuide.STEP_AUTOSTART, OemGuide.normalizeStep("bogus"), "unknown step falls back to autostart");
+    eq(3, OemGuide.STEPS.length, "three core settings");
+    eq("autostart", OemGuide.STEPS[0], "step 1 autostart");
+    eq("battery", OemGuide.STEPS[1], "step 2 battery");
+    eq("lock", OemGuide.STEPS[2], "step 3 recents lock / permission monitoring");
+    eq(OemGuide.AGGR_HIGH, OemGuide.aggression(OemGuide.HYPEROS), "Xiaomi is ranked very aggressive");
+    eq(OemGuide.AGGR_HIGH, OemGuide.aggression(OemGuide.OXYGENOS), "OnePlus is ranked very aggressive");
+    eq(OemGuide.AGGR_HIGH, OemGuide.aggression(OemGuide.ONEUI), "Samsung is ranked very aggressive");
+    eq(OemGuide.AGGR_MEDIUM, OemGuide.aggression(OemGuide.COLOROS), "OPPO is ranked aggressive");
+    eq(OemGuide.AGGR_MEDIUM, OemGuide.aggression(OemGuide.FUNTOUCH), "vivo is ranked aggressive");
+    eq(OemGuide.AGGR_LOW, OemGuide.aggression(OemGuide.GENERIC), "generic Android is mild");
+    for (String oem : OemGuide.IDS) {
+      check(Lang.hasKey(OemGuide.nameKey(oem)) && Lang.hasKey(OemGuide.aggressionKey(oem)),
+          "OEM name + aggression keys exist: " + oem);
+      for (String step : OemGuide.STEPS) {
+        check(Lang.hasKey(OemGuide.bodyKey(oem, step)) && Lang.hasKey(OemGuide.stepTitleKey(step))
+                && Lang.hasKey(OemGuide.stepButtonKey(step)),
+            "OEM body/step keys exist: " + oem + " / " + step);
+        for (String code : Lang.CODES) {
+          String body = Lang.t(code, OemGuide.bodyKey(oem, step));
+          check(!body.isEmpty() && !body.equals(OemGuide.bodyKey(oem, step)), code + " body " + oem + " " + step);
+        }
+        java.util.List<OemGuide.Jump> plan = OemGuide.plan(oem, step);
+        check(!plan.isEmpty() && plan.size() <= OemGuide.MAX_JUMPS, "plan sizes stay bounded: " + oem + " " + step);
+        check(OemGuide.endsWithAppInfoFallback(plan), "every plan ends on the App info fallback: " + oem + " " + step);
+        for (OemGuide.Jump j : plan) {
+          check(!SettingsJumps.ACTION_REQUEST_IGNORE_BATTERY.equals(j.action), "no plan uses the permission-needing battery dialog");
+          if (j.explicitComponent()) {
+            check(SettingsJumps.validComponent(j.pkg, j.cls), "explicit component is well formed: " + j.pkg + "/" + j.cls);
+            check(j.action == null, "explicit jumps carry no action string");
+          } else {
+            check(j.action != null && !j.action.isEmpty(), "public jumps carry an action");
+          }
+        }
+        OemGuide.Jump last = plan.get(plan.size() - 1);
+        check(SettingsJumps.ACTION_APP_DETAILS.equals(last.action)
+                && ("package:" + PhantomProcess.PKG).equals(last.dataUri),
+            "fallback is PadGuard's own App info screen: " + oem + " " + step);
+      }
+    }
+    java.util.List<OemGuide.Jump> colorosAuto = OemGuide.plan(OemGuide.COLOROS, OemGuide.STEP_AUTOSTART);
+    check(colorosAuto.get(0).explicitComponent() && "com.oplus.battery".equals(colorosAuto.get(0).pkg),
+        "ColorOS autostart plan starts with the OPlus battery startup screen");
+    check(colorosAuto.size() >= 11, "ColorOS autostart keeps the full SettingsJumps candidate list + fallback");
+    java.util.List<OemGuide.Jump> hyperAuto = OemGuide.plan(OemGuide.HYPEROS, OemGuide.STEP_AUTOSTART);
+    check(hyperAuto.size() == 2 && "com.miui.securitycenter".equals(hyperAuto.get(0).pkg), "HyperOS autostart candidate + fallback");
+    java.util.List<OemGuide.Jump> vivoAuto = OemGuide.plan(OemGuide.FUNTOUCH, OemGuide.STEP_AUTOSTART);
+    check(vivoAuto.size() == 2 && "com.vivo.permissionmanager".equals(vivoAuto.get(0).pkg), "vivo autostart candidate + fallback");
+    java.util.List<OemGuide.Jump> oneuiBat = OemGuide.plan(OemGuide.ONEUI, OemGuide.STEP_BATTERY);
+    check(oneuiBat.size() == 3 && "com.samsung.android.lool".equals(oneuiBat.get(0).pkg)
+            && SettingsJumps.ACTION_BATTERY_OPTIMIZATION.equals(oneuiBat.get(1).action),
+        "Samsung battery plan: vendor screen, public battery list, App info fallback");
+    java.util.List<OemGuide.Jump> genBat = OemGuide.plan(OemGuide.GENERIC, OemGuide.STEP_BATTERY);
+    check(genBat.size() == 2 && SettingsJumps.ACTION_BATTERY_OPTIMIZATION.equals(genBat.get(0).action),
+        "generic battery plan: public battery list + App info fallback");
+    for (String oem : OemGuide.IDS) {
+      java.util.List<OemGuide.Jump> lock = OemGuide.plan(oem, OemGuide.STEP_LOCK);
+      eq(1, lock.size(), "lock step has no vendor screen contract — App info only: " + oem);
+    }
+    java.util.List<OemGuide.Jump> bogus = OemGuide.plan("bogus", "bogus");
+    check(bogus.size() == 1 && OemGuide.endsWithAppInfoFallback(bogus),
+        "unknown OEM/step still yields a safe generic plan ending on App info");
+
+    // ---- 4. MainActivity wiring + API 28 DeviceConfig guard scan
+    String main = read("src/dev/warage/padguard/MainActivity.java");
+    String[] sources = {
+      "MainActivity", "PhantomGuard", "PhantomProcess", "PhantomTileService", "AppUpdater", "Diagnostic",
+      "TrackerBackup", "GuardHistory", "ServiceDoctor", "OemGuide", "Glossary", "GlassDock",
+      "LiquidGlassDrawable", "AppStatus", "AppCatalog", "Views", "GlassSeekBar"
+    };
+    java.util.regex.Pattern deviceConfigClass = java.util.regex.Pattern.compile("(?<![A-Za-z0-9_])DeviceConfig\\b");
+    for (String name : sources) {
+      String src = stripCommentsAndStrings(read("src/dev/warage/padguard/" + name + ".java"));
+      check(!deviceConfigClass.matcher(src).find() && !src.contains("android.provider.DeviceConfig"),
+          "no static android.provider.DeviceConfig class reference in " + name + " (API 29 NoClassDefFoundError guard)");
+    }
+    check(!stripCommentsAndStrings(main).contains("android.provider.DeviceConfig"),
+        "MainActivity never statically references DeviceConfig");
+    String appOp = methodBody(main, "private int backgroundAppOp()");
+    check(appOp.indexOf("Build.VERSION.SDK_INT >= 29") > 0
+            && appOp.indexOf("Build.VERSION.SDK_INT >= 29") < appOp.indexOf("unsafeCheckOpNoThrow(")
+            && appOp.contains("checkOpNoThrow(op, uid, getPackageName())"),
+        "unsafeCheckOpNoThrow (API 29+) is guarded; API 28 uses checkOpNoThrow");
+    String bucket = methodBody(main, "private int appStandbyBucket()");
+    check(bucket.contains("getAppStandbyBucket()"), "Standby bucket read is API 28+ (minSdk 28)");
+    String battery = methodBody(main, "private boolean batteryIgnoring()");
+    check(battery.contains("isIgnoringBatteryOptimizations(getPackageName())"), "battery check uses PowerManager.isIgnoringBatteryOptimizations");
+    check(main.contains("UsageStatsManager") && main.contains("AppOpsManager"), "background row reads app-op + standby bucket");
+    String versionLabel = methodBody(main, "private String versionLabel()");
+    check(versionLabel.indexOf("Build.VERSION.SDK_INT >= 33") > 0
+            && versionLabel.indexOf("Build.VERSION.SDK_INT >= 33") < versionLabel.indexOf("PackageInfoFlags.of(0)"),
+        "PackageInfoFlags (API 33) stays behind an SDK guard");
+    check(count(main, "Build.VERSION.SDK_INT >= 30") >= 2 && main.contains("WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()"),
+        "WindowInsets.Type / WindowInsetsController stay behind SDK >= 30 guards");
+    String dock = read("src/dev/warage/padguard/GlassDock.java");
+    check(dock.indexOf("if (Build.VERSION.SDK_INT >= 31)") > 0
+            && dock.indexOf("if (Build.VERSION.SDK_INT >= 31)") < dock.indexOf("RenderEffect.createBlurEffect"),
+        "RenderEffect (API 31) is only used behind the SDK >= 31 check");
+    String guardPage = methodBody(main, "private void buildGuardPage(LinearLayout page)");
+    int iNew = guardPage.indexOf("buildWhatsNewBadge(page)");
+    int iDoc = guardPage.indexOf("buildServiceDoctorCard(page)");
+    int iOem = guardPage.indexOf("buildOemGuideCard(page)");
+    int iStatus = guardPage.indexOf("buildGuardStatusCard(page)");
+    int iToggle = guardPage.indexOf("buildGuardToggleCard(page)");
+    check(iNew >= 0 && iNew < iDoc && iDoc < iOem && iOem < iStatus && iStatus < iToggle,
+        "Guard tab order: What's New badge, Service Doctor, OEM guide, then the status / toggle cards");
+    String docCard = methodBody(main, "private void buildServiceDoctorCard(LinearLayout page)");
+    check(docCard.contains("ServiceDoctor.checks(doctorInputs())") && docCard.contains("ServiceDoctor.summaryLevel(rows)")
+            && docCard.contains("ServiceDoctor.summaryText(rows)") && docCard.contains("Lang.t(\"doctor_legend\")")
+            && docCard.contains("doctorRow(card, rows.get(i))"),
+        "Service Doctor card builds every row from ServiceDoctor.checks() with a summary pill + legend");
+    String docInputs = methodBody(main, "private ServiceDoctor.Inputs doctorInputs()");
+    for (String needle : new String[] {"PhantomGuard.hasWritePermission(this)", "PhantomGuard.rootCached(this)",
+        "PhantomGuard.rootProbed(this)", "batteryIgnoring()", "backgroundAppOp()", "appStandbyBucket()", "detectedOem()"}) {
+      check(docInputs.contains(needle), "doctorInputs supplies: " + needle);
+    }
+    String rowM = methodBody(main, "private void doctorRow(LinearLayout card, final ServiceDoctor.Check c)");
+    check(rowM.contains("ServiceDoctor.symbol(c.state)") && rowM.contains("ServiceDoctor.level(c.state)")
+            && rowM.contains("Lang.t(ServiceDoctor.stateLabelKey(c.state))") && rowM.contains("R.drawable.op_ic_help")
+            && rowM.contains("Glossary.helpDescription(c.helpTerm)") && rowM.contains("showGlossaryDialog(c.helpTerm)"),
+        "each doctor row shows the ✓/!/? symbol, title, detail, state pill and a ? glossary button");
+    String oemCard = methodBody(main, "private void buildOemGuideCard(LinearLayout page)");
+    check(oemCard.contains("detectedOem()") && oemCard.contains("Lang.f(\"oem_summary\"")
+            && oemCard.contains("OemGuide.STEPS") && oemCard.contains("openOemStep(oem, step)")
+            && oemCard.contains("OemGuide.bodyKey(oem, step)") && oemCard.contains("Lang.t(\"oem_note\")"),
+        "OEM guide card detects the maker and renders the three steps with action buttons");
+    String openStep = methodBody(main, "private void openOemStep(String oem, String step)");
+    check(openStep.contains("OemGuide.plan(oem, step)") && openStep.contains("startActivity(intent);")
+            && openStep.contains("catch (RuntimeException e)") && openStep.contains("Lang.t(\"oem_open_failed\")"),
+        "OEM step opens the first working intent safely and toasts when nothing opens");
+    check(main.contains("Class.forName(\"android.os.SystemProperties\")") && main.contains("OemGuide.detect(Build.MANUFACTURER, Build.BRAND, props.toString())"),
+        "OEM detection falls back to manufacturer/brand when the property reflection fails");
+    String glossDlg = methodBody(main, "private void showGlossaryDialog(final String termId)");
+    check(glossDlg.contains("Glossary.valid(termId)") && glossDlg.contains("Glossary.term(termId)")
+            && glossDlg.contains("Lang.t(Glossary.descKey(termId))") && glossDlg.contains("dialogBox()")
+            && glossDlg.contains("dialogButton(") && glossDlg.contains("applyDialogWindow(dialog);"),
+        "the glossary dialog shows the literal term + localized one-line explanation through the tracked dialog builders");
+    String status2 = methodBody(main, "private void buildGuardStatusCard(LinearLayout page)");
+    check(status2.contains("Glossary.MONITOR") && status2.contains("Glossary.MAX32")
+            && status2.contains("Glossary.WSS") && status2.contains("Glossary.DEVICE_CONFIG"),
+        "status card rows carry ? buttons for monitor / max32 / WRITE_SECURE_SETTINGS / device_config");
+    String detail = methodBody(main, "private void guardDetailBlock(\n      LinearLayout card,\n      String label,\n      String value,\n      int valueColorRes,\n      boolean monoKey,\n      final String helpTerm)");
+    check(detail.contains("if (helpTerm == null)") && detail.contains("R.drawable.op_ic_help")
+            && detail.contains("Glossary.helpDescription(helpTerm)") && detail.contains("showGlossaryDialog(helpTerm)"),
+        "guardDetailBlock adds the compact ? button beside the label when a glossary term is given");
+    check(main.contains("subheadingWithHelp(card, Lang.t(\"tip_athena_title\"), Glossary.ATHENA);"),
+        "the ColorOS tips Athena heading carries the Athena ? explanation");
+    String create = methodBody(main, "protected void onCreate(Bundle state)");
+    check(create.indexOf("uiPrefs.getAll().isEmpty()") > 0 && create.indexOf("initWhatsNew(uiPrefs, firstRun)") > create.indexOf("loadUpdateState()"),
+        "onCreate records first-run before any pref write and initialises What's New after loading state");
+    String initWn = methodBody(main, "private void initWhatsNew(SharedPreferences p, boolean firstRun)");
+    check(initWn.contains("P_LAST_SEEN_VERSION") && initWn.contains("AppUpdater.isNewer(seen, cur)")
+            && initWn.contains("if (firstRun)") && initWn.contains("whatsNewVisible = true;"),
+        "What's New shows once for an upgrade, stays silent for a fresh install, and never for a same/newer stored version");
+    String badge = methodBody(main, "private void buildWhatsNewBadge(LinearLayout page)");
+    check(badge.contains("if (!whatsNewVisible) return;") && badge.contains("Lang.f(\"whatsnew_badge\", versionLabel())")
+            && badge.contains("this::dismissWhatsNew") && badge.contains("showWhatsNewDialog()")
+            && badge.contains("R.drawable.op_ic_close"),
+        "the What's New badge is one dismissible line that opens the highlights dialog");
+    String wnDlg = methodBody(main, "private void showWhatsNewDialog()");
+    check(wnDlg.contains("WHATS_NEW_KEYS") && wnDlg.contains("markWhatsNewSeen();") && wnDlg.contains("dialogBox()")
+            && wnDlg.contains("applyDialogWindow(dialog);") && main.contains("private static final String P_LAST_SEEN_VERSION = \"last_seen_version\";"),
+        "the What's New dialog lists the version highlights and marks the version seen on close");
+    for (String key : new String[] {"whatsnew_v0115_1", "whatsnew_v0115_2", "whatsnew_v0115_3", "whatsnew_v0115_4", "whatsnew_v0115_5"}) {
+      check(main.contains("\"" + key + "\""), "WHATS_NEW_KEYS lists " + key);
+      for (String code : Lang.CODES) check(!Lang.t(code, key).isEmpty(), code + " has " + key);
+    }
+    // manifest still exactly three permissions, no new receiver/service for v0.1.15
+    String manifest = read("AndroidManifest.xml");
+    eq(3, count(manifest, "<uses-permission "), "manifest still declares exactly three permissions");
+    check(manifest.contains("android.permission.INTERNET") && manifest.contains("android.permission.REQUEST_INSTALL_PACKAGES")
+            && manifest.contains("android.permission.WRITE_SECURE_SETTINGS"), "the same three permissions are kept");
+    check(!manifest.contains("<receiver"), "no receiver was added for v0.1.15");
+    check(manifest.contains("android:versionCode=\"25\"") && manifest.contains("android:versionName=\"0.1.15\""),
+        "manifest is versionCode 25 / versionName 0.1.15");
+    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/0.1.15\""),
+        "AppUpdater USER_AGENT is PadGuard/0.1.15");
+
+    // ---- 5. audit fixes: prefixed secret keys, GuardHistory boundary, full-width digits
+    eq("access_token=[redacted]", Diagnostic.redactSensitive("access_token=abc123"), "access_token is masked (prefixed key leak fixed)");
+    eq("refresh_token=[redacted]", Diagnostic.redactSensitive("refresh_token=xyz"), "refresh_token is masked");
+    eq("id_token=[redacted]", Diagnostic.redactSensitive("id_token=qqq"), "id_token is masked");
+    eq("client_secret=[redacted]", Diagnostic.redactSensitive("client_secret=s3cr3t"), "client_secret is masked");
+    eq("my_password=[redacted]", Diagnostic.redactSensitive("my_password=hunter2"), "prefixed password key is masked");
+    eq("{\"access_token=[redacted]}", Diagnostic.redactSensitive("{\"access_token\":\"abc\"}"), "JSON-quoted access_token is masked");
+    eq("https://x/y?access_token=[redacted]", Diagnostic.redactSensitive("https://x/y?access_token=abc&x=1"),
+        "URL query access_token is masked (the rest of the token run is swallowed too — safe over-masking)");
+    eq("x-api-key=[redacted]", Diagnostic.redactSensitive("x-api-key: abcdef"), "prefixed api-key still masked");
+    eq("password=[redacted]", Diagnostic.redactSensitive("password=hunter2"), "bare password masking unchanged");
+    eq("mytoken=5", Diagnostic.redactSensitive("mytoken=5"), "a word merely ending in token is not a secret key");
+    eq("tokenize this input", Diagnostic.redactSensitive("tokenize this input"), "ordinary text with tokenize is untouched");
+    eq("access control list", Diagnostic.redactSensitive("access control list"), "ordinary access text is untouched");
+    // GuardHistory boundary: a blind 8192-char cut used to fabricate an entry from leading zeros
+    String goodEntry = GuardHistory.entry(1000L, GuardHistory.KIND_ADB,
+        PhantomProcess.evaluate(0, 2147483647L, PhantomProcess.SYNC_NONE),
+        PhantomProcess.evaluate(1, 32, PhantomProcess.SYNC_NONE)).encode();
+    StringBuilder hugeDigits = new StringBuilder("1|1|1|2|0|1|2147483647|32|0|");
+    for (int i = 0; i < GuardHistory.MAX_ENCODED_CHARS + 50; i++) hugeDigits.append('0');
+    java.util.List<GuardHistory.Entry> cut = GuardHistory.entries(goodEntry + "\n" + hugeDigits);
+    eq(1, cut.size(), "an oversized second line is dropped whole instead of fabricating an entry at the 8192-char cut");
+    eq(1000L, cut.get(0).atMs, "the complete entry before the oversized line still decodes");
+    StringBuilder noNl = new StringBuilder();
+    for (int i = 0; i < GuardHistory.MAX_ENCODED_CHARS + 10; i++) noNl.append('0');
+    noNl.append('|');
+    eq(0, GuardHistory.entries("1|1|1|2|0|1|2147483647|32|0|" + noNl).size(), "one giant line with no newline inside the bound decodes to nothing");
+    String sixteen = "";
+    for (int i = 0; i < 16; i++) {
+      sixteen = GuardHistory.appendEntry(sixteen, GuardHistory.entry(2000L + i, GuardHistory.KIND_TILE,
+          PhantomProcess.evaluate(0, -1, PhantomProcess.SYNC_UNKNOWN), PhantomProcess.evaluate(1, -1, PhantomProcess.SYNC_UNKNOWN)));
+    }
+    eq(16, GuardHistory.entries(sixteen).size(), "a normal 16-entry history still round-trips");
+    check(GuardHistory.encodeEntries(GuardHistory.entries(sixteen)).length() <= GuardHistory.MAX_ENCODED_CHARS,
+        "a 16-entry history fits the 8192-char bound");
+    // full-width digits in versions
+    check(AppUpdater.compareVersions("0.1.１５", "0.1.15") < 0, "full-width digit version part is not read as the ASCII number");
+    check(AppUpdater.compareVersions("0.1.15", "0.1.15") == 0 && AppUpdater.isNewer("0.1.14", "v0.1.15")
+            && !AppUpdater.isNewer("0.1.15", "v0.1.15"), "ASCII version comparison unchanged");
+    check(!AppUpdater.isVersionLike("１.0"), "isVersionLike still rejects non-ASCII leading digits");
+  }
+
+  /** Removes comments and string/char literals so source contracts only see real code. */
+  private static String stripCommentsAndStrings(String src) {
+    StringBuilder sb = new StringBuilder(src.length());
+    int i = 0;
+    int n = src.length();
+    while (i < n) {
+      char c = src.charAt(i);
+      if (c == '/' && i + 1 < n && src.charAt(i + 1) == '/') {
+        while (i < n && src.charAt(i) != '\n') i++;
+        continue;
+      }
+      if (c == '/' && i + 1 < n && src.charAt(i + 1) == '*') {
+        i += 2;
+        while (i + 1 < n && !(src.charAt(i) == '*' && src.charAt(i + 1) == '/')) i++;
+        i += 2;
+        continue;
+      }
+      if (c == '"' || c == '\'') {
+        char q = c;
+        i++;
+        while (i < n) {
+          char d = src.charAt(i++);
+          if (d == '\\') {
+            if (i < n) i++;
+            continue;
+          }
+          if (d == q) break;
+        }
+        sb.append(' ');
+        continue;
+      }
+      sb.append(c);
+      i++;
+    }
+    return sb.toString();
   }
 
   private static String read(String path) throws IOException {

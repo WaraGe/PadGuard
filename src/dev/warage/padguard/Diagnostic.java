@@ -258,13 +258,15 @@ public final class Diagnostic {
               + "(?:\\.[A-Za-z0-9_-]+)?)");
   private static final java.util.regex.Pattern SECRET_PAIR =
       java.util.regex.Pattern.compile(
-          "(?i)\\b(token|password|passwd|pwd|secret|api[_-]?key|apikey|auth(?:orization)?"
-              + "|cookie|session(?:[_-]?id)?|credential|private[_-]?key|su[_-]?pass(?:word)?)"
-              // v0.1.14: a JSON / quoted key such as \"password\":\"hunter2\" or 'token': 'abc'
-              // closes its own quote before the ':'. The old pattern expected [: =] right after
-              // the word, so quoted key/value pairs slipped through unmasked (opening quote is
-              // left in place, the closing quote is replaced with the [redacted] value).
-              + "\\b[\"']?\\s*[:=]\\s*(\"[^\"]*\"|'[^']*'|[^\\s,;]+)");
+          // v0.1.15 audit: the old pattern started with \b(token|secret|…), so a prefixed key
+          // such as access_token, refresh_token, id_token, client_secret or my_password (the
+          // underscore is a word character, so there is no \b before "token") slipped through
+          // unmasked — including in URL queries like ?access_token=abc. The key may now carry
+          // identifier prefixes joined by '_' or '-' (access_token, x-api-key …); the whole key
+          // is captured as group 1 so the mask keeps it ("access_token=[redacted]").
+          "(?i)(?<![A-Za-z0-9])((?:[a-z0-9]+[_-])*(token|password|passwd|pwd|secret|api[_-]?key|apikey"
+              + "|auth(?:orization)?|cookie|session(?:[_-]?id)?|credential|private[_-]?key"
+              + "|su[_-]?pass(?:word)?))\\b[\"']?\\s*[:=]\\s*(\"[^\"]*\"|'[^']*'|[^\\s,;]+)");
   private static final java.util.regex.Pattern PIPE_SU =
       java.util.regex.Pattern.compile("(?i)[^\\n]*\\|\\s*(?:su|sudo)\\b[^\\n]*");
   private static final java.util.regex.Pattern SHELL_CMD =

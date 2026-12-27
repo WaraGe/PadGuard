@@ -2,17 +2,16 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | ไทย
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[APK ล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) · [ประวัติการเปลี่ยนแปลง](CHANGELOG.md) · [บันทึกรีลีส v0.1.14](docs/releases/v0.1.14.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[APK ล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) · [ประวัติการเปลี่ยนแปลง](CHANGELOG.md) · [บันทึกรีลีส v0.1.15](docs/releases/v0.1.15.md)
 
-> **`v0.1.14` ตรวจการเปลี่ยนแปลงสถานะ — ป้ายเตือนเมื่อรีบูตหรือการซิงก์ Play Services ทำให้สวิตช์เฝ้าดูกลับไปเป็นค่าเดิม (`GuardHistory` · `buildGuardDriftBlock` · `reapplyCommand`) · ใช้ซ้ำ / คัดลอกคำสั่งในแตะเดียว · บันทึกการเปลี่ยนแปลงสถานะล่าสุดในเครื่อง (`buildGuardHistoryCard`) · ชิปคำสั่ง ADB ตามเทอร์มินัล (`CMD` / `PowerShell` / `Shell` · `adb_shell_powershell` · `findstr` / `Select-String` / `grep`) · แก้ไขจากการตรวจสอบที่เหลือ (`Diagnostic` มาสก์คีย์ใน JSON และบล็อก PGP · `TrackerBackup` ไวยากรณ์ ISO และเครื่องหมายจุลภาค · `formatCheckTime` เพดานปี 2100)** — ไม่เพิ่มสิทธิ์: แอปเทียบค่าที่อ่านได้กับสถานะที่ยืนยันล่าสุดตอนเปิดแอปและ `onResume`
+> **`v0.1.15` Service Doctor · คู่มือผู้ผลิต · อธิบายคำศัพท์ · มีอะไรใหม่** — ตรวจแบบไฟจราจรในแท็บ Guard: ✓ ยืนยันแล้ว / ! ต้องตั้งเอง / ? ไม่ทราบ (`ServiceDoctor` · `buildServiceDoctorCard`), คู่มือ 3 การตั้งค่าหลักที่ตรวจผู้ผลิตอัตโนมัติ (`OemGuide` · `buildOemGuideCard`), ปุ่ม `?` อธิบายคำศัพท์ยากด้วยประโยคง่าย ๆ (`Glossary` · `showGlossaryDialog` · `op_ic_help`), ป้ายมีอะไรใหม่ครั้งเดียวหลังอัปเดต (`buildWhatsNewBadge` · `showWhatsNewDialog`), การ์ดกัน `DeviceConfig` บน API 28 และแก้บั๊ก/ความปลอดภัย 4 จุด
 
-## สิ่งที่เปลี่ยนแปลงใน v0.1.14
+## สิ่งที่เปลี่ยนแปลงใน v0.1.15
 
-- **ตรวจการเปลี่ยนแปลงสถานะและป้ายเตือน (`GuardHistory.observe` · `buildGuardDriftBlock` · `PhantomGuard.onStateRead` · `monitorDrifted`)**: ทุกครั้งที่อ่านสถานะ (เปิดแอป `onResume` สลับแท็บ ปิดแผงการตั้งค่าด่วน) จะเทียบกับสถานะที่ยืนยัน/ตั้งไว้ล่าสุด (`lastKnown` · `lastChangedAt`) หากต่างกัน การ์ดสถานะจะแสดงป้ายเตือนบรรทัดเดียว (`drift_badge_reverted` · `drift_badge_lifted` · `drift_badge_monitor_on` / `_off`) บรรทัด "ยืนยันล่าสุด → ตอนนี้" พร้อมเวลาและสาเหตุ (รีบูต · สวิตช์เฝ้าดู 1/0) คำอธิบายที่ตรงกับโหมด ADB, su, ทั้งคู่ หรือไม่มีสิทธิ์ และปุ่ม [ใช้ซ้ำ] (สลับพร้อมตรวจสอบ) · [คัดลอกคำสั่ง] (`reapplyCommand` — บรรทัด settings และเพิ่มบรรทัด device_config เมื่อสถานะมาจาก su/DeviceConfig) · ปิด (X) บนแท็บอื่นตอน `onResume` จะเทียบเฉพาะสวิตช์เฝ้าดูผ่าน `Settings.Global` (`monitorDrifted`, ไม่เรียก su) และอ่านใหม่แบบเงียบทั้งชุดเฉพาะเมื่อต่างจริง
-- **บันทึกการเปลี่ยนแปลงล่าสุดในเครื่อง (`GuardHistory` · `buildGuardHistoryCard`)**: การสลับในแอป การแตะไทล์การตั้งค่าด่วน (`KIND_TILE`) การเปลี่ยนการซิงก์ (`KIND_SYNC`) และการเปลี่ยนแปลงที่ตรวจพบ (`KIND_DETECTED`) เก็บเป็นตัวเลขเท่านั้น (เวลา · วิธี · ก่อน → หลัง สูงสุด 16 รายการ ใหม่สุดก่อน) การ์ดใหม่ในแท็บการ์ดแสดง 6 รายการล่าสุด [ล้างบันทึก] มีไดอะล็อกยืนยันและล้างเฉพาะบันทึก โดยคงสถานะที่ยืนยันล่าสุดไว้
-- **คำสั่ง ADB ตามเทอร์มินัล (`adbDumpsysMaxCommand(shellKind)` · `adbVerifyScript(sdk, shellKind)` · `adb_shell_*`)**: ชิป `CMD` / `PowerShell` / `Shell` ในการ์ดสิทธิ์สลับบรรทัด dumpsys ของสคริปต์ตรวจสอบ — CMD ส่งไปที่ `findstr` ของ Windows, PowerShell ใช้ `Select-String`, Shell (macOS/Linux) รัน `grep` ในอุปกรณ์ (`adb shell "dumpsys activity settings | grep max_phantom_processes"`) ตัวเลือกถูกเก็บใน `guard_adb_shell`
-- **แก้ไขจากการตรวจสอบที่เหลือ (`Diagnostic` · `TrackerBackup` · `MainActivity.formatCheckTime`)**: `Diagnostic.redactSensitive` มาสก์คีย์ลับใน JSON ที่มีเครื่องหมายคำพูด (`{"password":"hunter2"}` · `{"token": "abc"}` · `'secret': …` · `session_id`) และบล็อกคีย์ส่วนตัว OpenPGP (`-----BEGIN PGP PRIVATE KEY BLOCK-----`) `TrackerBackup.isIsoTimestamp` ปฏิเสธเศษนาทีที่ไม่มีวินาที (`04:30.5Z`) และออฟเซตเกิน ±14:00 (`+23:59`) ส่วนสำรองแบบออบเจ็กต์เข้มงวดปฏิเสธจุลภาคที่ขาด/ขึ้นต้น/ซ้ำ/ต่อท้ายใน `packages` เป็น `bad_json` (อาร์เรย์สตริงล้วนยังผ่อนปรนเหมือนเดิม) `formatCheckTime` จำกัด `update_last_ms` ที่เสียหายไว้ที่ 2100-01-01 `TrackerBackup.exportedAt`, การมาสก์ surrogate/PEM ของ `Diagnostic` และ `UpdateProgress` ยังคงอยู่
-- **ตรวจสอบ**: `sh tests/run-tests.sh` ALL TESTS PASSED — 39,316 การตรวจ (472 คีย์ · `v0114Features` · `v0114Audit`) บันทึกรีลีส: [docs/releases/v0.1.14.md](docs/releases/v0.1.14.md)
+- **Service Doctor (`ServiceDoctor` · `buildServiceDoctorCard`)**: ตรวจสถานะจริง 7 ข้อ — ① `WRITE_SECURE_SETTINGS` ② สวิตช์เฝ้าดู ③ การซิงก์ `device_config` (ไม่มี su จะแสดง `?` ตามจริงพร้อมคำสั่ง ADB) ④ Root (`su`) ⑤ ยกเว้นการปรับแบตเตอรี่ให้เหมาะสม ⑥ การจัดการพื้นหลังของผู้ผลิต (**ไม่ขึ้นสีเขียวเด็ดขาด ขึ้น `! ต้องตั้งเอง` เสมอ**) ⑦ การค้นพบเพิ่มเติม: app-op `RUN_ANY_IN_BACKGROUND` และบักเก็ตสแตนด์บาย `getAppStandbyBucket()`
+- **ตรวจผู้ผลิตอัตโนมัติ → คู่มือ 3 การตั้งค่าหลัก (`OemGuide` · `buildOemGuideCard`)**: ตรวจ OPPO/ColorOS · OnePlus/OxygenOS · Samsung/One UI · Xiaomi/HyperOS · vivo/Funtouch · Android ทั่วไป แล้วเปิด ① เริ่มอัตโนมัติ ② แบตเตอรี่ไม่จำกัด ③ ล็อกแอปล่าสุด / การเฝ้าดูสิทธิ์ อย่างปลอดภัย และถ้าเปิดไม่ได้จะถอยไปที่ข้อมูลแอป
+- **อธิบายคำศัพท์ด้วย `?` (`Glossary` · `showGlossaryDialog`)** + **ประกาศมีอะไรใหม่ครั้งเดียวหลังอัปเดต (`buildWhatsNewBadge` · `showWhatsNewDialog` · `last_seen_version`)** + **แก้จากการตรวจสอบ 4 จุด**: มาสก์ความลับที่มีคำนำหน้า (`access_token` ฯลฯ), ตรวจไวยากรณ์ JSON ของแบ็กอัปทางการ, การตัดบันทึกที่ขอบ 8192 ตัวอักษร, ตัวเลขเต็มความกว้างในการเทียบเวอร์ชัน
+- **ตรวจสอบ**: `sh tests/run-tests.sh` ALL TESTS PASSED — 44,042 การตรวจ (566 คีย์ · `v0115Features` · `v0115Audit`) บันทึกรีลีส: [docs/releases/v0.1.15.md](docs/releases/v0.1.15.md)
 
 ## ทำอะไรได้บ้าง
 
@@ -74,7 +73,7 @@
 
 ## ติดตั้งและใช้งาน
 
-1. ดาวน์โหลด `PadGuard-0.1.14.apk` จาก [รีลีสล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) แล้วติดตั้ง (ตรวจ `.sha256` ได้)
+1. ดาวน์โหลด `PadGuard-0.1.15.apk` จาก [รีลีสล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) แล้วติดตั้ง (ตรวจ `.sha256` ได้)
 2. เปิดแอป → แท็บ **[การ์ด · ไทล์]** แล้วเลือกวิธีใดวิธีหนึ่ง:
    - **สิทธิ์ ADB (ไม่ต้อง root ครั้งเดียว)**
      ```bash
@@ -120,6 +119,7 @@
 - v0.0.7 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: การกรองระหว่างพิมพ์ด้วย IME เกาหลี/ญี่ปุ่นและการคงแป้นพิมพ์, การเลื่อนและพิมพ์ในรายการ 200 แอป, การตัดบรรทัดของป้ายที่ 360dp, การแทนที่ `presentDialog` และการล้างใน `onDestroy`, คอลแบ็กไทล์ที่มาถึงช้าหลังปลด และการแข่งกันของ `setRootStateIfEpoch` กับโพรบ root เชิงลบ, การกู้คืนรายการที่คั่นด้วย Unicode (`U+3000`, `、` ฯลฯ) จากคลิปบอร์ด
 - v0.0.9 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: หน้าจอเลือกไฟล์ SAF บน ColorOS 17 และชื่อไฟล์ที่เสนอ, การเขียน/อ่าน Uri เอกสารที่เลือก, การหมุน/กลับมาระหว่างเปิดตัวเลือกไฟล์, การตัดบรรทัดของปุ่มไฟล์ใหม่สองปุ่มและคำบรรยาย "ตรวจสอบเมื่อสักครู่" ที่ 360dp, ความรู้สึกของไฟล์ 4 MB
 - v0.1.0 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: การ์ดข้อมูล PadGuard ในแท็บตั้งค่า (pill เวอร์ชัน, ชิปสิทธิ์สามรายการที่ตัดบรรทัดที่ 360dp, pill Athena แบบอ่านอย่างเดียว), snack และคำบรรยาย "บันทึกไฟล์สำรองแล้ว · แอปที่ติดตาม N รายการ" หลังส่งออก (คงอยู่หลังสร้างหน้าจอใหม่), การเปลี่ยนสีพื้นหลัง/ข้อความ/ปุ่มของไดอะล็อกที่เปิดอยู่ทันทีเมื่อสลับโหมดสว่าง/มืด และการจัดการคอมเมนต์และเครื่องหมายคำพูดในหน้า HTML รีลีส GitHub จริง
+- v0.1.15 ยังไม่ได้ตรวจสอบบนอุปกรณ์จริง: ค่าจริงของ Service Doctor ทั้ง 7 ข้อบน OPD2515 · ColorOS 17 (app-op `RUN_ANY_IN_BACKGROUND`, บักเก็ตสแตนด์บายของแอป, การยกเว้นแบตเตอรี่), หน้าจอตัวเลือกของ ColorOS (เริ่มอัตโนมัติ/แบตเตอรี่/ข้อมูลแอป) เปิดได้จริงหรือไม่และการถอยไปหน้าข้อมูลแอป, การตัดบรรทัดของแถว doctor และเนื้อหา OEM ในภาษาไทย/รัสเซียที่ 360dp, ไดอะล็อกคำศัพท์ `?` และป้ายมีอะไรใหม่ครั้งเดียวหลังอัปเดต
 - v0.1.14 ยังไม่ได้ตรวจสอบบนอุปกรณ์จริง: การ์ดเตือน การใช้ซ้ำ และการคัดลอกคำสั่งเมื่อรีบูตหรือการซิงก์ Play Services สลับสวิตช์เฝ้าดูเป็น 1 จริงบน OPD2515 · ColorOS 17, การเทียบสวิตช์เฝ้าดูตอน `onResume` จากแท็บอื่น, การบันทึกการแตะไทล์การตั้งค่าด่วน, การตัดข้อความป้ายและการตัดบรรทัดการ์ดประวัติภาษาไทย/รัสเซียที่ 360dp และคำสั่ง `CMD`/`PowerShell`/`Shell` ที่คัดลอกไปรันในเทอร์มินัลจริง
 - v0.1.13 ยังไม่ได้ตรวจสอบบนอุปกรณ์จริง: การตัดหัวข้อ 5 กลุ่มการตั้งค่าเป็น 2 บรรทัดที่ 360dp (รัสเซีย/ไทย), แถวปุ่มแนวนอน 420dp, การปรับ `refitTextSizes` แบบทันทีเมื่อเปลี่ยนขนาดตัวอักษรระบบขณะเปิดแอป, ความรู้สึกของขีดจำกัด 0.85–1.15× และขีดจำกัดสรุปป๊อปอัปอัปเดตตามหน้าจอบน OPD2515 · ColorOS 17
 - v0.1.10 ยังไม่ได้ตรวจบนเครื่องจริง: บน OPD2515 โหมดแนวนอน หัวข้อ บรรทัดเวอร์ชัน และบันทึกรีลีสของป๊อปอัปอัปเดตแสดงและเลื่อนได้ เมื่อหมุนจอขณะเปิดไดอะล็อก ความกว้าง (90%·สูงสุด 520dp) และงบความสูงคำนวณใหม่ และไดอะล็อกอีก 4 ตัวแสดงในแนวนอน
@@ -144,13 +144,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- แพ็กเกจ `dev.warage.padguard` · `versionName 0.1.14` · `versionCode 24` · minSdk 28 · targetSdk 35 · Java ล้วน
-- ชุดทดสอบ: `PhantomProcessTest` (แกะค่า/ตัดสิน/สร้างคำสั่ง/จัดการหมดเวลาและปฏิเสธ/แมปไทล์/โหมดซิงก์/ตราประทับการบูต `boot_count`/คำสั่งตรวจตาม SDK/`partialLiftOnly`/เกตไทล์/แกะ Athena แบบอ่านอย่างเดียว/`cacheFresh`/ตรวจไทล์ใหม่/ข้ามรายการไม่ใช่ตัวเลขใน dumpsys/ผลตัดสินการสลับ/`CACHE_EPOCH`) · `TrackerTest` (CRUD แอปที่ติดตาม/การ serialize/ทางถอยอินเทนต์ ColorOS/ลำดับ `attentionFirst` และการแมปอินเด็กซ์ลบ/กฎต้องตรวจสอบ/`TrackerBackup` สำรอง-กู้คืน JSON (schema/exportedAt, BOM, เหตุผล), `BatteryWhitelist` คำสั่ง ADB แบบชุด) · `LangTest` (ความครบถ้วน 472 คีย์ × 6 ภาษา/พอยต์เพลซโฮลเดอร์ตรงกัน/คีย์ในซอร์สมีจริง) · `UiModelTest` (แท็บ/แยกส่วน/`DIALOG_PERCENT=0`/พื้นหลังกลาง/คอนทราสต์สว่าง-มืด/คอนทราสต์ `dock_glass_pct 0/35/100` และ `card_glass_pct 0/20/100`/ไอคอน 5 แบบสอดคล้อง/ปุ่มกะทัดรัด 38dp และแถว 48dp/กล่องทึบ 6 กล่อง/ลิงก์ README 7 ไฟล์ตรงกัน/งบเลย์เอาต์ 360/800dp/สถานะ `DeferredRecreate`) · `AppUpdaterTest` (403→302/SHA-256/สิทธิ์ 3 อย่างในแมนิเฟสต์/APK เสีย `InstallCheck.CORRUPT`/`upToDateVersion`/ลำดับ pending/HTML ฟอลแบ็ก 200 `tagFromHtml`/ตรวจสอบแท็ก) · `SliderTouchTest` (สถานะการแตะ/แทร็ก 6dp) · `RootRunnerTest` (หมดเวลา `sh` จริง/ไปป์หลาน/ปิด stdin/stderr 20 MB) — รวม **39,316 การตรวจสอบ**
+- แพ็กเกจ `dev.warage.padguard` · `versionName 0.1.15` · `versionCode 25` · minSdk 28 · targetSdk 35 · Java ล้วน
+- ชุดทดสอบ: `PhantomProcessTest` (แกะค่า/ตัดสิน/สร้างคำสั่ง/จัดการหมดเวลาและปฏิเสธ/แมปไทล์/โหมดซิงก์/ตราประทับการบูต `boot_count`/คำสั่งตรวจตาม SDK/`partialLiftOnly`/เกตไทล์/แกะ Athena แบบอ่านอย่างเดียว/`cacheFresh`/ตรวจไทล์ใหม่/ข้ามรายการไม่ใช่ตัวเลขใน dumpsys/ผลตัดสินการสลับ/`CACHE_EPOCH`) · `TrackerTest` (CRUD แอปที่ติดตาม/การ serialize/ทางถอยอินเทนต์ ColorOS/ลำดับ `attentionFirst` และการแมปอินเด็กซ์ลบ/กฎต้องตรวจสอบ/`TrackerBackup` สำรอง-กู้คืน JSON (schema/exportedAt, BOM, เหตุผล), `BatteryWhitelist` คำสั่ง ADB แบบชุด) · `LangTest` (ความครบถ้วน 566 คีย์ × 6 ภาษา/พอยต์เพลซโฮลเดอร์ตรงกัน/คีย์ในซอร์สมีจริง) · `UiModelTest` (แท็บ/แยกส่วน/`DIALOG_PERCENT=0`/พื้นหลังกลาง/คอนทราสต์สว่าง-มืด/คอนทราสต์ `dock_glass_pct 0/35/100` และ `card_glass_pct 0/20/100`/ไอคอน 5 แบบสอดคล้อง/ปุ่มกะทัดรัด 38dp และแถว 48dp/กล่องทึบ 6 กล่อง/ลิงก์ README 7 ไฟล์ตรงกัน/งบเลย์เอาต์ 360/800dp/สถานะ `DeferredRecreate`) · `AppUpdaterTest` (403→302/SHA-256/สิทธิ์ 3 อย่างในแมนิเฟสต์/APK เสีย `InstallCheck.CORRUPT`/`upToDateVersion`/ลำดับ pending/HTML ฟอลแบ็ก 200 `tagFromHtml`/ตรวจสอบแท็ก) · `SliderTouchTest` (สถานะการแตะ/แทร็ก 6dp) · `RootRunnerTest` (หมดเวลา `sh` จริง/ไปป์หลาน/ปิด stdin/stderr 20 MB) — รวม **44,042 การตรวจสอบ**
 - ลายเซ็น: APK Signature Scheme **v3-only** คีย์เฉพาะ (`/workspace/padguard-keystore`, ไม่เปิดเผย)
 
 ## ไฟล์
 
-- `docs/releases/v0.1.14.md` — บันทึกรีลีส (ขนาด, แฮช, ลายนิ้วมือใบรับรอง, การตรวจสอบ)
+- `docs/releases/v0.1.15.md` — บันทึกรีลีส (ขนาด, แฮช, ลายนิ้วมือใบรับรอง, การตรวจสอบ)
 - `CHANGELOG.md` — ประวัติเวอร์ชัน
 - `docs/icon.png` — ตัวอย่างไอคอนเริ่มต้น
 

@@ -28,7 +28,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.1.14}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.1.15}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -49,7 +49,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.1.14";
+  public static final String USER_AGENT = "PadGuard/0.1.15";
   public static final int TIMEOUT_MS = 8000;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
   public static final long MAX_APK_BYTES = 64L * 1024L * 1024L;
@@ -2374,7 +2374,9 @@ public final class AppUpdater {
   private static long parseLongOrZero(String s) {
     if (s == null) return 0;
     int i = 0;
-    while (i < s.length() && Character.isDigit(s.charAt(i))) i++;
+    // v0.1.15 audit: Character.isDigit / Long.parseLong also accept non-ASCII digits, so a
+    // full-width version part like "0.1.１５" compared equal to "0.1.15". Only ASCII 0-9 count.
+    while (i < s.length() && s.charAt(i) >= '0' && s.charAt(i) <= '9') i++;
     if (i == 0) return 0;
     try {
       return Long.parseLong(s.substring(0, i));

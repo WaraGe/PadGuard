@@ -378,6 +378,14 @@ public final class TrackerBackup {
       // before the packages key) is malformed JSON, not a backup that merely lacks packages —
       // report bad_json instead of the misleading no_packages reason.
       if (!objectClosed(t)) return Result.invalid(REASON_BAD_JSON, 0);
+      // v0.1.15 audit: objectClosed() only finds the matching '}' and the member scanner skipped
+      // commas loosely — so a missing comma between members ({"packages":[…" "schema":9}) or a
+      // trailing comma before '}' were accepted. The official object format is now checked against
+      // the strict JSON object member grammar. Bytes after the closed top-level object stay
+      // tolerated (the long-standing v0.0.x rule: only the object matters).
+      int struct = strictObjectStructure(t);
+      if (struct == FIELD_TOO_DEEP) return Result.invalid(REASON_TOO_DEEP, 0);
+      if (struct != 0) return Result.invalid(REASON_BAD_JSON, 0);
       // v0.0.5: check the meta fields when present (legacy v0.0.4 backups have none of schema or
       // version, only "version":1; both are accepted when they describe a compatible format).
       // v0.0.9 audit: fields are read from the TOP LEVEL of the document only — a key that merely
@@ -851,6 +859,49 @@ public final class TrackerBackup {
       default:
         return 0;
     }
+  }
+
+  /**
+   * v0.1.15 audit: strict JSON object member grammar for the official backup format. Returns 0
+   * when {@code t} is one well-formed object (comma-separated members, no trailing comma) —
+   * bytes after its closing brace are ignored as before; {@link #FIELD_TOO_DEEP} when a nested
+   * value exceeds {@link #MAX_JSON_DEPTH}; {@link #FIELD_MALFORMED} otherwise. Duplicate keys
+   * are allowed (the field readers use the first one).
+   */
+  private static int strictObjectStructure(String t) {
+    int n = t.length();
+    if (n < 2 || t.charAt(0) != '{') return FIELD_MALFORMED;
+    int i = 1;
+    while (i < n && isJsonWs(t.charAt(i))) i++;
+    if (i < n && t.charAt(i) == '}') return 0;
+    while (i < n) {
+      if (t.charAt(i) != '"') return FIELD_MALFORMED;
+      int keyEnd = stringEnd(t, i);
+      if (keyEnd < 0) return FIELD_MALFORMED;
+      i = keyEnd + 1;
+      while (i < n && isJsonWs(t.charAt(i))) i++;
+      if (i >= n || t.charAt(i) != ':') return FIELD_MALFORMED;
+      i++;
+      while (i < n && isJsonWs(t.charAt(i))) i++;
+      if (i >= n) return FIELD_MALFORMED;
+      int next = skipValue(t, i, MAX_JSON_DEPTH);
+      if (next == FIELD_TOO_DEEP) return FIELD_TOO_DEEP;
+      if (next < 0) return FIELD_MALFORMED;
+      i = next;
+      while (i < n && isJsonWs(t.charAt(i))) i++;
+      if (i >= n) return FIELD_MALFORMED;
+      char c = t.charAt(i);
+      if (c == ',') {
+        i++;
+        while (i < n && isJsonWs(t.charAt(i))) i++;
+        // trailing comma (or a comma before the end of the input) is not valid JSON
+        if (i >= n || t.charAt(i) == '}') return FIELD_MALFORMED;
+        continue;
+      }
+      if (c == '}') return 0;
+      return FIELD_MALFORMED; // missing comma between members
+    }
+    return FIELD_MALFORMED;
   }
 
   /**

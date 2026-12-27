@@ -21,4 +21,4 @@ projects below (same app frame as the WaraGe PadFont / PadCTS apps).
 - Source: <https://fonts.google.com/icons>
 - Icons used as vector drawables (`res/drawable/*.xml`): `refresh`, `light_mode`, `dark_mode`,
   `warning`, `check_circle`, `info`, `expand_more`, `shield` (outline), `notifications`, `close`,
-  `add` and `settings`.
+  `add`, `settings` and `help_outline` (v0.1.15 `op_ic_help`).

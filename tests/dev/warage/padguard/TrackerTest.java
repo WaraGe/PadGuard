@@ -47,6 +47,7 @@ public final class TrackerTest {
     v019Audit();
     v0111Audit();
     v0114Audit();
+    v0115Audit();
     jumpPlans();
     jumpComponents();
     sourceContracts();
@@ -1836,7 +1837,7 @@ public final class TrackerTest {
     // --- 7. MainActivity SAF export/import + check-stamp source contracts ---
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionName=\"0.1.14\"") && manifest.contains("android:versionCode=\"24\""),
+    check(manifest.contains("android:versionName=\"0.1.15\"") && manifest.contains("android:versionCode=\"25\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
     check(!manifest.contains("WRITE_EXTERNAL_STORAGE") && !manifest.contains("READ_EXTERNAL_STORAGE")
             && !manifest.contains("MANAGE_EXTERNAL_STORAGE"),
@@ -2832,7 +2833,7 @@ public final class TrackerTest {
     check(okEsc.valid && okEsc.packages.equals(Collections.singletonList("com.a.b")), "an ASCII \\u0063 escape still decodes");
 
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"24\"") && manifest.contains("android:versionName=\"0.1.14\""),
+    check(manifest.contains("android:versionCode=\"25\"") && manifest.contains("android:versionName=\"0.1.15\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -2999,7 +3000,7 @@ public final class TrackerTest {
           code + " last-backup caption still fits 360 dp and ends with the change hint (same wording)");
     }
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"24\"") && manifest.contains("android:versionName=\"0.1.14\""),
+    check(manifest.contains("android:versionCode=\"25\"") && manifest.contains("android:versionName=\"0.1.15\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3145,9 +3146,9 @@ public final class TrackerTest {
             code + " active chip description is the short description plus the selected suffix (" + active.length() + "): " + active);
       }
     }
-    eq(472, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
+    eq(566, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"24\"") && manifest.contains("android:versionName=\"0.1.14\""),
+    check(manifest.contains("android:versionCode=\"25\"") && manifest.contains("android:versionName=\"0.1.15\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3156,7 +3157,7 @@ public final class TrackerTest {
    * check label/caption/copy), the updated toggle/verify captions and their 360 dp budgets.
    */
   private static void v019Audit() throws Exception {
-    eq(472, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
+    eq(566, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
     String[] added = {"guard_note_max32", "guard_note_adb_ready", "guard_cmd_check_label",
         "guard_cmd_check_caption", "guard_cmd_copy_check"};
     for (String key : added) {
@@ -3198,7 +3199,7 @@ public final class TrackerTest {
     check(Lang.t("ko", "guard_note_adb_ready").startsWith("기본 사용 준비 완료"),
         "ko ADB-only note leads with '기본 사용 준비 완료'");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"24\"") && manifest.contains("android:versionName=\"0.1.14\""),
+    check(manifest.contains("android:versionCode=\"25\"") && manifest.contains("android:versionName=\"0.1.15\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3375,7 +3376,7 @@ public final class TrackerTest {
             && !TrackerBackup.isIsoTimestamp("2026-12-27T10:30:00+0900:00"),
         "isIsoTimestamp accepts real ISO-8601 dates/times and rejects junk dates");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"24\"") && manifest.contains("android:versionName=\"0.1.14\""),
+    check(manifest.contains("android:versionCode=\"25\"") && manifest.contains("android:versionName=\"0.1.15\""),
         "manifest is versionCode 23 / versionName 0.1.13");
   }
 
@@ -3662,6 +3663,65 @@ public final class TrackerTest {
     TrackerBackup.Result rt = TrackerBackup.parse(exported);
     check(rt.valid && rt.packages.equals(Arrays.asList("com.a.b", "com.c.d"))
             && rt.exportedAt.equals("2026-12-27T10:00:00+09:00"), "normal export/parse round trip unchanged");
+  }
+
+  /**
+   * v0.1.15 audit: strict JSON object member grammar for the official backup format (missing /
+   * trailing comma, missing colon) while keeping the documented tolerance for bytes after the
+   * closed object and for duplicate keys; plus a nested-value too_deep check on any member.
+   */
+  private static void v0115Audit() throws Exception {
+    Lang.setActive("ko");
+    for (String bad : new String[] {
+        "{\"schema\":2 \"packages\":[\"com.a.b\"]}",
+        "{\"packages\":[\"com.a.b\"] \"schema\":9}",
+        "{\"schema\":2,\"packages\":[\"com.a.b\"],}",
+        "{\"schema\":2,\"packages\":[\"com.a.b\"], ,\"note\":\"x\"}",
+        "{,}",
+        "{\"packages\" [\"com.a.b\"]}",
+        "{\"packages\":[\"com.a.b\"],\"schema\":2 ,}",
+        "{schema:2,\"packages\":[\"com.a.b\"]}"}) {
+      TrackerBackup.Result r = TrackerBackup.parse(bad);
+      check(!r.valid && TrackerBackup.REASON_BAD_JSON.equals(r.reason),
+          "strict object grammar rejects: " + bad + " -> " + r.reason);
+    }
+    TrackerBackup.Result pretty = TrackerBackup.parse(
+        "{\n  \"app\": \"PadGuard\",\n  \"type\": \"tracked_apps\",\n  \"schema\": 2,\n  \"note\": \"a, b: {c}\",\n  \"meta\": {\"nested\": [1, 2, {\"x\": \"}\"}]},\n  \"packages\": [\n    \"com.a.b\",\n    \"com.c.d\"\n  ]\n}\n");
+    check(pretty.valid && pretty.packages.equals(Arrays.asList("com.a.b", "com.c.d")) && pretty.ignored == 0,
+        "pretty-printed object with unknown nested fields and commas inside strings still restores");
+    TrackerBackup.Result bomInside = TrackerBackup.parse("{\uFEFF\"schema\":2,\uFEFF\"packages\":[\"com.a.b\"]}");
+    check(bomInside.valid && bomInside.packages.equals(Collections.singletonList("com.a.b")),
+        "a stray BOM between members is still JSON whitespace");
+    TrackerBackup.Result trailing = TrackerBackup.parse("{\"packages\":[\"com.a.b\"]} trailing");
+    check(trailing.valid && trailing.packages.equals(Collections.singletonList("com.a.b")),
+        "bytes after the closed top-level object stay tolerated (existing rule)");
+    TrackerBackup.Result dup = TrackerBackup.parse(
+        "{\"schema\":2,\"packages\":[\"com.a.one\"],\"packages\":[\"com.b.two\"]}");
+    check(dup.valid && dup.packages.equals(Collections.singletonList("com.a.one")),
+        "duplicate top-level keys are still allowed (first wins)");
+    StringBuilder deep = new StringBuilder("{\"meta\":");
+    for (int i = 0; i < TrackerBackup.MAX_JSON_DEPTH + 5; i++) deep.append('[');
+    for (int i = 0; i < TrackerBackup.MAX_JSON_DEPTH + 5; i++) deep.append(']');
+    deep.append(",\"packages\":[\"com.a.b\"]}");
+    TrackerBackup.Result deepRes = TrackerBackup.parse(deep.toString());
+    check(!deepRes.valid && TrackerBackup.REASON_TOO_DEEP.equals(deepRes.reason),
+        "a nested unknown member deeper than MAX_JSON_DEPTH is refused as too_deep");
+    TrackerBackup.Result exported = TrackerBackup.parse(
+        TrackerBackup.exportJson(Collections.singletonList("com.a.b"), "2026-12-27T18:00:00+09:00"));
+    check(exported.valid && exported.exportedAt.equals("2026-12-27T18:00:00+09:00") && exported.packages.size() == 1,
+        "exportJson output still satisfies the strict object grammar");
+    // GuardHistory: a huge trailing line after a full history is dropped whole, the 16 stay intact
+    PhantomProcess.State l = PhantomProcess.evaluate(0, 2147483647L, PhantomProcess.SYNC_NONE);
+    PhantomProcess.State rr = PhantomProcess.evaluate(1, 32, PhantomProcess.SYNC_NONE);
+    String hist = "";
+    for (int i = 0; i < GuardHistory.MAX_ENTRIES; i++) {
+      hist = GuardHistory.appendEntry(hist, GuardHistory.entry(5000L + i, GuardHistory.KIND_ADB, l, rr));
+    }
+    StringBuilder junk = new StringBuilder("1|1|1|2|0|1|2147483647|32|0|");
+    for (int i = 0; i < GuardHistory.MAX_ENCODED_CHARS + 100; i++) junk.append('0');
+    List<GuardHistory.Entry> kept = GuardHistory.entries(hist + "\n" + junk);
+    eq(GuardHistory.MAX_ENTRIES, kept.size(), "a full history followed by an oversized line keeps all 16 real entries");
+    eq(5015L, kept.get(0).atMs, "newest real entry still first after the boundary fix");
   }
 
   private static String readQuiet(String path) {

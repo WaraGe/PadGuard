@@ -43,6 +43,9 @@ mkdir -p build/test-classes
   src/dev/warage/padguard/DockMotion.java \
   src/dev/warage/padguard/SettingsGroups.java \
   src/dev/warage/padguard/InstallCheck.java \
+  src/dev/warage/padguard/ServiceDoctor.java \
+  src/dev/warage/padguard/OemGuide.java \
+  src/dev/warage/padguard/Glossary.java \
   tests/dev/warage/padguard/PhantomProcessTest.java \
   tests/dev/warage/padguard/TrackerTest.java \
   tests/dev/warage/padguard/LangTest.java \

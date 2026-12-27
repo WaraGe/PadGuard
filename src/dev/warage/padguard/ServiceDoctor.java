@@ -1,0 +1,340 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// PadGuard — v0.1.15 "Service Doctor" traffic-light checklist (Shizuku+ · DKMA Monster benchmark).
+// No Android imports, so the verdict rules for every check, the honest "never green without a
+// real reading" OEM row and the standby-bucket mapping are covered by the desktop JVM tests.
+package dev.warage.padguard;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * Turns the live, honest readings PadGuard has (or could not read) into a traffic-light checklist
+ * for the Guard tab: each row is {@code ✓ 확인됨} ({@link #STATE_OK}), {@code ! 수동 필요}
+ * ({@link #STATE_MANUAL}) or {@code ? 미지원·미확인} ({@link #STATE_UNKNOWN}).
+ *
+ * <p>Checks, in order:
+ *
+ * <ol>
+ *   <li>{@link #CHECK_PERMISSION} — {@code WRITE_SECURE_SETTINGS} granted (ADB) or not;
+ *   <li>{@link #CHECK_MONITOR} — the global monitor switch {@code settings_enable_monitor_phantom_procs}
+ *       (readable without any permission — every 0/1 value is a confirmed reading);
+ *   <li>{@link #CHECK_SYNC} — {@code device_config} sync mode {@code sync_disabled_for_tests}; without
+ *       {@code su} it is honestly unknown with the manual ADB command;
+ *   <li>{@link #CHECK_ROOT} — {@code su} (temporary root) available / probed-negative / not yet probed;
+ *   <li>{@link #CHECK_BATTERY} — battery-optimization exemption of PadGuard itself;
+ *   <li>{@link #CHECK_OEM} — the maker's own background controls (auto-start, battery, recents
+ *       lock): no Android API can read them, so this row is ALWAYS {@link #STATE_MANUAL} and
+ *       never green, whatever the OEM;
+ *   <li>{@link #CHECK_BG} — the app's background app-op ({@code RUN_ANY_IN_BACKGROUND}) and App
+ *       Standby Bucket (DKMA Monster's per-step verification): green only for an active / frequent
+ *       bucket and an allowed app-op.
+ * </ol>
+ */
+public final class ServiceDoctor {
+  private ServiceDoctor() {}
+
+  /** ✓ a real reading confirmed this item. */
+  public static final int STATE_OK = 1;
+  /** ! Android cannot read it (or it is off) — the user has to turn it on by hand. */
+  public static final int STATE_MANUAL = 2;
+  /** ? unreadable / unsupported right now — never a guess. */
+  public static final int STATE_UNKNOWN = 3;
+
+  public static final String CHECK_PERMISSION = "permission";
+  public static final String CHECK_MONITOR = "monitor";
+  public static final String CHECK_SYNC = "sync";
+  public static final String CHECK_ROOT = "root";
+  public static final String CHECK_BATTERY = "battery";
+  public static final String CHECK_OEM = "oem";
+  public static final String CHECK_BG = "bg";
+
+  /** Check order on the Service Doctor card. */
+  public static final String[] CHECK_IDS = {
+    CHECK_PERMISSION, CHECK_MONITOR, CHECK_SYNC, CHECK_ROOT, CHECK_BATTERY, CHECK_OEM, CHECK_BG
+  };
+
+  // -------------------- App Standby Bucket values (UsageStatsManager.STANDBY_BUCKET_*)
+
+  public static final int BUCKET_UNKNOWN = -1;
+  public static final int BUCKET_EXEMPTED = 5;
+  public static final int BUCKET_ACTIVE = 10;
+  public static final int BUCKET_WORKING_SET = 20;
+  public static final int BUCKET_FREQUENT = 30;
+  public static final int BUCKET_RARE = 40;
+  /** API 30+: STANDBY_BUCKET_RESTRICTED. */
+  public static final int BUCKET_RESTRICTED = 45;
+  public static final int BUCKET_NEVER = 50;
+
+  // -------------------- AppOpsManager.MODE_* for RUN_ANY_IN_BACKGROUND
+
+  public static final int APPOP_UNKNOWN = -1;
+  public static final int APPOP_ALLOWED = 0;
+  public static final int APPOP_IGNORED = 1;
+  public static final int APPOP_DEFAULT = 3;
+
+  /** Live readings fed to {@link #checks(Inputs)} (plain fields so the Android layer stays thin). */
+  public static final class Inputs {
+    public boolean adbGranted;
+    public int monitor = PhantomProcess.MONITOR_UNSET;
+    public long maxPhantom = -1;
+    public int sync = PhantomProcess.SYNC_UNKNOWN;
+    public boolean rootCached;
+    public boolean rootProbed;
+    public boolean batteryIgnoring;
+    /** {@code AppOpsManager.MODE_*} of {@code RUN_ANY_IN_BACKGROUND}, or {@link #APPOP_UNKNOWN}. */
+    public int bgAppOp = APPOP_UNKNOWN;
+    /** {@code UsageStatsManager.getAppStandbyBucket()}, or {@link #BUCKET_UNKNOWN}. */
+    public int standbyBucket = BUCKET_UNKNOWN;
+    public String oem = OemGuide.GENERIC;
+  }
+
+  /** One checklist row: state, localized title key, localized detail line and glossary term. */
+  public static final class Check {
+    public final String id;
+    public final int state;
+    public final String titleKey;
+    public final String detail;
+    /** Glossary id for the row's compact {@code ?} button, or null. */
+    public final String helpTerm;
+
+    Check(String id, int state, String titleKey, String detail, String helpTerm) {
+      this.id = id;
+      this.state = state;
+      this.titleKey = titleKey;
+      this.detail = detail;
+      this.helpTerm = helpTerm;
+    }
+  }
+
+  /** The traffic-light symbol for a state: {@code ✓} / {@code !} / {@code ?}. */
+  public static String symbol(int state) {
+    if (state == STATE_OK) return "✓";
+    if (state == STATE_MANUAL) return "!";
+    return "?";
+  }
+
+  /** Lang key of the state label ({@code 확인됨} / {@code 수동 필요} / {@code 미지원·미확인}). */
+  public static String stateLabelKey(int state) {
+    if (state == STATE_OK) return "doctor_state_ok";
+    if (state == STATE_MANUAL) return "doctor_state_manual";
+    return "doctor_state_unknown";
+  }
+
+  /** Pill level for a state: OK → green, MANUAL → amber warning, UNKNOWN → neutral info. */
+  public static Readiness.Level level(int state) {
+    if (state == STATE_OK) return Readiness.Level.OK;
+    if (state == STATE_MANUAL) return Readiness.Level.WARN;
+    return Readiness.Level.INFO;
+  }
+
+  /** Lang key of the title of one check. */
+  public static String titleKey(String id) {
+    if (CHECK_PERMISSION.equals(id)) return "doctor_check_permission";
+    if (CHECK_MONITOR.equals(id)) return "doctor_check_monitor";
+    if (CHECK_SYNC.equals(id)) return "doctor_check_sync";
+    if (CHECK_ROOT.equals(id)) return "doctor_check_root";
+    if (CHECK_BATTERY.equals(id)) return "doctor_check_battery";
+    if (CHECK_OEM.equals(id)) return "doctor_check_oem";
+    return "doctor_check_bg";
+  }
+
+  /** Glossary id shown beside a check's title ({@code ?} button), or null. */
+  public static String helpTerm(String id, String oem) {
+    if (CHECK_PERMISSION.equals(id)) return Glossary.WSS;
+    if (CHECK_MONITOR.equals(id)) return Glossary.MONITOR;
+    if (CHECK_SYNC.equals(id)) return Glossary.DEVICE_CONFIG;
+    if (CHECK_OEM.equals(id)) {
+      String o = OemGuide.normalize(oem);
+      return OemGuide.COLOROS.equals(o) || OemGuide.OXYGENOS.equals(o) ? Glossary.ATHENA : null;
+    }
+    return null;
+  }
+
+  /** Lang key of a standby-bucket name. */
+  public static String bucketKey(int bucket) {
+    switch (bucket) {
+      case BUCKET_EXEMPTED:
+        return "doctor_bucket_exempted";
+      case BUCKET_ACTIVE:
+        return "doctor_bucket_active";
+      case BUCKET_WORKING_SET:
+        return "doctor_bucket_working_set";
+      case BUCKET_FREQUENT:
+        return "doctor_bucket_frequent";
+      case BUCKET_RARE:
+        return "doctor_bucket_rare";
+      case BUCKET_RESTRICTED:
+        return "doctor_bucket_restricted";
+      case BUCKET_NEVER:
+        return "doctor_bucket_never";
+      default:
+        return "doctor_bucket_unknown";
+    }
+  }
+
+  /** Localized bucket name (unknown for -1 or any value outside the known buckets). */
+  public static String bucketName(int bucket) {
+    return Lang.t(bucketKey(knownBucket(bucket) ? bucket : BUCKET_UNKNOWN));
+  }
+
+  /** True for the seven real bucket values Android reports. */
+  public static boolean knownBucket(int bucket) {
+    return bucket == BUCKET_EXEMPTED
+        || bucket == BUCKET_ACTIVE
+        || bucket == BUCKET_WORKING_SET
+        || bucket == BUCKET_FREQUENT
+        || bucket == BUCKET_RARE
+        || bucket == BUCKET_RESTRICTED
+        || bucket == BUCKET_NEVER;
+  }
+
+  /** Buckets in which Android still lets the app run normally in the background. */
+  public static boolean bucketGood(int bucket) {
+    return bucket == BUCKET_EXEMPTED
+        || bucket == BUCKET_ACTIVE
+        || bucket == BUCKET_WORKING_SET
+        || bucket == BUCKET_FREQUENT;
+  }
+
+  /** True for the app-op modes that mean "background execution allowed" (allowed / default). */
+  public static boolean appOpGood(int mode) {
+    return mode == APPOP_ALLOWED || mode == APPOP_DEFAULT;
+  }
+
+  /**
+   * Builds the seven checklist rows from the live readings.
+   *
+   * <p>Honesty rules: a value that could not be read is {@link #STATE_UNKNOWN} (never OK); the
+   * OEM row is always {@link #STATE_MANUAL}; the sync row needs {@code su} (without it the
+   * detail line carries the manual ADB command); the background row is OK only when the app-op
+   * allows it AND the standby bucket is good.
+   */
+  public static List<Check> checks(Inputs in) {
+    Inputs x = in == null ? new Inputs() : in;
+    List<Check> out = new ArrayList<>(CHECK_IDS.length);
+    String oem = OemGuide.normalize(x.oem);
+
+    // 1) WRITE_SECURE_SETTINGS (ADB)
+    out.add(
+        new Check(
+            CHECK_PERMISSION,
+            x.adbGranted ? STATE_OK : STATE_MANUAL,
+            titleKey(CHECK_PERMISSION),
+            Lang.t(x.adbGranted ? "doctor_permission_ok" : "doctor_permission_need"),
+            helpTerm(CHECK_PERMISSION, oem)));
+
+    // 2) settings_enable_monitor_phantom_procs — Settings.Global is readable without permission
+    int monitorState = (x.monitor == 0 || x.monitor == 1) ? STATE_OK : STATE_UNKNOWN;
+    String monitorDetail =
+        x.monitor == 0
+            ? Lang.f("doctor_monitor_detail", Lang.t("guard_val_off"))
+            : x.monitor == 1
+                ? Lang.f("doctor_monitor_detail", Lang.t("guard_val_on"))
+                : Lang.t("doctor_monitor_unknown");
+    out.add(
+        new Check(
+            CHECK_MONITOR, monitorState, titleKey(CHECK_MONITOR), monitorDetail, helpTerm(CHECK_MONITOR, oem)));
+
+    // 3) device_config sync mode — only su can read it; without su: honest unknown + ADB hint
+    int syncState;
+    String syncDetail;
+    if (!x.rootCached) {
+      syncState = STATE_UNKNOWN;
+      syncDetail = Lang.t("doctor_sync_need_root");
+    } else if (x.sync == PhantomProcess.SYNC_UNKNOWN) {
+      syncState = STATE_UNKNOWN;
+      syncDetail = Lang.t("doctor_sync_unknown");
+    } else {
+      syncState = STATE_OK;
+      syncDetail = Lang.f("doctor_sync_ok", Lang.t(PhantomProcess.syncLabelKey(x.sync)));
+    }
+    out.add(new Check(CHECK_SYNC, syncState, titleKey(CHECK_SYNC), syncDetail, helpTerm(CHECK_SYNC, oem)));
+
+    // 4) su (temporary root)
+    int rootState;
+    String rootDetail;
+    if (x.rootCached) {
+      rootState = STATE_OK;
+      rootDetail = Lang.t("doctor_root_ok");
+    } else if (x.rootProbed) {
+      rootState = STATE_MANUAL;
+      rootDetail = Lang.t("doctor_root_no");
+    } else {
+      rootState = STATE_UNKNOWN;
+      rootDetail = Lang.t("doctor_root_unprobed");
+    }
+    out.add(new Check(CHECK_ROOT, rootState, titleKey(CHECK_ROOT), rootDetail, null));
+
+    // 5) battery optimization exemption (PowerManager.isIgnoringBatteryOptimizations)
+    out.add(
+        new Check(
+            CHECK_BATTERY,
+            x.batteryIgnoring ? STATE_OK : STATE_MANUAL,
+            titleKey(CHECK_BATTERY),
+            Lang.t(x.batteryIgnoring ? "doctor_battery_ok" : "doctor_battery_need"),
+            null));
+
+    // 6) OEM background management — NEVER green: no Android API can read these toggles
+    out.add(
+        new Check(
+            CHECK_OEM,
+            STATE_MANUAL,
+            titleKey(CHECK_OEM),
+            Lang.f("doctor_oem_manual", Lang.t(OemGuide.nameKey(oem))),
+            helpTerm(CHECK_OEM, oem)));
+
+    // 7) background app-op + App Standby Bucket (DKMA Monster per-step verification)
+    boolean bucketKnown = knownBucket(x.standbyBucket);
+    boolean appOpKnown = x.bgAppOp == APPOP_ALLOWED || x.bgAppOp == APPOP_IGNORED || x.bgAppOp == APPOP_DEFAULT;
+    int bgState;
+    String bgDetail;
+    if (!bucketKnown && !appOpKnown) {
+      bgState = STATE_UNKNOWN;
+      bgDetail = Lang.t("doctor_bg_unknown");
+    } else {
+      String bucketText = Lang.t(bucketKey(bucketKnown ? x.standbyBucket : BUCKET_UNKNOWN));
+      boolean blocked =
+          (appOpKnown && !appOpGood(x.bgAppOp)) || (bucketKnown && !bucketGood(x.standbyBucket));
+      if (blocked) {
+        bgState = STATE_MANUAL;
+        bgDetail = Lang.f("doctor_bg_manual", bucketText);
+      } else {
+        bgState = STATE_OK;
+        bgDetail = Lang.f("doctor_bg_ok", bucketText);
+      }
+    }
+    out.add(new Check(CHECK_BG, bgState, titleKey(CHECK_BG), bgDetail, null));
+
+    return Collections.unmodifiableList(out);
+  }
+
+  /** Number of rows in {@code state}. */
+  public static int count(List<Check> list, int state) {
+    if (list == null) return 0;
+    int n = 0;
+    for (Check c : list) {
+      if (c != null && c.state == state) n++;
+    }
+    return n;
+  }
+
+  /** One-line count pill text: {@code N 확인 · M 수동 필요 · K 미확인}. */
+  public static String summaryText(List<Check> list) {
+    return Lang.f(
+        "doctor_summary_pill",
+        count(list, STATE_OK),
+        count(list, STATE_MANUAL),
+        count(list, STATE_UNKNOWN));
+  }
+
+  /** Overall pill level: amber when anything needs the user, neutral when only unknown, green when all OK. */
+  public static Readiness.Level summaryLevel(List<Check> list) {
+    if (count(list, STATE_MANUAL) > 0) return Readiness.Level.WARN;
+    if (count(list, STATE_UNKNOWN) > 0) return Readiness.Level.INFO;
+    return Readiness.Level.OK;
+  }
+
+  /** {@code AppOpsManager} string for "run in background" ({@code OPSTR_RUN_ANY_IN_BACKGROUND}). */
+  public static final String OP_RUN_ANY_IN_BACKGROUND = "android:run_any_in_background";
+}
