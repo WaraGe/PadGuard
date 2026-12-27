@@ -222,7 +222,9 @@ public final class TrackerApps {
       List<String> ordered, Map<String, String> labels, String query) {
     List<String> out = new ArrayList<>();
     if (ordered == null) return out;
-    String q = query == null ? "" : query.trim();
+    // v0.1.19 audit: the same blank rule as the 0-row sentence (quoteQuery) — a query made only
+    // of Unicode whitespace (U+3000, U+2028, U+0085 …) is blank, not a search that matched none.
+    String q = searchQuery(query);
     for (String p : ordered) {
       if (p == null) continue;
       if (q.isEmpty() || matchesQuery(p, labels == null ? null : labels.get(p), q)) {
@@ -399,7 +401,7 @@ public final class TrackerApps {
     }
     List<String> filtered = filterAttention(all, attention, onlyAttention);
     List<String> matched = filterQuery(filtered, labels, query);
-    String q = query == null ? "" : query.trim();
+    String q = searchQuery(query);
     return new FilterSummary(
         matched, all.size(), attentionCount, filtered.size(), onlyAttention, !q.isEmpty(), q);
   }
@@ -424,6 +426,31 @@ public final class TrackerApps {
    * Whitespace and control characters collapse to one space, then the text is cut with an
    * ellipsis at {@link #ZERO_QUERY_CHARS}.
    */
+  static String searchQuery(String query) {
+    if (query == null) return "";
+    String q = query.trim();
+    if (q.isEmpty()) return "";
+    // v0.1.19 audit: a query made only of Unicode whitespace / control characters (U+3000,
+    // U+2028, U+0085, a piped NUL) folds away in quoteQuery() and used to quote an empty search
+    // ("검색어 ‘’와 일치하는 앱이 없어요") and hide every row. It counts as blank now, the same
+    // blank rule String.trim() applies to ASCII whitespace. A lone surrogate still counts as a
+    // real (non-matching) search text, and zeroCauseText falls back instead of quoting "".
+    boolean visible = false;
+    for (int i = 0; i < q.length(); i++) {
+      if (!isQueryFoldChar(q.charAt(i))) {
+        visible = true;
+        break;
+      }
+    }
+    return visible ? q : "";
+  }
+
+  /** v0.1.19: characters quoteQuery() folds to a space (or drops) — controls and Unicode breaks. */
+  private static boolean isQueryFoldChar(char c) {
+    return c < 0x20 || c == 0x7F || c == '\u0085' || c == '\u2028' || c == '\u2029'
+        || Character.isWhitespace(c);
+  }
+
   static String quoteQuery(String query) {
     if (query == null) return "";
     String q = AppUpdater.stripLoneSurrogates(query);
@@ -431,8 +458,7 @@ public final class TrackerApps {
     boolean pendingSpace = false;
     for (int i = 0; i < q.length(); i++) {
       char c = q.charAt(i);
-      if (c < 0x20 || c == 0x7F || c == '\u0085' || c == '\u2028' || c == '\u2029'
-          || Character.isWhitespace(c)) {
+      if (isQueryFoldChar(c)) {
         if (sb.length() > 0) pendingSpace = true;
         continue;
       }
@@ -455,6 +481,7 @@ public final class TrackerApps {
     if (s.filterCause()) return Lang.f("notify_zero_filter_cause", s.total);
     if (s.queryCause()) {
       String q = quoteQuery(s.query);
+      if (q.isEmpty()) return Lang.t("notify_zero_cause_other");
       if (s.filterOn) return Lang.f("notify_zero_query_cause_filtered", s.afterFilter, q);
       return Lang.f("notify_zero_query_cause", q);
     }

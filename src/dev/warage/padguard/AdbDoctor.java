@@ -116,6 +116,34 @@ public final class AdbDoctor {
   }
 
   /**
+   * v0.1.19: one safe recovery command by name, so the Service Doctor per-row quick copy can
+   * offer the exact line a single check needs without repeating the literals.
+   */
+  public static String batteryWhitelistAdd() {
+    return "adb shell " + deviceIdleWhitelistDump() + " +" + PKG;
+  }
+
+  /** v0.1.19: allow PadGuard's background app-op ({@code RUN_ANY_IN_BACKGROUND}). */
+  public static String bgAppOpAllow() {
+    return "adb shell cmd appops set " + PKG + " RUN_ANY_IN_BACKGROUND allow";
+  }
+
+  /** v0.1.19: put PadGuard's App Standby bucket back to active. */
+  public static String standbyBucketActive() {
+    return "adb shell am set-standby-bucket " + PKG + " active";
+  }
+
+  /** v0.1.19: restore the default (synced) DeviceConfig mode. */
+  public static String syncRestore() {
+    return "adb shell " + PhantomProcess.syncRestoreCommand();
+  }
+
+  /** v0.1.19: block GMS from overwriting DeviceConfig persistently. */
+  public static String syncPersist() {
+    return "adb shell " + PhantomProcess.syncPersistCommand();
+  }
+
+  /**
    * Safe recovery commands — the reverse of the four readings, for a user who copied them and
    * chooses to run them by hand: add PadGuard to the battery allow-list, allow the background
    * app-op, put the standby bucket back to active and restore the DeviceConfig sync mode. No line
@@ -123,12 +151,12 @@ public final class AdbDoctor {
    * runs these; the card only offers a copy button with the honest caption.
    */
   public static String recoveryScript() {
-    return "adb shell " + deviceIdleWhitelistDump() + " +" + PKG
+    return batteryWhitelistAdd()
         + "\n"
-        + "adb shell cmd appops set " + PKG + " RUN_ANY_IN_BACKGROUND allow"
+        + bgAppOpAllow()
         + "\n"
-        + "adb shell am set-standby-bucket " + PKG + " active"
+        + standbyBucketActive()
         + "\n"
-        + "adb shell " + PhantomProcess.syncRestoreCommand();
+        + syncRestore();
   }
 }

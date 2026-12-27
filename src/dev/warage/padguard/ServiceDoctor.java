@@ -96,6 +96,12 @@ public final class ServiceDoctor {
     public String androidRelease = "";
     /** v0.1.18: {@code Build.VERSION.SDK_INT} for the device environment line (35). */
     public int sdkInt = 0;
+    /** v0.1.19: the persisted last [다시 확인] time (0 = never) printed in the summary report. */
+    public long lastCheckMs = 0L;
+    /** v0.1.19: "now" for the stale notice inside the summary report; &lt;= 0 uses the clock. */
+    public long nowMs = 0L;
+    /** v0.1.19: PC terminal kind for the ADB hint commands ({@code PhantomProcess.SHELL_*}). */
+    public int adbShellKind = PhantomProcess.SHELL_CMD;
   }
 
   /** One checklist row: state, localized title key, localized detail line and glossary term. */
@@ -197,6 +203,103 @@ public final class ServiceDoctor {
     Check c = nextStep(rows);
     if (c == null || c.titleKey == null) return "";
     return Lang.f("doctor_next_step", Lang.t(c.titleKey));
+  }
+
+  /**
+   * v0.1.19: the exact ADB / OS action hint for one checklist row — what to run on a PC over USB
+   * or which setting screen to open. PadGuard only shows and copies these lines; it never runs
+   * them. A row that is already confirmed reports {@link Lang#t(String) doctor_hint_ok} (or the
+   * specific "nothing to change" text such as the monitoring switch already off).
+   */
+  public static String actionHint(Check c, Inputs in) {
+    if (c == null) return "";
+    return actionHint(c.id, in);
+  }
+
+  /** v0.1.19: same hint chosen by check id (unknown ids fall back to the background hint). */
+  public static String actionHint(String checkId, Inputs in) {
+    Inputs x = in == null ? new Inputs() : in;
+    String id = checkId == null ? "" : checkId;
+    if (CHECK_PERMISSION.equals(id)) {
+      if (x.adbGranted) return Lang.t("doctor_hint_ok");
+      return Lang.f("doctor_hint_permission", PhantomProcess.adbGrantCommand());
+    }
+    if (CHECK_MONITOR.equals(id)) {
+      if (x.monitor == 0) return Lang.t("doctor_hint_monitor_off");
+      if (x.monitor == 1) {
+        return Lang.f("doctor_hint_monitor_on", PhantomProcess.adbToggleCommand(true));
+      }
+      return Lang.f("doctor_hint_monitor_unknown", PhantomProcess.adbSettingsReadCommand());
+    }
+    if (CHECK_SYNC.equals(id)) {
+      if (x.sync == PhantomProcess.SYNC_PERSISTENT) return Lang.t("doctor_hint_ok");
+      return Lang.f("doctor_hint_sync", syncReadAdb(x), AdbDoctor.syncPersist());
+    }
+    if (CHECK_ROOT.equals(id)) {
+      if (x.rootCached) return Lang.t("doctor_hint_root_ok");
+      return Lang.f("doctor_hint_root", syncReadAdb(x));
+    }
+    if (CHECK_BATTERY.equals(id)) {
+      if (x.batteryIgnoring) return Lang.t("doctor_hint_ok");
+      return Lang.f("doctor_hint_battery", AdbDoctor.batteryWhitelistAdd());
+    }
+    if (CHECK_OEM.equals(id)) {
+      String oem = OemGuide.normalize(x.oem);
+      StringBuilder steps = new StringBuilder();
+      for (String step : OemGuide.STEPS) {
+        if (steps.length() > 0) steps.append('\n');
+        steps
+            .append(Lang.t(OemGuide.stepTitleKey(step)))
+            .append(" — ")
+            .append(Lang.t(OemGuide.bodyKey(oem, step)));
+      }
+      return Lang.f("doctor_hint_oem", steps.toString());
+    }
+    // CHECK_BG (and any unknown id)
+    boolean bucketKnown = knownBucket(x.standbyBucket);
+    boolean opKnown = appOpKnown(x.bgAppOp);
+    boolean opBlocks = opKnown && !appOpGood(x.bgAppOp);
+    boolean bucketBlocks = bucketKnown && !bucketGood(x.standbyBucket);
+    if (opKnown && bucketKnown && !opBlocks && !bucketBlocks) {
+      return Lang.t("doctor_hint_ok");
+    }
+    if (opBlocks || bucketBlocks) {
+      return Lang.f("doctor_hint_bg_fix", AdbDoctor.bgAppOpAllow(), AdbDoctor.standbyBucketActive());
+    }
+    return Lang.f("doctor_hint_bg_read", AdbDoctor.bgAppOpRead(), AdbDoctor.standbyBucketRead());
+  }
+
+  /**
+   * v0.1.19: true when this row still has something to run or look up (the row shows its compact
+   * "조치 명령 복사" link only then). A confirmed row with nothing to change — or the monitoring
+   * switch already off / su already available — is not actionable even though its hint explains why.
+   */
+  public static boolean hintActionable(Check c, Inputs in) {
+    if (c == null) return false;
+    return hintActionable(c.id, in);
+  }
+
+  /** v0.1.19: same decision by check id (unknown ids follow the background rule). */
+  public static boolean hintActionable(String checkId, Inputs in) {
+    Inputs x = in == null ? new Inputs() : in;
+    String id = checkId == null ? "" : checkId;
+    if (CHECK_PERMISSION.equals(id)) return !x.adbGranted;
+    if (CHECK_MONITOR.equals(id)) return x.monitor != 0;
+    if (CHECK_SYNC.equals(id)) return x.sync != PhantomProcess.SYNC_PERSISTENT;
+    if (CHECK_ROOT.equals(id)) return !x.rootCached;
+    if (CHECK_BATTERY.equals(id)) return !x.batteryIgnoring;
+    if (CHECK_OEM.equals(id)) return true;
+    boolean opKnown = appOpKnown(x.bgAppOp);
+    boolean bucketKnown = knownBucket(x.standbyBucket);
+    boolean opBlocks = opKnown && !appOpGood(x.bgAppOp);
+    boolean bucketBlocks = bucketKnown && !bucketGood(x.standbyBucket);
+    return !(opKnown && bucketKnown && !opBlocks && !bucketBlocks);
+  }
+
+  /** v0.1.19: the PC ADB sync-mode read for the device's Android version (13+ default). */
+  private static String syncReadAdb(Inputs x) {
+    if (x != null && x.sdkInt > 0) return PhantomProcess.adbSyncReadCommand(x.sdkInt);
+    return "adb shell " + PhantomProcess.syncReadCommand();
   }
 
   /** The traffic-light symbol for a state: {@code ✓} / {@code !} / {@code ?}. */
@@ -472,6 +575,21 @@ public final class ServiceDoctor {
     // copied summary shows what the verdicts apply to — no serial, IMEI, account or Android ID.
     sb.append(Lang.f("doctor_summary_device", Diagnostic.oneLine(deviceLine(x), Diagnostic.MAX_DOCTOR_LINE_CHARS)))
         .append('\n');
+    // v0.1.19: the card's last check line, light "다시 확인 권장" caption and "먼저 할 일" line are
+    // part of the copyable summary too — the same strings, folded and secret-masked like the rest.
+    String lastLine = lastCheckLine(x.lastCheckMs);
+    if (!lastLine.isEmpty()) {
+      sb.append(Diagnostic.oneLine(lastLine, Diagnostic.MAX_DOCTOR_LINE_CHARS)).append('\n');
+    }
+    long now = x.nowMs > 0 ? x.nowMs : System.currentTimeMillis();
+    String stale = recheckNotice(x.lastCheckMs, now);
+    if (!stale.isEmpty()) {
+      sb.append(Diagnostic.oneLine(stale, Diagnostic.MAX_DOCTOR_LINE_CHARS)).append('\n');
+    }
+    String next = nextStepLine(rows);
+    if (!next.isEmpty()) {
+      sb.append(Diagnostic.oneLine(next, Diagnostic.MAX_DOCTOR_LINE_CHARS)).append('\n');
+    }
     for (Check c : rows) {
       sb.append(symbol(c.state))
           .append(' ')

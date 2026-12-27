@@ -194,9 +194,17 @@ public final class OemGuide {
       raw = raw.substring(8).trim();
     }
     if (raw.isEmpty()) return "";
-    String line = Diagnostic.oneLine(raw, DEVICE_RELEASE_CHARS + 1);
+    // v0.1.19 audit: validate the folded token BEFORE trimming it to DEVICE_RELEASE_CHARS. The
+    // old code cut to 12 chars first and checked those chars, so "15.0.0.12345@evil" (an invalid
+    // '@' just past the 12-char bound) was silently accepted as the clean version "15.0.0.12345".
+    // The fold cap (64) is well above the longest token inspected; a trailing ellipsis means a
+    // cut happened and is removed before the character check.
+    final int foldCap = DEVICE_RELEASE_CHARS + 52;
+    String line = Diagnostic.oneLine(raw, foldCap);
     if (line.isEmpty() || "unknown".equals(line)) return "";
-    if (line.length() > DEVICE_RELEASE_CHARS) line = line.substring(0, DEVICE_RELEASE_CHARS);
+    if (raw.length() > foldCap && line.length() == foldCap && line.endsWith("\u2026")) {
+      line = line.substring(0, foldCap - 1);
+    }
     boolean digit = false;
     for (int i = 0; i < line.length(); i++) {
       char c = line.charAt(i);
@@ -211,7 +219,8 @@ public final class OemGuide {
       if (!ok) return "";
       if (c >= '0' && c <= '9') digit = true;
     }
-    return digit ? line : "";
+    if (!digit) return "";
+    return line.length() > DEVICE_RELEASE_CHARS ? line.substring(0, DEVICE_RELEASE_CHARS) : line;
   }
 
   /** Lang key of the per-OEM, per-step guidance body. */

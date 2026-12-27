@@ -300,8 +300,12 @@ public final class Diagnostic {
 
   private static final java.util.regex.Pattern URL_CREDS =
       java.util.regex.Pattern.compile("(?i)([a-z][a-z0-9+.-]*://)[^/\\s@]+@");
+  /**
+   * v0.1.19 audit: "Bearer"/"Basic" takes blanks or tabs only — the old \\s+ crossed a newline and
+   * masked the first word of the next report line ("bearer\nnextline" swallowed "nextline").
+   */
   private static final java.util.regex.Pattern AUTH_VALUE =
-      java.util.regex.Pattern.compile("(?i)\\b(bearer|basic)\\s+[A-Za-z0-9._~+/=-]{4,}");
+      java.util.regex.Pattern.compile("(?i)\\b(bearer|basic)[ \\t]+[A-Za-z0-9._~+/=-]{4,}");
   private static final java.util.regex.Pattern TOKEN_VALUE =
       java.util.regex.Pattern.compile(
           "\\b(?:gh[pousr]_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{10,}|sk-[A-Za-z0-9_-]{8,}"
@@ -316,13 +320,35 @@ public final class Diagnostic {
           // unmasked — including in URL queries like ?access_token=abc. The key may now carry
           // identifier prefixes joined by '_' or '-' (access_token, x-api-key …); the whole key
           // is captured as group 1 so the mask keeps it ("access_token=[redacted]").
-          "(?i)(?<![A-Za-z0-9])((?:[a-z0-9]+[_-])*(token|password|passwd|pwd|secret|api[_-]?key|apikey"
+          //
+          // v0.1.19 audit: the trailing \b treated '_' and '-' as word characters, so a key with
+          // an extra underscore/hyphen segment after the secret word (access_token_v2,
+          // client_secret_key, my_password_2, x-api-key-v2) had no boundary and slipped through.
+          // Extra joined segments are consumed now; a bracketed array key (token[]=) is accepted
+          // after the boundary too. The separator and value blanks are [ \t] only: the old \s*
+          // crossed a line break and swallowed the next line as the secret value.
+          "(?i)(?<![A-Za-z0-9])((?:[a-z0-9]+[_-])*(?:token|password|passwd|pwd|secret|api[_-]?key|apikey"
               + "|auth(?:orization)?|cookie|session(?:[_-]?id)?|credential|private[_-]?key"
-              + "|su[_-]?pass(?:word)?))\\b[\"']?\\s*[:=]\\s*(\"[^\"]*\"|'[^']*'|[^\\s,;]+)");
+              + "|su[_-]?pass(?:word)?)(?:[_-][a-z0-9]+)*)\\b(?:\\[[0-9a-z_\\-]*\\])?[\"']?[ \\t]*[:=][ \\t]*"
+              + "(\"[^\"]*\"|'[^']*'|[^\\s,;]+)");
+  /**
+   * v0.1.19 audit (cross-app fix): lowerCamelCase secret keys — accessToken=, refreshToken=,
+   * clientSecret=, idToken=, myPassword=, sessionId=, xApiKey=, privateKey=. The case-insensitive
+   * {@link #SECRET_PAIR} cannot tell them apart from ordinary lowercase words ("mytoken=5" must
+   * stay untouched), so this case-sensitive rule only masks a camel-case secret word inside a
+   * name and keeps the key name itself.
+   */
+  private static final java.util.regex.Pattern CAMEL_SECRET_PAIR =
+      java.util.regex.Pattern.compile(
+          "(?<![A-Za-z0-9])((?:(?:[a-z][a-zA-Z0-9]*)?(?:Token|Secret|Password|Passwd|ApiKey|PrivateKey"
+              + "|Credential|Signature|SessionId)|sessionId|sessionID|SessionId|apiKey))"
+              + "\\b[\"']?[ \\t]*[:=][ \\t]*"
+              + "(\"[^\"]*\"|'[^']*'|[^\\s,;]+)");
   private static final java.util.regex.Pattern PIPE_SU =
-      java.util.regex.Pattern.compile("(?i)[^\\n]*\\|\\s*(?:su|sudo)\\b[^\\n]*");
+      java.util.regex.Pattern.compile("(?i)[^\\n]*\\|[ \\t]*(?:su|sudo)\\b[^\\n]*");
+  /** v0.1.19 audit: the shell arguments take blanks/tabs only (\\s+ crossed a newline). */
   private static final java.util.regex.Pattern SHELL_CMD =
-      java.util.regex.Pattern.compile("(?i)\\b(adb\\s+shell|su\\s+-c|sh\\s+-c|sudo\\s+-S)\\b[^\\n]*");
+      java.util.regex.Pattern.compile("(?i)\\b(adb[ \\t]+shell|su[ \\t]+-c|sh[ \\t]+-c|sudo[ \\t]+-S)\\b[^\\n]*");
   /**
    * v0.1.12: a PEM private-key block (any key type) is masked as one [redacted] token before the
    * line-based patterns run — a copied key header is not a "token=value" pair and used to survive
@@ -354,6 +380,8 @@ public final class Diagnostic {
     out = URL_CREDS.matcher(out).replaceAll("$1[redacted]@");
     out = AUTH_VALUE.matcher(out).replaceAll("$1 [redacted]");
     out = TOKEN_VALUE.matcher(out).replaceAll("[redacted]");
+    // v0.1.19: camelCase secret keys first (case-sensitive), then the general key=value rule.
+    out = CAMEL_SECRET_PAIR.matcher(out).replaceAll("$1=[redacted]");
     out = SECRET_PAIR.matcher(out).replaceAll("$1=[redacted]");
     out = PIPE_SU.matcher(out).replaceAll("[shell command]");
     out = SHELL_CMD.matcher(out).replaceAll("[shell command]");

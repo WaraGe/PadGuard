@@ -202,7 +202,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v0118_1", "whatsnew_v0118_2", "whatsnew_v0118_3", "whatsnew_v0118_4", "whatsnew_v0118_5"
+    "whatsnew_v0119_1", "whatsnew_v0119_2", "whatsnew_v0119_3", "whatsnew_v0119_4", "whatsnew_v0119_5"
   };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
@@ -1434,8 +1434,27 @@ public final class MainActivity extends Activity {
         ServiceDoctor.recheckNotice(doctorLastCheckMs, System.currentTimeMillis());
     if (!doctorRecheckNotice.isEmpty()) Views.caption(card, doctorRecheckNotice);
     // v0.1.18 self-found (Shizuku+ / DKMA Monster guided wizard): the first row that still needs you.
+    // v0.1.19: tapping the line opens the exact ADB / OS action hint for that row.
+    final ServiceDoctor.Check doctorNext = ServiceDoctor.nextStep(rows);
     String doctorNextStep = ServiceDoctor.nextStepLine(rows);
-    if (!doctorNextStep.isEmpty()) Views.caption(card, doctorNextStep);
+    if (doctorNext != null && !doctorNextStep.isEmpty()) {
+      LinearLayout nextRow = new LinearLayout(this);
+      nextRow.setOrientation(LinearLayout.HORIZONTAL);
+      nextRow.setGravity(Gravity.CENTER_VERTICAL);
+      nextRow.setClickable(true);
+      nextRow.setFocusable(true);
+      nextRow.setContentDescription(Lang.f("doctor_hint_open_desc", doctorNextStep));
+      TextView nextText = Views.caption(nextRow, doctorNextStep);
+      nextText.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+      nextRow.addView(
+          Views.iconButton(
+              this,
+              R.drawable.op_ic_expand_more,
+              Lang.f("doctor_hint_open_desc", doctorNextStep),
+              () -> showDoctorHintDialog(doctorNext)));
+      nextRow.setOnClickListener(v -> showDoctorHintDialog(doctorNext));
+      card.addView(nextRow, new LinearLayout.LayoutParams(-1, -2));
+    }
     Views.caption(card, Lang.t("doctor_legend"));
     for (int i = 0; i < rows.size(); i++) {
       if (i > 0) Views.divider(card);
@@ -1454,12 +1473,19 @@ public final class MainActivity extends Activity {
     copyButton(row, Lang.t("doctor_copy_btn"), ServiceDoctor.summaryReport(doctorInputs()), Lang.t("doctor_copied"));
   }
 
-  /** v0.1.15: one Service Doctor row — symbol + title + detail + state pill + optional ? help. */
+  /**
+   * v0.1.15: one Service Doctor row — symbol + title + detail + state pill + optional ? help.
+   * v0.1.19: tapping the row opens the same exact ADB / OS hint dialog as the "먼저 할 일" line,
+   * and a row that has something to run shows a compact "조치 명령 복사" text link for one-tap copy.
+   */
   private void doctorRow(LinearLayout card, final ServiceDoctor.Check c) {
     LinearLayout row = new LinearLayout(this);
     row.setOrientation(LinearLayout.HORIZONTAL);
     row.setGravity(Gravity.CENTER_VERTICAL);
     row.setPadding(0, dp(8), 0, dp(8));
+    row.setClickable(true);
+    row.setFocusable(true);
+    row.setOnClickListener(v -> showDoctorHintDialog(c));
     TextView sym = new TextView(this);
     sym.setText(ServiceDoctor.symbol(c.state));
     Views.textSize(sym, Views.TITLE);
@@ -1498,6 +1524,23 @@ public final class MainActivity extends Activity {
     plp.setMargins(0, dp(4), 0, 0);
     words.addView(pill, plp);
 
+    // v0.1.19: one-tap copy of this row's exact fix command (only when the row has something to run).
+    if (ServiceDoctor.hintActionable(c, doctorInputs())) {
+      final String rowHint = ServiceDoctor.actionHint(c, doctorInputs());
+      TextView quick = new TextView(this);
+      quick.setText(Lang.t("doctor_row_copy_btn"));
+      Views.textSize(quick, Views.CAPTION);
+      quick.setTypeface(Views.medium());
+      quick.setTextColor(ink(R.color.op_primary));
+      quick.setPadding(0, dp(6), 0, dp(2));
+      quick.setClickable(true);
+      quick.setFocusable(true);
+      quick.setContentDescription(Lang.f("doctor_row_copy_desc", Lang.t(c.titleKey)));
+      quick.setOnClickListener(
+          v -> copyText(rowHint, Lang.f("doctor_row_copied", Lang.t(c.titleKey))));
+      words.addView(quick);
+    }
+
     if (c.helpTerm != null) {
       row.addView(
           Views.iconButton(
@@ -1526,7 +1569,64 @@ public final class MainActivity extends Activity {
     in.oem = detectedOem();
     in.androidRelease = Build.VERSION.RELEASE;
     in.sdkInt = Build.VERSION.SDK_INT;
+    // v0.1.19: the persisted [다시 확인] time and the chosen PC terminal for the hint commands.
+    in.lastCheckMs = doctorLastCheckMs;
+    in.adbShellKind = adbShellKind;
     return in;
+  }
+
+  // ---------------------------------------------------------------- v0.1.19 Service Doctor hint dialog
+
+  /**
+   * v0.1.19: opens the exact ADB / OS action hint for one checklist row — the same text the row's
+   * "조치 명령 복사" link and the "먼저 할 일" line copy. The hint is plain selectable monospace
+   * text; PadGuard never runs it. The dialog is opaque, capped at 85% height and keeps its [복사]
+   * and [닫기] buttons pinned in the footer.
+   */
+  private void showDoctorHintDialog(final ServiceDoctor.Check c) {
+    if (isDestroyed() || isFinishing() || c == null) return;
+    final ServiceDoctor.Inputs in = doctorInputs();
+    final String hint = ServiceDoctor.actionHint(c, in);
+    LinearLayout box = dialogBox();
+    dialogText(Views.overline(box, Lang.t("doctor_overline")), R.color.op_primary);
+    dialogText(Views.title(box, c.titleKey == null ? "" : Lang.t(c.titleKey)), R.color.op_text);
+    LinearLayout stateRow = new LinearLayout(this);
+    stateRow.setOrientation(LinearLayout.HORIZONTAL);
+    stateRow.setGravity(Gravity.CENTER_VERTICAL);
+    stateRow.addView(
+        Views.levelPill(
+            this, ServiceDoctor.level(c.state), Lang.t(ServiceDoctor.stateLabelKey(c.state))));
+    box.addView(stateRow, new LinearLayout.LayoutParams(-1, -2));
+    if (c.detail != null && !c.detail.isEmpty()) {
+      TextView detail = Views.caption(box, c.detail);
+      detail.setLineSpacing(0, 1.2f);
+      detail.setPadding(0, dp(6), 0, dp(2));
+      dialogText(detail, R.color.op_text_secondary);
+    }
+    dialogText(Views.subheading(box, Lang.t("doctor_hint_title")), R.color.op_text);
+    TextView out = Views.output(box, hint);
+    dialogOutput(out);
+    TextView cap = Views.caption(box, Lang.t("doctor_hint_caption"));
+    cap.setLineSpacing(0, 1.2f);
+    dialogText(cap, R.color.op_text_muted);
+    final AlertDialog[] holder = new AlertDialog[1];
+    LinearLayout buttons = dialogButtons();
+    dialogButton(
+        buttons,
+        Lang.t("doctor_hint_copy_btn"),
+        true,
+        () -> copyText(hint, Lang.t("doctor_hint_copied")));
+    dialogButton(
+        buttons,
+        Lang.t("update_close"),
+        false,
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+        });
+    AlertDialog dialog = buildDialog(box, buttons);
+    holder[0] = dialog;
+    if (!presentDialog(dialog)) return;
+    applyDialogWindow(dialog);
   }
 
   /** PowerManager.isIgnoringBatteryOptimizations(PadGuard) — no extra permission needed. */
@@ -1945,8 +2045,13 @@ public final class MainActivity extends Activity {
     LinearLayout box = dialogBox();
     dialogText(Views.overline(box, Lang.t("hist_overline")), R.color.op_primary);
     dialogText(Views.title(box, Lang.t("hist_clear_title")), R.color.op_text);
+    // v0.1.19: say exactly how many stored entries this confirmation removes.
+    int histCount = PhantomGuard.history(this).size();
     TextView body = new TextView(this);
-    body.setText(Lang.t("hist_clear_body"));
+    body.setText(
+        histCount > 0
+            ? Lang.f("hist_clear_body_count", histCount)
+            : Lang.t("hist_clear_body"));
     Views.textSize(body, UiMetrics.DIALOG_BODY_SP);
     dialogText(body, R.color.op_text_secondary);
     body.setLineSpacing(0, 1.18f);
@@ -3137,6 +3242,9 @@ public final class MainActivity extends Activity {
       Views.caption(card, Lang.t("notify_tracked_caption"));
       // v0.0.5: batch PC-ADB battery-exemption commands for the tracked apps still optimized.
       buildWhitelistSection(card);
+      // v0.1.19 self-found (Monik / DKMA Monster "Allow" procedure): app-op allow + standby
+      // bucket active + Doze whitelist lines for every installed tracked app, copy only.
+      buildKeepAliveSection(card);
       // v0.0.4: JSON backup / restore of the tracked list (copy & paste).
       buildBackupSection(card);
     }
@@ -4042,6 +4150,44 @@ public final class MainActivity extends Activity {
     if (whitelistRestore == restore) return;
     whitelistRestore = restore;
     render();
+  }
+
+  /**
+   * v0.1.19 self-found (Monik · DKMA Monster "Allow" procedure): for every installed tracked app,
+   * a copyable three-line PC-ADB block — {@code RUN_ANY_IN_BACKGROUND} allow, App Standby bucket
+   * active and the Doze allow-list entry — built by {@link BatteryWhitelist#keepAliveScript}.
+   * PadGuard only shows and copies the text; it never runs it.
+   */
+  private void buildKeepAliveSection(LinearLayout card) {
+    List<String> installed = new ArrayList<>();
+    for (String pkg : tracked) {
+      TrackedRow snap = trackedRows == null ? null : trackedRows.get(pkg);
+      if (snap != null) {
+        if (snap.installed) installed.add(pkg);
+        continue;
+      }
+      if (AppCatalog.isInstalled(this, pkg)) installed.add(pkg);
+    }
+    List<String> valid = new ArrayList<>();
+    for (String pkg : installed) {
+      if (TrackerApps.isValidPackage(pkg) && !valid.contains(pkg)) valid.add(pkg);
+    }
+    Views.divider(card);
+    Views.subheading(card, Lang.t("notify_keepalive_title"));
+    if (valid.isEmpty()) {
+      Views.caption(card, Lang.t("notify_keepalive_none"));
+      return;
+    }
+    final String script = BatteryWhitelist.keepAliveScript(valid);
+    Views.caption(card, Lang.f("notify_keepalive_caption", valid.size()));
+    Views.output(card, script);
+    LinearLayout row = Views.actions(card);
+    copyButton(
+        row,
+        Lang.f("notify_keepalive_copy", valid.size()),
+        script,
+        Lang.f("notify_keepalive_copied", valid.size()));
+    Views.caption(card, Lang.t("notify_keepalive_hint"));
   }
 
   private void onRestoreBackupClick(String text) {

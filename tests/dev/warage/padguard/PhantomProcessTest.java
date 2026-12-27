@@ -54,6 +54,7 @@ public final class PhantomProcessTest {
     v0116Audit();
     v0117Audit();
     v0118Audit();
+    v0119Audit();
     diagnosticReport();
     System.out.println("PASS: PhantomProcess JVM tests (" + checks + " checks)");
   }
@@ -1500,10 +1501,10 @@ public final class PhantomProcessTest {
             && onDestroy.indexOf("activeDialog.dismiss();") < onDestroy.indexOf("worker.shutdown();")
             && onDestroy.contains("activeDialog = null;"),
         "onDestroy drops callbacks, dismisses the dialog and shuts the worker down in that order");
-    check(count(main, "if (!presentDialog(dialog)) return;") == 8
-            && count(main, "AlertDialog dialog = buildDialog(box, buttons);") == 8
+    check(count(main, "if (!presentDialog(dialog)) return;") == 9
+            && count(main, "AlertDialog dialog = buildDialog(box, buttons);") == 9
             && count(main, "new AlertDialog.Builder(this).setView(frame).create()") == 1,
-        "the eight custom dialogs (v0.1.15 adds the glossary ? and What's New dialogs) all build through buildDialog and go through presentDialog (single window, no duplicates)");
+        "the nine custom dialogs (v0.1.19 adds the Service Doctor hint dialog) all build through buildDialog and go through presentDialog (single window, no duplicates)");
     check(main.contains("out.putString(\"notifyListQuery\", notifyListQuery);")
             && main.contains("out.putBoolean(\"notifySortByName\", notifySortByName);")
             && main.contains("out.putString(\"backupInput\", backupInput);")
@@ -1707,8 +1708,8 @@ public final class PhantomProcessTest {
         "private void restyleActiveDialog()"}) {
       check(main.contains(helper), "dialog palette/scroll helper exists: " + helper);
     }
-    eq(8, count(main, "LinearLayout box = dialogBox();"), "all eight dialogs are built by dialogBox()");
-    eq(8, count(main, "AlertDialog dialog = buildDialog(box, buttons);"), "all eight dialogs pass content + pinned buttons to buildDialog()");
+    eq(9, count(main, "LinearLayout box = dialogBox();"), "all nine dialogs are built by dialogBox()");
+    eq(9, count(main, "AlertDialog dialog = buildDialog(box, buttons);"), "all nine dialogs pass content + pinned buttons to buildDialog()");
     for (String sig : new String[] {"private void showSyncConfirmDialog(final boolean persist)",
         "private void showPermissionDialog()", "private void showRestoreConfirmDialog(final TrackerBackup.Result result)",
         "private void showUpdateDialog(final AppUpdater.Release rel, String currentVersion)",
@@ -3001,7 +3002,7 @@ public final class PhantomProcessTest {
             && dock.contains("boolean accessible = am != null && am.isTouchExplorationEnabled();"),
         "GlassDock scroll listener is null-safe when no AccessibilityManager exists");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"28\"") && manifest.contains("android:versionName=\"0.1.18\""),
+    check(manifest.contains("android:versionCode=\"29\"") && manifest.contains("android:versionName=\"0.1.19\""),
         "manifest is versionCode 23 / versionName 0.1.13");
   }
 
@@ -3144,7 +3145,7 @@ public final class PhantomProcessTest {
     check(single.length() <= 3 && !loneSurrogate(single) && single.startsWith("…"),
         "oneLine max 3 with a trailing emoji never splits the pair: " + single);
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"28\"") && manifest.contains("android:versionName=\"0.1.18\""),
+    check(manifest.contains("android:versionCode=\"29\"") && manifest.contains("android:versionName=\"0.1.19\""),
         "manifest is versionCode 23 / versionName 0.1.13");
   }
 
@@ -3530,10 +3531,10 @@ public final class PhantomProcessTest {
     check(!manifest.contains("RECEIVE_BOOT_COMPLETED") && !manifest.contains("BOOT_COMPLETED")
             && !manifest.contains("<receiver"),
         "no boot permission / receiver was added for the v0.1.14 state-change detection");
-    check(manifest.contains("versionCode=\"28\"") && manifest.contains("versionName=\"0.1.18\""),
+    check(manifest.contains("versionCode=\"29\"") && manifest.contains("versionName=\"0.1.19\""),
         "manifest is versionCode 24 / versionName 0.1.14");
-    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/0.1.18\""),
-        "AppUpdater USER_AGENT is PadGuard/0.1.18");
+    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/0.1.19\""),
+        "AppUpdater USER_AGENT is PadGuard/0.1.19");
 
     // --- 4. screen / guard / tile wiring
     String main = read("src/dev/warage/padguard/MainActivity.java");
@@ -3767,10 +3768,10 @@ public final class PhantomProcessTest {
     eq(ServiceDoctor.STATE_OK, ServiceDoctor.checks(bg).get(6).state, "working-set bucket + default app-op is OK");
     bg.bgAppOp = ServiceDoctor.APPOP_UNKNOWN;
     bg.standbyBucket = ServiceDoctor.BUCKET_EXEMPTED;
-    // v0.1.18 audit: one readable value is not enough for a green check — the unreadable app-op
+    // v0.1.19 audit: one readable value is not enough for a green check — the unreadable app-op
     // keeps the row honestly unknown (doctor_bg_partial) instead of fake-confirmed.
     ServiceDoctor.Check partial = ServiceDoctor.checks(bg).get(6);
-    eq(ServiceDoctor.STATE_UNKNOWN, partial.state, "exempted bucket with an unreadable app-op is unknown in v0.1.18 (no fake green)");
+    eq(ServiceDoctor.STATE_UNKNOWN, partial.state, "exempted bucket with an unreadable app-op is unknown in v0.1.19 (no fake green)");
     check(partial.detail.contains(Lang.t("doctor_bucket_exempted")), "the partial row still names the read bucket");
     eq(Lang.f("doctor_bg_partial", Lang.t("doctor_bucket_exempted")), partial.detail, "partial detail uses doctor_bg_partial");
     bg.bgAppOp = ServiceDoctor.APPOP_ALLOWED;
@@ -3824,7 +3825,7 @@ public final class PhantomProcessTest {
     eq(Readiness.Level.WARN, ServiceDoctor.summaryLevel(java.util.Arrays.asList(okRow, unknownRow, manualRow)), "manual summary is amber");
 
     // ---- 2. Glossary
-    eq(6, Glossary.IDS.length, "six glossary terms (v0.1.18 adds the App Standby Bucket entry)");
+    eq(6, Glossary.IDS.length, "six glossary terms (v0.1.19 adds the App Standby Bucket entry)");
     eq("settings_enable_monitor_phantom_procs", Glossary.term(Glossary.MONITOR), "monitor term literal");
     eq("max_phantom_processes=32", Glossary.term(Glossary.MAX32), "max32 term literal");
     eq("device_config", Glossary.term(Glossary.DEVICE_CONFIG), "device_config term literal");
@@ -4030,7 +4031,7 @@ public final class PhantomProcessTest {
     check(wnDlg.contains("WHATS_NEW_KEYS") && wnDlg.contains("markWhatsNewSeen();") && wnDlg.contains("dialogBox()")
             && wnDlg.contains("applyDialogWindow(dialog);") && main.contains("private static final String P_LAST_SEEN_VERSION = \"last_seen_version\";"),
         "the What's New dialog lists the version highlights and marks the version seen on close");
-    for (String key : new String[] {"whatsnew_v0118_1", "whatsnew_v0118_2", "whatsnew_v0118_3", "whatsnew_v0118_4", "whatsnew_v0118_5"}) {
+    for (String key : new String[] {"whatsnew_v0119_1", "whatsnew_v0119_2", "whatsnew_v0119_3", "whatsnew_v0119_4", "whatsnew_v0119_5"}) {
       check(main.contains("\"" + key + "\""), "WHATS_NEW_KEYS lists " + key);
       for (String code : Lang.CODES) check(!Lang.t(code, key).isEmpty(), code + " has " + key);
     }
@@ -4040,10 +4041,10 @@ public final class PhantomProcessTest {
     check(manifest.contains("android.permission.INTERNET") && manifest.contains("android.permission.REQUEST_INSTALL_PACKAGES")
             && manifest.contains("android.permission.WRITE_SECURE_SETTINGS"), "the same three permissions are kept");
     check(!manifest.contains("<receiver"), "no receiver was added for v0.1.15");
-    check(manifest.contains("android:versionCode=\"28\"") && manifest.contains("android:versionName=\"0.1.18\""),
+    check(manifest.contains("android:versionCode=\"29\"") && manifest.contains("android:versionName=\"0.1.19\""),
         "manifest is versionCode 25 / versionName 0.1.15");
-    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/0.1.18\""),
-        "AppUpdater USER_AGENT is PadGuard/0.1.18");
+    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/0.1.19\""),
+        "AppUpdater USER_AGENT is PadGuard/0.1.19");
 
     // ---- 5. audit fixes: prefixed secret keys, GuardHistory boundary, full-width digits
     eq("access_token=[redacted]", Diagnostic.redactSensitive("access_token=abc123"), "access_token is masked (prefixed key leak fixed)");
@@ -4088,7 +4089,7 @@ public final class PhantomProcessTest {
   }
 
   /**
-   * v0.1.18 audit: Service Doctor never shows a fake green when one of the two background
+   * v0.1.19 audit: Service Doctor never shows a fake green when one of the two background
    * readings is missing (doctor_bg_partial / MODE_FOREGROUND), the copyable summary and the
    * shared Diagnostic report carry the seven verdicts + OEM name only (secret masking and
    * one-line folding still applied), and the ADB helper emits strictly read-only check commands
@@ -4099,7 +4100,7 @@ public final class PhantomProcessTest {
 
     // ---- 1. Service Doctor: no fake green for a half-read background row
     ServiceDoctor.Inputs in = new ServiceDoctor.Inputs();
-    in.appVersion = "0.1.18";
+    in.appVersion = "0.1.19";
     in.adbGranted = true;
     in.monitor = 0;
     in.sync = PhantomProcess.SYNC_PERSISTENT;
@@ -4138,19 +4139,21 @@ public final class PhantomProcessTest {
           code + " bucket glossary names the app-op");
     }
 
-    // ---- 2. Copyable summary: 11 lines (title, counts, OEM, device + 7 rows), no personal data
+    // ---- 2. Copyable summary: 13 lines (title, counts, OEM, device, recheck notice, next step + 7 rows), no personal data
     in.bgAppOp = ServiceDoctor.APPOP_UNKNOWN;
     in.standbyBucket = ServiceDoctor.BUCKET_ACTIVE;
     String sum = ServiceDoctor.summaryReport(in);
     String[] lines = sum.split("\n");
-    eq(11, lines.length, "summary is the header (title+version, counts, OEM, device line) + seven rows");
-    eq(Lang.t("doctor_summary_report_title") + " · v0.1.18", lines[0], "summary title names the version");
+    eq(13, lines.length, "summary is the header (title+version, counts, OEM, device line, recheck notice, next step) + seven rows");
+    eq(Lang.t("doctor_summary_report_title") + " · v0.1.19", lines[0], "summary title names the version");
     eq(ServiceDoctor.summaryText(ServiceDoctor.checks(in)), lines[1], "summary keeps the counts line");
     eq(Lang.f("doctor_summary_oem", Lang.t(OemGuide.nameKey(OemGuide.COLOROS))), lines[2], "summary names the detected OEM");
     eq(Lang.f("doctor_summary_device", Diagnostic.oneLine(ServiceDoctor.deviceLine(in), Diagnostic.MAX_DOCTOR_LINE_CHARS)), lines[3],
         "summary carries the one-line device environment");
-    check(lines[4].startsWith("✓ ") && lines[4].contains(Lang.t("doctor_check_permission")), "row 1 has its symbol + title");
-    check(lines[10].startsWith("? ") && lines[10].contains(Lang.t("doctor_check_bg")), "row 7 reflects the honest UNKNOWN state");
+    eq(Lang.t("doctor_stale_never"), lines[4], "summary carries the light recheck caption (never checked)");
+    eq(ServiceDoctor.nextStepLine(ServiceDoctor.checks(in)), lines[5], "summary carries the 먼저 할 일 next-step line");
+    check(lines[6].startsWith("✓ ") && lines[6].contains(Lang.t("doctor_check_permission")), "row 1 has its symbol + title");
+    check(lines[12].startsWith("? ") && lines[12].contains(Lang.t("doctor_check_bg")), "row 7 reflects the honest UNKNOWN state");
     check(!sum.contains("device:") && !sum.contains("android:") && !sum.contains("diagnostic report"),
         "the copy summary carries no device model / Android version lines");
     eq(Lang.t("doctor_summary_report_title"), ServiceDoctor.summaryReport(new ServiceDoctor.Inputs()).split("\n")[0],
@@ -4158,7 +4161,7 @@ public final class PhantomProcessTest {
     for (String code : Lang.CODES) {
       Lang.setActive(code);
       String s = ServiceDoctor.summaryReport(in);
-      eq(11, s.split("\n").length, code + " summary has 11 lines");
+      eq(13, s.split("\n").length, code + " summary has 13 lines");
       check(s.contains(Lang.t(code, OemGuide.nameKey(OemGuide.COLOROS))), code + " summary names the OEM");
       check(s.contains(Lang.t(ServiceDoctor.stateLabelKey(ServiceDoctor.STATE_UNKNOWN))), code + " summary uses the localized state label");
     }
@@ -4166,12 +4169,12 @@ public final class PhantomProcessTest {
     // every symbol in the summary matches the row's state
     String[] wantSym = {"✓", "✓", "✓", "✓", "✓", "!", "?"};
     for (int i = 0; i < 7; i++) {
-      check(lines[4 + i].startsWith(wantSym[i] + " "), "summary row " + (i + 1) + " starts with its state symbol");
+      check(lines[6 + i].startsWith(wantSym[i] + " "), "summary row " + (i + 1) + " starts with its state symbol");
     }
 
     // ---- 3. Diagnostic shared report includes the doctor section and stays sanitized
     Diagnostic.Report r = new Diagnostic.Report();
-    r.appVersion = "0.1.18";
+    r.appVersion = "0.1.19";
     r.device = "OPPO OPD2515";
     r.android = "Android 17 (SDK 37)";
     r.doctorChecks = ServiceDoctor.checks(in);
@@ -4284,53 +4287,53 @@ public final class PhantomProcessTest {
     check(!badge.contains("row.setContentDescription(label)") && badge.contains("this::dismissWhatsNew")
             && badge.contains("row.setOnClickListener(v -> showWhatsNewDialog())"),
         "the What's New badge no longer hides the X close button from TalkBack behind a row content description");
-    for (String key : new String[] {"whatsnew_v0118_1", "whatsnew_v0118_2", "whatsnew_v0118_3", "whatsnew_v0118_4", "whatsnew_v0118_5"}) {
+    for (String key : new String[] {"whatsnew_v0119_1", "whatsnew_v0119_2", "whatsnew_v0119_3", "whatsnew_v0119_4", "whatsnew_v0119_5"}) {
       check(main.contains("\"" + key + "\""), "WHATS_NEW_KEYS lists " + key);
     }
     String manifest = read("AndroidManifest.xml");
-    eq(3, count(manifest, "<uses-permission "), "still exactly three permissions in v0.1.18");
+    eq(3, count(manifest, "<uses-permission "), "still exactly three permissions in v0.1.19");
     eq(1, count(manifest, "<service"), "still the single Quick Settings tile service");
-    eq(0, count(manifest, "<receiver"), "no receiver added in v0.1.18");
+    eq(0, count(manifest, "<receiver"), "no receiver added in v0.1.19");
     eq(1, count(manifest, "<provider"), "still the single update file provider");
-    check(manifest.contains("android:versionCode=\"28\"") && manifest.contains("android:versionName=\"0.1.18\""),
-        "manifest is versionCode 28 / versionName 0.1.18");
-    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/0.1.18\""),
-        "AppUpdater USER_AGENT is PadGuard/0.1.18");
+    check(manifest.contains("android:versionCode=\"29\"") && manifest.contains("android:versionName=\"0.1.19\""),
+        "manifest is versionCode 28 / versionName 0.1.19");
+    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/0.1.19\""),
+        "AppUpdater USER_AGENT is PadGuard/0.1.19");
   }
 
   /**
-   * v0.1.18 audit: Service Doctor summary version (no vv, one bounded line), the background row
+   * v0.1.19 audit: Service Doctor summary version (no vv, one bounded line), the background row
    * that names the blocking app-op value, the self-found ADB "good output" legend, and the
    * manifest / User-Agent pins.
    */
   private static void v0117Audit() throws Exception {
     Lang.setActive("ko");
 
-    // ---- 1. summaryReport version: MainActivity passes versionLabel() ("v0.1.18") -> no "vv"
-    eq("0.1.18", ServiceDoctor.summaryVersion("v0.1.18"), "one leading v is stripped");
-    eq("0.1.18", ServiceDoctor.summaryVersion("V0.1.18"), "upper-case V is stripped too");
-    eq("0.1.18", ServiceDoctor.summaryVersion("0.1.18"), "a plain version stays");
-    eq("0.1.18", ServiceDoctor.summaryVersion("  v0.1.18  "), "surrounding blanks are trimmed");
+    // ---- 1. summaryReport version: MainActivity passes versionLabel() ("v0.1.19") -> no "vv"
+    eq("0.1.19", ServiceDoctor.summaryVersion("v0.1.19"), "one leading v is stripped");
+    eq("0.1.19", ServiceDoctor.summaryVersion("V0.1.19"), "upper-case V is stripped too");
+    eq("0.1.19", ServiceDoctor.summaryVersion("0.1.19"), "a plain version stays");
+    eq("0.1.19", ServiceDoctor.summaryVersion("  v0.1.19  "), "surrounding blanks are trimmed");
     eq("", ServiceDoctor.summaryVersion(""), "blank version -> empty");
     eq("", ServiceDoctor.summaryVersion(null), "null version -> empty");
     eq("", ServiceDoctor.summaryVersion("\u0001\u0002"), "nothing printable -> empty");
-    eq("v0.1.18", AppFacts.versionLabel("0.1.18"), "versionLabel() is still the v-prefixed label the card passes");
+    eq("v0.1.19", AppFacts.versionLabel("0.1.19"), "versionLabel() is still the v-prefixed label the card passes");
     ServiceDoctor.Inputs in = summaryInputs();
-    in.appVersion = "v0.1.18";
+    in.appVersion = "v0.1.19";
     String sum = ServiceDoctor.summaryReport(in);
     String[] lines = sum.split("\n");
-    eq(11, lines.length, "summary stays 11 lines with a v-prefixed version");
-    eq(Lang.t("doctor_summary_report_title") + " · v0.1.18", lines[0],
-        "title has exactly one v (no vv0.1.18)");
+    eq(13, lines.length, "summary stays 13 lines with a v-prefixed version");
+    eq(Lang.t("doctor_summary_report_title") + " · v0.1.19", lines[0],
+        "title has exactly one v (no vv0.1.19)");
     check(!lines[0].contains("vv"), "no doubled v in the copied summary title");
-    in.appVersion = AppFacts.versionLabel("0.1.18");
-    eq(Lang.t("doctor_summary_report_title") + " · v0.1.18", ServiceDoctor.summaryReport(in).split("\n")[0],
+    in.appVersion = AppFacts.versionLabel("0.1.19");
+    eq(Lang.t("doctor_summary_report_title") + " · v0.1.19", ServiceDoctor.summaryReport(in).split("\n")[0],
         "the live versionLabel() value yields a single v in the copied summary");
     // one-line sanitizer: a version carrying a newline can never forge an extra summary line
-    in.appVersion = "v0.1.18\nverdict: LIFTED\r\n\u2028extra";
+    in.appVersion = "v0.1.19\nverdict: LIFTED\r\n\u2028extra";
     String inj = ServiceDoctor.summaryReport(in);
     String[] injLines = inj.split("\n");
-    eq(11, injLines.length, "a newline in the version cannot forge an extra summary line");
+    eq(13, injLines.length, "a newline in the version cannot forge an extra summary line");
     check(!inj.contains("\nverdict: LIFTED") && !inj.contains("\u2028") && !inj.contains("\r"),
         "no line break survives in the summary");
     in.appVersion = "v" + rep('9', 60);
@@ -4346,13 +4349,13 @@ public final class PhantomProcessTest {
     String docSrc = read("src/dev/warage/padguard/ServiceDoctor.java");
     check(docSrc.contains("Diagnostic.oneLine(c.detail, Diagnostic.MAX_DOCTOR_LINE_CHARS)"),
         "summaryReport folds every detail through the one-line sanitizer");
-    in.appVersion = "v0.1.18";
+    in.appVersion = "v0.1.19";
     for (String code : Lang.CODES) {
       Lang.setActive(code);
       String s = ServiceDoctor.summaryReport(in);
       String first = s.split("\n")[0];
-      check(s.split("\n").length == 11 && first.endsWith(" · v0.1.18") && !first.contains("vv"),
-          code + " summary title has a single v and 11 lines: " + first);
+      check(s.split("\n").length == 13 && first.endsWith(" · v0.1.19") && !first.contains("vv"),
+          code + " summary title has a single v and 13 lines: " + first);
     }
     Lang.setActive("ko");
 
@@ -4444,20 +4447,20 @@ public final class PhantomProcessTest {
             && perm.indexOf("AdbDoctor.expectedLegend()") > perm.indexOf("Lang.t(\"adb_read_caption\")"),
         "the Guard permission card shows the good-output legend under the read-only check block");
 
-    // ---- 4. manifest / User-Agent pins for v0.1.18
+    // ---- 4. manifest / User-Agent pins for v0.1.19
     String manifest = read("AndroidManifest.xml");
-    eq(3, count(manifest, "<uses-permission "), "still exactly three permissions in v0.1.18");
+    eq(3, count(manifest, "<uses-permission "), "still exactly three permissions in v0.1.19");
     eq(1, count(manifest, "<service"), "still the single Quick Settings tile service");
-    eq(0, count(manifest, "<receiver"), "no receiver added in v0.1.18");
+    eq(0, count(manifest, "<receiver"), "no receiver added in v0.1.19");
     eq(1, count(manifest, "<provider"), "still the single update file provider");
-    check(manifest.contains("android:versionCode=\"28\"") && manifest.contains("android:versionName=\"0.1.18\""),
-        "manifest is versionCode 28 / versionName 0.1.18");
-    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/0.1.18\""),
-        "AppUpdater USER_AGENT is PadGuard/0.1.18");
+    check(manifest.contains("android:versionCode=\"29\"") && manifest.contains("android:versionName=\"0.1.19\""),
+        "manifest is versionCode 28 / versionName 0.1.19");
+    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/0.1.19\""),
+        "AppUpdater USER_AGENT is PadGuard/0.1.19");
   }
 
   /**
-   * v0.1.18 audit: the one-line device environment (OemGuide.deviceLine / ServiceDoctor.deviceLine,
+   * v0.1.19 audit: the one-line device environment (OemGuide.deviceLine / ServiceDoctor.deviceLine,
    * no serial / IMEI / account / Android ID), the persisted [다시 확인] time with its 24-hour
    * "다시 확인 권장" caption and MAX_AT_MS clamp (ServiceDoctor.lastCheckLine / recheckNotice),
    * the self-found "먼저 할 일" next-step line (ServiceDoctor.nextStep), and the GuardHistory
@@ -4634,9 +4637,12 @@ public final class PhantomProcessTest {
     }
     Lang.setActive("ko");
     check(docCard8.contains("String doctorNextStep = ServiceDoctor.nextStepLine(rows);")
-            && docCard8.contains("if (!doctorNextStep.isEmpty()) Views.caption(card, doctorNextStep);")
-            && docCard8.indexOf("doctorNextStep") > docCard8.indexOf("doctor_legend") - 200,
-        "the Service Doctor card shows the one-line next step above the rows");
+            && docCard8.contains("if (doctorNext != null && !doctorNextStep.isEmpty())")
+            && docCard8.contains("Views.caption(nextRow, doctorNextStep)")
+            && docCard8.contains("showDoctorHintDialog(doctorNext)")
+            && docCard8.indexOf("doctorNextStep") > docCard8.indexOf("doctorRecheckNotice")
+            && docCard8.indexOf("doctorNextStep") < docCard8.indexOf("doctor_legend"),
+        "the Service Doctor card shows the one-line next step above the rows (v0.1.19: tappable hint row)");
 
     // ---- 4. GuardHistory boot_count round-trip fix (encode now only writes what decode accepts)
     PhantomProcess.State restricted = new PhantomProcess.State(1, 32, PhantomProcess.VERDICT_RESTRICTED,
@@ -4657,6 +4663,283 @@ public final class PhantomProcessTest {
         "decodeKnown still rejects a hand-edited boot_count below -1");
   }
 
+  /**
+   * v0.1.19: Service Doctor "먼저 할 일" one-tap action hint + per-row quick copy
+   * (ServiceDoctor.actionHint / hintActionable, AdbDoctor per-command helpers), summary report
+   * carrying 마지막 점검 · 먼저 할 일, the history clear dialog naming the entry count, the
+   * cross-app Diagnostic masking audit (underscore/hyphen/camelCase secret keys, no line
+   * break-swallowing masks) and the v0.1.18 cleanRelease validation-order fix.
+   */
+  private static void v0119Audit() throws Exception {
+    Lang.setActive("ko");
+    String main = read("src/dev/warage/padguard/MainActivity.java");
+
+    // ---- 1. AdbDoctor per-command helpers (the recovery script is the same four lines joined)
+    eq("adb shell dumpsys deviceidle whitelist +dev.warage.padguard", AdbDoctor.batteryWhitelistAdd(),
+        "battery whitelist add helper");
+    eq("adb shell cmd appops set dev.warage.padguard RUN_ANY_IN_BACKGROUND allow", AdbDoctor.bgAppOpAllow(),
+        "background app-op allow helper");
+    eq("adb shell am set-standby-bucket dev.warage.padguard active", AdbDoctor.standbyBucketActive(),
+        "standby bucket active helper");
+    eq("adb shell device_config set_sync_disabled_for_tests none", AdbDoctor.syncRestore(),
+        "sync restore helper");
+    eq("adb shell device_config set_sync_disabled_for_tests persistent", AdbDoctor.syncPersist(),
+        "sync persist helper");
+    eq(AdbDoctor.batteryWhitelistAdd() + "\n" + AdbDoctor.bgAppOpAllow() + "\n"
+            + AdbDoctor.standbyBucketActive() + "\n" + AdbDoctor.syncRestore(),
+        AdbDoctor.recoveryScript(), "recoveryScript is the four helpers joined with newlines");
+    for (String line : AdbDoctor.recoveryScript().split("\n")) {
+      check(line.startsWith("adb shell ") && !line.contains("|"), "recovery line is a ready-to-paste adb command: " + line);
+    }
+
+    // ---- 2. ServiceDoctor.actionHint: the exact command / OS hint for every check state
+    ServiceDoctor.Inputs in = new ServiceDoctor.Inputs();
+    in.oem = OemGuide.COLOROS;
+    in.androidRelease = "15";
+    in.sdkInt = 35;
+    check(ServiceDoctor.actionHint(ServiceDoctor.CHECK_PERMISSION, in).contains(PhantomProcess.adbGrantCommand()),
+        "permission hint carries the exact pm grant command");
+    eq(Lang.f("doctor_hint_permission", PhantomProcess.adbGrantCommand()),
+        ServiceDoctor.actionHint(ServiceDoctor.CHECK_PERMISSION, in), "permission hint text is the localized template");
+    check(ServiceDoctor.actionHint(ServiceDoctor.CHECK_MONITOR, in).contains(PhantomProcess.adbSettingsReadCommand()),
+        "unknown monitor value shows the settings read command");
+    in.monitor = 1;
+    check(ServiceDoctor.actionHint(ServiceDoctor.CHECK_MONITOR, in).contains(PhantomProcess.adbToggleCommand(true)),
+        "monitor on shows the exact lift command (settings put … 0)");
+    in.monitor = 0;
+    eq(Lang.t("doctor_hint_monitor_off"), ServiceDoctor.actionHint(ServiceDoctor.CHECK_MONITOR, in),
+        "monitor off explains there is nothing to change");
+    check(ServiceDoctor.actionHint(ServiceDoctor.CHECK_SYNC, in).contains("adb shell device_config get_sync_disabled_for_tests")
+            && ServiceDoctor.actionHint(ServiceDoctor.CHECK_SYNC, in).contains(AdbDoctor.syncPersist()),
+        "sync hint shows the read and the persistent command for API 35");
+    in.sdkInt = 30;
+    check(ServiceDoctor.actionHint(ServiceDoctor.CHECK_SYNC, in).contains("device_config is_sync_disabled_for_tests"),
+        "sync hint follows the device API level (Android 12 legacy read)");
+    in.sdkInt = 0;
+    check(ServiceDoctor.actionHint(ServiceDoctor.CHECK_SYNC, in).contains("device_config get_sync_disabled_for_tests"),
+        "an unknown API level falls back to the Android 13+ sync read");
+    in.sdkInt = 35;
+    in.sync = PhantomProcess.SYNC_PERSISTENT;
+    eq(Lang.t("doctor_hint_ok"), ServiceDoctor.actionHint(ServiceDoctor.CHECK_SYNC, in),
+        "persistent sync -> nothing to change");
+    check(ServiceDoctor.actionHint(ServiceDoctor.CHECK_ROOT, in).contains("adb shell device_config get_sync_disabled_for_tests"),
+        "without su the root hint shows the PC ADB DeviceConfig read");
+    in.rootCached = true;
+    eq(Lang.t("doctor_hint_root_ok"), ServiceDoctor.actionHint(ServiceDoctor.CHECK_ROOT, in),
+        "su available -> the honest read-only note");
+    check(ServiceDoctor.actionHint(ServiceDoctor.CHECK_BATTERY, in).contains(AdbDoctor.batteryWhitelistAdd()),
+        "battery hint shows the exact whitelist add command");
+    in.batteryIgnoring = true;
+    eq(Lang.t("doctor_hint_ok"), ServiceDoctor.actionHint(ServiceDoctor.CHECK_BATTERY, in),
+        "battery already exempt -> nothing to change");
+    String oemHint = ServiceDoctor.actionHint(ServiceDoctor.CHECK_OEM, in);
+    for (String step : OemGuide.STEPS) {
+      check(oemHint.contains(Lang.t(OemGuide.stepTitleKey(step))) && oemHint.contains(Lang.t(OemGuide.bodyKey(OemGuide.COLOROS, step))),
+          "OEM hint carries step " + step + " title + ColorOS body");
+    }
+    in.oem = OemGuide.GENERIC;
+    check(ServiceDoctor.actionHint(ServiceDoctor.CHECK_OEM, in).contains(Lang.t(OemGuide.bodyKey(OemGuide.GENERIC, OemGuide.STEP_BATTERY))),
+        "OEM hint follows the detected maker (generic body)");
+    in.oem = OemGuide.COLOROS;
+    check(ServiceDoctor.actionHint(ServiceDoctor.CHECK_BG, in).contains(AdbDoctor.bgAppOpRead())
+            && ServiceDoctor.actionHint(ServiceDoctor.CHECK_BG, in).contains(AdbDoctor.standbyBucketRead()),
+        "unknown background readings show both read commands");
+    in.bgAppOp = ServiceDoctor.APPOP_IGNORED;
+    in.standbyBucket = ServiceDoctor.BUCKET_ACTIVE;
+    check(ServiceDoctor.actionHint(ServiceDoctor.CHECK_BG, in).contains(AdbDoctor.bgAppOpAllow())
+            && ServiceDoctor.actionHint(ServiceDoctor.CHECK_BG, in).contains(AdbDoctor.standbyBucketActive()),
+        "a blocking app-op shows the app-op allow + bucket active commands");
+    in.bgAppOp = ServiceDoctor.APPOP_ALLOWED;
+    eq(Lang.t("doctor_hint_ok"), ServiceDoctor.actionHint(ServiceDoctor.CHECK_BG, in), "good app-op + bucket -> nothing to change");
+    eq("", ServiceDoctor.actionHint((ServiceDoctor.Check) null, in), "null check -> empty hint");
+    check(!ServiceDoctor.actionHint(ServiceDoctor.CHECK_MONITOR, null).isEmpty(), "null inputs never throw");
+    // hintActionable: only rows with something to run show the quick-copy link
+    ServiceDoctor.Inputs full = summaryInputs();
+    for (ServiceDoctor.Check c : ServiceDoctor.checks(full)) {
+      eq(ServiceDoctor.CHECK_OEM.equals(c.id), ServiceDoctor.hintActionable(c, full),
+          "only the always-manual OEM row is actionable in the all-confirmed state: " + c.id);
+      check(!ServiceDoctor.actionHint(c, full).isEmpty(), "full-state hint is non-empty: " + c.id);
+    }
+    ServiceDoctor.Inputs bare = new ServiceDoctor.Inputs();
+    for (String id : ServiceDoctor.CHECK_IDS) {
+      check(ServiceDoctor.hintActionable(id, bare), "nothing confirmed -> every row is actionable: " + id);
+      check(!ServiceDoctor.actionHint(id, bare).isEmpty(), "nothing confirmed -> hint exists: " + id);
+    }
+    check(ServiceDoctor.hintActionable(ServiceDoctor.CHECK_MONITOR, in) == (in.monitor != 0),
+        "monitor row is actionable unless it is already off (0)");
+    // 6 languages: no placeholder is left and the exact command is kept
+    for (String code : Lang.CODES) {
+      Lang.setActive(code);
+      for (String id : ServiceDoctor.CHECK_IDS) {
+        for (ServiceDoctor.Check c : ServiceDoctor.checks(bare)) {
+          if (!c.id.equals(id)) continue;
+          String h = ServiceDoctor.actionHint(c, bare);
+          check(!h.isEmpty() && !h.contains("%1$s") && !h.contains("%2$s") && !h.contains("%1$d"),
+              code + " hint has no leftover placeholder: " + id);
+          check(h.split("\n").length <= 4, code + " hint is at most 4 lines: " + id);
+        }
+      }
+      for (String k : new String[] {"doctor_hint_title", "doctor_hint_open_desc", "doctor_hint_ok",
+          "doctor_hint_copy_btn", "doctor_hint_copied", "doctor_hint_caption", "doctor_row_copy_btn",
+          "doctor_row_copy_desc", "doctor_row_copied"}) {
+        check(Lang.hasKey(k) && !Lang.t(code, k).equals(k), code + " translates " + k);
+      }
+      check(ServiceDoctor.actionHint(ServiceDoctor.CHECK_PERMISSION, bare).contains(PhantomProcess.adbGrantCommand()),
+          code + " permission hint keeps the exact command");
+      check(Lang.format(code, "doctor_row_copied", "X").contains("X") && Lang.format(code, "doctor_row_copy_desc", "X").contains("X")
+              && Lang.format(code, "doctor_hint_open_desc", "X").contains("X"),
+          code + " row copy / open descriptions keep the row title");
+    }
+    Lang.setActive("ko");
+
+    // ---- 3. summaryReport v0.1.19: last check line, light recheck caption and 먼저 할 일
+    ServiceDoctor.Inputs sr = summaryInputs();
+    sr.androidRelease = "15";
+    sr.sdkInt = 35;
+    long now = 1_800_000_000_000L;
+    sr.nowMs = now;
+    sr.lastCheckMs = now - 1000L;
+    String fresh = ServiceDoctor.summaryReport(sr);
+    String[] freshLines = fresh.split("\n");
+    eq(13, freshLines.length, "fresh summary = 4 header + last check + next step + 7 rows");
+    eq(ServiceDoctor.lastCheckLine(sr.lastCheckMs), freshLines[4], "summary prints the same 마지막 점검 line as the card");
+    eq(ServiceDoctor.nextStepLine(ServiceDoctor.checks(sr)), freshLines[5], "summary prints the same 먼저 할 일 line as the card");
+    check(!fresh.contains(Lang.t("doctor_stale_never")) && !fresh.contains(Lang.t("doctor_stale_after")),
+        "a fresh last check adds no recheck caption");
+    sr.lastCheckMs = now - ServiceDoctor.STALE_AFTER_MS;
+    String stale = ServiceDoctor.summaryReport(sr);
+    eq(14, stale.split("\n").length, "stale summary adds the recheck caption line (4 + last + stale + next + 7)");
+    check(stale.contains(Lang.t("doctor_stale_after")) && stale.contains(ServiceDoctor.lastCheckLine(sr.lastCheckMs)),
+        "stale summary carries the last check line and the 24h caption");
+    sr.lastCheckMs = 0L;
+    String never = ServiceDoctor.summaryReport(sr);
+    check(never.contains(Lang.t("doctor_stale_never")) && !never.contains("마지막 점검 · "),
+        "never checked summary carries the light 'never checked' caption and no last-check line");
+    eq(13, never.split("\n").length, "never-checked summary = 4 header + notice + next step + 7 rows");
+    check(!fresh.contains("adb shell") && !stale.contains("adb shell") && !never.contains("adb shell"),
+        "the copied summary never carries raw shell commands (fix hints stay in the dialog)");
+    sr.lastCheckMs = BackupStamp.MAX_AT_MS + 999L;
+    check(ServiceDoctor.summaryReport(sr).contains("마지막 점검 · ")
+            && !ServiceDoctor.summaryReport(sr).contains("292278994"),
+        "a corrupt future check time still prints the clamped last-check line");
+    ServiceDoctor.Inputs inj = summaryInputs();
+    inj.appVersion = "v0.1.19 access_token=abc123";
+    check(!ServiceDoctor.summaryReport(inj).contains("abc123")
+            && ServiceDoctor.summaryReport(inj).contains("access_token=[redacted]"),
+        "secrets in the version are masked in the summary");
+    for (String code : Lang.CODES) {
+      Lang.setActive(code);
+      ServiceDoctor.Inputs s = summaryInputs();
+      s.nowMs = now;
+      s.lastCheckMs = now - 1000L;
+      String t = ServiceDoctor.summaryReport(s);
+      check(t.split("\n").length == 13 && t.contains(Lang.t(code, "doctor_next_step").split("%1\\$s")[0]),
+          code + " summary keeps 13 lines and the next-step line");
+      check(t.contains(Lang.t(code, OemGuide.nameKey(OemGuide.COLOROS))) && t.split("\n")[4].equals(ServiceDoctor.lastCheckLine(s.lastCheckMs)),
+          code + " summary keeps OEM + last check lines");
+    }
+    Lang.setActive("ko");
+
+    // ---- 4. MainActivity wiring: tappable next step, row tap, per-row quick copy, hint dialog, clear count
+    String docCard = methodBody(main, "private void buildServiceDoctorCard(LinearLayout page)");
+    check(docCard.contains("final ServiceDoctor.Check doctorNext = ServiceDoctor.nextStep(rows);")
+            && docCard.contains("nextRow.setOnClickListener(v -> showDoctorHintDialog(doctorNext));")
+            && docCard.contains("R.drawable.op_ic_expand_more")
+            && docCard.contains("Lang.f(\"doctor_hint_open_desc\", doctorNextStep)")
+            && docCard.contains("nextRow.setContentDescription("),
+        "the 먼저 할 일 line is a tappable row (expand icon + TalkBack description) that opens the hint dialog");
+    String rowM = methodBody(main, "private void doctorRow(LinearLayout card, final ServiceDoctor.Check c)");
+    check(rowM.contains("row.setOnClickListener(v -> showDoctorHintDialog(c));")
+            && rowM.contains("if (ServiceDoctor.hintActionable(c, doctorInputs())) {")
+            && rowM.contains("final String rowHint = ServiceDoctor.actionHint(c, doctorInputs());")
+            && rowM.contains("Lang.t(\"doctor_row_copy_btn\")")
+            && rowM.contains("Lang.f(\"doctor_row_copy_desc\", Lang.t(c.titleKey))")
+            && rowM.contains("copyText(rowHint, Lang.f(\"doctor_row_copied\", Lang.t(c.titleKey)))"),
+        "each row opens the hint dialog and actionable rows show a one-tap 조치 명령 복사 link");
+    String dlg = methodBody(main, "private void showDoctorHintDialog(final ServiceDoctor.Check c)");
+    check(dlg.contains("final String hint = ServiceDoctor.actionHint(c, in);")
+            && dlg.contains("dialogBox()") && dlg.contains("Lang.t(\"doctor_hint_title\")")
+            && dlg.contains("Views.output(box, hint)") && dlg.contains("dialogOutput(out)")
+            && dlg.contains("Lang.t(\"doctor_hint_caption\")")
+            && dlg.contains("copyText(hint, Lang.t(\"doctor_hint_copied\"))")
+            && dlg.contains("Lang.t(\"doctor_hint_copy_btn\")") && dlg.contains("Lang.t(\"update_close\")")
+            && dlg.contains("dialogButtons()") && dlg.contains("buildDialog(box, buttons)")
+            && dlg.contains("presentDialog(dialog)") && dlg.contains("applyDialogWindow(dialog);")
+            && dlg.contains("isDestroyed() || isFinishing()"),
+        "showDoctorHintDialog is an opaque capped dialog with the selectable hint, [복사] and [닫기]");
+    check(!dlg.contains("Toast.makeText") && !dlg.contains("exec(" ) && !dlg.contains("Runtime.getRuntime"),
+        "the hint dialog never runs a command");
+    String di = methodBody(main, "private ServiceDoctor.Inputs doctorInputs()");
+    check(di.contains("in.lastCheckMs = doctorLastCheckMs;") && di.contains("in.adbShellKind = adbShellKind;"),
+        "doctorInputs feeds the persisted last check time and the chosen PC terminal kind");
+    String clr = methodBody(main, "private void showClearHistoryDialog()");
+    check(clr.contains("int histCount = PhantomGuard.history(this).size();")
+            && clr.contains("Lang.f(\"hist_clear_body_count\", histCount)")
+            && clr.contains("Lang.t(\"hist_clear_body\")") && clr.contains("PhantomGuard.clearHistory(this)")
+            && clr.contains("Lang.t(\"hist_cleared\")"),
+        "the clear-history confirmation names how many entries it removes and keeps the cancel flow");
+    for (String code : Lang.CODES) {
+      check(Lang.format(code, "hist_clear_body_count", 3).contains("3")
+              && !Lang.format(code, "hist_clear_body_count", 3).equals("hist_clear_body_count"),
+          code + " hist_clear_body_count formats the count");
+    }
+    check(main.contains("buildKeepAliveSection(card);")
+            && methodBody(main, "private void buildKeepAliveSection(LinearLayout card)").contains("BatteryWhitelist.keepAliveScript(valid)"),
+        "the tracked list card hosts the v0.1.19 keep-alive command block");
+
+    // ---- 5. cross-app audit: Diagnostic secret masking (underscore/hyphen/camelCase, no newline swallow)
+    for (String k : new String[] {"access_token", "refresh_token", "client_secret", "id_token", "my_password"}) {
+      eq(k + "=[redacted]", Diagnostic.redactSensitive(k + "=abc123"), "listed prefixed key stays masked: " + k);
+    }
+    eq("x-api-key=[redacted]", Diagnostic.redactSensitive("x-api-key: abcdef"), "x-api-key stays masked");
+    eq("x-session-id=[redacted]", Diagnostic.redactSensitive("x-session-id=abcdef"), "x-session-id stays masked");
+    for (String k : new String[] {"access_token_v2", "refresh_token-1", "client_secret_key", "id_token_hint",
+        "my_password_2", "x-api-key-v2", "x-session-id-2", "x-api-key_id"}) {
+      eq(k + "=[redacted]", Diagnostic.redactSensitive(k + "=abc123"),
+          "underscore/hyphen suffix segment after the secret word is masked: " + k);
+    }
+    eq("token=[redacted]", Diagnostic.redactSensitive("token[]=abc123"), "a bracketed array key is masked");
+    eq("access_token=[redacted]", Diagnostic.redactSensitive("access_token[0]=abc123"), "an indexed array key is masked");
+    for (String k : new String[] {"accessToken", "refreshToken", "clientSecret", "idToken", "myPassword",
+        "sessionId", "mySessionId", "xApiKey", "privateKey", "my_accessToken"}) {
+      eq(k + "=[redacted]", Diagnostic.redactSensitive(k + "=abc123"), "camelCase secret key is masked: " + k);
+    }
+    eq("mytoken=5", Diagnostic.redactSensitive("mytoken=5"), "a lowercase word ending in token is untouched");
+    eq("tokenize this input", Diagnostic.redactSensitive("tokenize this input"), "ordinary text stays untouched");
+    eq("access control list", Diagnostic.redactSensitive("access control list"), "access prose stays untouched");
+    // the separator blanks are [ \\t] only: no mask may cross a line break and swallow the next line
+    eq("secret=\nnextline value", Diagnostic.redactSensitive("secret=\nnextline value"),
+        "an empty value before a newline does not swallow the next line");
+    eq("token:\n  abcdef", Diagnostic.redactSensitive("token:\n  abcdef"), "a key: with the value on the next line stays as-is");
+    eq("password\n= hunter2", Diagnostic.redactSensitive("password\n= hunter2"), "a key and '=' on different lines do not merge");
+    String nlAuth = Diagnostic.redactSensitive("auth =\n bearer xyz");
+    check(nlAuth.contains("\n") && nlAuth.contains("bearer xyz"), "auth = before a newline keeps the next line intact");
+    String bearerNl = Diagnostic.redactSensitive("Authorization: Bearer\nABCdef1234567890");
+    check(bearerNl.equals("Authorization=[redacted]\nABCdef1234567890"),
+        "Bearer followed by a newline masks only the Bearer word on its own line");
+    String pipeNl = Diagnostic.redactSensitive("x |\nsu -c id");
+    check(pipeNl.startsWith("x |\n") && pipeNl.contains("[shell command]"),
+        "a pipe at line end does not swallow the next line (su -c on the next line is masked on its own)");
+    eq("adb\nshell id", Diagnostic.redactSensitive("adb\nshell id"), "adb and shell on different lines are not one command");
+    check(Diagnostic.redactSensitive("secret = topsecret").equals("secret=[redacted]"),
+        "same-line blanks around = are still masked");
+    check(Diagnostic.redactSensitive("api_key\t=\tXYZ999").equals("api_key=[redacted]"),
+        "tabs around = are still masked");
+
+    // ---- 6. v0.1.18 new-code bug: OemGuide.cleanRelease validated only the 12-char prefix
+    eq("OPPO · ColorOS · Android (API 35)", OemGuide.deviceLine(OemGuide.COLOROS, "15.0.0.12345@evil", 35),
+        "an invalid character just past the 12-char bound rejects the whole release token");
+    check(OemGuide.deviceLine(OemGuide.COLOROS, "15.0.0.12345 (beta)", 35).equals("OPPO · ColorOS · Android (API 35)"),
+        "a space + suffix release token is rejected too");
+    check(OemGuide.deviceLine(OemGuide.COLOROS, "15.0.0.123456789", 35).contains("Android 15.0.0.12345 (API 35)"),
+        "a long valid token is still trimmed to DEVICE_RELEASE_CHARS");
+    String longValid = "15.0.0." + rep('1', 90);
+    check(OemGuide.deviceLine(OemGuide.COLOROS, longValid, 35).contains("Android 15.0.0.11111 (API 35)"),
+        "a valid token longer than the fold cap is still accepted and trimmed");
+    String longBad = "15.0.0.12345" + rep('1', 80) + "@";
+    check(OemGuide.deviceLine(OemGuide.COLOROS, longBad, 35).length() > 0, "a very long token never throws");
+  }
+
   private static String rep(char c, int n) {
     StringBuilder sb = new StringBuilder(n);
     for (int i = 0; i < n; i++) sb.append(c);
@@ -4665,7 +4948,7 @@ public final class PhantomProcessTest {
 
   private static ServiceDoctor.Inputs summaryInputs() {
     ServiceDoctor.Inputs in = new ServiceDoctor.Inputs();
-    in.appVersion = "0.1.18";
+    in.appVersion = "0.1.19";
     in.adbGranted = true;
     in.monitor = 0;
     in.sync = PhantomProcess.SYNC_PERSISTENT;

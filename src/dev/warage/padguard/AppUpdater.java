@@ -28,7 +28,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.1.18}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.1.19}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -49,7 +49,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.1.18";
+  public static final String USER_AGENT = "PadGuard/0.1.19";
   public static final int TIMEOUT_MS = 8000;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
   public static final long MAX_APK_BYTES = 64L * 1024L * 1024L;
@@ -1919,6 +1919,13 @@ public final class AppUpdater {
     String tag = ((String) rawTag).trim();
     if (tag.isEmpty()) throw new IOException("release has no tag_name");
     String version = normalizeVersion(tag);
+    // v0.1.19 audit: a tag whose normalized version is empty or not version-like ("v", "V",
+    // "vv", "v-", "v.") used to be accepted with version "v"/"vv" and could pair with the first
+    // PadGuard-*.apk asset. It is rejected like fallbackRelease() already rejects it; the web
+    // /releases/latest fallback gets a chance instead.
+    if (version.isEmpty() || !isVersionLike(version)) {
+      throw new IOException("bad release tag " + tag);
+    }
     String name = optionalString(map, "name");
     String body = optionalString(map, "body");
     String htmlUrl = optionalString(map, "html_url");
@@ -2292,10 +2299,16 @@ public final class AppUpdater {
     return true;
   }
 
-  /** Removes surrounding whitespace and a single leading "v"/"V". */
+  /**
+   * Removes surrounding whitespace and a single leading "v"/"V".
+   * v0.1.19 audit: a lone "v" / "V" normalizes to "" (the empty version) instead of "v", so a
+   * release tag that is only the prefix is rejected as "no version" everywhere — the copied
+   * summary no longer prints "· vv" and compareVersions("v", …) treats it as no version.
+   */
   public static String normalizeVersion(String value) {
     if (value == null) return "";
     String t = value.trim();
+    if (t.equals("v") || t.equals("V")) return "";
     if ((t.startsWith("v") || t.startsWith("V")) && t.length() > 1
         && Character.isDigit(t.charAt(1))) {
       t = t.substring(1);

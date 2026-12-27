@@ -96,6 +96,49 @@ public final class BatteryWhitelist {
     return script(packages, ADB_REMOVE_PREFIX);
   }
 
+  // ------------------------------------- v0.1.19 keep-alive command builder (Monik benchmark)
+
+  /**
+   * v0.1.19 self-found (Monik · DKMA Monster "Allow" procedure): prefix of the background app-op
+   * line — {@code adb shell cmd appops set <pkg> RUN_ANY_IN_BACKGROUND allow}.
+   */
+  public static final String ADB_APPOP_PREFIX = "adb shell cmd appops set ";
+
+  /** App-op suffix: allow running in the background. */
+  public static final String ADB_APPOP_SUFFIX = " RUN_ANY_IN_BACKGROUND allow";
+
+  /** Prefix of the App Standby bucket line — {@code adb shell am set-standby-bucket <pkg> active}. */
+  public static final String ADB_BUCKET_PREFIX = "adb shell am set-standby-bucket ";
+
+  /** Standby bucket suffix: the active bucket (10). */
+  public static final String ADB_BUCKET_SUFFIX = " active";
+
+  /** Lines built for one package by {@link #keepAliveScript(List)}. */
+  public static final int KEEPALIVE_LINES_PER_APP = 3;
+
+  /**
+   * v0.1.19: one copyable PC-ADB block that allows the tracked apps to keep running in the
+   * background on an aggressive ROM — three lines per package: the {@code RUN_ANY_IN_BACKGROUND}
+   * app-op ({@code allow}), the {@code active} App Standby bucket and the Doze allow-list
+   * ({@code dumpsys deviceidle whitelist +<pkg>}, the same line {@link #adbScript} builds).
+   * Packages go through the same {@link TrackerApps#isValidPackage(String)} check and
+   * de-duplication as the whitelist scripts, so no shell metacharacter can reach a copied line;
+   * an empty input gives "". PadGuard only builds the text and never runs it.
+   */
+  public static String keepAliveScript(List<String> packages) {
+    StringBuilder sb = new StringBuilder();
+    if (packages == null) return "";
+    Set<String> seen = new LinkedHashSet<>();
+    for (String pkg : packages) {
+      if (!TrackerApps.isValidPackage(pkg) || !seen.add(pkg)) continue;
+      if (sb.length() > 0) sb.append('\n');
+      sb.append(ADB_APPOP_PREFIX).append(pkg).append(ADB_APPOP_SUFFIX);
+      sb.append('\n').append(ADB_BUCKET_PREFIX).append(pkg).append(ADB_BUCKET_SUFFIX);
+      sb.append('\n').append(ADB_ADD_PREFIX).append(pkg);
+    }
+    return sb.toString();
+  }
+
   private static String script(List<String> packages, String prefix) {
     StringBuilder sb = new StringBuilder();
     if (packages == null) return "";
