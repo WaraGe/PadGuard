@@ -60,18 +60,18 @@ final class ThemePreference {
    * Override for Activity.applyOverrideConfiguration, so night resources follow an explicit
    * dark/light choice. In auto mode the base (system) uiMode is kept unchanged.
    *
-   * <p>v0.1.12: the override also clamps the system font scale to
-   * {@link UiMetrics#MIN_FONT_SCALE}..{@link UiMetrics#MAX_FONT_SCALE} (0.85x–1.15x). Every view
-   * is sized in sp against fixed dp budgets (38 dp pills, 85% dialog height), so an extreme
-   * ColorOS "글자 크기" setting (1.3x–2.0x) turned popup titles into 26–40 sp and pushed the update
-   * notes out of their scroll area; the clamp keeps the text crisp and the budgets valid while
-   * still honouring a moderately larger font.
+   * <p>v0.1.12 also clamped the system font scale here (0.85x–1.15x). v0.1.13 moved the font-scale
+   * clamp to {@link Views#textSize(android.widget.TextView, int)} (pixel sizes with
+   * {@link UiMetrics#clampFontScale}): the manifest declares {@code configChanges="…fontScale…"},
+   * so changing the system font size only calls onConfigurationChanged without recreating the
+   * activity, and an override fontScale set in attachBaseContext stayed frozen for the whole
+   * session (NextStop v0.1.13 catch). The override now carries the night bits only; the clamp is
+   * read live from the configuration for every TextView and re-applied to an open dialog.
    */
   static Configuration override(Context base) {
     Configuration override = new Configuration();
     Configuration src = base.getResources().getConfiguration();
     override.uiMode = ThemeMode.overrideNightBits(mode(base), src.uiMode);
-    override.fontScale = UiMetrics.clampFontScale(src.fontScale);
     return override;
   }
 }

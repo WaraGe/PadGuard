@@ -46,6 +46,7 @@ public final class PhantomProcessTest {
     v019Audit();
     v0111Audit();
     v0112Audit();
+    v0113Audit();
     diagnosticReport();
     System.out.println("PASS: PhantomProcess JVM tests (" + checks + " checks)");
   }
@@ -2993,8 +2994,8 @@ public final class PhantomProcessTest {
             && dock.contains("boolean accessible = am != null && am.isTouchExplorationEnabled();"),
         "GlassDock scroll listener is null-safe when no AccessibilityManager exists");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"22\"") && manifest.contains("android:versionName=\"0.1.12\""),
-        "manifest is versionCode 22 / versionName 0.1.12");
+    check(manifest.contains("android:versionCode=\"23\"") && manifest.contains("android:versionName=\"0.1.13\""),
+        "manifest is versionCode 23 / versionName 0.1.13");
   }
 
   private static void v0111Audit() throws Exception {
@@ -3116,6 +3117,41 @@ public final class PhantomProcessTest {
       check(copy != null && !copy.isEmpty() && !copy.equals("diag_btn_copy"),
           code + " has the diagnostic copy button label");
     }
+  }
+
+  /**
+   * v0.1.13 audit: oneLine's tail cut never starts on the low half of a surrogate pair (an emoji
+   * at the cut boundary used to come out as half a character after the ellipsis), and the
+   * v0.1.13 version pins hold.
+   */
+  private static void v0113Audit() throws Exception {
+    String emoji = new String(Character.toChars(0x1F600));
+    String raw = "abcdefghij" + emoji + "klmnopqrst";
+    for (int max = 2; max <= 16; max++) {
+      String out = PhantomProcess.oneLine(raw, max);
+      check(out.length() <= max && !loneSurrogate(out),
+          "oneLine tail cut keeps surrogate pairs whole for max " + max + ": " + out);
+    }
+    eq(raw, PhantomProcess.oneLine(raw, 30), "oneLine returns a short value unchanged");
+    String single = PhantomProcess.oneLine("abcdefghij" + emoji, 3);
+    check(single.length() <= 3 && !loneSurrogate(single) && single.startsWith("…"),
+        "oneLine max 3 with a trailing emoji never splits the pair: " + single);
+    String manifest = read("AndroidManifest.xml");
+    check(manifest.contains("android:versionCode=\"23\"") && manifest.contains("android:versionName=\"0.1.13\""),
+        "manifest is versionCode 23 / versionName 0.1.13");
+  }
+
+  private static boolean loneSurrogate(String s) {
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (Character.isHighSurrogate(c)) {
+        if (i + 1 >= s.length() || !Character.isLowSurrogate(s.charAt(i + 1))) return true;
+        i++;
+      } else if (Character.isLowSurrogate(c)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static void diagnosticReport() {

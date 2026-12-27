@@ -708,7 +708,16 @@ public final class PhantomProcess {
     }
     String t = sb.toString();
     if (t.length() <= maxChars) return t;
-    return "…" + t.substring(t.length() - (maxChars - 1));
+    // v0.1.13: the tail cut could start on the low half of a surrogate pair (an emoji at the
+    // boundary), leaving half a character after the ellipsis. Skip the low half so the pair is
+    // either kept whole or not at all.
+    int start = t.length() - (maxChars - 1);
+    if (start > 0 && start < t.length()
+        && Character.isLowSurrogate(t.charAt(start))
+        && Character.isHighSurrogate(t.charAt(start - 1))) {
+      start++;
+    }
+    return "…" + t.substring(start);
   }
 
   private static String brief(String text) {

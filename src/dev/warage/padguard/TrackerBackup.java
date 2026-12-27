@@ -499,7 +499,7 @@ public final class TrackerBackup {
       itemIndex++;
     }
     if (!closed) return Result.invalid(REASON_BAD_JSON, ignored, "packages");
-    if (raw.isEmpty() && ignored == 0) return Result.invalid(REASON_EMPTY_LIST, 0);
+    if (raw.isEmpty() && ignored == 0) return Result.invalid(REASON_EMPTY_LIST, 0, "packages");
     List<String> out = new ArrayList<>();
     Set<String> seen = new LinkedHashSet<>();
     for (String s : raw) {
@@ -521,7 +521,8 @@ public final class TrackerBackup {
       }
     }
     if (out.isEmpty()) {
-      return Result.invalid(ignored > 0 ? REASON_NO_VALID_PACKAGES : REASON_EMPTY_LIST, ignored);
+      return Result.invalid(
+          ignored > 0 ? REASON_NO_VALID_PACKAGES : REASON_EMPTY_LIST, ignored, "packages");
     }
     return Result.ok(out, ignored, exportedAt);
   }
@@ -712,25 +713,113 @@ public final class TrackerBackup {
   }
 
   /**
-   * Keeps the exportedAt meta value to safe timestamp characters, bounded to 40 chars. v0.0.6: a
-   * control character (even a trailing newline) rejects the whole value instead of being trimmed
-   * away into something that looks clean.
+   * Keeps the exportedAt meta value only when it is a well-formed ISO-8601 date/time, bounded to
+   * 40 chars. v0.0.6: a control character (even a trailing newline) rejects the whole value
+   * instead of being trimmed away into something that looks clean.
+   *
+   * <p>v0.1.13: the character check alone accepted any run of letters, digits and {@code +-:.} —
+   * a pasted backup with {@code "exportedAt":"hello"} or {@code "2026-99-99"} showed that junk as
+   * the backup time in the restore dialog. Now the value must parse as {@code YYYY-MM-DD} with an
+   * optional {@code THH:MM[:SS[.fff]]} time and {@code Z} / {@code ±HH:MM} offset, with real
+   * calendar ranges (month 1–12, a day that exists in that month incl. leap years, hour 0–23…).
+   * A malformed value is dropped (packages still restore) exactly like an unsafe one.
    */
   private static String sanitizeTimestamp(String value) {
     if (value == null) return "";
     if (hasControlChar(value)) return "";
     String t = value.trim();
     if (t.isEmpty() || t.length() > 40) return "";
-    for (int i = 0; i < t.length(); i++) {
-      char c = t.charAt(i);
-      boolean ok =
-          (c >= '0' && c <= '9')
-              || (c >= 'a' && c <= 'z')
-              || (c >= 'A' && c <= 'Z')
-              || c == ':' || c == '.' || c == '+' || c == '-';
-      if (!ok) return "";
-    }
+    if (!isIsoTimestamp(t)) return "";
     return t;
+  }
+
+  /**
+   * v0.1.13: true when {@code t} is a well-formed ISO-8601 date/time (date only, or date + time +
+   * optional fraction and zone offset). Pure ASCII digits/separators; ranges are validated.
+   */
+  static boolean isIsoTimestamp(String t) {
+    if (t == null) return false;
+    int n = t.length();
+    if (n < 10) return false;
+    int year = digits(t, 0, 4);
+    if (year < 0 || t.charAt(4) != '-') return false;
+    int month = digits(t, 5, 2);
+    if (month < 0 || t.charAt(7) != '-') return false;
+    int day = digits(t, 8, 2);
+    if (day < 0 || month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month)) {
+      return false;
+    }
+    if (n == 10) return true;
+    char sep = t.charAt(10);
+    if (sep != 'T' && sep != 't' && sep != ' ') return false;
+    if (n < 16) return false;
+    int hour = digits(t, 11, 2);
+    if (hour < 0 || hour > 23 || t.charAt(13) != ':') return false;
+    int minute = digits(t, 14, 2);
+    if (minute < 0 || minute > 59) return false;
+    int p = 16;
+    if (p < n && t.charAt(p) == ':') {
+      if (p + 3 > n) return false;
+      int second = digits(t, p + 1, 2);
+      if (second < 0 || second > 60) return false;
+      p += 3;
+    }
+    if (p < n && t.charAt(p) == '.') {
+      int q = p + 1;
+      while (q < n && t.charAt(q) >= '0' && t.charAt(q) <= '9') q++;
+      if (q == p + 1) return false;
+      p = q;
+    }
+    if (p == n) return true;
+    char z = t.charAt(p);
+    if (z == 'Z' || z == 'z') return p + 1 == n;
+    if (z != '+' && z != '-') return false;
+    if (p + 6 <= n && t.charAt(p + 3) == ':') {
+      int oh = digits(t, p + 1, 2);
+      int om = digits(t, p + 4, 2);
+      return oh >= 0 && om >= 0 && oh <= 23 && om <= 59 && p + 6 == n;
+    }
+    if (p + 5 <= n) {
+      int oh = digits(t, p + 1, 2);
+      int om = digits(t, p + 3, 2);
+      return oh >= 0 && om >= 0 && oh <= 23 && om <= 59 && p + 5 == n;
+    }
+    return false;
+  }
+
+  /** v0.1.13: value of {@code count} ASCII digits at {@code at}, or -1 when any char is not one. */
+  private static int digits(String t, int at, int count) {
+    if (at < 0 || at + count > t.length()) return -1;
+    int v = 0;
+    for (int i = 0; i < count; i++) {
+      char c = t.charAt(at + i);
+      if (c < '0' || c > '9') return -1;
+      v = v * 10 + (c - '0');
+    }
+    return v;
+  }
+
+  /** v0.1.13: days in a Gregorian month (leap years included for February). */
+  private static int daysInMonth(int year, int month) {
+    switch (month) {
+      case 1:
+      case 3:
+      case 5:
+      case 7:
+      case 8:
+      case 10:
+      case 12:
+        return 31;
+      case 4:
+      case 6:
+      case 9:
+      case 11:
+        return 30;
+      case 2:
+        return ((year % 4 == 0 && year % 100 != 0) || year % 400 == 0) ? 29 : 28;
+      default:
+        return 0;
+    }
   }
 
   /**

@@ -207,6 +207,9 @@ public final class Diagnostic {
     // v0.1.11: a support report must never leak an accidental token, a user path or a raw shell
     // credential supplied in a field value; they are masked before the one-line folding below.
     s = redactSensitive(s);
+    // v0.1.13: a lone surrogate (half an emoji) is dropped before folding so the 80-unit cut can
+    // never leave a broken character in the report.
+    s = AppUpdater.stripLoneSurrogates(s);
     StringBuilder sb = new StringBuilder();
     boolean pendingSpace = false;
     boolean cut = false;
@@ -227,7 +230,9 @@ public final class Diagnostic {
     String t = sb.toString().trim();
     if (t.isEmpty()) return "unknown";
     if (cut) {
-      if (t.length() > MAX_FIELD_CHARS - 1) t = t.substring(0, MAX_FIELD_CHARS - 1);
+      // v0.1.13: the 79-unit cut used to split a surrogate pair (an emoji at the boundary) and
+      // leave a lone high surrogate before the ellipsis — step back before the pair instead.
+      if (t.length() >= MAX_FIELD_CHARS) return AppUpdater.cutWithEllipsis(t, MAX_FIELD_CHARS);
       return t + "…";
     }
     return t;

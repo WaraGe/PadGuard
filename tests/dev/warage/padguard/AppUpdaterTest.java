@@ -41,7 +41,7 @@ public final class AppUpdaterTest {
         "https://api.github.com/repos/WaraGe/PadGuard/releases/latest"
             .equals(AppUpdater.RELEASES_LATEST_API),
         "latest release API URL");
-    check("PadGuard/0.1.12".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.1.12");
+    check("PadGuard/0.1.13".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.1.13");
     // v1.1.9: only a manual check / check-then-install shows the busy state (busy line +
     // disabled update buttons); the silent daily auto check must not touch the UI state.
     check(!AppUpdater.checkShowsBusy(false, false),
@@ -371,7 +371,7 @@ public final class AppUpdaterTest {
     // ---- 6. Static source checks: timeouts, User-Agent, no cleartext ----
     String updaterSrc = read("src/dev/warage/padguard/AppUpdater.java");
     for (String needle : new String[] {
-      "https://api.github.com/repos/", "PadGuard/0.1.12", "setConnectTimeout(connectTimeoutMs)",
+      "https://api.github.com/repos/", "PadGuard/0.1.13", "setConnectTimeout(connectTimeoutMs)",
       "setReadTimeout(readTimeoutMs)", "MessageDigest.getInstance(\"SHA-256\")",
       "setRequestProperty(\"User-Agent\", USER_AGENT)", "MAX_NOTES_LINES = 6", "TIMEOUT_MS = 8000",
       "MAX_JSON_DEPTH = 64", "private void enter() throws IOException", "JSON nesting too deep"
@@ -1113,8 +1113,8 @@ public final class AppUpdaterTest {
         "no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission");
     check(!manifest.contains("READ_LOGS") && !manifest.contains("BIND_ACCESSIBILITY_SERVICE"),
         "no log or accessibility permissions");
-    check(manifest.contains("android:versionName=\"0.1.12\""), "manifest versionName 0.1.11");
-    check(manifest.contains("android:versionCode=\"22\""), "manifest versionCode 21");
+    check(manifest.contains("android:versionName=\"0.1.13\""), "manifest versionName 0.1.11");
+    check(manifest.contains("android:versionCode=\"23\""), "manifest versionCode 21");
     check(manifest.contains("android:name=\".UpdateFileProvider\""), "UpdateFileProvider declared");
     check(manifest.contains("android:authorities=\"dev.warage.padguard.updates\""),
         "UpdateFileProvider authority");
@@ -1235,6 +1235,7 @@ public final class AppUpdaterTest {
     v0110Audit();
     v0111Audit();
     v0112Audit();
+    v0113Audit();
     System.out.println("PASS: AppUpdater + manifest JVM tests (" + checks + " checks)");
   }
 
@@ -1861,15 +1862,15 @@ public final class AppUpdaterTest {
 
     // --- 5. source contracts ---
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.12\";"), "User-Agent is PadGuard/0.1.12");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.13\";"), "User-Agent is PadGuard/0.1.13");
     check(updater.contains("private static boolean isShaLineBreak(char c)")
             && updater.contains("c == '\\n' || c == '\\r' || c == '\\u2028' || c == '\\u2029'")
             && updater.contains("if (ch <= 0x1F || (ch >= 0x7F && ch <= 0x9F)) return null;")
             && updater.contains("if (ch == '\\u2028' || ch == '\\u2029' || ch == '\\u3000' || ch == '\\uFEFF') {"),
         "parseSha256File uses the shared line-break helper and rejects control/invisible filename characters (v0.1.5 widened to C1)");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"22\"") && manifest.contains("android:versionName=\"0.1.12\""),
-        "manifest is bumped to versionCode 22 / versionName 0.1.12");
+    check(manifest.contains("android:versionCode=\"23\"") && manifest.contains("android:versionName=\"0.1.13\""),
+        "manifest is bumped to versionCode 23 / versionName 0.1.13");
   }
 
   /**
@@ -2068,9 +2069,9 @@ public final class AppUpdaterTest {
 
     // manifest / User-Agent pins for v0.1.5
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"22\"") && manifest.contains("android:versionName=\"0.1.12\""),
-        "manifest is bumped to versionCode 22 / versionName 0.1.12");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.12\";"), "User-Agent is PadGuard/0.1.12");
+    check(manifest.contains("android:versionCode=\"23\"") && manifest.contains("android:versionName=\"0.1.13\""),
+        "manifest is bumped to versionCode 23 / versionName 0.1.13");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.13\";"), "User-Agent is PadGuard/0.1.13");
   }
 
   /**
@@ -2294,9 +2295,9 @@ public final class AppUpdaterTest {
 
     // manifest / User-Agent pins for v0.1.6
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"22\"") && manifest.contains("android:versionName=\"0.1.12\""),
-        "manifest is bumped to versionCode 22 / versionName 0.1.12");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.12\";"), "User-Agent is PadGuard/0.1.12");
+    check(manifest.contains("android:versionCode=\"23\"") && manifest.contains("android:versionName=\"0.1.13\""),
+        "manifest is bumped to versionCode 23 / versionName 0.1.13");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.13\";"), "User-Agent is PadGuard/0.1.13");
   }
 
   /**
@@ -2525,9 +2526,9 @@ public final class AppUpdaterTest {
           "sha256Hex / verifySha256 / apkFileIntact still refuse a symbolic link through NOFOLLOW_LINKS");
     }
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"22\"") && manifest.contains("android:versionName=\"0.1.12\""),
-        "manifest is bumped to versionCode 22 / versionName 0.1.12");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.12\";"), "User-Agent is PadGuard/0.1.12");
+    check(manifest.contains("android:versionCode=\"23\"") && manifest.contains("android:versionName=\"0.1.13\""),
+        "manifest is bumped to versionCode 23 / versionName 0.1.13");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.13\";"), "User-Agent is PadGuard/0.1.13");
   }
 
   /**
@@ -2736,9 +2737,9 @@ public final class AppUpdaterTest {
 
     // --- 6. version pins ---
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"22\"") && manifest.contains("android:versionName=\"0.1.12\""),
-        "manifest is bumped to versionCode 22 / versionName 0.1.12");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.12\";"), "User-Agent is PadGuard/0.1.12");
+    check(manifest.contains("android:versionCode=\"23\"") && manifest.contains("android:versionName=\"0.1.13\""),
+        "manifest is bumped to versionCode 23 / versionName 0.1.13");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.13\";"), "User-Agent is PadGuard/0.1.13");
   }
 
   /**
@@ -2779,14 +2780,14 @@ public final class AppUpdaterTest {
     eq("PadGuard-0.1.9.apk", fb.apkName, "web fallback names PadGuard-0.1.9.apk");
     eq("https://github.com/WaraGe/PadGuard/releases/download/v0.1.9/PadGuard-0.1.9.apk",
         fb.apkUrl, "web fallback download URL points at the v0.1.9 tag");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.1.12"), "User-Agent is PadGuard/0.1.12");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.1.13"), "User-Agent is PadGuard/0.1.13");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"22\"") && manifest.contains("android:versionName=\"0.1.12\""),
-        "manifest is versionCode 22 / versionName 0.1.12");
+    check(manifest.contains("android:versionCode=\"23\"") && manifest.contains("android:versionName=\"0.1.13\""),
+        "manifest is versionCode 23 / versionName 0.1.13");
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.12\";"),
-        "USER_AGENT constant is PadGuard/0.1.12");
-    check(updater.contains("User-Agent: PadGuard/0.1.12"), "AppUpdater javadoc names PadGuard/0.1.12");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.13\";"),
+        "USER_AGENT constant is PadGuard/0.1.13");
+    check(updater.contains("User-Agent: PadGuard/0.1.13"), "AppUpdater javadoc names PadGuard/0.1.13");
   }
 
   /**
@@ -2829,15 +2830,15 @@ public final class AppUpdaterTest {
     eq("PadGuard-0.1.10.apk", fb.apkName, "web fallback names PadGuard-0.1.10.apk");
     eq("https://github.com/WaraGe/PadGuard/releases/download/v0.1.10/PadGuard-0.1.10.apk",
         fb.apkUrl, "web fallback download URL points at the v0.1.10 tag");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.1.12"), "User-Agent is PadGuard/0.1.12");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.1.13"), "User-Agent is PadGuard/0.1.13");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"22\"") && manifest.contains("android:versionName=\"0.1.12\""),
-        "manifest is versionCode 22 / versionName 0.1.12");
+    check(manifest.contains("android:versionCode=\"23\"") && manifest.contains("android:versionName=\"0.1.13\""),
+        "manifest is versionCode 23 / versionName 0.1.13");
     check(eq3(manifest, 3), "manifest still declares exactly three permissions");
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.12\";"),
-        "USER_AGENT constant is PadGuard/0.1.12");
-    check(updater.contains("User-Agent: PadGuard/0.1.12"), "AppUpdater javadoc names PadGuard/0.1.12");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.13\";"),
+        "USER_AGENT constant is PadGuard/0.1.13");
+    check(updater.contains("User-Agent: PadGuard/0.1.13"), "AppUpdater javadoc names PadGuard/0.1.13");
   }
 
   private static boolean eq3(String manifest, int want) {
@@ -3142,7 +3143,7 @@ public final class AppUpdaterTest {
     eq("PadGuard-0.1.12.apk", fb12.apkName, "web fallback names PadGuard-0.1.12.apk");
     eq("https://github.com/WaraGe/PadGuard/releases/download/v0.1.12/PadGuard-0.1.12.apk",
         fb12.apkUrl, "web fallback download URL points at the v0.1.12 tag");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.1.12"), "User-Agent is PadGuard/0.1.12");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.1.13"), "User-Agent is PadGuard/0.1.13");
   }
 
   /**
@@ -3202,14 +3203,249 @@ public final class AppUpdaterTest {
 
     // ---- 3. manifest + User-Agent + version pins
     String manifest = readText("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"22\"") && manifest.contains("android:versionName=\"0.1.12\""),
-        "manifest is versionCode 22 / versionName 0.1.12");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.1.12"), "User-Agent is PadGuard/0.1.12");
+    check(manifest.contains("android:versionCode=\"23\"") && manifest.contains("android:versionName=\"0.1.13\""),
+        "manifest is versionCode 23 / versionName 0.1.13");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.1.13"), "User-Agent is PadGuard/0.1.13");
+  }
+
+  /**
+   * v0.1.13 audit — cross-app catches from PadRemote v0.1.11, PayCal v0.2.8–9 and NextStop
+   * v0.1.12–13: update-popup summary rules (table separators, horizontal rules, | a | b | → a · b,
+   * viewport/font-scale character limit, surrogate-safe cuts), progress clamping / percent
+   * overflow / final-callback throttle, projection sanitisation (invisible-only columns),
+   * Diagnostic emoji cut, SettingsGroups isNewer status and version bumps.
+   */
+  private static void v0113Audit() throws Exception {
+    String emoji = new String(Character.toChars(0x1F600));
+    String loneHi = "\uD83D";
+    String loneLo = "\uDE00";
+
+    // ---- 1. summarizeNotes: table separators, horizontal rules, table rows
+    String body =
+        "# PadGuard v0.1.13\n\n"
+            + "|---|:--:|---:|\n"
+            + "| 항목 | 이전 | 지금 |\n"
+            + "| 버튼 | 50 dp | 38 dp |\n"
+            + "---\n***\n___\n- - -\n"
+            + "- **굵게** `코드` 일반\n";
+    String s1 = AppUpdater.summarizeNotes(body, 6);
+    check(!s1.contains("|---") && !s1.contains(":--") && !s1.contains("\n---") && !s1.contains("***")
+            && !s1.contains("___") && !s1.contains("- - -"),
+        "table separator rows and horizontal rules are dropped from the popup summary: " + s1);
+    check(s1.contains("항목 · 이전 · 지금") && s1.contains("버튼 · 50 dp · 38 dp"),
+        "a table row folds into 'a · b': " + s1);
+    check(s1.contains("- 굵게 코드 일반"), "bold and backticks are still stripped after the table fold: " + s1);
+    check(AppUpdater.isMarkdownRule("|---|---|") && AppUpdater.isMarkdownRule("| :--- | ---: |")
+            && AppUpdater.isMarkdownRule("---") && AppUpdater.isMarkdownRule("***")
+            && AppUpdater.isMarkdownRule("___") && AppUpdater.isMarkdownRule("- - -")
+            && !AppUpdater.isMarkdownRule("- 평범한 목록") && !AppUpdater.isMarkdownRule("| a | b |")
+            && !AppUpdater.isMarkdownRule("--- 제목 아님"),
+        "isMarkdownRule distinguishes formatting rules from content");
+    eq("a · b", AppUpdater.tableRow("| a | b |"), "tableRow keeps non-empty cells in order");
+    eq("a · c", AppUpdater.tableRow("| a |  | c |"), "tableRow skips empty cells");
+    eq("", AppUpdater.tableRow("|  |  |"), "tableRow of only blanks is empty");
+
+    // ---- 2. unpaired surrogates and surrogate-safe cuts
+    eq("서면  제목", AppUpdater.stripLoneSurrogates("서면 " + loneHi + " 제목"),
+        "stripLoneSurrogates drops a lone high surrogate");
+    eq("서면  제목", AppUpdater.stripLoneSurrogates("서면 " + loneLo + " 제목"),
+        "stripLoneSurrogates drops a lone low surrogate");
+    eq("A" + emoji + "B", AppUpdater.stripLoneSurrogates("A" + emoji + "B"),
+        "stripLoneSurrogates keeps a valid surrogate pair");
+    check(!AppUpdater.stripLoneSurrogates("\uD83D").contains("\uD83D"), "lone high only -> empty");
+    check(AppUpdater.summarizeNotes("ok " + loneHi + " line", 6).equals("ok  line"),
+        "summarizeNotes removes a lone surrogate left by a broken escape");
+    String a138 = repeat('A', 138);
+    String cutLine = AppUpdater.cutWithEllipsis(a138 + emoji + "BBBB", 140);
+    check(cutLine.equals(a138 + "…") && !hasLoneSurrogate(cutLine) && cutLine.length() <= 140,
+        "cutWithEllipsis steps back before a split surrogate pair (" + cutLine.length() + ")");
+    String cutLine2 = AppUpdater.cutWithEllipsis(a138 + "C" + emoji + "BB", 140);
+    check(!hasLoneSurrogate(cutLine2) && cutLine2.length() <= 140 && cutLine2.endsWith("…"),
+        "cutWithEllipsis with the pair fully before the boundary keeps it whole");
+    check(AppUpdater.cutWithEllipsis("short", 10).equals("short"), "cutWithEllipsis keeps short text untouched");
+    eq("…", AppUpdater.cutWithEllipsis("longer text", 1), "cutWithEllipsis with max 1 is a bare ellipsis");
+    String noteCut = AppUpdater.summarizeNotes(a138 + emoji + "BBBBBBBBBB", 6);
+    check(!hasLoneSurrogate(noteCut) && noteCut.endsWith("…") && noteCut.length() <= 140,
+        "a 140-unit notes line is cut without leaving half an emoji (" + noteCut.length() + ")");
+
+    // ---- 3. viewport / font-scale character limit
+    StringBuilder longBody = new StringBuilder();
+    for (int i = 0; i < 40; i++) {
+      longBody.append("- 항목 ").append(i).append(" 내용이 아주 길게 이어지는 릴리스 노트 줄입니다 — 경계 검사용 문장 ")
+          .append(repeat('가', 40)).append(emoji).append("\n");
+    }
+    for (int limit : new int[] {160, 210, 300, 320, 400, 480}) {
+      String limited = AppUpdater.summarizeNotes(longBody.toString(), 6, limit);
+      check(limited.length() <= limit && limited.endsWith("…") && !hasLoneSurrogate(limited),
+          "summarizeNotes(maxChars=" + limit + ") stays inside the limit with an ellipsis ("
+              + limited.length() + ")");
+    }
+    // cut boundary landing on an emoji: 18 chars + emoji + more, limit 20
+    String emojiBoundary = "123456789012345678" + emoji + "abcdef";
+    String bound = AppUpdater.summarizeNotes(emojiBoundary, 6, 20);
+    check(!hasLoneSurrogate(bound) && bound.length() <= 20 && bound.endsWith("…"),
+        "the overall maxChars cut never leaves half an emoji (" + bound + ")");
+    // a trailing newline before the ellipsis is trimmed
+    String twoLines = "123456789012345678\nsecond line that is much longer";
+    String trimmed = AppUpdater.summarizeNotes(twoLines, 6, 20);
+    check(trimmed.equals("123456789012345678…"), "a newline right before the ellipsis is trimmed: " + trimmed);
+    eq("x", AppUpdater.summarizeNotes("x", 6, -5), "a negative char limit means no overall cap");
+    eq(AppUpdater.summarizeNotes("line one\nline two", 6), AppUpdater.summarizeNotes("line one\nline two", 6, 0),
+        "maxChars 0 means no overall character cap");
+    AppUpdater.Release rel = AppUpdater.fallbackRelease("v0.1.13");
+    check(rel.notes(50).length() <= 50 || rel.notes(50).isEmpty(), "Release.notes(maxChars) exists");
+    StringBuilder bigBody = new StringBuilder();
+    for (int i = 0; i < 20; i++) {
+      bigBody.append("- 항목 설명이 아주 아주 길게 이어지는 릴리스 노트의 한 줄입니다\\n");
+    }
+    AppUpdater.Release big =
+        AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.1.13\",\"body\":\"" + bigBody + "\"}");
+    String capped = big.notes(160);
+    check(big.notes().length() > 160 && capped.length() <= 160 && capped.endsWith("…"),
+        "Release.notes(maxChars) caps the summary to the viewport limit (" + capped.length() + ")");
+
+    // where the limit sits on the 6 viewports x 6 font scales (clamped to 0.85..1.15)
+    int[][] vp = {{360, 640}, {412, 915}, {800, 480}, {960, 540}, {800, 1280}, {1280, 800}};
+    for (int[] v : vp) {
+      int prev = -1;
+      for (float fs : new float[] {0.85f, 1.0f, 1.15f, 1.3f, 1.5f, 2.0f}) {
+        int lim = UiMetrics.popupNotesLimit(v[0], v[1], fs);
+        check(lim >= UiMetrics.POPUP_SUMMARY_MIN && lim <= UiMetrics.POPUP_SUMMARY_TABLET_MAX
+                && lim % 10 == 0,
+            v[0] + "x" + v[1] + " @" + fs + ": popup notes limit inside 160..480 in tens (" + lim + ")");
+        if (v[0] < NarrowLayout.WIDE_MIN_DP) {
+          check(lim <= UiMetrics.POPUP_SUMMARY_PHONE_MAX, v[0] + " dp phone limit <= 320 (" + lim + ")");
+        }
+        if (prev >= 0) check(lim <= prev, v[0] + "x" + v[1] + ": a larger font never grows the limit");
+        prev = lim;
+      }
+    }
+    eq(320, UiMetrics.popupNotesLimit(360, 640, 1.0f), "360x640 @1.0x -> 320 chars");
+    eq(300, UiMetrics.popupNotesLimit(360, 640, 1.15f), "360x640 @1.15x -> 300 chars");
+    eq(300, UiMetrics.popupNotesLimit(360, 640, 2.0f), "360x640 @2.0x clamps to 1.15x -> 300 chars");
+    eq(440, UiMetrics.popupNotesLimit(800, 480, 1.0f), "800x480 landscape @1.0x -> 440 chars");
+    eq(480, UiMetrics.popupNotesLimit(960, 540, 1.0f), "960x540 landscape @1.0x -> 480 chars");
+    eq(480, UiMetrics.popupNotesLimit(800, 1280, 1.0f), "800x1280 portrait tablet -> 480 chars");
+
+    // ---- 4. UpdateProgress: clamp, overflow, final callback
+    eq("100% · 1.0 / 1.0 MB", UpdateProgress.format(1_048_576 + 100_000, 1_048_576),
+        "received > total clamps the shown byte count (never 1.1 / 1.0 MB)");
+    eq("100% · 2.1 / 2.1 MB", UpdateProgress.format(2_200_000, 2_200_000), "exact total -> 100% · X.X / X.X MB");
+    eq(99, UpdateProgress.percent(Long.MAX_VALUE - 1, Long.MAX_VALUE),
+        "percent does not overflow to 0 for huge values (NextStop v0.1.13 catch)");
+    eq(100, UpdateProgress.percent(Long.MAX_VALUE, Long.MAX_VALUE), "done == total is 100 at Long.MAX_VALUE");
+    long bigDone = Long.MAX_VALUE / 100L + 1L;
+    eq(99, UpdateProgress.percent(bigDone, bigDone + 1L),
+        "a huge ratio below the total stays 99, never 100 or 0");
+    eq(50, UpdateProgress.percent(bigDone, bigDone * 2L), "a huge ratio computes the real 50% via double");
+    check(UpdateProgress.isFinal(10, 10) && UpdateProgress.isFinal(11, 10)
+            && !UpdateProgress.isFinal(9, 10) && !UpdateProgress.isFinal(10, -1)
+            && !UpdateProgress.isFinal(0, 0),
+        "isFinal is true only for a known total that is fully received");
+    String mainSrc = read("src/dev/warage/padguard/MainActivity.java");
+    String startUpdate = methodBody(mainSrc, "private void startUpdate(final AppUpdater.Release rel)");
+    check(startUpdate.contains("boolean isLast = UpdateProgress.isFinal(done, total);")
+            && startUpdate.contains("if (!isLast && pct == lastPct[0]) return;")
+            && startUpdate.contains("!isLast && now - lastPostMs[0] < 150L"),
+        "the download progress throttle never drops the final done >= total callback");
+
+    // ---- 5. projection sanitisation (invisible-only columns)
+    String[] allBlank =
+        AppUpdater.sanitizeProjection(
+            new String[] {null, "", "  ", "\u00A0", "\u3000", "\uFEFF", "\u200B", "\u200C", "\u200D", "\u2060"});
+    check(allBlank.length == 2 && "_display_name".equals(allBlank[0]) && "_size".equals(allBlank[1]),
+        "invisible-only projection columns fall back to _display_name + _size");
+    String[] mixed = AppUpdater.sanitizeProjection(new String[] {"_display_name", "\u00A0", "_data", " _size "});
+    check(mixed.length == 3 && "_display_name".equals(mixed[0]) && "_data".equals(mixed[1])
+            && " _size ".equals(mixed[2]),
+        "invisible-only columns are dropped while real column names stay untouched");
+    check(AppUpdater.isBlankColumn(null) && AppUpdater.isBlankColumn("\t \n")
+            && AppUpdater.isBlankColumn("\u3000\uFEFF\u200B") && !AppUpdater.isBlankColumn("_size")
+            && !AppUpdater.isBlankColumn(" _data "),
+        "isBlankColumn recognises only invisible characters");
+    String providerSrc = read("src/dev/warage/padguard/UpdateFileProvider.java");
+    String query = methodBody(providerSrc, "public Cursor query(");
+    check(query.contains("AppUpdater.sanitizeProjection(projection)")
+            && query.contains("new MatrixCursor(cols, 1)"),
+        "UpdateFileProvider.query builds its MatrixCursor from the sanitized projection");
+
+    // ---- 6. Diagnostic emoji cut (80-unit field cap)
+    Diagnostic.Report rep1 = new Diagnostic.Report();
+    rep1.device = repeat('A', 79) + emoji + "tail";
+    String line1 = deviceLine(Diagnostic.build(rep1));
+    check(line1.endsWith("…") && !hasLoneSurrogate(line1)
+            && line1.length() <= "device: ".length() + Diagnostic.MAX_FIELD_CHARS,
+        "Diagnostic cut with an emoji right at the boundary leaves no half character (" + line1.length() + ")");
+    Diagnostic.Report rep2 = new Diagnostic.Report();
+    rep2.device = repeat('A', 78) + emoji + "tail";
+    String line2 = deviceLine(Diagnostic.build(rep2));
+    check(line2.endsWith("…") && !hasLoneSurrogate(line2)
+            && line2.length() <= "device: ".length() + Diagnostic.MAX_FIELD_CHARS,
+        "Diagnostic cut steps back before a split surrogate pair (" + line2.length() + ")");
+    Diagnostic.Report rep3 = new Diagnostic.Report();
+    rep3.device = "Pad " + loneHi + " Phone";
+    String line3 = deviceLine(Diagnostic.build(rep3));
+    check(line3.equals("device: Pad Phone"), "a lone surrogate in a field value is dropped: " + line3);
+
+    // ---- 7. SettingsGroups UPDATE status uses AppUpdater.isNewer, not a stale flag
+    String status = methodBody(mainSrc, "private String settingsGroupStatus(String id)");
+    check(status.contains("if (!lastUpdateTag.isEmpty() && AppUpdater.isNewer(versionLabel(), lastUpdateTag)) {")
+            && !status.contains("if (lastUpdateHadNewer && !lastUpdateTag.isEmpty())"),
+        "UPDATE group status compares the installed version with AppUpdater.isNewer (no stale boolean)");
+    String updCard = methodBody(mainSrc, "private void buildUpdateCard(LinearLayout page)");
+    check(updCard.contains("if (!lastUpdateTag.isEmpty() && AppUpdater.isNewer(versionLabel(), lastUpdateTag)) {"),
+        "the install-update button is offered only when the tag is actually newer (isNewer)");
+    check(AppUpdater.isNewer("v0.1.12", "v0.1.13") && !AppUpdater.isNewer("v0.1.13", "v0.1.13")
+            && !AppUpdater.isNewer("v0.2.0", "v0.1.13"),
+        "isNewer is a semver comparison (v0.1.12 -> v0.1.13 newer; same/older not)");
+
+    // ---- 8. v0.1.13 release recognition + version pins
+    String apkSha = "0000000000000000000000000000000000000000000000000000000000000013";
+    String api =
+        "{\"tag_name\":\"v0.1.13\",\"name\":\"PadGuard v0.1.13\",\"draft\":false,\"prerelease\":false,"
+            + "\"body\":\"# PadGuard v0.1.13\\n\\n|---|---|\\n| a | b |\\n\\n- **Cross check**\\n\","
+            + "\"assets\":[{\"name\":\"PadGuard-0.1.13.apk\",\"size\":470000,"
+            + "\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.1.13/PadGuard-0.1.13.apk\","
+            + "\"digest\":\"sha256:" + apkSha + "\"}]}";
+    AppUpdater.Release rel13 = AppUpdater.parseLatestRelease(api);
+    eq("0.1.13", rel13.version, "parses version 0.1.13");
+    eq("PadGuard-0.1.13.apk", rel13.apkName, "picks the v0.1.13 APK asset");
+    check(rel13.notes().contains("a · b") && !rel13.notes().contains("|---") && rel13.notes().contains("Cross check"),
+        "v0.1.13 release notes summarize a markdown table cleanly: " + rel13.notes());
+    check(AppUpdater.isNewer("0.1.12", rel13.tagName) && !AppUpdater.isNewer("0.1.13", rel13.tagName),
+        "v0.1.13 is newer than v0.1.12 and not newer than itself");
+    String manifest = readText("AndroidManifest.xml");
+    check(manifest.contains("android:versionCode=\"23\"") && manifest.contains("android:versionName=\"0.1.13\""),
+        "manifest is versionCode 23 / versionName 0.1.13");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.1.13"), "User-Agent is PadGuard/0.1.13");
+    eq(3, count(manifest, "uses-permission"), "the manifest still declares exactly three permissions");
   }
 
   private static String readText(String path) throws IOException {
     return new String(Files.readAllBytes(new File(path).toPath()), StandardCharsets.UTF_8);
   }
+
+  /** True when the string contains a high surrogate without a low after it or a lone low surrogate. */
+  private static boolean hasLoneSurrogate(String s) {
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (Character.isHighSurrogate(c)) {
+        if (i + 1 >= s.length() || !Character.isLowSurrogate(s.charAt(i + 1))) return true;
+        i++;
+      } else if (Character.isLowSurrogate(c)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static String deviceLine(String report) {
+    for (String line : report.split("\n")) {
+      if (line.startsWith("device: ")) return line;
+    }
+    return "";
+  }
+
 
   private static void v010Audit() throws Exception {
     // --- 1. a budget that stops inside a tag never yields a truncated tag (NextStop v0.0.9 bug) ---

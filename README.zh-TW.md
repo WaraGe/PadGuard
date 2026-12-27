@@ -2,18 +2,19 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | 繁體中文 | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [變更記錄](CHANGELOG.md) · [v0.1.12 版本說明](docs/releases/v0.1.12.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [變更記錄](CHANGELOG.md) · [v0.1.13 版本說明](docs/releases/v0.1.13.md)
 
-> **`v0.1.12` 緊湊 UI 尺寸體系（`UiMetrics`）+ 系統字型大小上限（`clampFontScale`）+ 對話框與更新彈窗字型/邊距審計（`applyDialogWindow` · `dialogFooterHeightDp`）+ JSON 跳脫、診斷遮罩與說明清理** — 按鈕為 38dp / 13sp 膠囊，對話框標題 17sp、內文 13sp，並以公式驗證 360×640、960×540、800×480dp 預算。
+> **`v0.1.13` 跨 App 交叉審計 — 代理對安全截斷 · 更新彈窗表格清理（`summarizeNotes` · `isMarkdownRule`）· 依螢幕調整摘要（`popupNotesLimit`）· 保證最終 100% 進度（`isFinal`）· 清除不可見欄名（`isBlankColumn`）· 字型縮放即時重新套用（`refitTextSizes`）· 寬螢幕操作列上限 420dp（`ACTION_ROW_MAX_DP`）· 360dp 設定標題兩行換行（`stackSettingsStatus`）** — 把 PadRemote v0.1.11、PayCal v0.2.8–0.2.9、NextStop v0.1.12–0.1.13 發現的真實缺陷類型同樣套用到 PadGuard，並以 6 種螢幕 × 0.85–2.0× 字型縮放預算驗證。
 
-## v0.1.12 變更
+## v0.1.13 變更
 
-- **緊湊尺寸體系（`UiMetrics`）**：所有按鈕、對話框、卡片與底部列的尺寸集中定義。字級刻度 22/17/15/14/12/11sp；按鈕高 **38dp**（`BUTTON_HEIGHT_DP`）、文字 13sp、邊距 14/8dp、間距 8dp；膠囊按鈕 38dp、圖示 16dp；圖示按鈕 40dp；搜尋框 44dp、結果列 52dp、檢查列 52dp；設定分組標題列 44dp（標題 17sp、狀態 13sp）；底部列 66dp。
-- **不再拉伸按鈕**：`Views.styledButton` 在直向欄中使用 `WRAP_CONTENT`（最小 64dp），按鈕不再橫跨平板卡片；橫向列只在 360–480dp 窄視窗等分寬度，讓 6 種語言的長標籤在格內換行。按鈕文字 15sp → 13sp，高度 50dp → 38dp。
-- **對話框與更新彈窗全面檢查（`applyDialogWindow`、`dialogFooterHeightDp`）**：標題 17sp（原 20）、內文 13sp、按鈕 13sp、邊距 18dp，底欄上 4dp、下 14dp。視窗寬度 90% · 最大 520dp 統一至 `applyDialogWindow`。底欄降至 64dp（更新彈窗橫向兩按鈕）、110dp（兩按鈕）、156dp（三按鈕）；360×640dp 下更新彈窗捲動區 480dp、三按鈕對話框 388dp，960×540dp 下 395/303dp，800×480dp 下 344/252dp。更新說明為 13sp、行距 1.2，標題、版本列與「變更內容」在 6 種語言中都顯示於首屏。
-- **系統字型大小上限（`UiMetrics.clampFontScale`）**：`attachBaseContext` 一律套用 `ThemePreference.override(base)`，將系統字型縮放限制在 0.85×–1.15×，即使把字型調到最大，17sp 標題也不會超過 19.55sp，固定 dp 預算全部有效。
-- **JSON 解析、診斷遮罩與說明清理**：`AppUpdater` 的 `\uXXXX` 跳脫只接受 4 位 ASCII 十六進位（`isAsciiHex4` — 拒絕正負號、全形與阿拉伯數字），拒絕 JSON 字串中的裸控制字元（U+0000–U+001F），`summarizeNotes` 移除 `**粗體**` 與反引號。`Diagnostic.redactSensitive` 將 PEM 私鑰區塊（`PRIVATE_KEY_BLOCK`）遮蔽為 `[redacted]`，`GlassDock` 在沒有 `AccessibilityManager` 時也安全。
-- **驗證**：`sh tests/run-tests.sh` ALL TESTS PASSED — 24,273 項檢查（430 個字串鍵 · `v0112Features` · `v0112Audit`）。版本說明：[docs/releases/v0.1.12.md](docs/releases/v0.1.12.md)
+- **更新彈窗摘要清理（`summarizeNotes` · `isMarkdownRule` · `cutWithEllipsis`）**：略過表格分隔列（`|---|---|`）與水平線（`---`、`***`、`___`、`- - -`），把表格列 `| a | b |` 合併為 `a · b`。捨棄孤立代理項，所有截斷在代理對邊界後退一格。`UiMetrics.popupNotesLimit` 依螢幕寬高與字型縮放計算摘要上限（手機 ≤ 320 字 · 平板 ≤ 480 字 · 最少 160 字；360×640dp 1.0× 為 320 字 / 1.15× 以上 300 字，800×480dp 為 440 字，960×540dp 為 480 字）。`showUpdateDialog` 使用 `Release.notes(maxChars)`。
+- **進度（`UpdateProgress`）**：`format` 把已接收位元組限制在總量以內（不再出現 `2.2 / 2.1 MB`），`percent` 修正 `done * 100` 溢位（完成前為 0..99），下載節流不再丟掉最後一個 `done >= total` 的 100% 回呼（`isFinal`）。
+- **字型縮放即時重新套用（`Views.textSize` · `refitTextSizes`）**：把 0.85×–1.15× 上限（`clampFontScale`）從整場工作階段固定的 `attachBaseContext` override 移到每個 TextView 的像素字級；已開啟的對話框在 `onConfigurationChanged` 時重新套用。
+- **360dp 設定標題與寬螢幕操作列（`stackSettingsStatus` · `ACTION_ROW_MAX_DP`）**：五個可折疊設定組的標題與即時狀態最多換行兩行（低於 720dp 時狀態放在標題下方），寬螢幕操作列限制為 420dp，並以公式驗證 6 種螢幕 × 0.85–2.0× 字型縮放的對話框/摘要預算。
+- **解析、備份與診斷（`isBlankColumn` · `isIsoTimestamp`）**：`sanitizeProjection` 丟棄只由 NBSP、全角空格、BOM、零寬字元組成的欄名；`TrackerBackup` 僅在 `exportedAt` 為真實 ISO-8601 日期時間時保留，並在陣列層級失敗時標明 `packages` 欄位；`Diagnostic` 與 `PhantomProcess.oneLine` 截斷對代理對安全；設定中的更新狀態使用 `AppUpdater.isNewer` 比較。
+- **驗證**：`sh tests/run-tests.sh` ALL TESTS PASSED — 37,019 項檢查（430 個字串鍵 · `v0113Features` · `v0113Audit`）。版本說明：[docs/releases/v0.1.13.md](docs/releases/v0.1.13.md)
+
 ## 功能
 
 ### 1) 子行程限制 — 快速設定磚 + 一鍵切換
@@ -74,7 +75,7 @@
 
 ## 安裝與使用
 
-1. 從 [最新發行](https://github.com/WaraGe/PadGuard/releases/latest) 下載 `PadGuard-0.1.12.apk` 並安裝（可用 `.sha256` 驗證）。
+1. 從 [最新發行](https://github.com/WaraGe/PadGuard/releases/latest) 下載 `PadGuard-0.1.13.apk` 並安裝（可用 `.sha256` 驗證）。
 2. 開啟 App → **[守護 · 磚]**，選擇一種方式：
    - **ADB 授權（不需 root，一次）**
      ```bash
@@ -120,7 +121,7 @@
 - v0.0.7 同樣尚未在真機驗證：韓文/日文輸入法組字時的搜尋篩選與鍵盤維持、200 個 App 的捲動與輸入體驗、360dp 下徽章換行、`presentDialog` 替換與 `onDestroy` 清理、磚解除繫結後延遲的回呼與負向 root 探測的 `setRootStateIfEpoch` 競態、Unicode 分隔符（`U+3000`、`、` 等）的剪貼簿還原。
 - v0.0.9 同樣尚未在真機驗證：ColorOS 17 上的 SAF 檔案選擇介面與建議檔名、所選文件 Uri 的寫入/讀取、檔案選擇中旋轉與返回、360dp 下兩個新檔案按鈕和「剛剛檢查」說明的換行、讀取 4 MB 檔案的體感。
 - v0.1.0 同樣尚未在真機驗證：設定頁 PadGuard 資訊卡片的版本 pill、三個權限標籤（360dp 換行）與 Athena 唯讀 pill，備份檔案匯出後的「已儲存備份 · 追蹤應用 N 個」提示條與說明（重建後保留），日夜切換時已開啟對話框背景/文字/按鈕顏色的即時變化，以及真實 GitHub 發布 HTML 上的註解與引號屬性處理。
-- v0.1.12 也尚未在實機驗證：OPD2515 · ColorOS 17 上 38dp 按鈕、17sp 標題與 13sp 內文的實際觀感，360dp 寬度下俄語/泰語長標籤換行，平板橫向更新彈窗的首屏與捲動，系統字型調到最大時的 1.15× 上限，不拉伸膠囊的對齊，以及 PEM 遮蔽與 JSON 解析強化後的真實版本識別。
+- v0.1.13 也尚未在實機驗證：OPD2515 · ColorOS 17 上 360dp 設定 5 組標題的兩行換行（俄語/泰語）、420dp 寬螢幕操作列、App 開啟時更改系統字型的即時重新套用（`refitTextSizes`）、0.85–1.15× 上限的實際體感，以及更新彈窗依螢幕的摘要上限。
 - v0.1.10 也尚未在實機驗證：OPD2515 橫向時更新對話框的標題、版本列與版本說明可見且可捲動，開啟對話框旋轉時寬度（90%·最大 520dp）與高度預算重新計算，以及其餘四個對話框的橫向顯示。
 - v0.1.9 也尚未在實機驗證：在只有 ADB 權限的 OPD2515 上點[解除限制]後的 `settings_enable_monitor_phantom_procs=0` 顯示與 `guard_note_max32` 文案、Windows CMD 中加引號的 dumpsys 命令與 `findstr` 替代、360dp 手機·橫向·平板上五個對話框的捲動與底部按鈕可見性（尤其更新說明較長時）、已開啟的對話框旋轉後寬度重算。
 - v0.1.8 也尚未在實機驗證：TalkBack 將啟用的篩選/排序晶片讀作「……，已選擇」（實際朗讀）、`cache/updates` 中連結/硬連結被 `apkFileIntact`/`UpdateFileProvider.openFile`/`downloadToFile` 拒絕並清理、標籤名含 `=` 或引號的畸形標籤之後的 canonical 連結、損壞的 `backup_last_ms` 被限制為 2100-01-01。
@@ -143,13 +144,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- 套件 `dev.warage.padguard` · `versionName 0.1.12` · `versionCode 22` · minSdk 28 · targetSdk 35 · 純 Java。
-- 測試：`PhantomProcessTest`（解析、判定、指令產生、逾時/拒絕處理、磚對應、同步模式、開機時間戳/`boot_count`、依 SDK 的檢查指令、`partialLiftOnly`、磚閘門、Athena 唯讀解析、`cacheFresh`、磚重新探測、dumpsys 略過非數字、切換判定、`CACHE_EPOCH`）· `TrackerTest`（追蹤 App CRUD、序列化、ColorOS 意圖候選回退、`attentionFirst` 排序與刪除索引對應、需要檢查規則、`TrackerBackup` JSON 備份/還原（schema/exportedAt、BOM、原因）、`BatteryWhitelist` ADB 批次指令）· `LangTest`（6 種語言 430 鍵完整性、佔位符一致、來源鍵存在）· `UiModelTest`（分頁、分區、`DIALOG_PERCENT=0`、中性背景、明暗對比、`dock_glass_pct 0/35/100` 與 `card_glass_pct 0/20/100` 對比、5 種圖示一致、38dp 緊湊按鈕與 48dp 列、5 個不透明對話框、7 個 README 連結一致、360/800dp 版面預算、`DeferredRecreate` 狀態機）· `AppUpdaterTest`（403→302 回退、SHA-256、清單 3 個權限、損壞 APK `InstallCheck.CORRUPT`、`upToDateVersion`、pending 往返順序、HTML 200 回退 `tagFromHtml`、標籤驗證）· `SliderTouchTest`（觸控狀態機、6dp 軌道）· `RootRunnerTest`（真實 `sh` 逾時、孫行程管線、stdin 關閉、20 MB stderr 洪流）— 合計 **24,273 項檢查**。
+- 套件 `dev.warage.padguard` · `versionName 0.1.13` · `versionCode 23` · minSdk 28 · targetSdk 35 · 純 Java。
+- 測試：`PhantomProcessTest`（解析、判定、指令產生、逾時/拒絕處理、磚對應、同步模式、開機時間戳/`boot_count`、依 SDK 的檢查指令、`partialLiftOnly`、磚閘門、Athena 唯讀解析、`cacheFresh`、磚重新探測、dumpsys 略過非數字、切換判定、`CACHE_EPOCH`）· `TrackerTest`（追蹤 App CRUD、序列化、ColorOS 意圖候選回退、`attentionFirst` 排序與刪除索引對應、需要檢查規則、`TrackerBackup` JSON 備份/還原（schema/exportedAt、BOM、原因）、`BatteryWhitelist` ADB 批次指令）· `LangTest`（6 種語言 430 鍵完整性、佔位符一致、來源鍵存在）· `UiModelTest`（分頁、分區、`DIALOG_PERCENT=0`、中性背景、明暗對比、`dock_glass_pct 0/35/100` 與 `card_glass_pct 0/20/100` 對比、5 種圖示一致、38dp 緊湊按鈕與 48dp 列、5 個不透明對話框、7 個 README 連結一致、360/800dp 版面預算、`DeferredRecreate` 狀態機）· `AppUpdaterTest`（403→302 回退、SHA-256、清單 3 個權限、損壞 APK `InstallCheck.CORRUPT`、`upToDateVersion`、pending 往返順序、HTML 200 回退 `tagFromHtml`、標籤驗證）· `SliderTouchTest`（觸控狀態機、6dp 軌道）· `RootRunnerTest`（真實 `sh` 逾時、孫行程管線、stdin 關閉、20 MB stderr 洪流）— 合計 **37,019 項檢查**。
 - 簽章：APK Signature Scheme **v3-only** 專用金鑰（`/workspace/padguard-keystore`，非公開）。
 
 ## 檔案
 
-- `docs/releases/v0.1.12.md` — 版本說明（大小、雜湊、憑證指紋、驗證）
+- `docs/releases/v0.1.13.md` — 版本說明（大小、雜湊、憑證指紋、驗證）
 - `CHANGELOG.md` — 版本變更歷史
 - `docs/icon.png` — 預設圖示預覽
 

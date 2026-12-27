@@ -31,6 +31,7 @@ public final class TrackerTest {
     notificationRules();
     backup();
     backupAudit();
+    v0113Audit();
     batteryWhitelist();
     v007Audit();
     v008Audit();
@@ -1032,8 +1033,9 @@ public final class TrackerTest {
             && plainCtrl.packages.equals(Collections.singletonList("com.c.d")),
         "plain list with a NUL-suffixed entry keeps the valid one");
 
-    // exportedAt: 40 chars kept, 41+ / unsafe characters dropped (never break the JSON).
-    String at40 = "2026-12-26T04:30:00+09:00-00000000000000";
+    // exportedAt: a well-formed ISO-8601 value up to 40 chars kept; 41+ / unsafe / malformed dropped
+    // (never break the JSON; v0.1.13 also rejects junk like "hello" or "2026-99-99").
+    String at40 = "2026-12-26T04:30:00.12345678901234+09:00";
     eq(40, at40.length(), "test exportedAt is 40 chars");
     check(TrackerBackup.exportJson(Collections.singletonList("com.a.b"), at40)
             .contains("\"exportedAt\":\"" + at40 + "\""), "a 40-char exportedAt is kept");
@@ -1043,6 +1045,27 @@ public final class TrackerTest {
       check(!TrackerBackup.exportJson(Collections.singletonList("com.a.b"), unsafe).contains("exportedAt"),
           "unsafe exportedAt omitted: " + unsafe.replace("\n", "\\n"));
     }
+    for (String malformed : new String[] {"hello", "2026-99-99", "2026-02-30", "2026-12-26T25:00:00Z",
+        "2026-12-26T04:60:00Z", "2026-12-26T04:30:00+9:00", "2026-12-26T04", "2026-12-26T04:30:00.Z"}) {
+      check(!TrackerBackup.exportJson(Collections.singletonList("com.a.b"), malformed).contains("exportedAt"),
+          "malformed exportedAt omitted on export: " + malformed);
+      TrackerBackup.Result badAt = TrackerBackup.parse(
+          "{\"schema\":2,\"exportedAt\":\"" + malformed + "\",\"packages\":[\"com.a.b\"]}");
+      check(badAt.valid && badAt.exportedAt.isEmpty()
+              && badAt.packages.equals(Collections.singletonList("com.a.b")),
+          "malformed exportedAt dropped on parse, packages still restore: " + malformed);
+    }
+    for (String goodAt : new String[] {"2026-12-26", "2026-12-26T04:30", "2026-12-26T04:30:00",
+        "2026-12-26T04:30:00Z", "2026-12-26T04:30:00+09:00", "2026-12-26T04:30:00-0530",
+        "2026-12-26 04:30:00.5+09:00", "2024-02-29T00:00:00Z"}) {
+      TrackerBackup.Result okAtGood = TrackerBackup.parse(
+          "{\"schema\":2,\"exportedAt\":\"" + goodAt + "\",\"packages\":[\"com.a.b\"]}");
+      check(okAtGood.valid && goodAt.equals(okAtGood.exportedAt),
+          "well-formed ISO exportedAt kept: " + goodAt);
+    }
+    check(TrackerBackup.parse(
+            "{\"schema\":2,\"exportedAt\":\"2025-02-29T00:00:00Z\",\"packages\":[\"com.a.b\"]}").exportedAt.isEmpty(),
+        "Feb 29 in a non-leap year is malformed and dropped");
     TrackerBackup.Result longAt = TrackerBackup.parse(
         "{\"schema\":2,\"exportedAt\":\"" + at40 + "0\",\"packages\":[\"com.a.b\"]}");
     check(longAt.valid && longAt.exportedAt.isEmpty(),
@@ -1812,8 +1835,8 @@ public final class TrackerTest {
     // --- 7. MainActivity SAF export/import + check-stamp source contracts ---
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionName=\"0.1.12\"") && manifest.contains("android:versionCode=\"22\""),
-        "manifest bumped to versionCode 22 / versionName 0.1.12");
+    check(manifest.contains("android:versionName=\"0.1.13\"") && manifest.contains("android:versionCode=\"23\""),
+        "manifest bumped to versionCode 23 / versionName 0.1.13");
     check(!manifest.contains("WRITE_EXTERNAL_STORAGE") && !manifest.contains("READ_EXTERNAL_STORAGE")
             && !manifest.contains("MANAGE_EXTERNAL_STORAGE"),
         "SAF file backup adds no storage permission to the manifest");
@@ -2808,8 +2831,8 @@ public final class TrackerTest {
     check(okEsc.valid && okEsc.packages.equals(Collections.singletonList("com.a.b")), "an ASCII \\u0063 escape still decodes");
 
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"22\"") && manifest.contains("android:versionName=\"0.1.12\""),
-        "manifest bumped to versionCode 22 / versionName 0.1.12");
+    check(manifest.contains("android:versionCode=\"23\"") && manifest.contains("android:versionName=\"0.1.13\""),
+        "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
   /**
@@ -2975,8 +2998,8 @@ public final class TrackerTest {
           code + " last-backup caption still fits 360 dp and ends with the change hint (same wording)");
     }
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"22\"") && manifest.contains("android:versionName=\"0.1.12\""),
-        "manifest bumped to versionCode 22 / versionName 0.1.12");
+    check(manifest.contains("android:versionCode=\"23\"") && manifest.contains("android:versionName=\"0.1.13\""),
+        "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
   /**
@@ -3123,8 +3146,8 @@ public final class TrackerTest {
     }
     eq(430, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"22\"") && manifest.contains("android:versionName=\"0.1.12\""),
-        "manifest bumped to versionCode 22 / versionName 0.1.12");
+    check(manifest.contains("android:versionCode=\"23\"") && manifest.contains("android:versionName=\"0.1.13\""),
+        "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
   /**
@@ -3174,8 +3197,8 @@ public final class TrackerTest {
     check(Lang.t("ko", "guard_note_adb_ready").startsWith("기본 사용 준비 완료"),
         "ko ADB-only note leads with '기본 사용 준비 완료'");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"22\"") && manifest.contains("android:versionName=\"0.1.12\""),
-        "manifest bumped to versionCode 22 / versionName 0.1.12");
+    check(manifest.contains("android:versionCode=\"23\"") && manifest.contains("android:versionName=\"0.1.13\""),
+        "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
   /** A stream that answers 0 bytes {@code zeros[i]} times before handing out chunk i. */
@@ -3311,6 +3334,48 @@ public final class TrackerTest {
     check(catalog.contains("pkg.equals(self)"), "PadGuard excludes itself from the picker");
     check(catalog.contains("Collator.getInstance()"), "labels sorted by localized collation");
     check(catalog.contains("matches(App app, String query)"), "search matcher exists");
+  }
+
+  /**
+   * v0.1.13 audit: packages-level failures name the field ("packages"), duplicate entries
+   * collapse in order, non-array packages values are field_type rejections, and exportedAt must be
+   * a real ISO-8601 date/time (checked directly through isIsoTimestamp).
+   */
+  private static void v0113Audit() {
+    TrackerBackup.Result emptyList = TrackerBackup.parse("{\"schema\":2,\"packages\":[]}");
+    check(emptyList.reason.equals(TrackerBackup.REASON_EMPTY_LIST) && "packages".equals(emptyList.field)
+            && emptyList.packages.isEmpty(),
+        "an empty packages array is rejected with field packages");
+    TrackerBackup.Result noValid = TrackerBackup.parse("{\"schema\":2,\"packages\":[\"not a pkg\",\"\"]}");
+    check(noValid.reason.equals(TrackerBackup.REASON_NO_VALID_PACKAGES) && "packages".equals(noValid.field)
+            && noValid.ignored == 2,
+        "no valid packages names the packages field and counts the skipped entries");
+    TrackerBackup.Result dup =
+        TrackerBackup.parse("{\"schema\":2,\"packages\":[\"com.a.b\",\"com.a.b\",\"com.c.d\",\"com.a.b\"]}");
+    check(dup.valid && dup.ignored == 0
+            && dup.packages.equals(Arrays.asList("com.a.b", "com.c.d")),
+        "duplicate package entries collapse in order and are not counted as ignored");
+    for (String nonArray : new String[] {"\"com.a.b\"", "123", "true", "null", "{\"a\":1}"}) {
+      TrackerBackup.Result r =
+          TrackerBackup.parse("{\"schema\":2,\"packages\":" + nonArray + "}");
+      check(!r.valid && TrackerBackup.REASON_FIELD_TYPE.equals(r.reason) && "packages".equals(r.field)
+              && r.packages.isEmpty(),
+          "non-array packages value is rejected as field_type packages: " + nonArray);
+    }
+    check(TrackerBackup.isIsoTimestamp("2026-12-27T10:30:00+09:00")
+            && TrackerBackup.isIsoTimestamp("2026-12-27")
+            && TrackerBackup.isIsoTimestamp("2024-02-29T23:59:60Z")
+            && !TrackerBackup.isIsoTimestamp("hello")
+            && !TrackerBackup.isIsoTimestamp("2026-99-99")
+            && !TrackerBackup.isIsoTimestamp("2026-02-30")
+            && !TrackerBackup.isIsoTimestamp("2025-02-29")
+            && !TrackerBackup.isIsoTimestamp("2026-12-27T24:00:00Z")
+            && !TrackerBackup.isIsoTimestamp("2026-12-27T10:60:00Z")
+            && !TrackerBackup.isIsoTimestamp("2026-12-27T10:30:00+0900:00"),
+        "isIsoTimestamp accepts real ISO-8601 dates/times and rejects junk dates");
+    String manifest = readQuiet("AndroidManifest.xml");
+    check(manifest.contains("android:versionCode=\"23\"") && manifest.contains("android:versionName=\"0.1.13\""),
+        "manifest is versionCode 23 / versionName 0.1.13");
   }
 
   private static String readQuiet(String path) {

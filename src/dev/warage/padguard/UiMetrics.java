@@ -130,6 +130,15 @@ public final class UiMetrics {
     float em = 0f;
     for (int i = 0; i < label.length(); i++) {
       char c = label.charAt(i);
+      // v0.1.13: a surrogate pair (emoji, supplementary CJK) is ONE full-width glyph, not two
+      // half-width Latin letters — the old per-char loop counted it as 1.12 em.
+      if (Character.isHighSurrogate(c)
+          && i + 1 < label.length()
+          && Character.isLowSurrogate(label.charAt(i + 1))) {
+        em += 1.0f;
+        i++;
+        continue;
+      }
       if ((c >= 0x1100 && c <= 0x11FF)
           || (c >= 0x2E80 && c <= 0x9FFF)
           || (c >= 0xAC00 && c <= 0xD7AF)
@@ -168,5 +177,109 @@ public final class UiMetrics {
   public static float pairButtonTextBudgetDp(int screenWidthDp) {
     float cell = (NarrowLayout.cardContentWidthDp(screenWidthDp) - BUTTON_GAP_DP * 2f) / 2f;
     return Math.max(0f, cell - 2f * BUTTON_PAD_H_DP);
+  }
+
+  // ---------------------------------------------------------------- v0.1.13 update popup summary budget
+
+  /**
+   * v0.1.13: update popup notes summary limits (characters). Same shape as PayCal v0.2.9 /
+   * NextStop v0.1.12: the summary is sized to the scroll area that is actually visible on the
+   * current screen at the current font scale instead of a fixed count that overflows a 360 dp
+   * phone or wastes half a tablet popup.
+   */
+  public static final int POPUP_SUMMARY_MIN = 160;
+  /** Upper limit on a phone-width dialog (&lt; 600 dp). */
+  public static final int POPUP_SUMMARY_PHONE_MAX = 320;
+  /** Upper limit on a tablet-width dialog (≥ 600 dp: 800×480 / 960×540 landscape, 8–10" tablets). */
+  public static final int POPUP_SUMMARY_TABLET_MAX = 480;
+  /** Line spacing multiplier used by the update popup notes (notesView.setLineSpacing(0, 1.2f)). */
+  public static final float POPUP_NOTES_LINE_MULT = 1.2f;
+  /** Safety margin for wrapped lines, long words and paragraph breaks. */
+  public static final float POPUP_SUMMARY_SAFETY = 0.85f;
+
+  /**
+   * v0.1.13: height (dp) of the fixed update-popup header above the notes inside the scroll box:
+   * box padding (18 top + 4 bottom) + overline (11 sp) + title (17 sp) + version line (14 sp) +
+   * the "changes" subheading (13 sp with 12 dp top padding) — each with its own bottom padding.
+   * One line each, which holds for all six languages on a 360 dp phone (checked in UiModelTest).
+   */
+  public static float updatePopupHeaderDp(int screenWidthDp, float fontScale) {
+    return DIALOG_PAD_DP + 4f // dialogBox padding: 18 dp top + 4 dp bottom = 22 dp
+        + lineHeightDp(LABEL_SP, 1.2f, fontScale) + 4f
+        + lineHeightDp(TITLE_SP, 1.2f, fontScale) + 4f
+        + lineHeightDp(BODY_SP, 1.2f, fontScale) + 6f
+        + 12f + lineHeightDp(HEADING_SP - 2, 1.2f, fontScale) + 2f;
+  }
+
+  /**
+   * v0.1.13: characters of release notes the update popup should show at this viewport and font
+   * scale. Pure arithmetic on {@link #dialogWidthDp}, {@link #dialogFooterHeightDp} and
+   * {@link #updatePopupHeaderDp}:
+   *
+   * <ol>
+   *   <li>font scale is clamped to {@link #MIN_FONT_SCALE}..{@link #MAX_FONT_SCALE};
+   *   <li>dialog budget = max(240 dp, 85% of the screen height), scroll area = max(72 dp,
+   *       budget − 64 dp horizontal footer);
+   *   <li>visible lines = (scroll area − header) / line height of the 13 sp notes;
+   *   <li>characters per line = dialog text width / 13 sp (full-width Hangul/CJK em);
+   *   <li>result = floor(lines × perLine × 0.85) rounded down to 10, clamped to
+   *       {@link #POPUP_SUMMARY_MIN}..(320 phone / 480 tablet).
+   * </ol>
+   *
+   * <p>360×640 dp phone: 320 chars at 1.0×, 300 at 1.15×+; 800×480 dp landscape: 440; 960×540 dp
+   * landscape and portrait tablets: 480.
+   */
+  public static int popupNotesLimit(int screenWidthDp, int screenHeightDp, float fontScale) {
+    int w = Math.max(240, screenWidthDp);
+    int h = Math.max(320, screenHeightDp);
+    float scale = clampFontScale(fontScale);
+    int budget = Math.max(240, (int) Math.round(h * (NarrowLayout.DIALOG_MAX_HEIGHT_PERCENT / 100.0)));
+    int scroll = Math.max(72, budget - dialogFooterHeightDp(2, true));
+    float header = updatePopupHeaderDp(w, scale);
+    float lineHeight = lineHeightDp(DIALOG_BODY_SP, POPUP_NOTES_LINE_MULT, scale);
+    int lines = Math.max(1, (int) Math.floor((scroll - header) / Math.max(1f, lineHeight)));
+    int perLine = Math.max(8, (int) Math.floor(dialogContentWidthDp(w) / (DIALOG_BODY_SP * scale)));
+    int estimate = (int) Math.floor(lines * (long) perLine * POPUP_SUMMARY_SAFETY);
+    int rounded = (estimate / 10) * 10;
+    int cap = w >= NarrowLayout.WIDE_MIN_DP ? POPUP_SUMMARY_TABLET_MAX : POPUP_SUMMARY_PHONE_MAX;
+    return Math.max(POPUP_SUMMARY_MIN, Math.min(cap, rounded));
+  }
+
+  // ---------------------------------------------------------------- v0.1.13 SETTINGS accordion header budget
+
+  /** Gap (dp) between an accordion title and its live status on the right (wide layout). */
+  public static final int ACCORDION_GAP_DP = 10;
+  /** Margin (dp) between the accordion text and the 20 dp chevron. */
+  public static final int ACCORDION_CHEVRON_DP = 20;
+  public static final int ACCORDION_CHEVRON_GAP_DP = 8;
+  /** Most lines a group title / live status may wrap onto at a narrow 360 dp width. */
+  public static final int ACCORDION_MAX_LINES = 2;
+
+  /** Text width (dp) for an accordion title or status when the header stacks them (narrow layout). */
+  public static float accordionStackTextWidthDp(int screenWidthDp) {
+    return Math.max(
+        0f,
+        NarrowLayout.cardContentWidthDp(screenWidthDp) - ACCORDION_CHEVRON_DP - ACCORDION_CHEVRON_GAP_DP);
+  }
+
+  /** Text width (dp) for the title when title and status share one row (wide layout). */
+  public static float accordionInlineTitleWidthDp(int screenWidthDp, String status, float fontScale) {
+    float statusWidth = textWidthDp(status, CAPTION_SP + 1, fontScale);
+    return Math.max(
+        0f,
+        NarrowLayout.cardContentWidthDp(screenWidthDp)
+            - statusWidth
+            - ACCORDION_GAP_DP
+            - ACCORDION_CHEVRON_DP
+            - ACCORDION_CHEVRON_GAP_DP);
+  }
+
+  /** How many lines (1..{@value #ACCORDION_MAX_LINES}, or 3 when it overflows) the text needs. */
+  public static int accordionLines(String text, int sp, float textWidthDp, int screenWidthDp, float fontScale) {
+    float slot = textWidthDp(text, sp, fontScale);
+    if (slot <= 0f) return 1;
+    if (textWidthDp <= 0f) return 3;
+    int lines = (int) Math.ceil(slot / textWidthDp);
+    return lines > 3 ? 3 : lines;
   }
 }

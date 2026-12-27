@@ -291,9 +291,11 @@ public final class MainActivity extends Activity {
   @Override
   protected void attachBaseContext(Context base) {
     super.attachBaseContext(base);
-    // v0.1.12: always apply the override — the explicit dark/light night bits AND the clamped
-    // system font scale (UiMetrics.clampFontScale, 0.85x..1.15x) that keeps every sp label inside
-    // its fixed dp budget. In auto theme the uiMode stays the base (system) value.
+    // v0.1.12: always apply the override — the explicit dark/light night bits (auto theme keeps the
+    // base uiMode). v0.1.13: the system font-scale clamp is no longer frozen into this override
+    // configuration (configChanges includes fontScale, so attachBaseContext is not called again
+    // when the user changes the font size); Views.textSize applies UiMetrics.clampFontScale
+    // (0.85x..1.15x) per TextView from the live configuration instead.
     applyOverrideConfiguration(ThemePreference.override(base));
   }
 
@@ -727,6 +729,11 @@ public final class MainActivity extends Activity {
     try {
       Window w = activeDialog.getWindow();
       if (w != null) {
+        // v0.1.13: a font-scale / density change while the dialog is open only calls
+        // onConfigurationChanged (configChanges includes fontScale|density). Re-apply every
+        // clamped text size recorded by Views.textSize before re-measuring, so the popup title,
+        // body and buttons follow the new system font size instead of keeping the old pixels.
+        Views.refitTextSizes(w.getDecorView());
         // v0.1.9: rotation/config change while a dialog is open — re-apply the 90% / 520 dp
         // width against the current screen width and invalidate (the DialogFrame re-caps its
         // height against the live screen height on the next measure).
@@ -1047,7 +1054,7 @@ public final class MainActivity extends Activity {
       cell.addView(icon);
       TextView text = new TextView(this);
       text.setText(label);
-      text.setTextSize(Views.LABEL);
+      Views.textSize(text, Views.LABEL);
       text.setGravity(Gravity.CENTER);
       text.setSingleLine(true);
       text.setEllipsize(TextUtils.TruncateAt.END);
@@ -1164,7 +1171,7 @@ public final class MainActivity extends Activity {
     bar.addView(logo, lp);
     TextView brand = new TextView(this);
     brand.setText("PadGuard");
-    brand.setTextSize(Views.TITLE);
+    Views.textSize(brand, Views.TITLE);
     brand.setTypeface(Views.medium());
     brand.setTextColor(ink(R.color.op_text));
     bar.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
@@ -1224,7 +1231,7 @@ public final class MainActivity extends Activity {
     busyRow.addView(pb, new LinearLayout.LayoutParams(dp(20), dp(20)));
     TextView bt = new TextView(this);
     bt.setText(text);
-    bt.setTextSize(Views.BODY);
+    Views.textSize(bt, Views.BODY);
     bt.setTypeface(Views.medium());
     bt.setTextColor(ink(R.color.op_primary));
     LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
@@ -1242,7 +1249,7 @@ public final class MainActivity extends Activity {
     row.setPadding(0, dp(3), 0, dp(3));
     TextView l = new TextView(this);
     l.setText(label);
-    l.setTextSize(Views.BODY);
+    Views.textSize(l, Views.BODY);
     l.setTextColor(ink(R.color.op_text));
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
     lp.setMargins(0, 0, dp(10), 0);
@@ -1348,14 +1355,14 @@ public final class MainActivity extends Activity {
     block.setPadding(0, dp(7), 0, dp(7));
     TextView l = new TextView(this);
     l.setText(label);
-    l.setTextSize(monoKey ? Views.LABEL : Views.CAPTION);
+    Views.textSize(l, monoKey ? Views.LABEL : Views.CAPTION);
     l.setTypeface(monoKey ? Typeface.MONOSPACE : Typeface.create("sans-serif", Typeface.NORMAL));
     l.setTextColor(ink(R.color.op_text_muted));
     l.setLineSpacing(0, 1.12f);
     block.addView(l);
     TextView v = new TextView(this);
     v.setText(value);
-    v.setTextSize(Views.BODY);
+    Views.textSize(v, Views.BODY);
     v.setTypeface(Views.medium());
     v.setTextColor(ink(valueColorRes));
     v.setPadding(0, dp(3), 0, 0);
@@ -1393,7 +1400,7 @@ public final class MainActivity extends Activity {
     else desc = Lang.t("guard_state_unknown_desc");
     TextView d = new TextView(this);
     d.setText(desc);
-    d.setTextSize(Views.BODY);
+    Views.textSize(d, Views.BODY);
     d.setTextColor(ink(R.color.op_text_secondary));
     d.setLineSpacing(0, 1.22f);
     d.setPadding(0, dp(12), 0, dp(2));
@@ -1797,7 +1804,7 @@ public final class MainActivity extends Activity {
         R.color.op_text);
     TextView body = new TextView(this);
     body.setText(Lang.t(persist ? "sync_dialog_persist_body" : "sync_dialog_restore_body"));
-    body.setTextSize(UiMetrics.DIALOG_BODY_SP);
+    Views.textSize(body, UiMetrics.DIALOG_BODY_SP);
     dialogText(body, R.color.op_text_secondary);
     body.setLineSpacing(0, 1.18f);
     body.setPadding(0, dp(4), 0, dp(4));
@@ -2042,7 +2049,7 @@ public final class MainActivity extends Activity {
     dialogText(Views.title(box, Lang.t("guard_dialog_perm_title")), R.color.op_text);
     TextView body = new TextView(this);
     body.setText(Lang.t("guard_dialog_perm_intro"));
-    body.setTextSize(UiMetrics.DIALOG_BODY_SP);
+    Views.textSize(body, UiMetrics.DIALOG_BODY_SP);
     dialogText(body, R.color.op_text_secondary);
     body.setLineSpacing(0, 1.18f);
     body.setPadding(0, dp(4), 0, dp(4));
@@ -2146,7 +2153,7 @@ public final class MainActivity extends Activity {
       empty.addView(icon, new LinearLayout.LayoutParams(dp(36), dp(36)));
       TextView t = new TextView(this);
       t.setText(Lang.t("notify_empty_title"));
-      t.setTextSize(Views.HEADING - 1);
+      Views.textSize(t, Views.HEADING - 1);
       t.setTypeface(Views.medium());
       t.setTextColor(ink(R.color.op_text));
       t.setGravity(Gravity.CENTER);
@@ -2154,7 +2161,7 @@ public final class MainActivity extends Activity {
       empty.addView(t);
       TextView d = new TextView(this);
       d.setText(Lang.t("notify_empty_text"));
-      d.setTextSize(Views.CAPTION + 1);
+      Views.textSize(d, Views.CAPTION + 1);
       d.setTextColor(ink(R.color.op_text_secondary));
       d.setGravity(Gravity.CENTER);
       d.setLineSpacing(0, 1.2f);
@@ -2267,7 +2274,7 @@ public final class MainActivity extends Activity {
         // keyboard and cursor stay put and no live check is repeated.
         final EditText listSearch = new EditText(this);
         listSearch.setHint(Lang.t("notify_list_search_hint"));
-        listSearch.setTextSize(Views.BODY);
+        Views.textSize(listSearch, Views.BODY);
         listSearch.setTextColor(ink(R.color.op_text));
         listSearch.setHintTextColor(ink(R.color.op_text_muted));
         listSearch.setSingleLine(true);
@@ -2401,7 +2408,7 @@ public final class MainActivity extends Activity {
     words.setOrientation(LinearLayout.VERTICAL);
     TextView name = new TextView(this);
     name.setText(label);
-    name.setTextSize(Views.HEADING - 1);
+    Views.textSize(name, Views.HEADING - 1);
     name.setTypeface(Views.medium());
     name.setTextColor(ink(R.color.op_text));
     name.setSingleLine(true);
@@ -2409,7 +2416,7 @@ public final class MainActivity extends Activity {
     words.addView(name);
     TextView pk = new TextView(this);
     pk.setText(pkg);
-    pk.setTextSize(Views.LABEL);
+    Views.textSize(pk, Views.LABEL);
     pk.setTypeface(Typeface.MONOSPACE);
     pk.setTextColor(ink(R.color.op_text_muted));
     pk.setSingleLine(true);
@@ -2552,7 +2559,7 @@ public final class MainActivity extends Activity {
 
     final EditText search = new EditText(this);
     search.setHint(Lang.t("notify_search_hint"));
-    search.setTextSize(Views.BODY);
+    Views.textSize(search, Views.BODY);
     search.setTextColor(ink(R.color.op_text));
     search.setHintTextColor(ink(R.color.op_text_muted));
     search.setSingleLine(true);
@@ -2629,7 +2636,7 @@ public final class MainActivity extends Activity {
   private TextView searchCaption(String text) {
     TextView t = new TextView(this);
     t.setText(text);
-    t.setTextSize(Views.CAPTION + 1);
+    Views.textSize(t, Views.CAPTION + 1);
     t.setTextColor(ink(R.color.op_text_muted));
     t.setLineSpacing(0, 1.16f);
     t.setPadding(0, dp(8), 0, dp(6));
@@ -2667,7 +2674,7 @@ public final class MainActivity extends Activity {
     words.setOrientation(LinearLayout.VERTICAL);
     TextView name = new TextView(this);
     name.setText(app.label);
-    name.setTextSize(Views.BODY);
+    Views.textSize(name, Views.BODY);
     name.setTypeface(Views.medium());
     name.setTextColor(ink(R.color.op_text));
     name.setSingleLine(true);
@@ -2675,7 +2682,7 @@ public final class MainActivity extends Activity {
     words.addView(name);
     TextView pk = new TextView(this);
     pk.setText(app.pkg);
-    pk.setTextSize(Views.LABEL);
+    Views.textSize(pk, Views.LABEL);
     pk.setTypeface(Typeface.MONOSPACE);
     pk.setTextColor(ink(R.color.op_text_muted));
     pk.setSingleLine(true);
@@ -2819,7 +2826,7 @@ public final class MainActivity extends Activity {
     Views.button(copyRow, Lang.t("backup_copy_btn"), this::copyTrackerBackup);
     final EditText input = new EditText(this);
     input.setHint(Lang.t("backup_hint"));
-    input.setTextSize(Views.CAPTION + 1);
+    Views.textSize(input, Views.CAPTION + 1);
     input.setTextColor(ink(R.color.op_text));
     input.setHintTextColor(ink(R.color.op_text_muted));
     input.setInputType(
@@ -3208,7 +3215,7 @@ public final class MainActivity extends Activity {
     TextView body = new TextView(this);
     body.setText(
         Lang.f("backup_dialog_body", result.packages.size(), result.ignored, tracked.size()));
-    body.setTextSize(UiMetrics.DIALOG_BODY_SP);
+    Views.textSize(body, UiMetrics.DIALOG_BODY_SP);
     dialogText(body, R.color.op_text_secondary);
     body.setLineSpacing(0, 1.18f);
     body.setPadding(0, dp(4), 0, dp(4));
@@ -3309,8 +3316,10 @@ public final class MainActivity extends Activity {
   /** v0.1.11: one SETTINGS accordion header card — title, live right-side status, expand arrow. */
   private void buildSettingsGroupHeader(LinearLayout page, final String id) {
     final boolean expanded = SettingsGroups.isExpanded(settingsExpanded, id);
-    String title = Lang.t(SettingsGroups.titleKey(id));
-    String status = settingsGroupStatus(id);
+    final String title = Lang.t(SettingsGroups.titleKey(id));
+    final String status = settingsGroupStatus(id);
+    final boolean stacked =
+        NarrowLayout.stackSettingsStatus(getResources().getConfiguration().screenWidthDp);
     LinearLayout card = Views.card(page);
     card.setPadding(dp(18), dp(12), dp(18), dp(12));
     LinearLayout row = new LinearLayout(this);
@@ -3329,27 +3338,53 @@ public final class MainActivity extends Activity {
     row.setOnClickListener(v -> toggleSettingsGroup(id));
     TextView titleView = new TextView(this);
     titleView.setText(title);
-    titleView.setTextSize(Views.TITLE);
+    Views.textSize(titleView, Views.TITLE);
     titleView.setTypeface(Views.medium());
     titleView.setTextColor(ink(R.color.op_text));
-    titleView.setSingleLine(true);
+    // v0.1.13: wrap onto up to two lines instead of a single ellipsized line — at 360 dp the
+    // Russian "О приложении · руководство" title is wider than the whole text slot and used to
+    // push the live status to zero width (and the chevron out of the card).
+    titleView.setSingleLine(false);
+    titleView.setMaxLines(UiMetrics.ACCORDION_MAX_LINES);
     titleView.setEllipsize(TextUtils.TruncateAt.END);
-    row.addView(titleView, new LinearLayout.LayoutParams(-2, -2));
+    titleView.setLineSpacing(0, 1.1f);
     TextView statusView = new TextView(this);
     statusView.setText(status);
-    statusView.setTextSize(Views.CAPTION + 1);
+    Views.textSize(statusView, Views.CAPTION + 1);
     statusView.setTextColor(ink(R.color.op_text_secondary));
-    statusView.setGravity(Gravity.END);
-    statusView.setSingleLine(true);
+    statusView.setGravity(stacked ? Gravity.START : Gravity.END);
+    statusView.setSingleLine(false);
+    statusView.setMaxLines(UiMetrics.ACCORDION_MAX_LINES);
     statusView.setEllipsize(TextUtils.TruncateAt.END);
-    LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, -2, 1f);
-    slp.setMargins(dp(10), 0, dp(8), 0);
-    row.addView(statusView, slp);
+    statusView.setLineSpacing(0, 1.1f);
+    if (stacked) {
+      // Narrow 360–719 dp: title on top, live status under it — both get the full 264 dp text
+      // width of a 360 dp phone card instead of splitting one row between them.
+      LinearLayout words = new LinearLayout(this);
+      words.setOrientation(LinearLayout.VERTICAL);
+      words.addView(titleView, new LinearLayout.LayoutParams(-1, -2));
+      LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
+      slp.setMargins(0, dp(2), 0, 0);
+      words.addView(statusView, slp);
+      LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(0, -2, 1f);
+      wlp.setMargins(0, 0, dp(UiMetrics.ACCORDION_CHEVRON_GAP_DP), 0);
+      row.addView(words, wlp);
+    } else {
+      // Wide tablet: title left (up to two lines), live status right-aligned.
+      LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1f);
+      tlp.setMargins(0, 0, dp(UiMetrics.ACCORDION_GAP_DP), 0);
+      row.addView(titleView, tlp);
+      row.addView(statusView, new LinearLayout.LayoutParams(-2, -2));
+    }
     ImageView arrow = new ImageView(this);
     arrow.setImageResource(R.drawable.op_ic_expand_more);
     arrow.setImageTintList(ColorStateList.valueOf(ink(R.color.op_primary)));
     arrow.setRotation(expanded ? 180f : 0f);
-    row.addView(arrow, new LinearLayout.LayoutParams(dp(20), dp(20)));
+    LinearLayout.LayoutParams alp =
+        new LinearLayout.LayoutParams(
+            dp(UiMetrics.ACCORDION_CHEVRON_DP), dp(UiMetrics.ACCORDION_CHEVRON_DP));
+    if (stacked) alp.setMargins(dp(UiMetrics.ACCORDION_CHEVRON_GAP_DP), 0, 0, 0);
+    row.addView(arrow, alp);
     card.addView(row, new LinearLayout.LayoutParams(-1, -2));
     settingsStatusViews.put(id, statusView);
   }
@@ -3404,7 +3439,12 @@ public final class MainActivity extends Activity {
                 UpdateProgress.megabytes(Math.max(0L, updateProgressDone)));
       }
       String status = ver;
-      if (lastUpdateHadNewer && !lastUpdateTag.isEmpty()) status += " → " + lastUpdateTag;
+      // v0.1.13: compare the installed version against the tag with AppUpdater.isNewer (semver)
+      // instead of trusting the persisted boolean flag alone — a stale flag or a tag that is not
+      // actually newer (already installed by hand) must never show "v0.1.13 → v0.1.13".
+      if (!lastUpdateTag.isEmpty() && AppUpdater.isNewer(versionLabel(), lastUpdateTag)) {
+        status += " → " + lastUpdateTag;
+      }
       if (updateFailed) status += " · " + Lang.t("settings_update_failed");
       return status;
     }
@@ -3460,7 +3500,7 @@ public final class MainActivity extends Activity {
     valueRow.setGravity(Gravity.CENTER_VERTICAL);
     TextView scope = new TextView(this);
     scope.setText(Lang.t(dock ? "glass_dock_scope" : "glass_card_scope"));
-    scope.setTextSize(Views.CAPTION + 1);
+    Views.textSize(scope, Views.CAPTION + 1);
     scope.setTextColor(ink(R.color.op_text_secondary));
     scope.setMaxLines(2);
     LinearLayout.LayoutParams scopeLp = new LinearLayout.LayoutParams(0, -2, 1f);
@@ -3468,7 +3508,7 @@ public final class MainActivity extends Activity {
     valueRow.addView(scope, scopeLp);
     final TextView value = new TextView(this);
     value.setText(Lang.f("glass_value", startPercent));
-    value.setTextSize(Views.TITLE);
+    Views.textSize(value, Views.TITLE);
     value.setTypeface(Views.medium());
     value.setTextColor(ink(R.color.op_primary));
     value.setGravity(Gravity.END);
@@ -3500,12 +3540,12 @@ public final class MainActivity extends Activity {
     ends.setGravity(Gravity.CENTER_VERTICAL);
     TextView endMin = new TextView(this);
     endMin.setText(Lang.t("glass_end_min"));
-    endMin.setTextSize(Views.CAPTION);
+    Views.textSize(endMin, Views.CAPTION);
     endMin.setTextColor(ink(R.color.op_text_muted));
     ends.addView(endMin, new LinearLayout.LayoutParams(0, -2, 1f));
     TextView endMax = new TextView(this);
     endMax.setText(Lang.t("glass_end_max"));
-    endMax.setTextSize(Views.CAPTION);
+    Views.textSize(endMax, Views.CAPTION);
     endMax.setTextColor(ink(R.color.op_text_muted));
     endMax.setGravity(Gravity.END);
     ends.addView(endMax, new LinearLayout.LayoutParams(-2, -2));
@@ -3564,7 +3604,7 @@ public final class MainActivity extends Activity {
 
     Switch autoSwitch = new Switch(this);
     autoSwitch.setText(Lang.t("dock_autohide_label"));
-    autoSwitch.setTextSize(Views.BODY);
+    Views.textSize(autoSwitch, Views.BODY);
     autoSwitch.setTextColor(ink(R.color.op_text));
     autoSwitch.setChecked(autoHide);
     autoSwitch.setPadding(0, dp(8), 0, dp(2));
@@ -3585,7 +3625,7 @@ public final class MainActivity extends Activity {
     valueRow.setPadding(0, dp(10), 0, 0);
     TextView label = new TextView(this);
     label.setText(Lang.t("dock_speed_label"));
-    label.setTextSize(Views.CAPTION + 1);
+    Views.textSize(label, Views.CAPTION + 1);
     label.setTextColor(ink(R.color.op_text_secondary));
     label.setMaxLines(2);
     LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(0, -2, 1f);
@@ -3593,7 +3633,7 @@ public final class MainActivity extends Activity {
     valueRow.addView(label, labelLp);
     final TextView value = new TextView(this);
     value.setText(Lang.f("dock_speed_value", DockMotion.speedLabel(speed)));
-    value.setTextSize(Views.TITLE);
+    Views.textSize(value, Views.TITLE);
     value.setTypeface(Views.medium());
     value.setTextColor(ink(R.color.op_primary));
     value.setGravity(Gravity.END);
@@ -3625,12 +3665,12 @@ public final class MainActivity extends Activity {
     ends.setGravity(Gravity.CENTER_VERTICAL);
     TextView endMin = new TextView(this);
     endMin.setText(Lang.t("dock_speed_min"));
-    endMin.setTextSize(Views.CAPTION);
+    Views.textSize(endMin, Views.CAPTION);
     endMin.setTextColor(ink(R.color.op_text_muted));
     ends.addView(endMin, new LinearLayout.LayoutParams(0, -2, 1f));
     TextView endMax = new TextView(this);
     endMax.setText(Lang.t("dock_speed_max"));
-    endMax.setTextSize(Views.CAPTION);
+    Views.textSize(endMax, Views.CAPTION);
     endMax.setTextColor(ink(R.color.op_text_muted));
     endMax.setGravity(Gravity.END);
     ends.addView(endMax, new LinearLayout.LayoutParams(-2, -2));
@@ -3702,7 +3742,7 @@ public final class MainActivity extends Activity {
 
     Switch popupSwitch = new Switch(this);
     popupSwitch.setText(Lang.t("update_launch_popup"));
-    popupSwitch.setTextSize(Views.BODY);
+    Views.textSize(popupSwitch, Views.BODY);
     popupSwitch.setTextColor(ink(R.color.op_text));
     popupSwitch.setChecked(launchPopup);
     popupSwitch.setPadding(0, dp(8), 0, dp(2));
@@ -3719,7 +3759,7 @@ public final class MainActivity extends Activity {
 
     Switch autoSwitch = new Switch(this);
     autoSwitch.setText(Lang.t("update_auto"));
-    autoSwitch.setTextSize(Views.BODY);
+    Views.textSize(autoSwitch, Views.BODY);
     autoSwitch.setTextColor(ink(R.color.op_text));
     autoSwitch.setChecked(autoUpdate);
     autoSwitch.setPadding(0, dp(8), 0, dp(4));
@@ -3738,7 +3778,7 @@ public final class MainActivity extends Activity {
     boolean running = updateChecking || updateDownloading;
     checkBtn.setEnabled(!running);
     checkBtn.setAlpha(running ? 0.5f : 1f);
-    if (lastUpdateHadNewer && !lastUpdateTag.isEmpty()) {
+    if (!lastUpdateTag.isEmpty() && AppUpdater.isNewer(versionLabel(), lastUpdateTag)) {
       LinearLayout upInstallRow = Views.actions(upCard);
       Button installBtn =
           Views.primaryButton(
@@ -3778,7 +3818,7 @@ public final class MainActivity extends Activity {
 
     TextView stateView = new TextView(this);
     stateView.setText(updateStatusText());
-    stateView.setTextSize(Views.CAPTION + 1);
+    Views.textSize(stateView, Views.CAPTION + 1);
     stateView.setTextColor(ink(R.color.op_text_secondary));
     stateView.setLineSpacing(0, 1.15f);
     stateView.setPadding(0, dp(10), 0, 0);
@@ -3954,7 +3994,7 @@ public final class MainActivity extends Activity {
 
     TextView label = new TextView(this);
     label.setText(optLabel);
-    label.setTextSize(Views.LABEL);
+    Views.textSize(label, Views.LABEL);
     label.setTypeface(selected ? Views.medium() : Typeface.create("sans-serif", Typeface.NORMAL));
     label.setTextColor(ink(selected ? R.color.op_primary : R.color.op_text_secondary));
     label.setGravity(Gravity.CENTER);
@@ -4413,15 +4453,20 @@ public final class MainActivity extends Activity {
     TextView versions = new TextView(this);
     versions.setText(
         Lang.f("update_dialog_versions", AppUpdater.normalizeVersion(currentVersion), rel.version));
-    versions.setTextSize(Views.BODY);
+    Views.textSize(versions, Views.BODY);
     dialogText(versions, R.color.op_text_secondary);
     versions.setPadding(0, dp(2), 0, dp(4));
     box.addView(versions);
     dialogText(Views.subheading(box, Lang.t("update_dialog_notes_title")), R.color.op_text);
-    String notes = rel.notes();
+    // v0.1.13: size the release-notes summary to the viewport and font scale (phone ≤ 320,
+    // tablet ≤ 480 chars, minimum 160) instead of a fixed 6 × 140-char wall of text.
+    android.content.res.Configuration ucfg = getResources().getConfiguration();
+    int notesLimit =
+        UiMetrics.popupNotesLimit(ucfg.screenWidthDp, ucfg.screenHeightDp, ucfg.fontScale);
+    String notes = rel.notes(notesLimit);
     TextView notesView = new TextView(this);
     notesView.setText(notes.isEmpty() ? Lang.t("update_dialog_notes_empty") : notes);
-    notesView.setTextSize(UiMetrics.DIALOG_BODY_SP);
+    Views.textSize(notesView, UiMetrics.DIALOG_BODY_SP);
     dialogText(notesView, R.color.op_text_secondary);
     notesView.setLineSpacing(0, 1.2f);
     box.addView(notesView);
@@ -4517,6 +4562,8 @@ public final class MainActivity extends Activity {
             // the total is known, at most ~6/s when Content-Length is unknown) and delivered
             // through UPDATE_DOWNLOAD.peek() so a recreated screen keeps receiving them. The
             // .part file is size- and SHA-256-verified before it atomically replaces any old APK.
+            // v0.1.13: the final callback (done >= total, 100%) is NEVER throttled away, so the
+            // bar and "100% · X.X / X.X MB" line always reach 100% instead of stopping at 99%.
             final long[] lastPostMs = {0L};
             final int[] lastPct = {-1};
             AppUpdater.ProgressListener progress =
@@ -4525,10 +4572,11 @@ public final class MainActivity extends Activity {
                   public void onProgress(long done, long total) {
                     int pct = UpdateProgress.percent(done, total);
                     long now = System.currentTimeMillis();
+                    boolean isLast = UpdateProgress.isFinal(done, total);
                     if (UpdateProgress.isDeterminate(total)) {
-                      if (pct == lastPct[0]) return;
+                      if (!isLast && pct == lastPct[0]) return;
                       lastPct[0] = pct;
-                    } else if (now - lastPostMs[0] < 150L) {
+                    } else if (!isLast && now - lastPostMs[0] < 150L) {
                       return;
                     }
                     lastPostMs[0] = now;
@@ -4765,7 +4813,7 @@ public final class MainActivity extends Activity {
     dialogText(Views.title(box, Lang.t("update_blocked_title")), R.color.op_text);
     TextView body = new TextView(this);
     body.setText(Lang.t(InstallCheck.messageKey(reason)));
-    body.setTextSize(UiMetrics.DIALOG_BODY_SP);
+    Views.textSize(body, UiMetrics.DIALOG_BODY_SP);
     dialogText(body, R.color.op_text_secondary);
     body.setLineSpacing(0, 1.18f);
     body.setPadding(0, dp(6), 0, dp(6));

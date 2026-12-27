@@ -28,7 +28,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.1.12}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.1.13}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -49,7 +49,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.1.12";
+  public static final String USER_AGENT = "PadGuard/0.1.13";
   public static final int TIMEOUT_MS = 8000;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
   public static final long MAX_APK_BYTES = 64L * 1024L * 1024L;
@@ -143,6 +143,15 @@ public final class AppUpdater {
     /** Changelog summary shown in the update popup (at most {@link #MAX_NOTES_LINES} lines). */
     public String notes() {
       return summarizeNotes(body, MAX_NOTES_LINES);
+    }
+
+    /**
+     * v0.1.13: 업데이트 팝업에 넣을 요약 — 줄 수({@link #MAX_NOTES_LINES})에 더해 화면 크기·글꼴 배율로
+     * 계산한 글자 한도({@link UiMetrics#popupNotesLimit(int, int, float)}) 안에서만 보여 줍니다.
+     * 0이면 글자 한도 없이 줄 수만 적용합니다.
+     */
+    public String notes(int maxChars) {
+      return summarizeNotes(body, MAX_NOTES_LINES, maxChars);
     }
 
     /** Display tag, always prefixed with "v" (e.g. "v1.0.1"). */
@@ -2069,9 +2078,31 @@ public final class AppUpdater {
 
   /**
    * Summarises a release body for the popup: at most {@code maxLines} non-empty lines, with
-   * markdown heading markers and code fences stripped and very long lines shortened.
+   * markdown heading markers, table rules, horizontal rules and code fences stripped and very
+   * long lines shortened. No overall character cap — see {@link #summarizeNotes(String, int, int)}.
    */
   public static String summarizeNotes(String body, int maxLines) {
+    return summarizeNotes(body, maxLines, 0);
+  }
+
+  /**
+   * v0.1.13: popup summary with an optional overall character cap.
+   *
+   * <p>The popup never gets more than {@code maxLines} lines (each at most
+   * {@link #MAX_NOTES_LINE_CHARS} characters). v0.1.13 adds:
+   *
+   * <ul>
+   *   <li>markdown table separator rows ({@code |---|---|}, {@code | :-- | --: |}) and horizontal
+   *       rules ({@code ---}, {@code ***}, {@code ___}, {@code - - -}) are dropped instead of
+   *       being shown as literal text in the update popup;
+   *   <li>a table row {@code | a | b |} is folded into {@code a · b};
+   *   <li>unpaired surrogates (a lone {@code \uD83D} left by a broken escape) are removed and
+   *       every cut steps back before a surrogate pair, so the popup never shows a broken emoji;
+   *   <li>when {@code maxChars > 0} the whole summary is shortened to at most {@code maxChars}
+   *       characters (the viewport/font-scale limit from {@link UiMetrics#popupNotesLimit}).
+   * </ul>
+   */
+  public static String summarizeNotes(String body, int maxLines, int maxChars) {
     if (body == null || maxLines <= 0) return "";
     String[] lines = body.replace("\r\n", "\n").replace('\r', '\n').split("\n");
     StringBuilder sb = new StringBuilder();
@@ -2084,19 +2115,118 @@ public final class AppUpdater {
         continue;
       }
       if (inCode) continue;
-      if (line.isEmpty() || line.equals("---") || line.startsWith("<!--")) continue;
+      if (line.isEmpty() || line.startsWith("<!--")) continue;
+      // v0.1.13: '---', '***', '___' and table separator rows like |---|---| are markdown
+      // formatting, not release notes text — v0.1.12 only skipped the exact line "---".
+      if (isMarkdownRule(line)) continue;
       while (line.startsWith("#")) line = line.substring(1).trim();
-      if (line.isEmpty()) continue;
+      if (line.isEmpty() || isMarkdownRule(line)) continue;
       // v0.1.12: strip inline markdown so the popup shows clean text instead of "**bold**" and
       // backticks around code names. Only the two emphasis/code markers are removed; package
       // names, underscores and parentheses stay untouched.
       line = stripInlineMarkdown(line);
       if (line.isEmpty()) continue;
-      if (line.length() > 140) line = line.substring(0, 139) + "…";
+      // v0.1.13: a table row | a | b | becomes "a · b" — the pipes and column padding broke
+      // lines into punctuation soup in the popup.
+      if (line.length() >= 3 && line.startsWith("|") && line.indexOf('|', 1) > 0) {
+        line = tableRow(line);
+        if (line.isEmpty()) continue;
+      }
+      String clean = stripLoneSurrogates(line);
+      if (clean.length() > MAX_NOTES_LINE_CHARS) clean = cutWithEllipsis(clean, MAX_NOTES_LINE_CHARS);
+      line = clean;
+      if (line.isEmpty()) continue;
       if (sb.length() > 0) sb.append('\n');
       sb.append(line);
       used++;
+      if (maxChars > 0 && sb.length() >= maxChars) break;
       if (used >= maxLines) break;
+    }
+    String out = stripLoneSurrogates(sb.toString());
+    if (maxChars > 0 && out.length() >= maxChars) {
+      String cut = cutWithEllipsis(out, maxChars);
+      // a trailing newline / blank before the ellipsis would look like a broken line
+      int e = cut.length() - 1;
+      while (e > 0 && Character.isWhitespace(cut.charAt(e - 1))) e--;
+      out = e < cut.length() - 1 ? cut.substring(0, e) + "…" : cut;
+    }
+    return out;
+  }
+
+  /** v0.1.13: longest single notes line kept in the update popup summary. */
+  public static final int MAX_NOTES_LINE_CHARS = 140;
+
+  /**
+   * v0.1.13: true when the line is only markdown formatting — a horizontal rule ({@code ---},
+   * {@code ***}, {@code ___}, {@code - - -}) or a table separator row ({@code |---|---|},
+   * {@code | :-- | --: |}). A line with any other character (letters, digits, emoji) is content.
+   */
+  static boolean isMarkdownRule(String line) {
+    if (line == null) return false;
+    String s = line.trim();
+    if (s.length() < 3) return false;
+    int ruleChars = 0;
+    boolean pipe = false;
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c == '-' || c == '*' || c == '_') ruleChars++;
+      else if (c == '|' || c == ':') pipe = true;
+      else if (c == ' ' || c == '\t') continue;
+      else return false;
+    }
+    return ruleChars >= 3 || (pipe && ruleChars >= 1);
+  }
+
+  /** v0.1.13: folds one markdown table row {@code | a | b |} into {@code a · b}. */
+  static String tableRow(String line) {
+    if (line == null) return "";
+    String s = line.trim();
+    if (s.startsWith("|")) s = s.substring(1);
+    if (s.endsWith("|")) s = s.substring(0, s.length() - 1);
+    String[] cells = s.split("\\|", -1);
+    StringBuilder out = new StringBuilder();
+    for (String cell : cells) {
+      String v = cell.trim();
+      if (v.isEmpty()) continue;
+      if (out.length() > 0) out.append(" · ");
+      out.append(v);
+    }
+    return out.toString().trim();
+  }
+
+  /**
+   * v0.1.13: shortens {@code s} to at most {@code maxChars} UTF-16 units with a trailing ellipsis
+   * when it does not fit in fewer than {@code maxChars} units. If the cut would land between a
+   * high and a low surrogate (an emoji or another supplementary character), the high surrogate is
+   * dropped so the result never ends with half a character.
+   */
+  public static String cutWithEllipsis(String s, int maxChars) {
+    if (s == null) return "";
+    if (maxChars <= 0) return "";
+    if (s.length() < maxChars) return s;
+    if (maxChars == 1) return "…";
+    int cut = maxChars - 1;
+    if (Character.isHighSurrogate(s.charAt(cut - 1))) cut--;
+    if (cut <= 0) return "…";
+    return s.substring(0, cut) + "…";
+  }
+
+  /**
+   * v0.1.13: drops unpaired surrogate code units (a lone high surrogate cut from an emoji, a stray
+   * low surrogate left by a broken {@code \\uXXXX} escape) while keeping every valid surrogate pair.
+   */
+  public static String stripLoneSurrogates(String s) {
+    if (s == null) return "";
+    StringBuilder sb = new StringBuilder(s.length());
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (Character.isHighSurrogate(c)) {
+        if (i + 1 < s.length() && Character.isLowSurrogate(s.charAt(i + 1))) {
+          sb.append(c).append(s.charAt(++i));
+        }
+      } else if (!Character.isLowSurrogate(c)) {
+        sb.append(c);
+      }
     }
     return sb.toString();
   }
@@ -2581,11 +2711,32 @@ public final class AppUpdater {
     String[] out = new String[projection.length];
     int n = 0;
     for (String col : projection) {
-      if (col == null || col.trim().isEmpty()) continue;
+      if (isBlankColumn(col)) continue;
       out[n++] = col;
     }
     if (n == 0) return defaults;
     return n == out.length ? out : java.util.Arrays.copyOf(out, n);
+  }
+
+  /**
+   * v0.1.13: true when a projection column name is null or made only of invisible characters.
+   * {@code String.trim()} only strips characters up to U+0020, so a column name made of a
+   * no-break space (U+00A0), an ideographic space (U+3000), a BOM (U+FEFF) or a zero-width
+   * space/joiner (U+200B–U+200D, U+2060) slipped through v0.1.12's sanitizeProjection, and
+   * MatrixCursor was built with an invisible column name that callers then failed to match.
+   * Real column names ({@code _display_name}, {@code _size}, {@code _data}) are kept untouched.
+   */
+  public static boolean isBlankColumn(String col) {
+    if (col == null) return true;
+    for (int i = 0; i < col.length(); i++) {
+      char c = col.charAt(i);
+      if (c == ' ' || c == '\t' || c == '\n' || c == '\r') continue;
+      if (Character.isWhitespace(c) || Character.isSpaceChar(c)) continue;
+      if (c == '\uFEFF' || c == '\u200B' || c == '\u200C' || c == '\u200D' || c == '\u2060'
+          || c == '\u00AD') continue;
+      return false;
+    }
+    return true;
   }
 
   /**

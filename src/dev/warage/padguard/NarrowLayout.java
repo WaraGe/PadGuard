@@ -167,6 +167,34 @@ public final class NarrowLayout {
   }
 
   /**
+   * v0.1.13: maximum width (dp) of a horizontal action-button row on a wide screen. On a landscape
+   * tablet (960×540 / 800×480 dp) a card is 868 / 708 dp wide, and a button row that fills it
+   * stretched the two buttons over the whole screen. A wide row is now capped at 420 dp and
+   * aligned to the end of the card (PayCal v0.2.9 rule); narrow screens keep the full card width.
+   */
+  public static final int ACTION_ROW_MAX_DP = 420;
+
+  /** v0.1.13: width (dp) of a horizontal action row: 420 dp on wide screens, card width otherwise. */
+  public static float actionRowWidthDp(int screenWidthDp) {
+    if (screenWidthDp >= WIDE_MIN_DP) return ACTION_ROW_MAX_DP;
+    return Math.max(0f, cardContentWidthDp(screenWidthDp));
+  }
+
+  /**
+   * v0.1.13: from this width up a SETTINGS accordion header can put its 17 sp title and its
+   * 13 sp live status on one row (title wraps to at most 2 lines). Below it the status sits on
+   * its own line under the title: at 360–720 dp the card content (292–588 dp) minus the longest
+   * Russian title (about 508 dp at 17 sp × 1.15 in the conservative width estimate) and a status
+   * line (about 265 dp) would leave the title less than two lines.
+   */
+  public static final int SETTINGS_INLINE_MIN_DP = 720;
+
+  /** True when the SETTINGS accordion header stacks its status under the title. */
+  public static boolean stackSettingsStatus(int screenWidthDp) {
+    return screenWidthDp < SETTINGS_INLINE_MIN_DP;
+  }
+
+  /**
    * v0.1.10: maximum height (px) of the scrolling dialog content —
    * {@code max(72 dp floor, budget - chrome)}, where chrome is the frame padding plus the pinned
    * footer buttons. The 72 dp floor keeps the title, version line and notes scrollable even when

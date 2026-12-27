@@ -2,18 +2,19 @@
 
 한국어 | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[최신 배포 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [변경 이력](CHANGELOG.md) · [v0.1.12 릴리스 노트](docs/releases/v0.1.12.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[최신 배포 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [변경 이력](CHANGELOG.md) · [v0.1.13 릴리스 노트](docs/releases/v0.1.13.md)
 
-> **`v0.1.12` 컴팩트 UI 크기 체계(`UiMetrics`) + 시스템 글자 크기 상한(`clampFontScale`) + 다이얼로그·업데이트 팝업 글자 크기·여백 전수 감사(`applyDialogWindow` · `dialogFooterHeightDp`) + JSON 이스케이프·진단 마스킹·노트 정리** — 버튼은 38dp·13sp 알약으로, 다이얼로그는 17sp 제목·13sp 본문으로 줄이고 360×640·960×540·800×480dp 예산을 수식으로 검증했습니다.
+> **`v0.1.13` 옆 앱 교차 감사 — 서로게이트 안전 절단 · 업데이트 팝업 표 정리(`summarizeNotes` · `isMarkdownRule`) · 화면 맞춤 요약(`popupNotesLimit`) · 진행률 마무리 보장(`isFinal`) · 보이지 않는 열 정리(`isBlankColumn`) · 글꼴 배율 실시간 반영(`refitTextSizes`) · 가로 동작 줄 420dp(`ACTION_ROW_MAX_DP`) · 360dp 설정 머리줄 2줄(`stackSettingsStatus`)** — PadRemote v0.1.11 · PayCal v0.2.8–0.2.9 · NextStop v0.1.12–0.1.13에서 나온 실제 결함 유형을 PadGuard에 같은 기준으로 적용해 고치고, 6개 화면 × 글꼴 배율 0.85~2.0배 예산을 수식으로 검증했습니다.
 
-## v0.1.12 변경점
+## v0.1.13 변경점
 
-- **컴팩트 크기 체계 (`UiMetrics`)**: 모든 버튼·다이얼로그·카드·하단 바 크기를 한 곳에서 정의합니다. 표시 스케일 22/17/15/14/12/11sp, 버튼은 **38dp**(`BUTTON_HEIGHT_DP`)·13sp·14/8dp 여백·8dp 간격, 알약 버튼 38dp·아이콘 16dp, 아이콘 버튼 40dp, 검색칸 44dp·결과 행 52dp·점검 행 52dp, 설정 아코디언 헤더 44dp·17sp 제목·13sp 상태, 하단 도크 66dp.
-- **늘어난 버튼 제거**: `Views.styledButton`이 세로 열에서 `WRAP_CONTENT`(최소 64dp)로 바뀌어 태블릿 카드 폭을 가로지르던 버튼이 사라지고, 가로 행은 좁은 창(360~480dp)에서만 같은 비율로 나눠 긴 6개 언어 라벨이 칸 안에서 줄바꿈됩니다. 버튼 글자 15sp→13sp, 높이 50dp→38dp.
-- **다이얼로그·업데이트 팝업 전수 감사 (`applyDialogWindow`, `dialogFooterHeightDp`)**: 제목 17sp(20→17) · 본문 13sp · 버튼 13sp · 여백 18dp, 푸터 위 4dp·아래 14dp. 창 폭 90%·최대 520dp를 `applyDialogWindow` 하나로 모았습니다. 푸터 64dp(업데이트 가로 2버튼)·110dp(2버튼)·156dp(3버튼)로 줄고, 360×640dp 폰에서 업데이트 팝업 스크롤 480dp·3버튼 확인 다이얼로그 388dp, 960×540dp 가로 395/303dp, 800×480dp 가로 344/252dp를 확보합니다. 업데이트 노트 13sp·줄 간격 1.2, 제목·버전·변경점 머리글이 6개 언어 모두 첫 화면 안에 들어옵니다.
-- **시스템 글자 크기 상한 (`UiMetrics.clampFontScale`)**: `attachBaseContext`가 항상 `ThemePreference.override(base)`를 적용해 시스템 글자 크기를 0.85×~1.15×로 제한합니다. 글자 크기를 최대로 키워도 17sp 제목이 19.55sp를 넘지 않아 고정 dp 예산이 유지됩니다.
-- **JSON 파서·진단 마스킹·노트 정리**: `AppUpdater`의 `\uXXXX` 이스케이프는 4자리 ASCII 16진수만 허용(`isAsciiHex4` — 부호·전각·아랍어 숫자 거부), JSON 문자열 안의 날것 제어문자(U+0000~U+001F)를 거부, `summarizeNotes`는 `**굵게**`·백틱을 제거합니다. `Diagnostic.redactSensitive`는 PEM 개인키 블록(`PRIVATE_KEY_BLOCK`)을 `[redacted]`로 가리고, `GlassDock`은 `AccessibilityManager`가 없어도 안전합니다.
-- **검증**: `sh tests/run-tests.sh` ALL TESTS PASSED — 24,273체크 (문자열 430키 · `v0112Features` · `v0112Audit`). 릴리스 노트: [docs/releases/v0.1.12.md](docs/releases/v0.1.12.md)
+- **업데이트 팝업 요약 정리 (`summarizeNotes` · `isMarkdownRule` · `cutWithEllipsis`)**: `|---|---|` 표 구분줄과 `---`/`***`/`___`/`- - -` 가로줄을 건너뛰고 `| a | b |` 표 한 줄을 `a · b`로 접습니다. 짝 없는 서로게이트를 버리고, 절단은 서로게이트 쌍 경계에서 한 글자 물러나 자릅니다. `UiMetrics.popupNotesLimit`이 화면 폭·높이·글꼴 배율로 글자 한도를 계산합니다(폰 ≤ 320자 · 태블릿 ≤ 480자 · 최소 160자; 360×640dp 320자 / 1.15배+ 300자, 800×480dp 440자, 960×540dp 480자). `showUpdateDialog`가 `Release.notes(maxChars)`를 씁니다.
+- **진행률 (`UpdateProgress`)**: `format`이 받은 양을 전체로 잘라 표시하고(`2.2 / 2.1 MB` 방지), `percent`의 `done * 100` 오버플로를 고쳤으며(완료 전 0..99), 다운로드 스로틀이 마지막 `done >= total` 100% 콜백을 버리지 않습니다(`isFinal`).
+- **글꼴 배율 실시간 반영 (`Views.textSize` · `refitTextSizes`)**: 0.85×~1.15× 상한(`clampFontScale`)을 세션 내내 고정되던 `attachBaseContext` override에서 빼고 TextView마다 픽셀로 적용하며, 열린 다이얼로그는 `onConfigurationChanged`에서 다시 맞춥니다.
+- **360dp 설정 머리줄·가로 동작 줄 (`stackSettingsStatus` · `ACTION_ROW_MAX_DP`)**: 설정 5묶음 머리줄의 제목과 라이브 상태를 최대 2줄로 줄바꿈하고(720dp 미만은 상태를 제목 아래로), 넓은 화면의 가로 버튼 줄을 420dp로 자릅니다. 6개 화면 × 글꼴 배율 0.85~2.0배 다이얼로그·요약 예산을 수식으로 검증합니다.
+- **파서·백업·진단 (`isBlankColumn` · `isIsoTimestamp`)**: `sanitizeProjection`이 NBSP·전각 공백·BOM·폭 0 문자만 있는 열 이름도 버리고, `TrackerBackup`은 `exportedAt`이 실제 ISO-8601 날짜·시각일 때만 유지하며 배열 수준 실패의 `Result.field`를 `packages`로 이름 붙입니다. `Diagnostic`·`PhantomProcess.oneLine` 잘림도 서로게이트 안전하고, 설정 업데이트 상태는 `AppUpdater.isNewer`로 비교합니다.
+- **검증**: `sh tests/run-tests.sh` ALL TESTS PASSED — 37,019체크 (문자열 430키 · `v0113Features` · `v0113Audit`). 릴리스 노트: [docs/releases/v0.1.13.md](docs/releases/v0.1.13.md)
+
 ## 무엇을 해 주나요?
 
 ### 1) 자식 프로세스 제한 — 빠른 설정 타일 + 원탭 전환
@@ -75,7 +76,7 @@ iDroid처럼 자식 프로세스를 수백 개 띄우는 앱을 쓸 때만 Andro
 
 ## 설치하고 쓰는 방법
 
-1. [최신 릴리스](https://github.com/WaraGe/PadGuard/releases/latest)에서 `PadGuard-0.1.12.apk`를 받아 설치합니다. `.sha256`으로 무결성을 확인할 수 있습니다.
+1. [최신 릴리스](https://github.com/WaraGe/PadGuard/releases/latest)에서 `PadGuard-0.1.13.apk`를 받아 설치합니다. `.sha256`으로 무결성을 확인할 수 있습니다.
 2. 앱을 열고 **[보호 · 타일]** 탭에서 원하는 방법 하나를 고릅니다.
    - **ADB 권한 (루트 불필요, 1회)**
      ```bash
@@ -120,7 +121,7 @@ iDroid처럼 자식 프로세스를 수백 개 띄우는 앱을 쓸 때만 Andro
 - v0.0.6도 실기기에서는 아직 확인 전입니다: 되돌리기(-) 명령이 ColorOS 17의 Doze 화이트리스트에서 실제로 항목을 빼는지, 큰 200 HTML 폴백·`readHtmlTag`가 실제 프록시 환경에서 동작하는지, 새 비텍스트 3:1 색이 실기기 디스플레이에서 구분되는지, 360dp에서 되돌리기 토글·캡션의 줄바꿈.
 - v0.0.7도 실기기에서는 아직 확인 전입니다: 한글/일본어 IME 조합 중 검색 필터 갱신과 키보드 유지, 200개 목록 스크롤·타이핑 체감 성능, 제외 현황 배지의 360dp 줄바꿈, `presentDialog` 교체와 `onDestroy` 정리, 타일 해제 후 늦은 콜백·음성 root 프로브의 `setRootStateIfEpoch` 경합, Unicode 구분자(`U+3000`·`、` 등) 클립보드 복원.
 - v0.0.9도 실기기에서는 아직 확인 전입니다: SAF 파일 선택 화면이 ColorOS 17에서 뜨는지와 제안 이름, 고른 문서 Uri 쓰기/읽기, 파일 선택 중 회전·복귀, 360dp에서 새 파일 버튼 두 개와 "방금 점검" 캡션 줄바꿈, 4 MB 상한 파일의 메모리 체감.
-- v0.1.12도 실기기에서는 아직 확인 전입니다: OPD2515·ColorOS 17에서 38dp 버튼·17sp 제목·13sp 본문의 실제 체감 크기, 360dp 폭 긴 러시아어·태국어 라벨의 줄바꿈, 태블릿 가로모드 업데이트 팝업의 첫 화면 노출과 스크롤, 시스템 글자 크기 최대 설정에서 1.15배 상한, 늘어나지 않는 알약 버튼 정렬, PEM 마스킹·JSON 파서 강화 후 실제 릴리스 인식.
+- v0.1.13도 실기기에서는 아직 확인 전입니다: OPD2515·ColorOS 17에서 360dp 설정 5묶음 머리줄의 2줄 줄바꿈(러시아어·태국어), 420dp 가로 동작 줄, 앱이 열린 채 시스템 글자 크기를 바꿀 때의 실시간 재반영(`refitTextSizes`), 0.85~1.15배 상한의 실제 체감, 업데이트 팝업 화면별 요약 한도.
 - v0.1.10도 실기기에서는 아직 확인 전입니다: OPPO Pad Mini(OPD2515) 가로모드에서 업데이트 팝업의 제목·버전 줄·릴리스 노트가 보이고 스크롤되는지, 연 채 가로↔세로 회전 시 폭(90%·최대 520dp)과 높이 예산이 다시 계산되는지, 나머지 4개 다이얼로그의 가로모드 표시.
 - v0.1.9도 실기기에서는 아직 확인 전입니다: ADB 권한만 준 ADB 모드 OPD2515에서 [제한 해제하기] → `settings_enable_monitor_phantom_procs=0` 표시와 `guard_note_max32` 문구, Windows CMD에서 따옴표 dumpsys 명령 실행과 `findstr` 대안, 360dp 폰·가로 회전·태블릿에서 다섯 다이얼로그의 스크롤과 하단 버튼 표시(특히 업데이트 노트가 긴 경우), 열린 다이얼로그에서 회전 시 폭 재계산.
 - v0.1.8도 실기기에서는 아직 확인 전입니다: TalkBack이 활성 필터/정렬 칩을 `…, 선택됨`으로 읽는지(실제 발화), `cache/updates`의 링크·하드 링크 교체 시 `apkFileIntact`/`UpdateFileProvider.openFile`/`downloadToFile`의 실제 Android 거부·정리, 태그 이름에 `=`·따옴표가 든 깨진 태그 뒤의 canonical 링크, 손상된 `backup_last_ms`의 2100-01-01 제한.
@@ -143,13 +144,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- 패키지 `dev.warage.padguard` · `versionName 0.1.12` · `versionCode 22` · minSdk 28 · targetSdk 35 · 순수 Java.
-- 테스트 구성: `PhantomProcessTest`(상태 파싱·판정·명령 생성·타임아웃/거부 처리·타일 매핑·동기화 모드·부팅 스탬프/`boot_count`·SDK별 확인 명령·`partialLiftOnly`·타일 게이트·Athena 읽기 전용 파싱·`cacheFresh`·타일 재프로브·dumpsys 비숫자 건너뜀·토글 판정·`CACHE_EPOCH`) · `TrackerTest`(추적 앱 CRUD·직렬화·ColorOS 인텐트 후보 폴백·`attentionFirst` 정렬과 삭제 인덱스 매핑·점검 필요 규칙·`TrackerBackup` JSON 백업/복원(schema/exportedAt·BOM·사유), `BatteryWhitelist` ADB 일괄 명령) · `LangTest`(6개 언어 430키 무결성·자리표시자 일치·소스 키 존재) · `UiModelTest`(탭·섹션 분리·`DIALOG_PERCENT=0`·중성 배경·라이트/다크 대비·`dock_glass_pct 0/35/100` 및 `card_glass_pct 0/20/100` 대비·5종 아이콘 일관성·컴팩트 버튼 38dp·터치 행 48dp·5개 다이얼로그 불투명·7개 README 링크 일치·360/800dp 레이아웃 예산·`DeferredRecreate` 상태 기계) · `AppUpdaterTest`(403→302 폴백·SHA-256·매니페스트 권한 3개·손상 APK `InstallCheck.CORRUPT`·`upToDateVersion`·pending 왕복 순서·HTML 200 폴백 `tagFromHtml`·태그 검증) · `SliderTouchTest`(터치 상태 기계·6dp 트랙) · `RootRunnerTest`(실제 `sh` 타임아웃·손자 파이프·stdin 닫힘·20 MB stderr 폭주) — 합계 **24,273체크**.
+- 패키지 `dev.warage.padguard` · `versionName 0.1.13` · `versionCode 23` · minSdk 28 · targetSdk 35 · 순수 Java.
+- 테스트 구성: `PhantomProcessTest`(상태 파싱·판정·명령 생성·타임아웃/거부 처리·타일 매핑·동기화 모드·부팅 스탬프/`boot_count`·SDK별 확인 명령·`partialLiftOnly`·타일 게이트·Athena 읽기 전용 파싱·`cacheFresh`·타일 재프로브·dumpsys 비숫자 건너뜀·토글 판정·`CACHE_EPOCH`) · `TrackerTest`(추적 앱 CRUD·직렬화·ColorOS 인텐트 후보 폴백·`attentionFirst` 정렬과 삭제 인덱스 매핑·점검 필요 규칙·`TrackerBackup` JSON 백업/복원(schema/exportedAt·BOM·사유), `BatteryWhitelist` ADB 일괄 명령) · `LangTest`(6개 언어 430키 무결성·자리표시자 일치·소스 키 존재) · `UiModelTest`(탭·섹션 분리·`DIALOG_PERCENT=0`·중성 배경·라이트/다크 대비·`dock_glass_pct 0/35/100` 및 `card_glass_pct 0/20/100` 대비·5종 아이콘 일관성·컴팩트 버튼 38dp·터치 행 48dp·5개 다이얼로그 불투명·7개 README 링크 일치·360/800dp 레이아웃 예산·`DeferredRecreate` 상태 기계) · `AppUpdaterTest`(403→302 폴백·SHA-256·매니페스트 권한 3개·손상 APK `InstallCheck.CORRUPT`·`upToDateVersion`·pending 왕복 순서·HTML 200 폴백 `tagFromHtml`·태그 검증) · `SliderTouchTest`(터치 상태 기계·6dp 트랙) · `RootRunnerTest`(실제 `sh` 타임아웃·손자 파이프·stdin 닫힘·20 MB stderr 폭주) — 합계 **37,019체크**.
 - 서명: APK Signature Scheme **v3-only** 전용 키(`/workspace/padguard-keystore`, 비공개).
 
 ## 파일
 
-- `docs/releases/v0.1.12.md` — 릴리스 노트 (크기·해시·서명 지문·검증 내역)
+- `docs/releases/v0.1.13.md` — 릴리스 노트 (크기·해시·서명 지문·검증 내역)
 - `CHANGELOG.md` — 버전별 변경 이력
 - `docs/icon.png` — 기본 아이콘 미리보기
 

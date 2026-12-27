@@ -9,6 +9,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.text.TextUtils;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -102,10 +103,24 @@ final class Views {
   static LinearLayout actions(LinearLayout parent) {
     Context c = parent.getContext();
     LinearLayout row = new LinearLayout(c);
-    row.setOrientation(wide(c) ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-    p.setMargins(0, dp(c, 8), 0, 0);
-    parent.addView(row, p);
+    boolean wideScreen = wide(c);
+    row.setOrientation(wideScreen ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+    // v0.1.13: on a wide screen (≥ 600 dp) the action row is capped at 420 dp and aligned to the
+    // card's right edge — on a 960×540 / 800×480 dp landscape tablet a full-width row stretched
+    // the buttons across the whole card. Narrow screens keep the full card width.
+    int screenWidthDp = c.getResources().getConfiguration().screenWidthDp;
+    if (wideScreen) {
+      LinearLayout.LayoutParams p =
+          new LinearLayout.LayoutParams(
+              dp(c, (int) NarrowLayout.actionRowWidthDp(screenWidthDp)), -2);
+      p.gravity = Gravity.END;
+      p.setMargins(0, dp(c, 8), 0, 0);
+      parent.addView(row, p);
+    } else {
+      LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+      p.setMargins(0, dp(c, 8), 0, 0);
+      parent.addView(row, p);
+    }
     return row;
   }
 
@@ -152,12 +167,69 @@ final class Views {
 
   // ---- Text ----
 
+  /**
+   * v0.1.13: sp size last applied to each TextView through {@link #textSize(TextView, int)} (weak
+   * keys, so a dismissed dialog's views are collected). {@link #refitTextSizes(View)} reads it to
+   * re-apply the size when the system font scale or density changes while a view tree stays alive.
+   */
+  private static final java.util.Map<TextView, Integer> TEXT_SP =
+      java.util.Collections.synchronizedMap(new java.util.WeakHashMap<TextView, Integer>());
+
+  /**
+   * v0.1.13: the one place every text size is set. Android's {@code setTextSize(sp)} multiplies
+   * by the live {@code scaledDensity = density × fontScale}; a ColorOS "글자 크기" setting at
+   * 1.3–2.0× turned a 17 sp dialog title into 22–34 sp and pushed the update notes out of the
+   * dialog. This sets pixels directly with the font scale clamped to
+   * {@link UiMetrics#MIN_FONT_SCALE}..{@link UiMetrics#MAX_FONT_SCALE} (0.85×–1.15×), so the
+   * fixed dp budgets hold at any system setting while a moderately larger font is still honored.
+   *
+   * <p>v0.1.12 clamped the scale in {@code attachBaseContext} override configuration. With
+   * {@code configChanges} including {@code fontScale} the activity is not recreated when the user
+   * changes the font size, and the override stayed frozen for the whole session (NextStop v0.1.13
+   * catch). Now the clamp is applied per TextView from the live configuration, and
+   * {@link #refitTextSizes(View)} re-applies it to an open dialog after onConfigurationChanged.
+   */
+  static void textSize(TextView t, int sp) {
+    if (t == null) return;
+    t.setTextSize(TypedValue.COMPLEX_UNIT_PX, textSizePx(t, sp));
+    TEXT_SP.put(t, sp);
+  }
+
+  /** Pixel size for {@code sp} text at the view's density with the system font scale clamped. */
+  static float textSizePx(TextView t, int sp) {
+    if (t == null) return 0f;
+    android.content.res.Resources r = t.getResources();
+    if (r == null) return sp;
+    float density = r.getDisplayMetrics().density;
+    if (!(density > 0f) || Float.isNaN(density)) density = 1f;
+    float scale = UiMetrics.clampFontScale(r.getConfiguration().fontScale);
+    return Math.max(0, sp) * density * scale;
+  }
+
+  /**
+   * v0.1.13: re-applies the clamped text size to every TextView under {@code root} that was sized
+   * through {@link #textSize(TextView, int)}. Called for the dialog that is still open when the
+   * system font size / density changes (the page itself is rebuilt by render()).
+   */
+  static void refitTextSizes(View root) {
+    if (root == null) return;
+    if (root instanceof TextView) {
+      Integer sp = TEXT_SP.get(root);
+      if (sp != null) ((TextView) root).setTextSize(TypedValue.COMPLEX_UNIT_PX, textSizePx((TextView) root, sp));
+      return;
+    }
+    if (root instanceof ViewGroup) {
+      ViewGroup g = (ViewGroup) root;
+      for (int i = 0; i < g.getChildCount(); i++) refitTextSizes(g.getChildAt(i));
+    }
+  }
+
   private static TextView styled(
       LinearLayout parent, String value, int size, int colorRes, boolean emphasis) {
     Context c = parent.getContext();
     TextView t = new TextView(c);
     t.setText(value);
-    t.setTextSize(size);
+    textSize(t, size);
     t.setTextColor(color(c, colorRes));
     if (emphasis) t.setTypeface(medium());
     t.setLineSpacing(0, 1.2f);
@@ -212,7 +284,7 @@ final class Views {
     Context c = parent.getContext();
     TextView t = new TextView(c);
     t.setText(value);
-    t.setTextSize(CAPTION);
+    textSize(t, CAPTION);
     t.setTypeface(Typeface.MONOSPACE);
     t.setTextColor(color(c, R.color.op_text_secondary));
     t.setTextIsSelectable(true);
@@ -274,7 +346,7 @@ final class Views {
     b.addView(i);
     TextView t = new TextView(c);
     t.setText(label);
-    t.setTextSize(UiMetrics.BUTTON_TEXT_SP);
+    textSize(t, UiMetrics.BUTTON_TEXT_SP);
     t.setTypeface(medium());
     t.setTextColor(fg);
     t.setSingleLine(true);
@@ -359,7 +431,7 @@ final class Views {
     Button b = new Button(c);
     b.setText(title);
     b.setAllCaps(false);
-    b.setTextSize(UiMetrics.BUTTON_TEXT_SP);
+    textSize(b, UiMetrics.BUTTON_TEXT_SP);
     b.setTypeface(medium());
     b.setStateListAnimator(null);
     b.setBackgroundTintList(null);
@@ -447,7 +519,7 @@ final class Views {
     int bg = levelContainer(c, level);
     TextView t = new TextView(c);
     t.setText(label);
-    t.setTextSize(LABEL);
+    textSize(t, LABEL);
     t.setTypeface(medium());
     t.setLetterSpacing(0.04f);
     t.setTextColor(fg);
@@ -513,7 +585,7 @@ final class Views {
         NarrowLayout.stackCheckPill(c.getResources().getConfiguration().screenWidthDp);
     TextView name = new TextView(c);
     name.setText(check.label);
-    name.setTextSize(BODY);
+    textSize(name, BODY);
     name.setTypeface(medium());
     name.setTextColor(color(c, R.color.op_text));
     if (stacked) {
@@ -528,7 +600,7 @@ final class Views {
     words.addView(name);
     TextView detail = new TextView(c);
     detail.setText(check.detail);
-    detail.setTextSize(CAPTION);
+    textSize(detail, CAPTION);
     detail.setTextColor(color(c, R.color.op_text_muted));
     detail.setLineSpacing(0, 1.12f);
     detail.setPadding(0, dp(c, 2), 0, 0);
@@ -569,7 +641,7 @@ final class Views {
   static TextView chip(Context c, String label, int fgRes, int bgRes) {
     TextView t = new TextView(c);
     t.setText(label);
-    t.setTextSize(LABEL);
+    textSize(t, LABEL);
     t.setTypeface(medium());
     t.setTextColor(color(c, fgRes));
     t.setBackground(rounded(c, color(c, bgRes), 999));
@@ -743,7 +815,7 @@ final class Views {
             rounded(c, 0xffffffff, 14)));
     TextView label = new TextView(c);
     label.setText(title);
-    label.setTextSize(BODY);
+    textSize(label, BODY);
     label.setTypeface(medium());
     label.setTextColor(color(c, R.color.op_primary));
     row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
