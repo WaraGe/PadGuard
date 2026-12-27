@@ -202,7 +202,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v0116_1", "whatsnew_v0116_2", "whatsnew_v0116_3", "whatsnew_v0116_4", "whatsnew_v0116_5"
+    "whatsnew_v0117_1", "whatsnew_v0117_2", "whatsnew_v0117_3", "whatsnew_v0117_4", "whatsnew_v0117_5"
   };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
@@ -2378,6 +2378,11 @@ public final class MainActivity extends Activity {
     LinearLayout readRow = Views.actions(card);
     copyButton(readRow, Lang.t("adb_read_copy"), readScript, Lang.t("guard_cmd_copied"));
     Views.caption(card, Lang.t("adb_read_caption"));
+    // v0.1.17 self-found (DKMA Monster per-step verification): what a good output looks like for
+    // each of the four read-only checks, so a copied value can be judged without guessing.
+    Views.caption(card, Lang.t("adb_expect_label"));
+    Views.caption(card, AdbDoctor.expectedLegend());
+    Views.caption(card, Lang.t("adb_expect_caption"));
 
     Views.subheading(card, Lang.t("adb_recover_label"));
     final String recoverScript = AdbDoctor.recoveryScript();
@@ -3007,6 +3012,7 @@ public final class MainActivity extends Activity {
       }
       List<String> ordered =
           TrackerApps.sortedForDisplay(tracked, attention, labels, notifySortByName);
+      final List<String> allOrdered = ordered;
       ordered = TrackerApps.filterAttention(ordered, attention, notifyOnlyAttention);
       if (ordered.isEmpty()) {
         Views.callout(
@@ -3014,6 +3020,10 @@ public final class MainActivity extends Activity {
             Views.Tone.SUCCESS,
             Lang.t("notify_summary_ok_label"),
             Lang.t("notify_filter_empty"));
+        // v0.1.17: a 0-row screen says why (per-cause counts + one cause line) and clears the
+        // filter/search in one tap instead of leaving the user stuck on an empty list.
+        addZeroResultBlock(
+            card, TrackerApps.summarize(allOrdered, attention, notifyOnlyAttention, labels, ""));
       } else {
         // v0.0.7: quick search of the tracked list (app name or package substring), combined
         // with 전체 / 점검 필요만. Typing filters the rows in place — no full re-render, so the
@@ -3042,9 +3052,10 @@ public final class MainActivity extends Activity {
         final LinearLayout listBox = new LinearLayout(this);
         listBox.setOrientation(LinearLayout.VERTICAL);
         card.addView(listBox, new LinearLayout.LayoutParams(-1, -2));
-        final List<String> baseOrdered = ordered;
+        final List<String> baseOrdered = allOrdered;
         final Map<String, String> searchLabels = labels;
-        populateTrackedList(listBox, listSearchInfo, baseOrdered, searchLabels, notifyListQuery);
+        populateTrackedList(
+            listBox, listSearchInfo, baseOrdered, attention, searchLabels, notifyListQuery);
         listSearch.addTextChangedListener(
             new TextWatcher() {
               @Override
@@ -3057,7 +3068,12 @@ public final class MainActivity extends Activity {
               public void afterTextChanged(Editable s) {
                 notifyListQuery = s == null ? "" : s.toString();
                 populateTrackedList(
-                    listBox, listSearchInfo, baseOrdered, searchLabels, notifyListQuery);
+                    listBox,
+                    listSearchInfo,
+                    baseOrdered,
+                    attention,
+                    searchLabels,
+                    notifyListQuery);
               }
             });
       }
@@ -3089,29 +3105,49 @@ public final class MainActivity extends Activity {
    * v0.0.7: draws the tracked rows that match {@code query} (app name or package substring) out
    * of the attention-filtered {@code base} list. Runs on each search keystroke and reuses the
    * per-render snapshot — no live check is repeated.
+   * v0.1.17: the same TrackerApps.summarize() snapshot drives the 0-row block — per-cause counts,
+   * a one-line cause and the one-tap [필터·검색 초기화] button — without a full re-render, so the
+   * search field keeps focus and the caret stays put.
    */
   private void populateTrackedList(
       LinearLayout card,
       TextView info,
       List<String> base,
+      Set<String> attention,
       Map<String, String> labels,
       String query) {
-    List<String> ordered = TrackerApps.filterQuery(base, labels, query);
+    TrackerApps.FilterSummary s =
+        TrackerApps.summarize(base, attention, notifyOnlyAttention, labels, query);
     card.removeAllViews();
-    String q = query == null ? "" : query.trim();
-    if (q.isEmpty()) {
-      info.setVisibility(View.GONE);
-    } else {
+    if (s.queryOn && !s.zero()) {
       info.setVisibility(View.VISIBLE);
-      info.setText(
-          ordered.isEmpty()
-              ? Lang.t("notify_list_search_none")
-              : Lang.f("notify_list_search_count", ordered.size()));
+      info.setText(Lang.f("notify_list_search_count", s.rows.size()));
+    } else {
+      info.setVisibility(View.GONE);
     }
-    for (int i = 0; i < ordered.size(); i++) {
+    if (s.zero()) {
+      addZeroResultBlock(card, s);
+      return;
+    }
+    for (int i = 0; i < s.rows.size(); i++) {
       if (i > 0) Views.divider(card);
-      addTrackedAppRow(card, ordered.get(i), i == 0);
+      addTrackedAppRow(card, s.rows.get(i), i == 0);
     }
+  }
+
+  /**
+   * v0.1.17: the 0-row block shared by the filter-empty screen and an empty search result — the
+   * per-cause count summary, one cause sentence and a one-line [필터·검색 초기화] button that
+   * clears the 점검 필요만 filter and the search text in one tap (TalkBack gets the label plus
+   * what the tap does).
+   */
+  private void addZeroResultBlock(LinearLayout parent, TrackerApps.FilterSummary s) {
+    Views.caption(parent, TrackerApps.zeroCountsText(s));
+    Views.caption(parent, TrackerApps.zeroCauseText(s));
+    LinearLayout row = Views.actions(parent);
+    Button reset = Views.button(row, Lang.t("notify_zero_reset_btn"), this::resetNotifyFilters);
+    reset.setContentDescription(
+        Lang.t("notify_zero_reset_btn") + " · " + Lang.t("notify_zero_reset_desc"));
   }
 
   private void addTrackedAppRow(LinearLayout parent, final String pkg, boolean first) {
@@ -3503,10 +3539,22 @@ public final class MainActivity extends Activity {
     render();
   }
 
-  /** v0.0.8: tracked-list sort toggle (attention first ↔ by name); display-only order. */
+  /**
+   * v0.0.8: tracked-list sort toggle (attention first ↔ by name); display-only order.
+   */
   private void setNotifySort(boolean byName) {
     if (notifySortByName == byName) return;
     notifySortByName = byName;
+    render();
+  }
+
+  /**
+   * v0.1.17: one-tap reset of the tracked-list filter (전체) and the list search text, used by
+   * the 0-row [필터·검색 초기화] button on the Notify tab.
+   */
+  private void resetNotifyFilters() {
+    notifyOnlyAttention = false;
+    notifyListQuery = "";
     render();
   }
 
@@ -3970,6 +4018,14 @@ public final class MainActivity extends Activity {
       dialogText(
           Views.caption(box, Lang.f("backup_dialog_exported", result.exportedAt)),
           R.color.op_text_muted);
+    }
+    // v0.1.17: a plain "what changes" diff before the user picks merge / replace — new, already
+    // tracked and excluded counts with up to three package examples each (names cut with …), plus
+    // what Replace would drop, so an accidental overwrite is no longer a blind choice.
+    TrackerBackup.Diff diff = TrackerBackup.diff(tracked, result);
+    dialogText(Views.caption(box, Lang.t("backup_diff_title")), R.color.op_text);
+    for (String line : TrackerBackup.diffLines(diff)) {
+      dialogText(Views.caption(box, line), R.color.op_text_secondary);
     }
     final AlertDialog[] holder = new AlertDialog[1];
     LinearLayout buttons = dialogButtons();

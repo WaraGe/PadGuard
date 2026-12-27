@@ -218,6 +218,20 @@ public final class ServiceDoctor {
     return mode == APPOP_ALLOWED || mode == APPOP_DEFAULT;
   }
 
+  /** v0.1.17: Lang key of a readable app-op mode label ({@code doctor_appop_*}). */
+  public static String appOpKey(int mode) {
+    if (mode == APPOP_ALLOWED) return "doctor_appop_allowed";
+    if (mode == APPOP_IGNORED) return "doctor_appop_ignored";
+    if (mode == APPOP_DEFAULT) return "doctor_appop_default";
+    if (mode == APPOP_FOREGROUND) return "doctor_appop_foreground";
+    return "doctor_appop_unknown";
+  }
+
+  /** v0.1.17: localized app-op mode name (unknown for any value outside the real modes). */
+  public static String appOpName(int mode) {
+    return Lang.t(appOpKey(appOpKnown(mode) ? mode : APPOP_UNKNOWN));
+  }
+
   /**
    * Builds the seven checklist rows from the live readings.
    *
@@ -306,10 +320,18 @@ public final class ServiceDoctor {
     String bucketText = Lang.t(bucketKey(bucketKnown ? x.standbyBucket : BUCKET_UNKNOWN));
     int bgState;
     String bgDetail;
+    boolean opBlocks = appOpKnown && !appOpGood(x.bgAppOp);
+    boolean bucketBlocks = bucketKnown && !bucketGood(x.standbyBucket);
     if (!bucketKnown && !appOpKnown) {
       bgState = STATE_UNKNOWN;
       bgDetail = Lang.t("doctor_bg_unknown");
-    } else if ((appOpKnown && !appOpGood(x.bgAppOp)) || (bucketKnown && !bucketGood(x.standbyBucket))) {
+    } else if (opBlocks) {
+      // v0.1.17 audit: when the app-op is the blocking reading, name the actual app-op value
+      // (foreground only / ignored). The old detail printed only the standby bucket name, so a
+      // good bucket such as "Active" read as if the bucket were the problem.
+      bgState = STATE_MANUAL;
+      bgDetail = Lang.f("doctor_bg_manual_op", appOpName(x.bgAppOp), bucketText);
+    } else if (bucketBlocks) {
       bgState = STATE_MANUAL;
       bgDetail = Lang.f("doctor_bg_manual", bucketText);
     } else if (!bucketKnown || !appOpKnown) {
@@ -339,13 +361,22 @@ public final class ServiceDoctor {
    * only the detected OEM name, the running app version and the seven verdict lines — no device
    * model, account, package list, path or other personal data — and every line still goes
    * through {@link Diagnostic#redactSensitive(String)} so no accidental secret can ride along.
+   * v0.1.17: the version and every detail are folded to one bounded line
+   * ({@link Diagnostic#oneLine(String, int)}) and one leading v is stripped ({@link #summaryVersion}).
    */
+  /** v0.1.17: longest version text the summary title prints (one line, cut with an ellipsis). */
+  public static final int SUMMARY_VERSION_CHARS = 24;
+
   public static String summaryReport(Inputs in) {
     Inputs x = in == null ? new Inputs() : in;
     List<Check> rows = checks(x);
     StringBuilder sb = new StringBuilder();
     sb.append(Lang.t("doctor_summary_report_title"));
-    String ver = x.appVersion == null ? "" : x.appVersion.trim();
+    // v0.1.17 audit: MainActivity passes versionLabel() ("v0.1.17"), so the old code's blind
+    // " · v" prefix produced "· vv0.1.17" in every copied summary. Strip one leading v/V through
+    // AppUpdater.normalizeVersion AND fold the value through the shared one-line sanitizer, so a
+    // version carrying a line break or a secret can never forge an extra summary line.
+    String ver = summaryVersion(x.appVersion);
     if (!ver.isEmpty()) sb.append(" · v").append(ver);
     sb.append('\n').append(summaryText(rows)).append('\n');
     sb.append(Lang.f("doctor_summary_oem", Lang.t(OemGuide.nameKey(x.oem)))).append('\n');
@@ -356,10 +387,22 @@ public final class ServiceDoctor {
           .append(" · ")
           .append(Lang.t(c.titleKey))
           .append(": ")
-          .append(c.detail)
+          .append(Diagnostic.oneLine(c.detail, Diagnostic.MAX_DOCTOR_LINE_CHARS))
           .append('\n');
     }
     return Diagnostic.redactSensitive(sb.toString().trim());
+  }
+
+  /**
+   * v0.1.17: the title version without a leading v/V, folded to one line of at most
+   * {@link #SUMMARY_VERSION_CHARS} chars ("" when blank or nothing printable is left).
+   */
+  public static String summaryVersion(String appVersion) {
+    if (appVersion == null) return "";
+    String norm = AppUpdater.normalizeVersion(appVersion);
+    if (norm.isEmpty()) return "";
+    String line = Diagnostic.oneLine(norm, SUMMARY_VERSION_CHARS);
+    return "unknown".equals(line) ? "" : line;
   }
 
   /** Number of rows in {@code state}. */

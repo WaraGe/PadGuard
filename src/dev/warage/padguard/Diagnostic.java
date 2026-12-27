@@ -154,18 +154,18 @@ public final class Diagnostic {
           .append(ServiceDoctor.count(dr, ServiceDoctor.STATE_UNKNOWN))
           .append(" unknown\n");
       sb.append("service doctor oem: ")
-          .append(line(Lang.t(OemGuide.nameKey(x.doctorOem)), MAX_DOCTOR_LINE_CHARS))
+          .append(oneLine(Lang.t(OemGuide.nameKey(x.doctorOem)), MAX_DOCTOR_LINE_CHARS))
           .append('\n');
       for (ServiceDoctor.Check c : dr) {
         if (c == null) continue;
         sb.append("service doctor [")
             .append(ServiceDoctor.stateCode(c.state))
             .append("] ")
-            .append(line(c.id == null ? "?" : c.id, 40))
+            .append(oneLine(c.id == null ? "?" : c.id, 40))
             .append(": ")
-            .append(line(c.titleKey == null ? null : Lang.t(c.titleKey), MAX_DOCTOR_LINE_CHARS))
+            .append(oneLine(c.titleKey == null ? null : Lang.t(c.titleKey), MAX_DOCTOR_LINE_CHARS))
             .append(" — ")
-            .append(line(c.detail, MAX_DOCTOR_LINE_CHARS))
+            .append(oneLine(c.detail, MAX_DOCTOR_LINE_CHARS))
             .append('\n');
       }
     }
@@ -241,7 +241,7 @@ public final class Diagnostic {
    * so a device value containing them can no longer forge a report line either.
    */
   private static String text(String s) {
-    return line(s, MAX_FIELD_CHARS);
+    return oneLine(s, MAX_FIELD_CHARS);
   }
 
   /**
@@ -249,8 +249,11 @@ public final class Diagnostic {
    * values ({@link #MAX_FIELD_CHARS}) and the Service Doctor lines ({@link #MAX_DOCTOR_LINE_CHARS}).
    * Control characters (newline, tab, NUL, U+2028 …) fold into a single space so a supplied value
    * can never forge an extra report line; secrets, tokens and user paths are masked first.
+   *
+   * <p>v0.1.17: package-private ({@link #oneLine}) so {@link ServiceDoctor#summaryReport(Inputs)}
+   * folds its version and detail lines through the same sanitizer instead of appending raw text.
    */
-  private static String line(String s, int maxChars) {
+  static String oneLine(String s, int maxChars) {
     if (s == null) return "unknown";
     // v0.1.11: a support report must never leak an accidental token, a user path or a raw shell
     // credential supplied in a field value; they are masked before the one-line folding below.

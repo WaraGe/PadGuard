@@ -2,16 +2,17 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | 繁體中文 | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [變更記錄](CHANGELOG.md) · [v0.1.16 版本說明](docs/releases/v0.1.16.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [變更記錄](CHANGELOG.md) · [v0.1.17 版本說明](docs/releases/v0.1.17.md)
 
-> **`v0.1.16` 診斷摘要複製 · ADB 助手 · 修正虛假綠燈** — Service Doctor 新增 [複製診斷摘要] 按鈕（`ServiceDoctor.summaryReport` · `doctor_copy_btn`，不含敏感資訊，並加入共用 `Diagnostic` 報告），沿用 CMD/PowerShell/Shell 晶片的唯讀 ADB 檢查與恢復命令助手（`AdbDoctor.checkScript` · `recoveryScript`），背景 app-op 與待機分組只讀到一項時不再顯示 ✓ 而顯示 ?（`doctor_bg_partial`），新增 `App Standby Bucket` `?` 術語說明（`Glossary`），以及 3 項殘留缺陷與安全修正。
+> **`v0.1.17` 追蹤清單 0 結果一鍵重設 · 還原前差異預覽 · ADB 正常值標準 · 交叉稽核** — 追蹤清單篩選或搜尋結果變成 0 時，依原因的數量摘要與 [重設篩選和搜尋] 按鈕（`TrackerApps.summarize` · `notify_zero_counts` · `notify_zero_reset_btn`）可一鍵還原。備份還原確認視窗新增新增·已存在·排除·無效數量、套件範例（最多 3 個）以及覆寫會移除的應用程式（`TrackerBackup.diff` · `backup_diff_added`）。ADB 唯讀檢查旁新增「正常值」標準（`AdbDoctor.expectedLegend`），並修正了 Service Doctor 摘要版本重複（`vv0.1.16`）、換行偽造與背景列 app-op 說明（`summaryVersion` · `doctor_bg_manual_op`）。
 
-## v0.1.16 變更
+## v0.1.17 變更
 
-- **診斷摘要複製（`ServiceDoctor.summaryReport` · `doctor_copy_btn`）**：一鍵複製摘要、七項判定與偵測到的廠商名稱（+應用程式版本）——不含裝置型號、帳號、套件或路徑，並經過 `Diagnostic.redactSensitive` 遮蔽。共用 `Diagnostic` 報告也會追加 `service doctor: N ok, M manual, K unknown`、`service doctor oem: …` 以及每項一行 `service doctor [STATE] id: 標題 — 說明`（240 字單行清理）。
-- **ADB 助手（`AdbDoctor` · `checkScript` · `recoveryScript`）**：沿用現有 CMD/PowerShell/Shell 晶片，提供並複製 ① 電池白名單（`dumpsys deviceidle whitelist`）② 應用程式待機分組（`am get-standby-bucket`）③ `RUN_ANY_IN_BACKGROUND`（`cmd appops get`）④ `sync_disabled_for_tests` 的唯讀命令，以及單獨的僅複製恢復命令（白名單新增 · app-op allow · 待機分組 active · sync none）。PadGuard 不會執行這些命令。
-- **稽核修正 4 項 + 自行發掘 1 項**：① Service Doctor 第⑦列只在 app-op 與待機分組都讀到且都良好時才顯示 ✓，任一項讀不到就顯示 `? 未知`（`doctor_bg_partial`），`MODE_FOREGROUND` → 需手動 ② `AppUpdater` 嚴格拒絕非 RFC 8259 數字（`01`、`-01`、`1.`、`-.5`、`1e`）③ `TrackerBackup` 官方物件備份拒絕非 JSON 純量（`hello`、`01`、`12abc`、`NaN`）並回傳 `bad_json` ④ What's New 徽章的 X 關閉按鈕不再被列的 contentDescription 對 TalkBack 隱藏。自行發掘：背景列的 `App Standby Bucket` `?` 說明。360dp 摘要膠囊容器改為 match_parent。
-- **驗證**：`sh tests/run-tests.sh` ALL TESTS PASSED — 45,071 項檢查（583 個字串鍵 · `v0116Features` · `v0116Audit`）。版本說明：[docs/releases/v0.1.16.md](docs/releases/v0.1.16.md)
+- **追蹤清單篩選·搜尋 0 結果一鍵重設（`TrackerApps.summarize` · `notify_zero_counts` · `notify_zero_reset_btn`）**：顯示 `全部 N 個 · 需要檢查 M 個 · 搜尋相符 K 個`、一行原因說明（篩選／搜尋字／兩者）和一行 **[重設篩選和搜尋]** 按鈕；保留篩選晶片的 TalkBack `(已選取)` 狀態與 6 種語言 360dp 換行。
+- **備份還原前差異摘要（`TrackerBackup.diff` · `backup_diff_added` · `backup_diff_existing` · `backup_diff_ignored` · `backup_diff_removed_if_replace`）**：還原確認視窗列出 **新增 N 個 · 已存在 M 個 · 排除·無效 K 個**並附套件範例（最多 3 個，名稱超過 28 字省略，其餘顯示 `另外 N 個`），還會提醒選擇覆寫時有多少僅存在於目前清單的應用程式會被移除。
+- **自行發掘基準功能（`AdbDoctor.expectedLegend` · `adb_expect_1`～`4`）**：借鏡 DKMA Monster 的分步驗證，在 4 條 ADB 唯讀指令旁附上「正常值」標準（白名單列、待機分組 5·10·20·30、app-op allow·default、同步 none）。
+- **交叉稽核修正（3 項）+ 回歸鎖定**：① `ServiceDoctor.summaryReport` 對 `versionLabel()` 再加 `v` 導致 `vv0.1.16`，且版本與詳情未經過單列清理（`summaryVersion` · `Diagnostic.oneLine`）② Service Doctor 背景列在 app-op 阻止時仍只顯示良好的待機分組名（`doctor_bg_manual_op` · `doctor_appop_*` 現會顯示 foreground·ignore）③ 確認 `AppUpdater` 已拒絕發行 JSON 後的垃圾字元（`{…} x`）並按數字比較 SemVer 預先發行識別碼（`beta.2 < beta.10`），用回歸測試鎖定。
+- **驗證**：`sh tests/run-tests.sh` ALL TESTS PASSED — 46,764 項檢查（614 個字串鍵 · `v0117Features` · `v0117Audit`）。版本說明：[docs/releases/v0.1.17.md](docs/releases/v0.1.17.md)
 
 ## 功能
 
@@ -73,7 +74,7 @@
 
 ## 安裝與使用
 
-1. 從 [最新發行](https://github.com/WaraGe/PadGuard/releases/latest) 下載 `PadGuard-0.1.16.apk` 並安裝（可用 `.sha256` 驗證）。
+1. 從 [最新發行](https://github.com/WaraGe/PadGuard/releases/latest) 下載 `PadGuard-0.1.17.apk` 並安裝（可用 `.sha256` 驗證）。
 2. 開啟 App → **[守護 · 磚]**，選擇一種方式：
    - **ADB 授權（不需 root，一次）**
      ```bash
@@ -119,6 +120,7 @@
 - v0.0.7 同樣尚未在真機驗證：韓文/日文輸入法組字時的搜尋篩選與鍵盤維持、200 個 App 的捲動與輸入體驗、360dp 下徽章換行、`presentDialog` 替換與 `onDestroy` 清理、磚解除繫結後延遲的回呼與負向 root 探測的 `setRootStateIfEpoch` 競態、Unicode 分隔符（`U+3000`、`、` 等）的剪貼簿還原。
 - v0.0.9 同樣尚未在真機驗證：ColorOS 17 上的 SAF 檔案選擇介面與建議檔名、所選文件 Uri 的寫入/讀取、檔案選擇中旋轉與返回、360dp 下兩個新檔案按鈕和「剛剛檢查」說明的換行、讀取 4 MB 檔案的體感。
 - v0.1.0 同樣尚未在真機驗證：設定頁 PadGuard 資訊卡片的版本 pill、三個權限標籤（360dp 換行）與 Athena 唯讀 pill，備份檔案匯出後的「已儲存備份 · 追蹤應用 N 個」提示條與說明（重建後保留），日夜切換時已開啟對話框背景/文字/按鈕顏色的即時變化，以及真實 GitHub 發布 HTML 上的註解與引號屬性處理。
+- v0.1.17 也尚未在實機驗證：OPD2515 · ColorOS 17 上 0 結果區塊的 [重設篩選和搜尋] 操作與 360dp 換行（俄語·泰語）、還原確認視窗 Diff 換行及是否與實際合併/覆寫結果一致、ADB 唯讀輸出對照正常值標準，以及 Service Doctor 摘要標題的單一 v 與背景列 app-op 文案。
 - v0.1.16 也尚未在實機驗證：OPD2515 · ColorOS 17 上 [複製診斷摘要] 的剪貼簿內容與共用報告、各 CMD/PowerShell/Shell 晶片的 `dumpsys deviceidle whitelist` / `am get-standby-bucket` / `cmd appops get` 輸出、手動執行恢復命令的結果、360dp 下俄語/泰語新文案換行與平板橫向 420dp 操作列。
 - v0.1.15 也尚未在實機驗證：OPD2515 · ColorOS 17 上 Service Doctor 七項的真實數值（`RUN_ANY_IN_BACKGROUND` app-op、應用待機分組、電池最佳化豁免）、ColorOS 自啟動/電池/應用程式資訊候選畫面能否真正開啟與退回提示、360dp 下俄語/泰語 doctor 列與 OEM 內文換行、`?` 術語對話框和更新後一次性新功能提示。
 - v0.1.14 也尚未在實機驗證：OPD2515 · ColorOS 17 上重開機或 Play 服務同步真的把監控開關還原為 1 時的警告徽章、重新套用與複製指令，其他分頁 `onResume` 時的監控開關比較，快捷設定磚的歷史記錄，360dp 下俄語/泰語徽章省略與歷史卡片換行，以及 `CMD`/`PowerShell`/`Shell` 晶片複製的指令在真實終端中執行。
@@ -145,13 +147,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- 套件 `dev.warage.padguard` · `versionName 0.1.16` · `versionCode 26` · minSdk 28 · targetSdk 35 · 純 Java。
-- 測試：`PhantomProcessTest`（解析、判定、指令產生、逾時/拒絕處理、磚對應、同步模式、開機時間戳/`boot_count`、依 SDK 的檢查指令、`partialLiftOnly`、磚閘門、Athena 唯讀解析、`cacheFresh`、磚重新探測、dumpsys 略過非數字、切換判定、`CACHE_EPOCH`）· `TrackerTest`（追蹤 App CRUD、序列化、ColorOS 意圖候選回退、`attentionFirst` 排序與刪除索引對應、需要檢查規則、`TrackerBackup` JSON 備份/還原（schema/exportedAt、BOM、原因）、`BatteryWhitelist` ADB 批次指令）· `LangTest`（6 種語言 583 鍵完整性、佔位符一致、來源鍵存在）· `UiModelTest`（分頁、分區、`DIALOG_PERCENT=0`、中性背景、明暗對比、`dock_glass_pct 0/35/100` 與 `card_glass_pct 0/20/100` 對比、5 種圖示一致、38dp 緊湊按鈕與 48dp 列、8 個不透明對話框、7 個 README 連結一致、360/800dp 版面預算、`DeferredRecreate` 狀態機）· `AppUpdaterTest`（403→302 回退、SHA-256、清單 3 個權限、損壞 APK `InstallCheck.CORRUPT`、`upToDateVersion`、pending 往返順序、HTML 200 回退 `tagFromHtml`、標籤驗證）· `SliderTouchTest`（觸控狀態機、6dp 軌道）· `RootRunnerTest`（真實 `sh` 逾時、孫行程管線、stdin 關閉、20 MB stderr 洪流）— 合計 **45,071 項檢查**。
+- 套件 `dev.warage.padguard` · `versionName 0.1.17` · `versionCode 27` · minSdk 28 · targetSdk 35 · 純 Java。
+- 測試：`PhantomProcessTest`（解析、判定、指令產生、逾時/拒絕處理、磚對應、同步模式、開機時間戳/`boot_count`、依 SDK 的檢查指令、`partialLiftOnly`、磚閘門、Athena 唯讀解析、`cacheFresh`、磚重新探測、dumpsys 略過非數字、切換判定、`CACHE_EPOCH`）· `TrackerTest`（追蹤 App CRUD、序列化、ColorOS 意圖候選回退、`attentionFirst` 排序與刪除索引對應、需要檢查規則、`TrackerBackup` JSON 備份/還原（schema/exportedAt、BOM、原因）、`BatteryWhitelist` ADB 批次指令）· `LangTest`（6 種語言 614 鍵完整性、佔位符一致、來源鍵存在）· `UiModelTest`（分頁、分區、`DIALOG_PERCENT=0`、中性背景、明暗對比、`dock_glass_pct 0/35/100` 與 `card_glass_pct 0/20/100` 對比、5 種圖示一致、38dp 緊湊按鈕與 48dp 列、8 個不透明對話框、7 個 README 連結一致、360/800dp 版面預算、`DeferredRecreate` 狀態機）· `AppUpdaterTest`（403→302 回退、SHA-256、清單 3 個權限、損壞 APK `InstallCheck.CORRUPT`、`upToDateVersion`、pending 往返順序、HTML 200 回退 `tagFromHtml`、標籤驗證）· `SliderTouchTest`（觸控狀態機、6dp 軌道）· `RootRunnerTest`（真實 `sh` 逾時、孫行程管線、stdin 關閉、20 MB stderr 洪流）— 合計 **46,764 項檢查**。
 - 簽章：APK Signature Scheme **v3-only** 專用金鑰（`/workspace/padguard-keystore`，非公開）。
 
 ## 檔案
 
-- `docs/releases/v0.1.16.md` — 版本說明（大小、雜湊、憑證指紋、驗證）
+- `docs/releases/v0.1.17.md` — 版本說明（大小、雜湊、憑證指紋、驗證）
 - `CHANGELOG.md` — 版本變更歷史
 - `docs/icon.png` — 預設圖示預覽
 

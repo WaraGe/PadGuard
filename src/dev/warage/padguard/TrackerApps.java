@@ -298,6 +298,141 @@ public final class TrackerApps {
     return out;
   }
 
+  // ------------------------------------- v0.1.17 filter + search zero-result summary
+
+  /**
+   * v0.1.17: one snapshot of the tracked-list filter + search state, so the 0-row screen can
+   * say WHY nothing is shown and offer a one-tap reset. Every number comes from the same
+   * ordered list the list card draws from:
+   *
+   * <ul>
+   *   <li>{@link #total} — valid tracked entries before any filter;
+   *   <li>{@link #attention} — entries in the attention set (installed apps that need a check);
+   *   <li>{@link #afterFilter} — entries left after the 전체 / 점검 필요만 filter;
+   *   <li>{@link #rows} — entries left after the search query (empty in the zero block).
+   * </ul>
+   */
+  public static final class FilterSummary {
+    /** Rows that match the filter and the query, in display order. */
+    public final List<String> rows;
+    public final int total;
+    public final int attention;
+    public final int afterFilter;
+    public final boolean filterOn;
+    public final boolean queryOn;
+    /** Trimmed search text ("" when the query is blank). */
+    public final String query;
+
+    FilterSummary(
+        List<String> rows,
+        int total,
+        int attention,
+        int afterFilter,
+        boolean filterOn,
+        boolean queryOn,
+        String query) {
+      this.rows = Collections.unmodifiableList(rows);
+      this.total = total;
+      this.attention = attention;
+      this.afterFilter = afterFilter;
+      this.filterOn = filterOn;
+      this.queryOn = queryOn;
+      this.query = query;
+    }
+
+    public int matched() {
+      return rows.size();
+    }
+
+    /** True when the filter and/or the search leaves no row to draw. */
+    public boolean zero() {
+      return rows.isEmpty();
+    }
+
+    /** Entries the 점검 필요만 filter hides (0 when the filter is off). */
+    public int hiddenByFilter() {
+      return Math.max(0, total - afterFilter);
+    }
+
+    /** Entries left after the filter that the search text hides. */
+    public int hiddenByQuery() {
+      return Math.max(0, afterFilter - rows.size());
+    }
+
+    /** The filter alone emptied the list. */
+    public boolean filterCause() {
+      return zero() && filterOn && afterFilter == 0;
+    }
+
+    /** The search text emptied the list (with or without the filter). */
+    public boolean queryCause() {
+      return zero() && queryOn;
+    }
+
+    /** True when a one-tap reset has something to clear. */
+    public boolean resetAvailable() {
+      return filterOn || queryOn;
+    }
+  }
+
+  /**
+   * v0.1.17: runs the same filter (전체 / 점검 필요만) and query the list card uses and returns
+   * the per-cause numbers — never filters differently from {@link #filterAttention} / {@link #filterQuery}.
+   */
+  public static FilterSummary summarize(
+      List<String> ordered,
+      Collection<String> needsAttention,
+      boolean onlyAttention,
+      Map<String, String> labels,
+      String query) {
+    List<String> all = new ArrayList<>();
+    if (ordered != null) {
+      for (String p : ordered) {
+        if (p != null) all.add(p);
+      }
+    }
+    Set<String> attention = new HashSet<>();
+    if (needsAttention != null) attention.addAll(needsAttention);
+    int attentionCount = 0;
+    for (String p : all) {
+      if (attention.contains(p)) attentionCount++;
+    }
+    List<String> filtered = filterAttention(all, attention, onlyAttention);
+    List<String> matched = filterQuery(filtered, labels, query);
+    String q = query == null ? "" : query.trim();
+    return new FilterSummary(
+        matched, all.size(), attentionCount, filtered.size(), onlyAttention, !q.isEmpty(), q);
+  }
+
+  /** v0.1.17: longest search text quoted in the 0-row cause sentence (cut with an ellipsis). */
+  public static final int ZERO_QUERY_CHARS = 24;
+
+  /**
+   * v0.1.17: the per-cause count summary of the 0-row block —
+   * {@code 전체 N개 · 점검 필요 M개 · 검색 일치 K개} (total / attention / search matches), so the
+   * numbers behind the filter cause and the search cause are both on screen.
+   */
+  public static String zeroCountsText(FilterSummary s) {
+    if (s == null) return "";
+    return Lang.f("notify_zero_counts", s.total, s.attention, s.matched());
+  }
+
+  /**
+   * v0.1.17: one cause sentence for the 0-row block: the 점검 필요만 filter when it hid every
+   * entry, the (cut) search text when the query matched nothing, or a plain fallback. A blank
+   * string when the list is not empty.
+   */
+  public static String zeroCauseText(FilterSummary s) {
+    if (s == null || !s.zero()) return "";
+    if (s.filterCause()) return Lang.f("notify_zero_filter_cause", s.total);
+    if (s.queryCause()) {
+      String q = AppUpdater.cutWithEllipsis(s.query, ZERO_QUERY_CHARS);
+      if (s.filterOn) return Lang.f("notify_zero_query_cause_filtered", s.afterFilter, q);
+      return Lang.f("notify_zero_query_cause", q);
+    }
+    return Lang.t("notify_zero_cause_other");
+  }
+
   /**
    * v0.1.4: at-a-glance tally of why the installed tracked apps need attention. The Notify tab
    * feeds it the per-render snapshot it already read (one battery + notification check per app,

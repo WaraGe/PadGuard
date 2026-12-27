@@ -44,6 +44,27 @@ public final class AdbDoctor {
   /** Number of recovery command lines in {@link #recoveryScript()}. */
   public static final int RECOVERY_COMMANDS = 4;
 
+  /**
+   * v0.1.17 self-found (DKMA Monster per-step verification): number of "what a good output
+   * looks like" rule lines that sit beside the read-only checks so a copypasted value (bucket
+   * 30? app-op default? sync false?) can be judged without guessing. Read-only reference text
+   * only — PadGuard still never runs a command or changes a value.
+   */
+  public static final int EXPECTED_RULES = 4;
+
+  /** v0.1.17: the four localized "good output" rules, one per {@link #checkScript} line. */
+  public static String[] expectedLines() {
+    return new String[] {
+      Lang.t("adb_expect_1"), Lang.t("adb_expect_2"), Lang.t("adb_expect_3"), Lang.t("adb_expect_4")
+    };
+  }
+
+  /** v0.1.17: the four rules as one wrapped caption block (label caption is {@code adb_expect_label}). */
+  public static String expectedLegend() {
+    String[] lines = expectedLines();
+    return lines[0] + "\n" + lines[1] + "\n" + lines[2] + "\n" + lines[3];
+  }
+
   /** Device-side battery allow-list dump (no argument: read-only). */
   public static String deviceIdleWhitelistDump() {
     return "dumpsys deviceidle whitelist";

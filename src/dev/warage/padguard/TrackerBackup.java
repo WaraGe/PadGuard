@@ -9,6 +9,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -357,6 +358,129 @@ public final class TrackerBackup {
       for (String p : restored) {
         if (TrackerApps.isValidPackage(p) && seen.add(p)) out.add(p);
       }
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- v0.1.17 restore diff
+
+  /** Most package names listed as an example in the restore diff (the rest is "+N more"). */
+  public static final int DIFF_EXAMPLES = 3;
+  /** Longest single package name printed in a diff example (longer names are cut with …). */
+  public static final int DIFF_NAME_CHARS = 28;
+
+  /**
+   * v0.1.17: what restoring a parsed backup would change, computed BEFORE the confirm dialog
+   * so the user sees the difference instead of fearing a blind overwrite:
+   *
+   * <ul>
+   *   <li>{@link #added} — valid restored packages not tracked yet (merge adds exactly these);
+   *   <li>{@link #existing} — valid restored packages already in the current list;
+   *   <li>{@link #removedOnReplace} — current tracked packages the backup does not contain
+   *       (Replace would drop exactly these);
+   *   <li>{@link #ignored} — entries the parser skipped as invalid / excluded.
+   * </ul>
+   */
+  public static final class Diff {
+    public final List<String> added;
+    public final List<String> existing;
+    public final List<String> removedOnReplace;
+    /** Entries the parse skipped as invalid (non-string items in a tolerant array included). */
+    public final int ignored;
+    /** Valid restored packages ({@link #added} + {@link #existing}). */
+    public final int restoredTotal;
+
+    Diff(
+        List<String> added,
+        List<String> existing,
+        List<String> removedOnReplace,
+        int ignored,
+        int restoredTotal) {
+      this.added = Collections.unmodifiableList(added);
+      this.existing = Collections.unmodifiableList(existing);
+      this.removedOnReplace = Collections.unmodifiableList(removedOnReplace);
+      this.ignored = ignored;
+      this.restoredTotal = restoredTotal;
+    }
+
+    /** True when merge would change nothing: every restored app is already tracked and none invalid. */
+    public boolean mergeChangesNothing() {
+      return added.isEmpty();
+    }
+  }
+
+  /**
+   * v0.1.17: compares the parsed backup with the current tracked list. Both sides are validated
+   * and de-duplicated in order exactly like {@link #merge(List, List)} / {@link #exportJson}, so
+   * the numbers always agree with what merge and replace would actually write.
+   */
+  public static Diff diff(List<String> current, Result restored) {
+    LinkedHashSet<String> currentSet = new LinkedHashSet<>();
+    if (current != null) {
+      for (String p : current) {
+        if (TrackerApps.isValidPackage(p)) currentSet.add(p);
+      }
+    }
+    LinkedHashSet<String> restoredSet = new LinkedHashSet<>();
+    int ignored = 0;
+    if (restored != null) {
+      ignored = Math.max(0, restored.ignored);
+      if (restored.packages != null) {
+        for (String p : restored.packages) {
+          if (TrackerApps.isValidPackage(p)) restoredSet.add(p);
+        }
+      }
+    }
+    List<String> added = new ArrayList<>();
+    List<String> existing = new ArrayList<>();
+    for (String p : restoredSet) {
+      if (currentSet.contains(p)) existing.add(p);
+      else added.add(p);
+    }
+    List<String> removedOnReplace = new ArrayList<>();
+    for (String p : currentSet) {
+      if (!restoredSet.contains(p)) removedOnReplace.add(p);
+    }
+    return new Diff(added, existing, removedOnReplace, ignored, restoredSet.size());
+  }
+
+  /**
+   * v0.1.17: up to {@code max} package names joined with ", " — each cut to
+   * {@link #DIFF_NAME_CHARS} with an ellipsis, and a trailing {@code 외 N개} when more remain.
+   * Returns "" for an empty list.
+   */
+  public static String examples(List<String> names, int max) {
+    if (names == null || names.isEmpty() || max <= 0) return "";
+    StringBuilder sb = new StringBuilder();
+    int shown = Math.min(max, names.size());
+    for (int i = 0; i < shown; i++) {
+      if (i > 0) sb.append(", ");
+      sb.append(AppUpdater.cutWithEllipsis(names.get(i), DIFF_NAME_CHARS));
+    }
+    int more = names.size() - shown;
+    if (more > 0) sb.append(' ').append(Lang.f("backup_diff_more", more));
+    return sb.toString();
+  }
+
+  /**
+   * v0.1.17: the localized lines of the restore diff block, in order: new count (+ up to three
+   * package examples), already-tracked count (+ examples), excluded/invalid count, and — only
+   * when Replace would actually drop something — the replace warning (+ examples).
+   */
+  public static List<String> diffLines(Diff d) {
+    List<String> out = new ArrayList<>();
+    if (d == null) return out;
+    out.add(Lang.f("backup_diff_added", d.added.size()));
+    String ex = examples(d.added, DIFF_EXAMPLES);
+    if (!ex.isEmpty()) out.add(Lang.f("backup_diff_examples", ex));
+    out.add(Lang.f("backup_diff_existing", d.existing.size()));
+    ex = examples(d.existing, DIFF_EXAMPLES);
+    if (!ex.isEmpty()) out.add(Lang.f("backup_diff_examples", ex));
+    out.add(Lang.f("backup_diff_ignored", d.ignored));
+    if (!d.removedOnReplace.isEmpty()) {
+      out.add(Lang.f("backup_diff_removed_if_replace", d.removedOnReplace.size()));
+      ex = examples(d.removedOnReplace, DIFF_EXAMPLES);
+      if (!ex.isEmpty()) out.add(Lang.f("backup_diff_examples", ex));
     }
     return out;
   }

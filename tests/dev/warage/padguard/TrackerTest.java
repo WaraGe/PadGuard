@@ -49,6 +49,7 @@ public final class TrackerTest {
     v0114Audit();
     v0115Audit();
     v0116Audit();
+    v0117Audit();
     jumpPlans();
     jumpComponents();
     sourceContracts();
@@ -256,8 +257,8 @@ public final class TrackerTest {
     // Source contract: rows are built with the sorted package (never a saved index) and the
     // remove button captures that package.
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
-    check(main.contains("addTrackedAppRow(card, ordered.get(i), i == 0)"),
-        "list rows are built from the sorted package");
+    check(main.contains("addTrackedAppRow(card, s.rows.get(i), i == 0)"),
+        "list rows are built from the sorted package (v0.1.17: the matched rows of the filter summary)");
     check(main.contains("() -> removeTracked(pkg, label)"),
         "the remove button captures the row's package name");
     check(!main.contains("tracked.remove(") && !main.contains("ordered.remove("),
@@ -1092,7 +1093,7 @@ public final class TrackerTest {
               TrackerBackup.parse("{\"schema\":" + s + ",\"packages\":[\"com.a.b\"]}").reason),
           "schema " + s + " -> unsupported_schema");
     }
-    // v0.1.16 audit: a bare non-JSON token (12abc) is no longer a schema value — the official
+    // v0.1.17 audit: a bare non-JSON token (12abc) is no longer a schema value — the official
     // object grammar now rejects non-JSON scalars as bad_json.
     check(TrackerBackup.REASON_BAD_JSON.equals(
             TrackerBackup.parse("{\"schema\":12abc,\"packages\":[\"com.a.b\"]}").reason),
@@ -1291,7 +1292,7 @@ public final class TrackerTest {
       "notify_list_search_hint",
       "listSearch.setMinHeight(dp(UiMetrics.SEARCH_FIELD_HEIGHT_DP))",
       "listSearch.addTextChangedListener(",
-      "populateTrackedList(listBox, listSearchInfo, baseOrdered, searchLabels, notifyListQuery)"
+      "populateTrackedList(\n            listBox, listSearchInfo, baseOrdered, attention, searchLabels, notifyListQuery)"
     }) {
       check(trackedCard.contains(needle), "tracked list card v0.0.7 has: " + needle);
     }
@@ -1301,12 +1302,12 @@ public final class TrackerTest {
             && main.contains("notifyListQuery = s == null ? \"\" : s.toString();"),
         "tracked-list search text survives a recreate and follows typing");
     String pop = methodBody(main, "private void populateTrackedList(");
-    check(pop.contains("List<String> ordered = TrackerApps.filterQuery(base, labels, query);")
-            && pop.contains("addTrackedAppRow(card, ordered.get(i), i == 0)")
+    check(pop.contains("TrackerApps.summarize(base, attention, notifyOnlyAttention, labels, query);")
+            && pop.contains("addTrackedAppRow(card, s.rows.get(i), i == 0)")
             && pop.contains("card.removeAllViews();")
-            && pop.contains("notify_list_search_none")
-            && pop.contains("notify_list_search_count"),
-        "search filters in place from the snapshot and redraws rows by package");
+            && pop.contains("notify_list_search_count")
+            && pop.contains("addZeroResultBlock(card, s);"),
+        "search filters in place from the snapshot and redraws rows by package (v0.1.17: zero rows draw the reset block)");
     String row = methodBody(main, "private void addTrackedAppRow(LinearLayout parent, final String pkg, boolean first)");
     check(row.contains("TrackedRow snap = trackedRows == null ? null : trackedRows.get(pkg);")
             && row.contains("snap.installed") && row.contains("snap.exempt")
@@ -1843,7 +1844,7 @@ public final class TrackerTest {
     // --- 7. MainActivity SAF export/import + check-stamp source contracts ---
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionName=\"0.1.16\"") && manifest.contains("android:versionCode=\"26\""),
+    check(manifest.contains("android:versionName=\"0.1.17\"") && manifest.contains("android:versionCode=\"27\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
     check(!manifest.contains("WRITE_EXTERNAL_STORAGE") && !manifest.contains("READ_EXTERNAL_STORAGE")
             && !manifest.contains("MANAGE_EXTERNAL_STORAGE"),
@@ -2386,7 +2387,7 @@ public final class TrackerTest {
             && copyButton.contains("holder[0] = b;"),
         "copyButton builds a shared Views.button wired to copyFromButton");
     String permCard = methodBody(main, "private void buildGuardPermissionCard(LinearLayout page)");
-    eq(9, count(permCard, "copyButton("), "all nine ADB command copy buttons in the Guard permission card use the feedback button (v0.1.16 adds the read-only check + recovery copy)");
+    eq(9, count(permCard, "copyButton("), "all nine ADB command copy buttons in the Guard permission card use the feedback button (v0.1.17 adds the read-only check + recovery copy)");
     check(!permCard.contains("copyText("), "the Guard permission card no longer copies without feedback");
     String permDialog = methodBody(main, "private void showPermissionDialog()");
     check(permDialog.contains("copyFromButton(") && permDialog.contains("copyGrantBtn[0]")
@@ -2614,7 +2615,7 @@ public final class TrackerTest {
       check(!r.valid && TrackerBackup.REASON_UNSUPPORTED_SCHEMA.equals(r.reason),
           "schema " + b[1] + " is rejected as unsupported_schema (got " + r.reason + ")");
     }
-    // v0.1.16 audit: a bare non-ASCII digit (２, ٢) is not a JSON number at all — the strict
+    // v0.1.17 audit: a bare non-ASCII digit (２, ٢) is not a JSON number at all — the strict
     // official object grammar now rejects it as bad_json instead of reading it as a version token.
     for (String[] b : new String[][] {{"２", "bare full-width 2"}, {"٢", "bare Arabic-Indic 2"}}) {
       TrackerBackup.Result r = TrackerBackup.parse("{\"schema\":" + b[0] + "," + base + "}");
@@ -2629,7 +2630,7 @@ public final class TrackerTest {
     for (String bad : new String[] {"١", "１"}) {
       TrackerBackup.Result r = TrackerBackup.parse("{\"version\":" + bad + "," + base + "}");
       check(!r.valid && TrackerBackup.REASON_BAD_JSON.equals(r.reason),
-          "legacy bare non-ASCII version " + bad + " is rejected as bad_json (v0.1.16)");
+          "legacy bare non-ASCII version " + bad + " is rejected as bad_json (v0.1.17)");
     }
     TrackerBackup.Result ok2 = TrackerBackup.parse("{\"schema\":2," + base + "}");
     check(ok2.valid && ok2.packages.equals(Collections.singletonList("com.a.b")), "plain schema 2 still restores");
@@ -2851,7 +2852,7 @@ public final class TrackerTest {
     check(okEsc.valid && okEsc.packages.equals(Collections.singletonList("com.a.b")), "an ASCII \\u0063 escape still decodes");
 
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"26\"") && manifest.contains("android:versionName=\"0.1.16\""),
+    check(manifest.contains("android:versionCode=\"27\"") && manifest.contains("android:versionName=\"0.1.17\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3018,7 +3019,7 @@ public final class TrackerTest {
           code + " last-backup caption still fits 360 dp and ends with the change hint (same wording)");
     }
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"26\"") && manifest.contains("android:versionName=\"0.1.16\""),
+    check(manifest.contains("android:versionCode=\"27\"") && manifest.contains("android:versionName=\"0.1.17\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3164,9 +3165,9 @@ public final class TrackerTest {
             code + " active chip description is the short description plus the selected suffix (" + active.length() + "): " + active);
       }
     }
-    eq(583, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
+    eq(614, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"26\"") && manifest.contains("android:versionName=\"0.1.16\""),
+    check(manifest.contains("android:versionCode=\"27\"") && manifest.contains("android:versionName=\"0.1.17\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3175,7 +3176,7 @@ public final class TrackerTest {
    * check label/caption/copy), the updated toggle/verify captions and their 360 dp budgets.
    */
   private static void v019Audit() throws Exception {
-    eq(583, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
+    eq(614, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
     String[] added = {"guard_note_max32", "guard_note_adb_ready", "guard_cmd_check_label",
         "guard_cmd_check_caption", "guard_cmd_copy_check"};
     for (String key : added) {
@@ -3217,7 +3218,7 @@ public final class TrackerTest {
     check(Lang.t("ko", "guard_note_adb_ready").startsWith("기본 사용 준비 완료"),
         "ko ADB-only note leads with '기본 사용 준비 완료'");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"26\"") && manifest.contains("android:versionName=\"0.1.16\""),
+    check(manifest.contains("android:versionCode=\"27\"") && manifest.contains("android:versionName=\"0.1.17\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3394,7 +3395,7 @@ public final class TrackerTest {
             && !TrackerBackup.isIsoTimestamp("2026-12-27T10:30:00+0900:00"),
         "isIsoTimestamp accepts real ISO-8601 dates/times and rejects junk dates");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"26\"") && manifest.contains("android:versionName=\"0.1.16\""),
+    check(manifest.contains("android:versionCode=\"27\"") && manifest.contains("android:versionName=\"0.1.17\""),
         "manifest is versionCode 23 / versionName 0.1.13");
   }
 
@@ -3744,7 +3745,7 @@ public final class TrackerTest {
 
 
   /**
-   * v0.1.16 audit: the official object backup grammar only accepts real JSON values — a bare
+   * v0.1.17 audit: the official object backup grammar only accepts real JSON values — a bare
    * non-JSON token (hello, True, NaN, 12abc) or a Java-float number (01, -01, 1., -.5, 1e) is
    * bad_json, while true / false / null and strict JSON numbers in extra fields stay valid.
    */
@@ -3776,6 +3777,205 @@ public final class TrackerTest {
     TrackerBackup.Result typed = TrackerBackup.parse("{\"schema\":2,\"packages\":[\"com.a.b\", 12]}");
     check(!typed.valid && TrackerBackup.REASON_FIELD_TYPE.equals(typed.reason) && "packages[1]".equals(typed.field),
         "a non-string packages entry inside the official object is still field_type naming packages[1]");
+  }
+
+  /**
+   * v0.1.17: tracked-list filter/search zero-result summary (per-cause counts + cause sentence +
+   * one-tap reset) and the backup restore diff (new / already tracked / excluded counts with up
+   * to three package examples and what Replace would drop).
+   */
+  private static void v0117Audit() {
+    Lang.setActive("ko");
+
+    // ---- 1. filter + search zero-result summary
+    List<String> all =
+        Arrays.asList("com.kakao.talk", "com.google.android.gm", "com.sampleapp");
+    List<String> att = Collections.singletonList("com.kakao.talk");
+    java.util.Map<String, String> labels = new java.util.HashMap<>();
+    labels.put("com.kakao.talk", "KakaoTalk");
+    labels.put("com.google.android.gm", "Gmail");
+    labels.put("com.sampleapp", "Baemin");
+    TrackerApps.FilterSummary s0 = TrackerApps.summarize(all, att, false, labels, "");
+    check(!s0.zero() && s0.matched() == 3 && s0.total == 3 && s0.attention == 1 && s0.afterFilter == 3,
+        "summarize reports total / attention / afterFilter / matched from one snapshot");
+    check(!s0.filterOn && !s0.queryOn && s0.hiddenByFilter() == 0 && s0.hiddenByQuery() == 0 && !s0.resetAvailable(),
+        "no filter and no query: nothing hidden, no reset needed");
+    check(s0.rows.equals(all), "unfiltered rows keep the given order");
+    // filter only (점검 필요만) with nothing needing attention -> filter cause
+    TrackerApps.FilterSummary s1 = TrackerApps.summarize(all, Collections.emptyList(), true, labels, "");
+    check(s1.zero() && s1.filterCause() && !s1.queryCause() && s1.afterFilter == 0
+            && s1.hiddenByFilter() == 3 && s1.matched() == 0 && s1.resetAvailable(),
+        "needs-check filter with zero attention: filter cause, 3 hidden");
+    eq(Lang.format("ko", "notify_zero_filter_cause", 3), TrackerApps.zeroCauseText(s1),
+        "filter cause sentence names the total");
+    eq(Lang.format("ko", "notify_zero_counts", 3, 0, 0), TrackerApps.zeroCountsText(s1),
+        "counts line: total / needs check / search matches");
+    // search only -> query cause
+    TrackerApps.FilterSummary s2 = TrackerApps.summarize(all, att, false, labels, "zzz");
+    check(s2.zero() && s2.queryCause() && !s2.filterCause() && s2.hiddenByQuery() == 3 && s2.queryOn,
+        "search with no match: query cause and 3 hidden by the query");
+    eq(Lang.format("ko", "notify_zero_query_cause", "zzz"), TrackerApps.zeroCauseText(s2),
+        "query cause sentence quotes the search text");
+    eq(Lang.format("ko", "notify_zero_counts", 3, 1, 0), TrackerApps.zeroCountsText(s2),
+        "counts line while searching: attention is still counted");
+    // filter + search: filter passes one row, the query hides it
+    TrackerApps.FilterSummary s3 = TrackerApps.summarize(all, att, true, labels, "zzz");
+    check(s3.zero() && s3.queryCause() && !s3.filterCause() && s3.afterFilter == 1
+            && s3.hiddenByFilter() == 2 && s3.hiddenByQuery() == 1,
+        "filter passes 1 row, the query hides it: filtered query cause");
+    eq(Lang.format("ko", "notify_zero_query_cause_filtered", 1, "zzz"), TrackerApps.zeroCauseText(s3),
+        "filtered query cause names the passed count and the query");
+    // label search matches and breaks the zero state
+    TrackerApps.FilterSummary s4 = TrackerApps.summarize(all, att, false, labels, "kakao");
+    check(!s4.zero() && s4.matched() == 1 && s4.rows.get(0).equals("com.kakao.talk"),
+        "searching by app label keeps the matching row");
+    check(TrackerApps.zeroCauseText(s4).isEmpty(), "no cause text when rows remain");
+    // a very long query is cut with an ellipsis (never printed raw)
+    String longQ = rep('q', 40);
+    TrackerApps.FilterSummary s5 = TrackerApps.summarize(all, att, false, labels, longQ);
+    String cause = TrackerApps.zeroCauseText(s5);
+    check(cause.contains("…") && !cause.contains(longQ), "a long search text is cut with an ellipsis");
+    eq(TrackerApps.ZERO_QUERY_CHARS, 24, "zero query bound is 24 chars");
+    // zero without filter or query (empty list) -> fallback cause, no reset
+    TrackerApps.FilterSummary s6 = TrackerApps.summarize(Collections.emptyList(), att, false, labels, "");
+    check(s6.zero() && !s6.filterCause() && !s6.queryCause() && !s6.resetAvailable(),
+        "empty list with no filter/query: no reset to offer");
+    eq(Lang.t("notify_zero_cause_other"), TrackerApps.zeroCauseText(s6), "fallback cause sentence");
+    check(TrackerApps.zeroCauseText(null).isEmpty() && TrackerApps.zeroCountsText(null).isEmpty(),
+        "summarize helpers are null-safe");
+    // summarize agrees with the filter functions the list draws with (no drift)
+    for (boolean only : new boolean[] {false, true}) {
+      for (String q : new String[] {"", "kakao", "zzz", "app"}) {
+        List<String> expect = TrackerApps.filterQuery(TrackerApps.filterAttention(all, att, only), labels, q);
+        TrackerApps.FilterSummary got = TrackerApps.summarize(all, att, only, labels, q);
+        check(got.rows.equals(expect), "summarize rows == filterAttention+filterQuery for only=" + only + " q=" + q);
+      }
+    }
+    // blank query is not a query
+    TrackerApps.FilterSummary blank = TrackerApps.summarize(all, att, false, labels, "   ");
+    check(!blank.queryOn && blank.matched() == 3, "a blank query does not switch on the query state");
+    for (String code : Lang.CODES) {
+      for (String k : new String[] {"notify_zero_counts", "notify_zero_filter_cause", "notify_zero_query_cause",
+          "notify_zero_query_cause_filtered", "notify_zero_cause_other", "notify_zero_reset_btn",
+          "notify_zero_reset_desc"}) {
+        check(Lang.hasKey(k) && !Lang.t(code, k).equals(k), code + " translates " + k);
+      }
+      String counts = Lang.format(code, "notify_zero_counts", 3, 1, 0);
+      check(counts.contains("3") && counts.contains("1") && counts.contains("0"), code + " counts keeps all three numbers");
+    }
+
+    // ---- 2. restore diff: new / already tracked / excluded + examples + replace drops
+    List<String> current = Arrays.asList("com.kakao.talk", "com.sampleapp", "com.gone.app");
+    String backup = "{\"app\":\"PadGuard\",\"type\":\"tracked_apps\",\"schema\":2,\"packages\":"
+        + "[\"com.kakao.talk\",\"com.sampleapp\",\"com.new.one\",\"com.new.two\",\"bad entry\"]}";
+    TrackerBackup.Result r = TrackerBackup.parse(backup);
+    check(r.valid && r.packages.size() == 4 && r.ignored == 1, "fixture backup parses with one skipped entry");
+    TrackerBackup.Diff d = TrackerBackup.diff(current, r);
+    eq(Arrays.asList("com.new.one", "com.new.two"), d.added, "added: restored packages not tracked yet");
+    eq(Arrays.asList("com.kakao.talk", "com.sampleapp"), d.existing, "existing: restored packages already tracked");
+    eq(Collections.singletonList("com.gone.app"), d.removedOnReplace, "replace drops the current-only package");
+    eq(1, d.ignored, "ignored: excluded / invalid entries from the parse");
+    eq(4, d.restoredTotal, "restoredTotal = added + existing");
+    check(!d.mergeChangesNothing(), "merge changes the list");
+    // the numbers match what merge actually writes
+    List<String> merged = TrackerBackup.merge(current, r.packages);
+    eq(current.size() + d.added.size(), merged.size(), "merge adds exactly the added count");
+    eq(merged, TrackerBackup.merge(current, d.added), "merge(current, packages) == merge(current, added)");
+    eq(Arrays.asList("com.new.one", "com.new.two"), TrackerBackup.merge(null, d.added),
+        "replace result == the added set alone");
+    // everything already tracked -> merge changes nothing, replace drops nothing
+    TrackerBackup.Result same = TrackerBackup.parse(TrackerBackup.exportJson(current));
+    TrackerBackup.Diff d2 = TrackerBackup.diff(current, same);
+    check(d2.added.isEmpty() && d2.existing.size() == current.size() && d2.removedOnReplace.isEmpty()
+            && d2.ignored == 0 && d2.mergeChangesNothing(), "same backup: nothing new, nothing dropped, nothing invalid");
+    // null and invalid entries never enter the diff
+    TrackerBackup.Diff dn = TrackerBackup.diff(null, null);
+    check(dn.added.isEmpty() && dn.existing.isEmpty() && dn.removedOnReplace.isEmpty()
+            && dn.restoredTotal == 0 && dn.ignored == 0 && dn.mergeChangesNothing(), "diff is null-safe");
+    TrackerBackup.Diff dirty = TrackerBackup.diff(Arrays.asList("bad pkg", "com.kakao.talk", "com.kakao.talk"),
+        TrackerBackup.parse("[\"com.kakao.talk\"]"));
+    check(dirty.added.isEmpty() && dirty.existing.equals(Collections.singletonList("com.kakao.talk"))
+            && dirty.removedOnReplace.isEmpty(), "invalid / duplicate current entries are ignored by the diff");
+
+    // examples: up to 3 names, each cut to 28 chars, then " 외 N개"
+    eq(3, TrackerBackup.DIFF_EXAMPLES, "at most three example package names");
+    eq(28, TrackerBackup.DIFF_NAME_CHARS, "each example name is cut at 28 chars");
+    List<String> names = Arrays.asList("com.one.app", "com.two.app", "com.three.app", "com.four.app", "com.five.app");
+    eq("com.one.app, com.two.app, com.three.app " + Lang.format("ko", "backup_diff_more", 2),
+        TrackerBackup.examples(names, 3), "three names plus the more-count");
+    eq("com.one.app", TrackerBackup.examples(Collections.singletonList("com.one.app"), 3), "one name has no more-count");
+    eq("", TrackerBackup.examples(Collections.emptyList(), 3), "empty list -> no examples");
+    eq("", TrackerBackup.examples(names, 0), "max 0 -> no examples");
+    String longName = "com." + rep('a', 50) + ".app";
+    String ex = TrackerBackup.examples(Collections.singletonList(longName), 3);
+    check(ex.endsWith("…") && !ex.contains(longName) && ex.length() == TrackerBackup.DIFF_NAME_CHARS,
+        "a long package name is cut with an ellipsis to DIFF_NAME_CHARS");
+
+    // diffLines: added (+examples), existing (+examples), ignored, replace warning (+examples)
+    List<String> lines = TrackerBackup.diffLines(d);
+    eq(7, lines.size(), "diffLines: added, examples, existing, examples, ignored, replace drop, examples");
+    eq(Lang.f("backup_diff_added", 2), lines.get(0), "line 1: new count");
+    eq(Lang.f("backup_diff_examples", "com.new.one, com.new.two"), lines.get(1), "line 2: new examples");
+    eq(Lang.f("backup_diff_existing", 2), lines.get(2), "line 3: already tracked count");
+    eq(Lang.f("backup_diff_examples", "com.kakao.talk, com.sampleapp"), lines.get(3), "line 4: existing examples");
+    eq(Lang.f("backup_diff_ignored", 1), lines.get(4), "line 5: excluded / invalid count");
+    eq(Lang.f("backup_diff_removed_if_replace", 1), lines.get(5), "line 6: replace drop warning");
+    eq(Lang.f("backup_diff_examples", "com.gone.app"), lines.get(6), "line 7: replace drop examples");
+    List<String> lines2 = TrackerBackup.diffLines(d2);
+    eq(4, lines2.size(), "same backup: added 0 (no examples), existing (+examples), ignored 0, no replace warning");
+    eq(Lang.f("backup_diff_added", 0), lines2.get(0), "same backup line 1: new 0");
+    eq(Lang.f("backup_diff_existing", current.size()), lines2.get(1), "same backup line 2: existing count");
+    check(TrackerBackup.diffLines(null).isEmpty(), "diffLines is null-safe");
+    for (String code : Lang.CODES) {
+      for (String k : new String[] {"backup_diff_title", "backup_diff_added", "backup_diff_existing",
+          "backup_diff_ignored", "backup_diff_removed_if_replace", "backup_diff_examples", "backup_diff_more"}) {
+        check(Lang.hasKey(k) && !Lang.t(code, k).equals(k), code + " translates " + k);
+      }
+      check(Lang.format(code, "backup_diff_added", 3).contains("3")
+              && Lang.format(code, "backup_diff_removed_if_replace", 2).contains("2")
+              && Lang.format(code, "backup_diff_more", 4).contains("4"),
+          code + " diff formats keep their numbers");
+    }
+
+    // ---- 3. MainActivity wiring: zero block + reset + restore diff
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    String trackedCard = methodBody(main, "private void buildTrackedListCard(LinearLayout page)");
+    check(trackedCard.contains("TrackerApps.summarize(allOrdered, attention, notifyOnlyAttention, labels, \"\")")
+            && trackedCard.indexOf("addZeroResultBlock(") > trackedCard.indexOf("notify_filter_empty"),
+        "the filter-empty screen adds the zero-result block after the all-set callout");
+    check(trackedCard.contains("Views.chipState(allBtn, Lang.t(\"notify_filter_all_desc\"), !notifyOnlyAttention)")
+            && trackedCard.contains("Views.chipState(attnBtn, Lang.t(\"notify_filter_attention_desc\"), notifyOnlyAttention)"),
+        "TalkBack (선택됨) chip state is kept for both filter chips");
+    String pop2 = methodBody(main, "private void populateTrackedList(");
+    check(pop2.contains("TrackerApps.summarize(base, attention, notifyOnlyAttention, labels, query)")
+            && pop2.contains("if (s.zero()) {\n      addZeroResultBlock(card, s);\n      return;\n    }"),
+        "a zero-row search draws the same zero-result block in place (no full re-render)");
+    String zero = methodBody(main, "private void addZeroResultBlock(LinearLayout parent, TrackerApps.FilterSummary s)");
+    check(zero.contains("TrackerApps.zeroCountsText(s)") && zero.contains("TrackerApps.zeroCauseText(s)")
+            && zero.contains("Lang.t(\"notify_zero_reset_btn\")") && zero.contains("this::resetNotifyFilters")
+            && zero.contains("reset.setContentDescription(") && zero.contains("notify_zero_reset_desc"),
+        "the zero block shows counts, the cause sentence and a labelled one-tap reset button");
+    String reset = methodBody(main, "private void resetNotifyFilters()");
+    check(reset.contains("notifyOnlyAttention = false;") && reset.contains("notifyListQuery = \"\";")
+            && reset.contains("render();"),
+        "resetNotifyFilters clears both the filter and the search text and redraws");
+    check(main.contains("private String notifyListQuery = \"\";")
+            && main.contains("out.putString(\"notifyListQuery\", notifyListQuery);"),
+        "search text still survives a recreate after the reset change");
+    String dialog = methodBody(main, "private void showRestoreConfirmDialog(final TrackerBackup.Result result)");
+    check(dialog.contains("TrackerBackup.Diff diff = TrackerBackup.diff(tracked, result);")
+            && dialog.contains("Lang.t(\"backup_diff_title\")")
+            && dialog.contains("for (String line : TrackerBackup.diffLines(diff))")
+            && dialog.indexOf("TrackerBackup.diffLines(diff)") < dialog.indexOf("backup_merge_btn"),
+        "the restore confirm dialog shows the diff before the merge / replace buttons");
+    check(dialog.indexOf("TrackerBackup.diff(") > dialog.indexOf("backup_dialog_body"),
+        "the diff sits under the existing found-apps body");
+  }
+
+  private static String rep(char c, int n) {
+    StringBuilder sb = new StringBuilder(n);
+    for (int i = 0; i < n; i++) sb.append(c);
+    return sb.toString();
   }
 
   private static String readQuiet(String path) {
