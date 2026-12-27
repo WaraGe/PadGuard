@@ -418,6 +418,34 @@ public final class TrackerApps {
   }
 
   /**
+   * v0.1.18 audit: folds the search text to one line before it is quoted in the 0-row cause
+   * sentence. A pasted newline / tab / U+2028 (or a lone surrogate) used to survive the trim and
+   * the cut, so the big caption broke into several lines and a query could forge a second line.
+   * Whitespace and control characters collapse to one space, then the text is cut with an
+   * ellipsis at {@link #ZERO_QUERY_CHARS}.
+   */
+  static String quoteQuery(String query) {
+    if (query == null) return "";
+    String q = AppUpdater.stripLoneSurrogates(query);
+    StringBuilder sb = new StringBuilder();
+    boolean pendingSpace = false;
+    for (int i = 0; i < q.length(); i++) {
+      char c = q.charAt(i);
+      if (c < 0x20 || c == 0x7F || c == '\u0085' || c == '\u2028' || c == '\u2029'
+          || Character.isWhitespace(c)) {
+        if (sb.length() > 0) pendingSpace = true;
+        continue;
+      }
+      if (pendingSpace) {
+        sb.append(' ');
+        pendingSpace = false;
+      }
+      sb.append(c);
+    }
+    return AppUpdater.cutWithEllipsis(sb.toString().trim(), ZERO_QUERY_CHARS);
+  }
+
+  /**
    * v0.1.17: one cause sentence for the 0-row block: the 점검 필요만 filter when it hid every
    * entry, the (cut) search text when the query matched nothing, or a plain fallback. A blank
    * string when the list is not empty.
@@ -426,7 +454,7 @@ public final class TrackerApps {
     if (s == null || !s.zero()) return "";
     if (s.filterCause()) return Lang.f("notify_zero_filter_cause", s.total);
     if (s.queryCause()) {
-      String q = AppUpdater.cutWithEllipsis(s.query, ZERO_QUERY_CHARS);
+      String q = quoteQuery(s.query);
       if (s.filterOn) return Lang.f("notify_zero_query_cause_filtered", s.afterFilter, q);
       return Lang.f("notify_zero_query_cause", q);
     }

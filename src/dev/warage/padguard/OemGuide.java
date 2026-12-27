@@ -145,6 +145,75 @@ public final class OemGuide {
     return "oem_name_" + normalize(oem);
   }
 
+  // ---------------------------------------------------------------- v0.1.18 device environment line
+
+  /** v0.1.18: longest Android release text printed in the device environment line. */
+  public static final int DEVICE_RELEASE_CHARS = 12;
+
+  /** v0.1.18: highest API level printed (real Android levels are 2-3 digits). */
+  public static final int MAX_API_LEVEL = 999;
+
+  /**
+   * v0.1.18: one clean line describing the maker, OS family and Android version —
+   * {@code OPPO · ColorOS · Android 15 (API 35)} — for the Service Doctor / OEM guide cards and
+   * the copyable diagnostic summary. It never reads or includes a serial number, IMEI, account or
+   * Android ID: only the already-detected OEM name, {@code Build.VERSION.RELEASE} and
+   * {@code Build.VERSION.SDK_INT}.
+   *
+   * <p>The release text is untrusted (a custom ROM property can carry anything), so it is folded
+   * to one line, stripped of a leading "Android " and only printed when it is a short version
+   * token (letters/digits/./-/_/+ with at least one digit). A missing or unusable release drops
+   * that piece; a missing API level (<= 0 or above {@link #MAX_API_LEVEL}) drops the API piece;
+   * when both are missing the line simply reads "Android".
+   */
+  public static String deviceLine(String oem, String androidRelease, int sdkInt) {
+    String head = Lang.t(nameKey(oem));
+    String rel = cleanRelease(androidRelease);
+    boolean api = sdkInt > 0 && sdkInt <= MAX_API_LEVEL;
+    String tail;
+    if (!rel.isEmpty() && api) {
+      tail = Lang.f("device_env_android", rel, sdkInt);
+    } else if (!rel.isEmpty()) {
+      tail = Lang.f("device_env_android_release", rel);
+    } else if (api) {
+      tail = Lang.f("device_env_android_api", sdkInt);
+    } else {
+      tail = Lang.t("device_env_android_only");
+    }
+    return head + " · " + tail;
+  }
+
+  /**
+   * v0.1.18: folds the release text to one bounded line and returns it only when it looks like a
+   * version token ("15", "15.0.0", "14-V"); otherwise "". A leading "Android " is removed first.
+   */
+  static String cleanRelease(String androidRelease) {
+    if (androidRelease == null) return "";
+    String raw = androidRelease.trim();
+    if (raw.length() >= 8 && raw.substring(0, 8).equalsIgnoreCase("Android ")) {
+      raw = raw.substring(8).trim();
+    }
+    if (raw.isEmpty()) return "";
+    String line = Diagnostic.oneLine(raw, DEVICE_RELEASE_CHARS + 1);
+    if (line.isEmpty() || "unknown".equals(line)) return "";
+    if (line.length() > DEVICE_RELEASE_CHARS) line = line.substring(0, DEVICE_RELEASE_CHARS);
+    boolean digit = false;
+    for (int i = 0; i < line.length(); i++) {
+      char c = line.charAt(i);
+      boolean ok =
+          (c >= '0' && c <= '9')
+              || (c >= 'A' && c <= 'Z')
+              || (c >= 'a' && c <= 'z')
+              || c == '.'
+              || c == '-'
+              || c == '_'
+              || c == '+';
+      if (!ok) return "";
+      if (c >= '0' && c <= '9') digit = true;
+    }
+    return digit ? line : "";
+  }
+
   /** Lang key of the per-OEM, per-step guidance body. */
   public static String bodyKey(String oem, String step) {
     return "oem_body_" + normalize(oem) + "_" + normalizeStep(step);

@@ -28,7 +28,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.1.17}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.1.18}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -49,7 +49,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.1.17";
+  public static final String USER_AGENT = "PadGuard/0.1.18";
   public static final int TIMEOUT_MS = 8000;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
   public static final long MAX_APK_BYTES = 64L * 1024L * 1024L;
@@ -1907,27 +1907,52 @@ public final class AppUpdater {
     if (!(root instanceof Map)) throw new IOException("release JSON is not an object");
     @SuppressWarnings("unchecked")
     Map<String, Object> map = (Map<String, Object>) root;
-    String tag = str(map, "tag_name");
-    if (tag == null || tag.trim().isEmpty()) throw new IOException("release has no tag_name");
-    tag = tag.trim();
+    // v0.1.18 audit (cross-app strict JSON types): tag_name, name, body and html_url must be real
+    // JSON strings (or absent/null for the optional ones), prerelease/draft must be real JSON
+    // booleans (or absent -> false), and assets must be an array. The old str()/bool() helpers
+    // ran String.valueOf()/Boolean.parseBoolean(String.valueOf(v)) on anything, so tag_name:1
+    // became the version "1", prerelease:"true" read as true, and draft:1 read as false — a
+    // draft or malformed API document could then be offered as an update.
+    Object rawTag = map.get("tag_name");
+    if (rawTag == null) throw new IOException("release has no tag_name");
+    if (!(rawTag instanceof String)) throw new IOException("release tag_name is not a string");
+    String tag = ((String) rawTag).trim();
+    if (tag.isEmpty()) throw new IOException("release has no tag_name");
     String version = normalizeVersion(tag);
-    String name = str(map, "name");
-    String body = str(map, "body");
-    String htmlUrl = str(map, "html_url");
-    boolean prerelease = bool(map, "prerelease");
-    boolean draft = bool(map, "draft");
+    String name = optionalString(map, "name");
+    String body = optionalString(map, "body");
+    String htmlUrl = optionalString(map, "html_url");
+    boolean prerelease = strictBoolean(map, "prerelease");
+    boolean draft = strictBoolean(map, "draft");
 
     List<Asset> assets = new ArrayList<>();
     Object rawAssets = map.get("assets");
+    if (rawAssets != null && !(rawAssets instanceof List)) {
+      throw new IOException("release assets is not an array");
+    }
     if (rawAssets instanceof List) {
       for (Object item : (List<?>) rawAssets) {
         if (!(item instanceof Map)) continue;
         @SuppressWarnings("unchecked")
         Map<String, Object> am = (Map<String, Object>) item;
-        String an = str(am, "name");
-        String au = str(am, "browser_download_url");
-        if (an == null || au == null) continue;
-        assets.add(new Asset(an, au, str(am, "digest"), (long) num(am, "size", 0)));
+        // v0.1.18 audit: asset fields keep their JSON types. name and browser_download_url must
+        // be strings, digest must be a string (or null/absent) and size must be a finite JSON
+        // number (or null/absent). An asset carrying any other type is discarded whole — a
+        // number coerced to text can never become the APK name or download URL.
+        Object anRaw = am.get("name");
+        Object auRaw = am.get("browser_download_url");
+        Object dgRaw = am.get("digest");
+        Object szRaw = am.get("size");
+        if (!(anRaw instanceof String) || !(auRaw instanceof String)) continue;
+        if (dgRaw != null && !(dgRaw instanceof String)) continue;
+        long sz = 0L;
+        if (szRaw != null) {
+          if (!(szRaw instanceof Number)) continue;
+          double d = ((Number) szRaw).doubleValue();
+          if (!isFiniteNonNegative(d) || d > (double) Long.MAX_VALUE) continue;
+          sz = (long) d;
+        }
+        assets.add(new Asset((String) anRaw, (String) auRaw, (String) dgRaw, sz));
       }
     }
 
@@ -2834,24 +2859,33 @@ public final class AppUpdater {
     return v;
   }
 
-  private static String str(Map<String, Object> m, String key) {
+  /**
+   * v0.1.18: an optional JSON string field — absent/null stays null, a standard string is
+   * returned as is, and any other JSON type (number, boolean, array, object) rejects the
+   * document instead of being coerced with {@code String.valueOf}.
+   */
+  private static String optionalString(Map<String, Object> m, String key) throws IOException {
     Object v = m.get(key);
-    return v == null ? null : String.valueOf(v);
+    if (v == null) return null;
+    if (!(v instanceof String)) throw new IOException("release " + key + " is not a string");
+    return (String) v;
   }
 
-  private static boolean bool(Map<String, Object> m, String key) {
+  /**
+   * v0.1.18: a JSON boolean field — absent stays false, a real boolean is returned, and anything
+   * else (the string "true", the number 1, null) rejects the document. The old
+   * {@code Boolean.parseBoolean(String.valueOf(v))} read "true" as true and 1 as false.
+   */
+  private static boolean strictBoolean(Map<String, Object> m, String key) throws IOException {
+    if (!m.containsKey(key)) return false;
     Object v = m.get(key);
-    return v instanceof Boolean ? (Boolean) v : Boolean.parseBoolean(String.valueOf(v));
+    if (v instanceof Boolean) return (Boolean) v;
+    throw new IOException("release " + key + " is not a boolean");
   }
 
-  private static double num(Map<String, Object> m, String key, double fallback) {
-    Object v = m.get(key);
-    if (v instanceof Number) return ((Number) v).doubleValue();
-    try {
-      return v == null ? fallback : Double.parseDouble(String.valueOf(v));
-    } catch (NumberFormatException e) {
-      return fallback;
-    }
+  /** v0.1.18: true for a finite, non-negative number (Infinity / NaN / negatives fail). */
+  private static boolean isFiniteNonNegative(double d) {
+    return !Double.isNaN(d) && !Double.isInfinite(d) && d >= 0d;
   }
 
   /** v0.1.12: true when {@code h} is exactly four ASCII hexadecimal digits ([0-9a-fA-F]). */
@@ -3082,7 +3116,16 @@ public final class AppUpdater {
         }
       }
       try {
-        return Double.valueOf(s.substring(start, pos));
+        double d = Double.valueOf(s.substring(start, pos));
+        // v0.1.18 audit: 1e999 (and -1e999) is valid RFC 8259 grammar but overflows to
+        // Infinity — Double.valueOf never throws for it, so an asset size of 1e999 used to pass
+        // the parser and cast to Long.MAX_VALUE, and any other 1e999 field was accepted.
+        // NaN cannot come out of the grammar, but the same guard keeps every non-finite number
+        // out of the release model.
+        if (Double.isNaN(d) || Double.isInfinite(d)) {
+          throw new IOException("number out of range at " + start);
+        }
+        return d;
       } catch (NumberFormatException e) {
         throw new IOException("bad number at " + start);
       }

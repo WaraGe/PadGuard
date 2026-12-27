@@ -2,17 +2,17 @@
 
 한국어 | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[최신 배포 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [변경 이력](CHANGELOG.md) · [v0.1.17 릴리스 노트](docs/releases/v0.1.17.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[최신 배포 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [변경 이력](CHANGELOG.md) · [v0.1.18 릴리스 노트](docs/releases/v0.1.18.md)
 
-> **`v0.1.17` 트래커 0건 원터치 초기화 · 복원 전 변경 Diff · ADB 정상값 기준 · 교차 감사** — 트래커 목록 필터·검색 결과가 0건이면 원인별 개수 요약과 [필터·검색 초기화] 버튼(`TrackerApps.summarize` · `notify_zero_counts` · `notify_zero_reset_btn`)으로 한 번에 되돌리고, 백업 복원 확인 창에 새로 추가·이미 있음·제외·무효 개수와 패키지 예시(최대 3개)·덮어쓰기 때 빠지는 앱까지 미리 보여 줍니다(`TrackerBackup.diff` · `backup_diff_added`). ADB 읽기 명령 옆에는 정상값 기준을 붙였고(`AdbDoctor.expectedLegend`), `ServiceDoctor.summaryReport`의 버전 두 번 붙음(`vv0.1.16`)·줄바꿈 위조와 백그라운드 행의 앱옵 안내를 고쳤습니다(`summaryVersion` · `doctor_bg_manual_op`).
+> **`v0.1.18` 기기 환경 한 줄 · 마지막 [다시 확인] 시각·오래됨 안내 · '먼저 할 일' · 교차 감사** — Service Doctor와 OEM 가이드 카드에 `OPPO · ColorOS · Android 15 (API 35)` 기기 환경 한 줄을 일련번호·IMEI·계정 없이 표시하고 진단 요약에도 넣습니다(`OemGuide.deviceLine` · `doctor_summary_device`). 마지막 [다시 확인] 시각을 저장해 보여 주고 아직 확인 전이거나 24시간 이상 지났으면 보조 캡션으로 `다시 확인 권장`을 띄웁니다(`ServiceDoctor.lastCheckLine` · `doctor_stale_after`). 체크리스트에서 지금 손볼 항목을 한 줄로 짚어 주는 `먼저 할 일`(`ServiceDoctor.nextStep` · `doctor_next_step`)을 추가하고, 업데이트 JSON의 타입·무한대 숫자와 검색어 줄바꿈·`boot_count` 왕복 버그를 고쳤습니다(`strictBoolean` · `number out of range` · `quoteQuery`).
 
-## v0.1.17 변경점
+## v0.1.18 변경점
 
-- **트래커 필터·검색 0건 원터치 초기화 (`TrackerApps.summarize` · `notify_zero_counts` · `notify_zero_reset_btn`)**: 결과가 0건일 때 `전체 N개 · 점검 필요 M개 · 검색 일치 K개` 요약, 한 줄 원인 문장(필터·검색어·둘 다), 한 줄 **[필터·검색 초기화]** 버튼을 보여 줍니다. 필터 칩의 TalkBack `(선택됨)` 상태와 6개 언어 360dp 줄바꿈을 유지합니다.
-- **백업 복원 전 변경 Diff 요약 (`TrackerBackup.diff` · `backup_diff_added` · `backup_diff_existing` · `backup_diff_ignored` · `backup_diff_removed_if_replace`)**: 복원 확인 창에 **새로 추가 N개 · 이미 있음 M개 · 제외·무효 K개**를 숫자와 패키지 예시(최대 3개, 이름은 28자에서 말줄임, 나머지는 `외 N개`)로 보여 주고, 덮어쓰기를 고르면 현재만 있는 앱이 몇 개 빠지는지도 미리 알려 줍니다.
-- **자체 벤치마크 발굴 (`AdbDoctor.expectedLegend` · `adb_expect_1`~`4`)**: DKMA Monster의 단계별 검증에서 착안해 ADB 읽기 명령 4줄 옆에 "이 값이면 정상" 기준(화이트리스트 줄, 대기 버킷 5·10·20·30, 앱옵 allow·default, 동기화 none)을 읽기 전용 참고로 붙였습니다.
-- **교차 감사 수정 (3건) + 회귀 고정**: ① `ServiceDoctor.summaryReport`가 `versionLabel()`의 `v` 앞에 또 `v`를 붙여 `vv0.1.16`으로 복사되던 문제와, 버전·상세 문구가 한 줄 정리를 거치지 않아 줄바꿈으로 가짜 줄을 위조할 수 있던 문제(`summaryVersion` · `Diagnostic.oneLine`) ② Service Doctor 백그라운드 행이 앱옵 때문에 막혔는데도 좋은 대기 버킷 이름만 보여 주던 안내(`doctor_bg_manual_op` · `doctor_appop_*`가 foreground·ignore 값 표시) ③ `AppUpdater`의 릴리스 JSON 뒤따르는 쓰레기 문자(`{…} x`) 거부와 SemVer 프리릴리스 숫자 비교(`beta.2 < beta.10`)는 이미 막혀 있음을 확인하고 회귀 테스트로 고정.
-- **검증**: `sh tests/run-tests.sh` ALL TESTS PASSED — 46,764체크 (문자열 614키 · `v0117Features` · `v0117Audit`). 릴리스 노트: [docs/releases/v0.1.17.md](docs/releases/v0.1.17.md)
+- **기기 환경 한 줄 (`OemGuide.deviceLine` · `doctor_summary_device`)**: Service Doctor·OEM 가이드 카드와 진단 요약에 `OPPO · ColorOS · Android 15 (API 35)` 한 줄을 표시합니다. 일련번호·IMEI·계정·Android ID를 읽지 않고 OEM 이름·`Build.VERSION.RELEASE`·`Build.VERSION.SDK_INT`만 씁니다. 릴리스 값은 한 줄로 접어 짧은 버전 토큰(숫자 포함, 12자 상한)만 표시하고 값이 없으면 그 조각만 뺍니다.
+- **마지막 [다시 확인] 시각·24시간 `다시 확인 권장` (`ServiceDoctor.lastCheckLine` · `recheckNotice` · `doctor_last_check` · `doctor_stale_after`)**: [다시 확인] 상태 읽기가 성공했을 때만 `doctor_last_check_ms`에 저장해 `마지막 점검 · 12-27 17:05`로 보여 주고, 손상된 미래 시각은 `BackupStamp.MAX_AT_MS`로 클램프합니다. 아직 확인 전이거나 24시간 이상 지났으면 회색 보조 캡션 `다시 확인 권장`만 띄웁니다(경고 팝업 없음).
+- **자체 벤치마크 발굴 — '먼저 할 일' (`ServiceDoctor.nextStep` · `doctor_next_step`)**: Shizuku+·DKMA Monster의 안내 마법사에서 착안해 체크리스트 순서로 첫 `! 수동 필요`(없으면 첫 `? 미지원·미확인`) 행을 `먼저 할 일 · <제목>` 한 줄로 짚어 줍니다.
+- **교차 감사 수정 (4건)**: ① `AppUpdater` JSON 타입 엄격화 — 문자열이 아닌 `tag_name`·`name`·`body`·`html_url`·자산 필드와 `"true"`·`1` 같은 비불리언 `prerelease`·`draft`, 비배열 `assets` 거부(`strictBoolean`) ② `1e999` 같은 무한대 숫자를 `number out of range`로 거절 ③ 검색어의 줄바꿈·제어 문자·U+2028·고아 서로게이트가 0건 안내를 깨던 문제 → `TrackerApps.quoteQuery`로 접어서 인용 ④ 손상된 `boot_count`(-5)가 `GuardHistory.knownOf` → `decodeKnown` 왕복에서 null로 떨어져 변화 감지를 초기화하던 문제.
+- **검증**: `sh tests/run-tests.sh` ALL TESTS PASSED — 47,669체크 (문자열 628키 · `v0118Features` · `v0118Audit`). 릴리스 노트: [docs/releases/v0.1.18.md](docs/releases/v0.1.18.md)
 
 ## 무엇을 해 주나요?
 
@@ -75,7 +75,7 @@ iDroid처럼 자식 프로세스를 수백 개 띄우는 앱을 쓸 때만 Andro
 
 ## 설치하고 쓰는 방법
 
-1. [최신 릴리스](https://github.com/WaraGe/PadGuard/releases/latest)에서 `PadGuard-0.1.17.apk`를 받아 설치합니다. `.sha256`으로 무결성을 확인할 수 있습니다.
+1. [최신 릴리스](https://github.com/WaraGe/PadGuard/releases/latest)에서 `PadGuard-0.1.18.apk`를 받아 설치합니다. `.sha256`으로 무결성을 확인할 수 있습니다.
 2. 앱을 열고 **[보호 · 타일]** 탭에서 원하는 방법 하나를 고릅니다.
    - **ADB 권한 (루트 불필요, 1회)**
      ```bash
@@ -120,6 +120,7 @@ iDroid처럼 자식 프로세스를 수백 개 띄우는 앱을 쓸 때만 Andro
 - v0.0.6도 실기기에서는 아직 확인 전입니다: 되돌리기(-) 명령이 ColorOS 17의 Doze 화이트리스트에서 실제로 항목을 빼는지, 큰 200 HTML 폴백·`readHtmlTag`가 실제 프록시 환경에서 동작하는지, 새 비텍스트 3:1 색이 실기기 디스플레이에서 구분되는지, 360dp에서 되돌리기 토글·캡션의 줄바꿈.
 - v0.0.7도 실기기에서는 아직 확인 전입니다: 한글/일본어 IME 조합 중 검색 필터 갱신과 키보드 유지, 200개 목록 스크롤·타이핑 체감 성능, 제외 현황 배지의 360dp 줄바꿈, `presentDialog` 교체와 `onDestroy` 정리, 타일 해제 후 늦은 콜백·음성 root 프로브의 `setRootStateIfEpoch` 경합, Unicode 구분자(`U+3000`·`、` 등) 클립보드 복원.
 - v0.0.9도 실기기에서는 아직 확인 전입니다: SAF 파일 선택 화면이 ColorOS 17에서 뜨는지와 제안 이름, 고른 문서 Uri 쓰기/읽기, 파일 선택 중 회전·복귀, 360dp에서 새 파일 버튼 두 개와 "방금 점검" 캡션 줄바꿈, 4 MB 상한 파일의 메모리 체감.
+- v0.1.18도 실기기에서는 아직 확인 전입니다: OPD2515·ColorOS 17에서 기기 환경 한 줄(`Build.VERSION.RELEASE` 값과 360dp 줄바꿈), [다시 확인] 뒤 `doctor_last_check_ms` 저장·재시작 유지와 24시간 뒤 `다시 확인 권장` 캡션, `먼저 할 일` 줄 갱신, 0건 원인 문장의 검색어 줄바꿈 처리, 엄격해진 업데이트 JSON 파서의 실제 GitHub 응답 처리는 실기기 확인이 필요합니다.
 - v0.1.17도 실기기에서는 아직 확인 전입니다: OPD2515·ColorOS 17에서 트래커 필터·검색 0건 블록의 [필터·검색 초기화] 동작과 360dp 줄바꿈(러시아어·태국어), 복원 확인 창 Diff 줄바꿈과 실제 합치기·덮어쓰기 결과 일치, ADB 읽기 명령 출력과 정상값 기준 대조, Service Doctor 진단 요약의 단일 `v` 제목과 백그라운드 행 앱옵 문구.
 - v0.1.16도 실기기에서는 아직 확인 전입니다: OPD2515·ColorOS 17에서 [진단 요약 복사] 클립보드 내용과 공유 보고서, CMD/PowerShell/Shell 칩별 `dumpsys deviceidle whitelist`·`am get-standby-bucket`·`cmd appops get` 출력, 복구 명령을 직접 실행했을 때의 결과, 360dp에서 러시아어·태국어 새 문구 줄바꿈과 태블릿 가로모드 420dp 동작 줄.
 - v0.1.15도 실기기에서는 아직 확인 전입니다: OPD2515·ColorOS 17에서 Service Doctor 7개 행의 실제 값(`RUN_ANY_IN_BACKGROUND` 앱옵·앱 대기 버킷·배터리 최적화 제외), ColorOS 자동 실행/배터리/앱 정보 후보 화면이 실제로 열리는지와 앱 정보 폴백 토스트, 360dp에서 러시아어·태국어 doctor 행·OEM 본문 줄바꿈, `?` 용어 다이얼로그와 업데이트 직후 What's New 배지 1회 표시.
@@ -147,13 +148,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- 패키지 `dev.warage.padguard` · `versionName 0.1.17` · `versionCode 27` · minSdk 28 · targetSdk 35 · 순수 Java.
-- 테스트 구성: `PhantomProcessTest`(상태 파싱·판정·명령 생성·타임아웃/거부 처리·타일 매핑·동기화 모드·부팅 스탬프/`boot_count`·SDK별 확인 명령·`partialLiftOnly`·타일 게이트·Athena 읽기 전용 파싱·`cacheFresh`·타일 재프로브·dumpsys 비숫자 건너뜀·토글 판정·`CACHE_EPOCH`) · `TrackerTest`(추적 앱 CRUD·직렬화·ColorOS 인텐트 후보 폴백·`attentionFirst` 정렬과 삭제 인덱스 매핑·점검 필요 규칙·`TrackerBackup` JSON 백업/복원(schema/exportedAt·BOM·사유), `BatteryWhitelist` ADB 일괄 명령) · `LangTest`(6개 언어 614키 무결성·자리표시자 일치·소스 키 존재) · `UiModelTest`(탭·섹션 분리·`DIALOG_PERCENT=0`·중성 배경·라이트/다크 대비·`dock_glass_pct 0/35/100` 및 `card_glass_pct 0/20/100` 대비·5종 아이콘 일관성·컴팩트 버튼 38dp·터치 행 48dp·8개 다이얼로그 불투명·7개 README 링크 일치·360/800dp 레이아웃 예산·`DeferredRecreate` 상태 기계) · `AppUpdaterTest`(403→302 폴백·SHA-256·매니페스트 권한 3개·손상 APK `InstallCheck.CORRUPT`·`upToDateVersion`·pending 왕복 순서·HTML 200 폴백 `tagFromHtml`·태그 검증) · `SliderTouchTest`(터치 상태 기계·6dp 트랙) · `RootRunnerTest`(실제 `sh` 타임아웃·손자 파이프·stdin 닫힘·20 MB stderr 폭주) — 합계 **46,764체크**.
+- 패키지 `dev.warage.padguard` · `versionName 0.1.18` · `versionCode 28` · minSdk 28 · targetSdk 35 · 순수 Java.
+- 테스트 구성: `PhantomProcessTest`(상태 파싱·판정·명령 생성·타임아웃/거부 처리·타일 매핑·동기화 모드·부팅 스탬프/`boot_count`·SDK별 확인 명령·`partialLiftOnly`·타일 게이트·Athena 읽기 전용 파싱·`cacheFresh`·타일 재프로브·dumpsys 비숫자 건너뜀·토글 판정·`CACHE_EPOCH`) · `TrackerTest`(추적 앱 CRUD·직렬화·ColorOS 인텐트 후보 폴백·`attentionFirst` 정렬과 삭제 인덱스 매핑·점검 필요 규칙·`TrackerBackup` JSON 백업/복원(schema/exportedAt·BOM·사유), `BatteryWhitelist` ADB 일괄 명령) · `LangTest`(6개 언어 628키 무결성·자리표시자 일치·소스 키 존재) · `UiModelTest`(탭·섹션 분리·`DIALOG_PERCENT=0`·중성 배경·라이트/다크 대비·`dock_glass_pct 0/35/100` 및 `card_glass_pct 0/20/100` 대비·5종 아이콘 일관성·컴팩트 버튼 38dp·터치 행 48dp·8개 다이얼로그 불투명·7개 README 링크 일치·360/800dp 레이아웃 예산·`DeferredRecreate` 상태 기계) · `AppUpdaterTest`(403→302 폴백·SHA-256·매니페스트 권한 3개·손상 APK `InstallCheck.CORRUPT`·`upToDateVersion`·pending 왕복 순서·HTML 200 폴백 `tagFromHtml`·태그 검증) · `SliderTouchTest`(터치 상태 기계·6dp 트랙) · `RootRunnerTest`(실제 `sh` 타임아웃·손자 파이프·stdin 닫힘·20 MB stderr 폭주) — 합계 **47,669체크**.
 - 서명: APK Signature Scheme **v3-only** 전용 키(`/workspace/padguard-keystore`, 비공개).
 
 ## 파일
 
-- `docs/releases/v0.1.17.md` — 릴리스 노트 (크기·해시·서명 지문·검증 내역)
+- `docs/releases/v0.1.18.md` — 릴리스 노트 (크기·해시·서명 지문·검증 내역)
 - `CHANGELOG.md` — 버전별 변경 이력
 - `docs/icon.png` — 기본 아이콘 미리보기
 

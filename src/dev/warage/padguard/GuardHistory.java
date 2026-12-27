@@ -272,6 +272,11 @@ public final class GuardHistory {
   /** Builds a Known snapshot from a read state. */
   public static Known knownOf(PhantomProcess.State s, int boot, long nowMs, int method) {
     if (s == null) return null;
+    // v0.1.18 audit: encode/decode round-trip — decodeKnown() rejects boot < -1, so a corrupt
+    // Settings.Global boot_count (for example -5) used to be written as "…|-5|…" and then
+    // dropped as undecodable on the next read, resetting drift detection to "first read ever".
+    // Anything below -1 is stored as -1 (unreadable), the same marker bootCount() uses.
+    int b = Math.max(-1, boot);
     return new Known(
         validVerdict(s.verdict) ? s.verdict : PhantomProcess.VERDICT_UNKNOWN,
         validMonitor(s.monitor) ? s.monitor : PhantomProcess.MONITOR_UNSET,
@@ -279,7 +284,7 @@ public final class GuardHistory {
         validSource(s.source) ? s.source : PhantomProcess.SOURCE_NONE,
         validSync(s.sync) ? s.sync : PhantomProcess.SYNC_UNKNOWN,
         clampTime(nowMs),
-        boot,
+        b,
         validKind(method) ? method : KIND_NONE);
   }
 

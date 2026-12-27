@@ -2,17 +2,17 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | 日本語 | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [変更履歴](CHANGELOG.md) · [v0.1.17 リリースノート](docs/releases/v0.1.17.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [変更履歴](CHANGELOG.md) · [v0.1.18 リリースノート](docs/releases/v0.1.18.md)
 
-> **`v0.1.17` 追跡リスト 0 件ワンタップ初期化 · 復元前の差分プレビュー · ADB 正常値の基準 · クロス監査** — 追跡リストのフィルターや検索が 0 件のとき、原因別の件数まとめと [フィルター・検索をリセット] ボタン（`TrackerApps.summarize` · `notify_zero_counts` · `notify_zero_reset_btn`）で一度に戻せます。バックアップ復元の確認ダイアログには、新規・既存・除外・無効の件数とパッケージ例（最大 3 件）、上書きで消えるアプリを表示します（`TrackerBackup.diff` · `backup_diff_added`）。ADB 読み取りコマンドの横には「この値なら正常」の基準（`AdbDoctor.expectedLegend`）を追加し、Service Doctor の要約のバージョン二重（`vv0.1.16`）・改行の偽造・バックグラウンド行の app-op 案内を修正しました（`summaryVersion` · `doctor_bg_manual_op`）。
+> **`v0.1.18` 端末環境の一行表示 · 最後の [再確認] 時刻と古さの案内 · 「まずやること」 · クロス監査** — Service Doctor とメーカーガイドのカードに `OPPO · ColorOS · Android 15 (API 35)` の端末環境を 1 行で表示し（シリアル番号・IMEI・アカウントなし）、診断要約にも含めます（`OemGuide.deviceLine` · `doctor_summary_device`）。最後に [再確認] した時刻を保存して表示し、まだ確認していないか 24 時間以上経ったときは軽いキャプションで「再確認をおすすめします」と添えます（`ServiceDoctor.lastCheckLine` · `doctor_stale_after`）。いま手を入れる項目を示す「まずやること」を追加し（`ServiceDoctor.nextStep` · `doctor_next_step`）、更新 JSON の型・非有限数、検索語の改行、`boot_count` の往復不具合を修正しました（`strictBoolean` · `number out of range` · `quoteQuery`）。
 
-## v0.1.17 の変更点
+## v0.1.18 の変更点
 
-- **追跡リストのフィルター・検索 0 件ワンタップ初期化（`TrackerApps.summarize` · `notify_zero_counts` · `notify_zero_reset_btn`）**：`すべて N 件 · 要確認 M 件 · 検索一致 K 件`、一行の原因文（フィルター・検索語・両方）、一行の **[フィルター・検索をリセット]** ボタンを表示します。フィルター チップの TalkBack `(選択済み)` 状態と 6 言語・360dp の折り返しを維持します。
-- **復元前の変更差分（`TrackerBackup.diff` · `backup_diff_added` · `backup_diff_existing` · `backup_diff_ignored` · `backup_diff_removed_if_replace`）**：復元確認ダイアログに **新規 N 件 · 既存 M 件 · 除外・無効 K 件** を数字とパッケージ例（最大 3 件、28 文字で省略、残りは `ほか N 件`）で表示し、上書きすると現在だけにあるアプリが何件消えるかも知らせます。
-- **独自ベンチマーク発掘（`AdbDoctor.expectedLegend` · `adb_expect_1`〜`4`）**：DKMA Monster のステップ別検証をヒントに、ADB 読み取りコマンド 4 行の横に「この値なら正常」の基準（ホワイトリスト行、バケット 5・10・20・30、app-op allow・default、同期 none）を読み取り専用の参考として付けました。
-- **クロス監査の修正（3 件）+ 回帰テスト**：① `ServiceDoctor.summaryReport` が `versionLabel()` の `v` にさらに `v` を付けて `vv0.1.16` になり、バージョンと詳細が一行サニタイザを通らなかった（`summaryVersion` · `Diagnostic.oneLine`）② Service Doctor のバックグラウンド行が app-op で止まっているのに良好なスタンバイ バケット名だけを出していた（`doctor_bg_manual_op` · `doctor_appop_*` が foreground・ignore を表示）③ `AppUpdater` がリリース JSON 後のゴミ文字（`{…} x`）を拒否し SemVer プレリリースの数値識別子を数値比較（`beta.2 < beta.10`）することは既に満たしていたと確認し回帰テストで固定。
-- **検証**：`sh tests/run-tests.sh` ALL TESTS PASSED — 46,764 チェック（614 キー · `v0117Features` · `v0117Audit`）。リリースノート: [docs/releases/v0.1.17.md](docs/releases/v0.1.17.md)
+- **端末環境の一行表示（`OemGuide.deviceLine` · `doctor_summary_device`）**：Service Doctor・メーカーガイドのカードと診断要約に `OPPO · ColorOS · Android 15 (API 35)` を 1 行で表示します。OEM 名・`Build.VERSION.RELEASE`・`Build.VERSION.SDK_INT` だけを使い、シリアル番号・IMEI・アカウント・Android ID は読みません。リリース値は一行に畳み、数字を含む短いバージョン表記（12 文字まで）だけを表示し、欠けた部分は省きます。
+- **最後の [再確認] 時刻・24 時間で「再確認をおすすめ」（`ServiceDoctor.lastCheckLine` · `recheckNotice` · `doctor_last_check` · `doctor_stale_after`）**：[再確認] の読み取りが成功したときだけ `doctor_last_check_ms` に保存し `最終確認 · 12-27 17:05` と表示、壊れた未来時刻は `BackupStamp.MAX_AT_MS` にクランプします。未確認または 24 時間経過時は灰色の補助キャプション「再確認をおすすめします」だけを添えます（警告ポップアップなし）。
+- **独自ベンチマーク発掘 — 「まずやること」（`ServiceDoctor.nextStep` · `doctor_next_step`）**：Shizuku+・DKMA Monster の案内ウィザードをヒントに、チェックリスト順で最初の `! 手動が必要`（なければ最初の `? 未確認`）の行を `まずやること · <タイトル>` 1 行で示します。
+- **クロス監査の修正（4 件）**：① `AppUpdater` JSON の型を厳格化 — 文字列でない `tag_name`・`name`・`body`・`html_url`・アセット項目、真偽値でない `prerelease`・`draft`（`"true"`・`1`）、配列でない `assets` を拒否（`strictBoolean`）② `1e999` などの非有限数は `number out of range` で拒否 ③ 検索語の改行・制御文字・U+2028・孤立サロゲートで 0 件のお知らせが崩れる問題 → `TrackerApps.quoteQuery` で畳んで引用 ④ 壊れた `boot_count`（-5）が `GuardHistory.knownOf` → `decodeKnown` の往復で null になり変化検出が初期化される問題。
+- **検証**：`sh tests/run-tests.sh` ALL TESTS PASSED — 47,669 チェック（628 キー · `v0118Features` · `v0118Audit`）。リリースノート: [docs/releases/v0.1.18.md](docs/releases/v0.1.18.md)
 
 ## できること
 
@@ -74,7 +74,7 @@ iDroid のように数百の子プロセスを生むアプリを使うときだ�
 
 ## インストールと使い方
 
-1. [最新リリース](https://github.com/WaraGe/PadGuard/releases/latest) から `PadGuard-0.1.17.apk` をダウンロードしてインストール（`.sha256` で検証可）。
+1. [最新リリース](https://github.com/WaraGe/PadGuard/releases/latest) から `PadGuard-0.1.18.apk` をダウンロードしてインストール（`.sha256` で検証可）。
 2. アプリを開き **[ガード · タイル]** で方法を選びます。
    - **ADB 権限（root 不要・一度だけ）**
      ```bash
@@ -120,6 +120,7 @@ iDroid のように数百の子プロセスを生むアプリを使うときだ�
 - v0.0.7 も実機では未検証です：韓国語/日本語 IME の変換中の検索フィルター更新とキーボード維持、200 件リストのスクロール・入力の体感、360dp でのバッジの折り返し、`presentDialog` の置き換えと `onDestroy` の後始末、タイル解除後に遅れて届くコールバックと負の root プローブの `setRootStateIfEpoch` 競合、Unicode 区切り文字（`U+3000`・`、` など）のクリップボード復元。
 - v0.0.9 も実機では未検証です：ColorOS 17 での SAF ファイル選択画面と既定ファイル名、選んだドキュメント Uri の書き込み・読み込み、ファイル選択中の回転・復帰、360dp での新しいファイルボタン 2 つと「たった今確認」キャプションの折り返し、4 MB 上限ファイルの体感。
 - v0.1.0 も実機では未検証です：設定タブの PadGuard 情報カード（バージョン pill・権限チップ 3 つと 360dp の折り返し・Athena 読み取り専用 pill）、バックアップファイル書き出し後の「バックアップを保存 · 追跡アプリ N 件」スナックとキャプション（再生成後も保持）、昼夜切り替え中の開いたダイアログの背景・文字・ボタン色の即時変更、実際の GitHub リリース HTML でのコメント・引用符属性の処理。
+- v0.1.18 も実機では未確認です：OPD2515・ColorOS 17 での端末環境 1 行の表示（`Build.VERSION.RELEASE` の値と 360dp 折り返し）、[再確認] 後の `doctor_last_check_ms` 保存と再起動後の保持・24 時間後の「再確認をおすすめします」表示、「まずやること」行の更新、0 件原因文での検索語の改行処理、厳格化した更新 JSON パーサの実際の GitHub 応答の扱いは実機確認が必要です。
 - v0.1.17 も実機では未確認です：OPD2515・ColorOS 17 での 0 件ブロックの [フィルター・検索をリセット] 動作と 360dp 折り返し（ロシア語・タイ語）、復元確認ダイアログの差分折り返しと実際の追加・上書き結果との一致、ADB 読み取り出力と正常値基準の照合、Service Doctor 診断要約の単一 v タイトルとバックグラウンド行の app-op 文言。
 - v0.1.16 も実機では未確認です：OPD2515・ColorOS 17 での [診断要約をコピー] のクリップボード内容と共有レポート、CMD/PowerShell/Shell チップごとの `dumpsys deviceidle whitelist`・`am get-standby-bucket`・`cmd appops get` 出力、復旧コマンドを手動実行した結果、360dp でのロシア語・タイ語の新文の折り返しとタブレット横画面 420dp の動作行。
 - v0.1.15 も実機では未確認です：OPD2515・ColorOS 17 での Service Doctor 7 項目の実際の値（`RUN_ANY_IN_BACKGROUND` app-op・アプリのスタンバイ バケット・バッテリー最適化の除外）、ColorOS の自動起動・バッテリー・アプリ情報の候補画面が実際に開くかとアプリ情報フォールバックのトースト、360dp でのロシア語・タイ語の doctor 行と OEM 本文の折り返し、`?` 用語ダイアログと更新直後の一度だけの新機能バッジ。
@@ -147,13 +148,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- パッケージ `dev.warage.padguard` · `versionName 0.1.17` · `versionCode 27` · minSdk 28 · targetSdk 35 · 純 Java。
-- テスト：`PhantomProcessTest`（状態解析・判定・コマンド生成・タイムアウト/拒否処理・タイル対応・同期モード・起動スタンプ/`boot_count`・SDK 別確認コマンド・`partialLiftOnly`・タイルゲート・Athena 読み取り専用解析・`cacheFresh`・タイル再プローブ・dumpsys 非数値スキップ・トグル判定・`CACHE_EPOCH`）· `TrackerTest`（追跡アプリ CRUD・シリアライズ・ColorOS インテント候補フォールバック・`attentionFirst` の並びと削除インデックス対応・要確認ルール・`TrackerBackup` JSON バックアップ/復元（schema/exportedAt・BOM・理由）、`BatteryWhitelist` ADB 一括コマンド）· `LangTest`（6 言語 614 キーの整合性・プレースホルダー一致・ソースキー存在）· `UiModelTest`（タブ・セクション分離・`DIALOG_PERCENT=0`・中性背景・ライト/ダークのコントラスト・`dock_glass_pct 0/35/100` と `card_glass_pct 0/20/100` のコントラスト・5 アイコン一致・38dp コンパクトボタンと 48dp の行・8 ダイアログ不透明・7 README リンク一致・360/800dp レイアウト予算・`DeferredRecreate` 状態機械）· `AppUpdaterTest`（403→302 フォールバック・SHA-256・マニフェスト権限 3 つ・壊れた APK `InstallCheck.CORRUPT`・`upToDateVersion`・pending 往復順序・HTML 200 フォールバック `tagFromHtml`・タグ検証）· `SliderTouchTest`（タッチ状態機械・6dp トラック）· `RootRunnerTest`（実 `sh` タイムアウト・孫プロセスのパイプ・stdin クローズ・20 MB stderr 氾濫）— 合計 **46,764 チェック**。
+- パッケージ `dev.warage.padguard` · `versionName 0.1.18` · `versionCode 28` · minSdk 28 · targetSdk 35 · 純 Java。
+- テスト：`PhantomProcessTest`（状態解析・判定・コマンド生成・タイムアウト/拒否処理・タイル対応・同期モード・起動スタンプ/`boot_count`・SDK 別確認コマンド・`partialLiftOnly`・タイルゲート・Athena 読み取り専用解析・`cacheFresh`・タイル再プローブ・dumpsys 非数値スキップ・トグル判定・`CACHE_EPOCH`）· `TrackerTest`（追跡アプリ CRUD・シリアライズ・ColorOS インテント候補フォールバック・`attentionFirst` の並びと削除インデックス対応・要確認ルール・`TrackerBackup` JSON バックアップ/復元（schema/exportedAt・BOM・理由）、`BatteryWhitelist` ADB 一括コマンド）· `LangTest`（6 言語 628 キーの整合性・プレースホルダー一致・ソースキー存在）· `UiModelTest`（タブ・セクション分離・`DIALOG_PERCENT=0`・中性背景・ライト/ダークのコントラスト・`dock_glass_pct 0/35/100` と `card_glass_pct 0/20/100` のコントラスト・5 アイコン一致・38dp コンパクトボタンと 48dp の行・8 ダイアログ不透明・7 README リンク一致・360/800dp レイアウト予算・`DeferredRecreate` 状態機械）· `AppUpdaterTest`（403→302 フォールバック・SHA-256・マニフェスト権限 3 つ・壊れた APK `InstallCheck.CORRUPT`・`upToDateVersion`・pending 往復順序・HTML 200 フォールバック `tagFromHtml`・タグ検証）· `SliderTouchTest`（タッチ状態機械・6dp トラック）· `RootRunnerTest`（実 `sh` タイムアウト・孫プロセスのパイプ・stdin クローズ・20 MB stderr 氾濫）— 合計 **47,669 チェック**。
 - 署名：APK Signature Scheme **v3-only** 専用キー（`/workspace/padguard-keystore`、非公開）。
 
 ## ファイル
 
-- `docs/releases/v0.1.17.md` — リリースノート（サイズ・ハッシュ・証明書指紋・検証）
+- `docs/releases/v0.1.18.md` — リリースノート（サイズ・ハッシュ・証明書指紋・検証）
 - `CHANGELOG.md` — バージョン履歴
 - `docs/icon.png` — 既定アイコンのプレビュー
 

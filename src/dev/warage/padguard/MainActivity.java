@@ -202,7 +202,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v0117_1", "whatsnew_v0117_2", "whatsnew_v0117_3", "whatsnew_v0117_4", "whatsnew_v0117_5"
+    "whatsnew_v0118_1", "whatsnew_v0118_2", "whatsnew_v0118_3", "whatsnew_v0118_4", "whatsnew_v0118_5"
   };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
@@ -233,6 +233,15 @@ public final class MainActivity extends Activity {
    * the caption never claims a check that failed; kept across rotation via the saved state.
    */
   private long lastGuardCheckMs;
+  /**
+   * v0.1.18: when the user last pressed [다시 확인] on the Guard tab ("ui" prefs,
+   * {@code doctor_last_check_ms}), shown on the Service Doctor card ("마지막 점검 · 12-27 17:05")
+   * with a light "다시 확인 권장" caption when it has never been recorded or is 24 h old. Clamped
+   * to {@code BackupStamp.MAX_AT_MS} on load and save so a corrupt pref can never render an
+   * absurd date. Kept across rotation via the saved state.
+   */
+  private long doctorLastCheckMs;
+  private static final String P_DOCTOR_LAST_MS = "doctor_last_check_ms";
   /** v0.0.7: one live snapshot of the tracked apps per render (search/filters reuse it). */
   private Map<String, TrackedRow> trackedRows;
   /** v0.0.7: the one custom dialog on screen — duplicates are replaced, dismissed in onDestroy. */
@@ -338,6 +347,8 @@ public final class MainActivity extends Activity {
     loadUpdateState();
     initWhatsNew(uiPrefs, firstRun);
     loadLastBackup();
+    // v0.1.18: the persisted [다시 확인] time for the Service Doctor card (clamped on load).
+    doctorLastCheckMs = ServiceDoctor.clampCheckedAt(prefLong(uiPrefs, P_DOCTOR_LAST_MS, 0L));
     reloadGuardHistory();
     adoptUpdateDownload();
     adoptUpdateCheck();
@@ -415,6 +426,7 @@ public final class MainActivity extends Activity {
     out.putString("backupExportNotice", backupExportNotice);
     out.putString("settingsExpanded", settingsExpanded);
     out.putLong("guardCheckMs", lastGuardCheckMs);
+    out.putLong("doctorCheckMs", doctorLastCheckMs);
     // v0.1.4: keep the last successful Guard state across rotation, so the status card does not
     // fall back to "확인 필요" while the fresh post-rotation read (su, up to 8 s) is still running.
     if (guardState != null) {
@@ -446,6 +458,7 @@ public final class MainActivity extends Activity {
     backupExportNotice = notice == null ? "" : notice;
     settingsExpanded = SettingsGroups.normalize(state.getString("settingsExpanded"));
     lastGuardCheckMs = state.getLong("guardCheckMs", 0L);
+    doctorLastCheckMs = ServiceDoctor.clampCheckedAt(state.getLong("doctorCheckMs", doctorLastCheckMs));
     if (state.getBoolean("guardStateSaved", false)) {
       guardState =
           new PhantomProcess.State(
@@ -1410,6 +1423,19 @@ public final class MainActivity extends Activity {
     // v0.1.16: match_parent so a long 6-language summary pill ellipsizes at the card edge instead
     // of measuring past it (a wrap_content wrapper gave the single-line pill no width limit).
     card.addView(pillWrap, new LinearLayout.LayoutParams(-1, -2));
+    // v0.1.18: one-line device environment (maker · OS family · Android version/API) right under
+    // the summary — no serial number, IMEI, account or Android ID.
+    Views.caption(card, ServiceDoctor.deviceLine(doctorInputs()));
+    // v0.1.18: when [다시 확인] was last pressed (persisted, clamped) and a light "다시 확인 권장"
+    // caption when it has never been recorded or 24 h have passed — secondary text only.
+    String doctorLastCheck = ServiceDoctor.lastCheckLine(doctorLastCheckMs);
+    if (!doctorLastCheck.isEmpty()) Views.caption(card, doctorLastCheck);
+    String doctorRecheckNotice =
+        ServiceDoctor.recheckNotice(doctorLastCheckMs, System.currentTimeMillis());
+    if (!doctorRecheckNotice.isEmpty()) Views.caption(card, doctorRecheckNotice);
+    // v0.1.18 self-found (Shizuku+ / DKMA Monster guided wizard): the first row that still needs you.
+    String doctorNextStep = ServiceDoctor.nextStepLine(rows);
+    if (!doctorNextStep.isEmpty()) Views.caption(card, doctorNextStep);
     Views.caption(card, Lang.t("doctor_legend"));
     for (int i = 0; i < rows.size(); i++) {
       if (i > 0) Views.divider(card);
@@ -1498,6 +1524,8 @@ public final class MainActivity extends Activity {
     in.bgAppOp = backgroundAppOp();
     in.standbyBucket = appStandbyBucket();
     in.oem = detectedOem();
+    in.androidRelease = Build.VERSION.RELEASE;
+    in.sdkInt = Build.VERSION.SDK_INT;
     return in;
   }
 
@@ -1585,6 +1613,8 @@ public final class MainActivity extends Activity {
         Lang.t("oem_title"),
         Lang.f("oem_summary", Lang.t(OemGuide.nameKey(oem))));
     Views.caption(card, Lang.f("oem_rank", Lang.t(OemGuide.aggressionKey(oem))));
+    // v0.1.18: the same one-line device environment as the Service Doctor card.
+    Views.caption(card, OemGuide.deviceLine(oem, Build.VERSION.RELEASE, Build.VERSION.SDK_INT));
     for (String step : OemGuide.STEPS) {
       Views.subheading(card, Lang.t(OemGuide.stepTitleKey(step)));
       Views.body(card, Lang.t(OemGuide.bodyKey(oem, step)));
@@ -2677,6 +2707,15 @@ public final class MainActivity extends Activity {
   }
 
   private void refreshGuard() {
+    refreshGuard(false);
+  }
+
+  /**
+   * v0.1.18: {@code explicit} is true only when the user pressed [다시 확인] (onRefreshClick on the
+   * Guard tab) — a successful explicit read records {@link #doctorLastCheckMs} for the Service
+   * Doctor card (persisted, clamped); the automatic open / quiet reads keep it untouched.
+   */
+  private void refreshGuard(final boolean explicit) {
     if (guardBusy || syncBusy) return;
     guardLoading = true;
     guardError = null;
@@ -2704,6 +2743,7 @@ public final class MainActivity extends Activity {
                   guardState = fs;
                   guardStateEpoch = epochAtRead;
                   lastGuardCheckMs = readAt;
+                  if (explicit) setDoctorCheckMs(readAt);
                   adoptGuardObservation(fs, epochAtRead);
                 }
                 guardError = fe;
@@ -2720,6 +2760,21 @@ public final class MainActivity extends Activity {
                 }
               });
         });
+  }
+
+  /**
+   * v0.1.18: records the last explicit [다시 확인] time (clamped to BackupStamp.MAX_AT_MS) in the
+   * "ui" prefs so the Service Doctor card keeps it after the app is closed.
+   */
+  private void setDoctorCheckMs(long ms) {
+    doctorLastCheckMs = ServiceDoctor.clampCheckedAt(ms);
+    try {
+      getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
+          .edit()
+          .putLong(P_DOCTOR_LAST_MS, doctorLastCheckMs)
+          .apply();
+    } catch (RuntimeException ignored) {
+    }
   }
 
   private void refreshGuardQuiet() {
@@ -4960,7 +5015,8 @@ public final class MainActivity extends Activity {
       return;
     }
     AppCatalog.invalidate();
-    refreshGuard();
+    // v0.1.18: an explicit Guard [다시 확인] also records the Service Doctor last-check time.
+    refreshGuard(true);
   }
 
   // ---------------------------------------------------------------- in-app update

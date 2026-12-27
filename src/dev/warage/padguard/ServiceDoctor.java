@@ -7,6 +7,7 @@ package dev.warage.padguard;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.TimeZone;
 
 /**
  * Turns the live, honest readings PadGuard has (or could not read) into a traffic-light checklist
@@ -91,6 +92,10 @@ public final class ServiceDoctor {
     /** {@code UsageStatsManager.getAppStandbyBucket()}, or {@link #BUCKET_UNKNOWN}. */
     public int standbyBucket = BUCKET_UNKNOWN;
     public String oem = OemGuide.GENERIC;
+    /** v0.1.18: {@code Build.VERSION.RELEASE} for the device environment line ("15"). */
+    public String androidRelease = "";
+    /** v0.1.18: {@code Build.VERSION.SDK_INT} for the device environment line (35). */
+    public int sdkInt = 0;
   }
 
   /** One checklist row: state, localized title key, localized detail line and glossary term. */
@@ -109,6 +114,89 @@ public final class ServiceDoctor {
       this.detail = detail;
       this.helpTerm = helpTerm;
     }
+  }
+
+  /** v0.1.18: how long after the last check the card nudges the user to check again. */
+  public static final long STALE_AFTER_MS = 24L * 60L * 60L * 1000L;
+
+  /**
+   * v0.1.18: the one-line device environment shown on the Service Doctor and OEM guide cards and
+   * inside {@link #summaryReport(Inputs)} — {@code OPPO · ColorOS · Android 15 (API 35)}. Built
+   * only from the OEM id, the Android release and the API level; no serial number, IMEI, account
+   * or Android ID is ever read or printed.
+   */
+  public static String deviceLine(Inputs in) {
+    Inputs x = in == null ? new Inputs() : in;
+    return OemGuide.deviceLine(x.oem, x.androidRelease, x.sdkInt);
+  }
+
+  /**
+   * v0.1.18: clamps a stored last-check time into {@code 0..BackupStamp.MAX_AT_MS} (2100-01-01
+   * UTC). A hand-edited or corrupted pref (Long.MAX_VALUE or a negative value) can never render
+   * an absurd far-future date or a negative one.
+   */
+  public static long clampCheckedAt(long ms) {
+    return Math.min(BackupStamp.MAX_AT_MS, Math.max(0L, ms));
+  }
+
+  /**
+   * v0.1.18: true when the Service Doctor should gently suggest checking again — never checked
+   * (0, or a corrupt negative value) or the last check is at least {@link #STALE_AFTER_MS} (24 h)
+   * old. A future / corrupt timestamp is clamped to {@link BackupStamp#MAX_AT_MS}, so it stays
+   * "recent" and never produces a negative age; a clock set back also never looks stale.
+   */
+  public static boolean recheckRecommended(long lastCheckMs, long nowMs) {
+    long last = clampCheckedAt(lastCheckMs);
+    if (last <= 0) return true;
+    long now = clampCheckedAt(nowMs);
+    return now - last >= STALE_AFTER_MS;
+  }
+
+  /** v0.1.18: "마지막 점검 · 12-27 17:05" for the stored check time in the device time zone, or "". */
+  public static String lastCheckLine(long lastCheckMs) {
+    return lastCheckLine(lastCheckMs, TimeZone.getDefault());
+  }
+
+  /** v0.1.18: same line with an explicit time zone (desktop tests pin the clock). */
+  public static String lastCheckLine(long lastCheckMs, TimeZone tz) {
+    long last = clampCheckedAt(lastCheckMs);
+    if (last <= 0) return "";
+    String clock = CheckStamp.dateClock(last, tz);
+    if (clock.isEmpty()) return "";
+    return Lang.f("doctor_last_check", clock);
+  }
+
+  /**
+   * v0.1.18: the light "다시 확인 권장" caption (never checked / 24 h passed), or "" when the last
+   * check is recent. Plain secondary text — never a warning dialog or red banner.
+   */
+  public static String recheckNotice(long lastCheckMs, long nowMs) {
+    if (!recheckRecommended(lastCheckMs, nowMs)) return "";
+    long last = clampCheckedAt(lastCheckMs);
+    return Lang.t(last <= 0 ? "doctor_stale_never" : "doctor_stale_after");
+  }
+
+  /**
+   * v0.1.18 self-found (Shizuku+ / DKMA Monster guided wizard): the first row that still needs
+   * the user — the first {@link #STATE_MANUAL} row in checklist order, otherwise the first
+   * {@link #STATE_UNKNOWN} row, otherwise null (all confirmed).
+   */
+  public static Check nextStep(List<Check> rows) {
+    if (rows == null) return null;
+    Check unknown = null;
+    for (Check c : rows) {
+      if (c == null) continue;
+      if (c.state == STATE_MANUAL) return c;
+      if (c.state == STATE_UNKNOWN && unknown == null) unknown = c;
+    }
+    return unknown;
+  }
+
+  /** v0.1.18: the one-line "먼저 할 일 · <row title>" hint, or "" when every row is confirmed. */
+  public static String nextStepLine(List<Check> rows) {
+    Check c = nextStep(rows);
+    if (c == null || c.titleKey == null) return "";
+    return Lang.f("doctor_next_step", Lang.t(c.titleKey));
   }
 
   /** The traffic-light symbol for a state: {@code ✓} / {@code !} / {@code ?}. */
@@ -380,6 +468,10 @@ public final class ServiceDoctor {
     if (!ver.isEmpty()) sb.append(" · v").append(ver);
     sb.append('\n').append(summaryText(rows)).append('\n');
     sb.append(Lang.f("doctor_summary_oem", Lang.t(OemGuide.nameKey(x.oem)))).append('\n');
+    // v0.1.18: the one-line device environment (maker · OS family · Android version/API) so a
+    // copied summary shows what the verdicts apply to — no serial, IMEI, account or Android ID.
+    sb.append(Lang.f("doctor_summary_device", Diagnostic.oneLine(deviceLine(x), Diagnostic.MAX_DOCTOR_LINE_CHARS)))
+        .append('\n');
     for (Check c : rows) {
       sb.append(symbol(c.state))
           .append(' ')

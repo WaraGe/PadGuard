@@ -50,6 +50,7 @@ public final class TrackerTest {
     v0115Audit();
     v0116Audit();
     v0117Audit();
+    v0118Audit();
     jumpPlans();
     jumpComponents();
     sourceContracts();
@@ -258,7 +259,7 @@ public final class TrackerTest {
     // remove button captures that package.
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     check(main.contains("addTrackedAppRow(card, s.rows.get(i), i == 0)"),
-        "list rows are built from the sorted package (v0.1.17: the matched rows of the filter summary)");
+        "list rows are built from the sorted package (v0.1.18: the matched rows of the filter summary)");
     check(main.contains("() -> removeTracked(pkg, label)"),
         "the remove button captures the row's package name");
     check(!main.contains("tracked.remove(") && !main.contains("ordered.remove("),
@@ -1093,7 +1094,7 @@ public final class TrackerTest {
               TrackerBackup.parse("{\"schema\":" + s + ",\"packages\":[\"com.a.b\"]}").reason),
           "schema " + s + " -> unsupported_schema");
     }
-    // v0.1.17 audit: a bare non-JSON token (12abc) is no longer a schema value — the official
+    // v0.1.18 audit: a bare non-JSON token (12abc) is no longer a schema value — the official
     // object grammar now rejects non-JSON scalars as bad_json.
     check(TrackerBackup.REASON_BAD_JSON.equals(
             TrackerBackup.parse("{\"schema\":12abc,\"packages\":[\"com.a.b\"]}").reason),
@@ -1307,7 +1308,7 @@ public final class TrackerTest {
             && pop.contains("card.removeAllViews();")
             && pop.contains("notify_list_search_count")
             && pop.contains("addZeroResultBlock(card, s);"),
-        "search filters in place from the snapshot and redraws rows by package (v0.1.17: zero rows draw the reset block)");
+        "search filters in place from the snapshot and redraws rows by package (v0.1.18: zero rows draw the reset block)");
     String row = methodBody(main, "private void addTrackedAppRow(LinearLayout parent, final String pkg, boolean first)");
     check(row.contains("TrackedRow snap = trackedRows == null ? null : trackedRows.get(pkg);")
             && row.contains("snap.installed") && row.contains("snap.exempt")
@@ -1844,7 +1845,7 @@ public final class TrackerTest {
     // --- 7. MainActivity SAF export/import + check-stamp source contracts ---
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionName=\"0.1.17\"") && manifest.contains("android:versionCode=\"27\""),
+    check(manifest.contains("android:versionName=\"0.1.18\"") && manifest.contains("android:versionCode=\"28\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
     check(!manifest.contains("WRITE_EXTERNAL_STORAGE") && !manifest.contains("READ_EXTERNAL_STORAGE")
             && !manifest.contains("MANAGE_EXTERNAL_STORAGE"),
@@ -2264,7 +2265,7 @@ public final class TrackerTest {
     check(afterDesc > 0 && status.indexOf("if (lastGuardCheckMs > 0)", afterDesc) > afterDesc
             && status.contains("Views.caption(card, Lang.f(\"guard_checked_at\", CheckStamp.clock(lastGuardCheckMs)));"),
         "the Guard status card shows the last-check caption under the description when a stamp exists");
-    String refreshGuard = methodBody(main, "private void refreshGuard()");
+    String refreshGuard = methodBody(main, "private void refreshGuard(final boolean explicit)");
     check(refreshGuard.contains("final long readAt = System.currentTimeMillis();")
             && refreshGuard.indexOf("if (fs != null) {") > 0
             && refreshGuard.indexOf("lastGuardCheckMs = readAt;", refreshGuard.indexOf("if (fs != null) {"))
@@ -2387,7 +2388,7 @@ public final class TrackerTest {
             && copyButton.contains("holder[0] = b;"),
         "copyButton builds a shared Views.button wired to copyFromButton");
     String permCard = methodBody(main, "private void buildGuardPermissionCard(LinearLayout page)");
-    eq(9, count(permCard, "copyButton("), "all nine ADB command copy buttons in the Guard permission card use the feedback button (v0.1.17 adds the read-only check + recovery copy)");
+    eq(9, count(permCard, "copyButton("), "all nine ADB command copy buttons in the Guard permission card use the feedback button (v0.1.18 adds the read-only check + recovery copy)");
     check(!permCard.contains("copyText("), "the Guard permission card no longer copies without feedback");
     String permDialog = methodBody(main, "private void showPermissionDialog()");
     check(permDialog.contains("copyFromButton(") && permDialog.contains("copyGrantBtn[0]")
@@ -2615,7 +2616,7 @@ public final class TrackerTest {
       check(!r.valid && TrackerBackup.REASON_UNSUPPORTED_SCHEMA.equals(r.reason),
           "schema " + b[1] + " is rejected as unsupported_schema (got " + r.reason + ")");
     }
-    // v0.1.17 audit: a bare non-ASCII digit (２, ٢) is not a JSON number at all — the strict
+    // v0.1.18 audit: a bare non-ASCII digit (２, ٢) is not a JSON number at all — the strict
     // official object grammar now rejects it as bad_json instead of reading it as a version token.
     for (String[] b : new String[][] {{"２", "bare full-width 2"}, {"٢", "bare Arabic-Indic 2"}}) {
       TrackerBackup.Result r = TrackerBackup.parse("{\"schema\":" + b[0] + "," + base + "}");
@@ -2630,7 +2631,7 @@ public final class TrackerTest {
     for (String bad : new String[] {"١", "１"}) {
       TrackerBackup.Result r = TrackerBackup.parse("{\"version\":" + bad + "," + base + "}");
       check(!r.valid && TrackerBackup.REASON_BAD_JSON.equals(r.reason),
-          "legacy bare non-ASCII version " + bad + " is rejected as bad_json (v0.1.17)");
+          "legacy bare non-ASCII version " + bad + " is rejected as bad_json (v0.1.18)");
     }
     TrackerBackup.Result ok2 = TrackerBackup.parse("{\"schema\":2," + base + "}");
     check(ok2.valid && ok2.packages.equals(Collections.singletonList("com.a.b")), "plain schema 2 still restores");
@@ -2852,7 +2853,7 @@ public final class TrackerTest {
     check(okEsc.valid && okEsc.packages.equals(Collections.singletonList("com.a.b")), "an ASCII \\u0063 escape still decodes");
 
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"27\"") && manifest.contains("android:versionName=\"0.1.17\""),
+    check(manifest.contains("android:versionCode=\"28\"") && manifest.contains("android:versionName=\"0.1.18\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3019,7 +3020,7 @@ public final class TrackerTest {
           code + " last-backup caption still fits 360 dp and ends with the change hint (same wording)");
     }
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"27\"") && manifest.contains("android:versionName=\"0.1.17\""),
+    check(manifest.contains("android:versionCode=\"28\"") && manifest.contains("android:versionName=\"0.1.18\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3084,7 +3085,7 @@ public final class TrackerTest {
             && finishToggle.contains("if (PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {\n      refreshGuardQuiet();")
             && finishSync.contains("if (PhantomProcess.stateStale(guardStateEpoch, PhantomProcess.stateEpoch())) {\n      refreshGuardQuiet();"),
         "finishToggle / finishSyncToggle self-heal even when the post-write re-read came back empty");
-    String refreshGuard = methodBody(main, "private void refreshGuard()");
+    String refreshGuard = methodBody(main, "private void refreshGuard(final boolean explicit)");
     String quiet = methodBody(main, "private void refreshGuardQuiet()");
     check(refreshGuard.indexOf("final long epochAtRead = PhantomProcess.stateEpoch();") > 0
             && refreshGuard.indexOf("final long epochAtRead = PhantomProcess.stateEpoch();") < refreshGuard.indexOf("PhantomGuard.readState(")
@@ -3165,9 +3166,9 @@ public final class TrackerTest {
             code + " active chip description is the short description plus the selected suffix (" + active.length() + "): " + active);
       }
     }
-    eq(614, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
+    eq(628, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"27\"") && manifest.contains("android:versionName=\"0.1.17\""),
+    check(manifest.contains("android:versionCode=\"28\"") && manifest.contains("android:versionName=\"0.1.18\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3176,7 +3177,7 @@ public final class TrackerTest {
    * check label/caption/copy), the updated toggle/verify captions and their 360 dp budgets.
    */
   private static void v019Audit() throws Exception {
-    eq(614, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
+    eq(628, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
     String[] added = {"guard_note_max32", "guard_note_adb_ready", "guard_cmd_check_label",
         "guard_cmd_check_caption", "guard_cmd_copy_check"};
     for (String key : added) {
@@ -3218,7 +3219,7 @@ public final class TrackerTest {
     check(Lang.t("ko", "guard_note_adb_ready").startsWith("기본 사용 준비 완료"),
         "ko ADB-only note leads with '기본 사용 준비 완료'");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"27\"") && manifest.contains("android:versionName=\"0.1.17\""),
+    check(manifest.contains("android:versionCode=\"28\"") && manifest.contains("android:versionName=\"0.1.18\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3395,7 +3396,7 @@ public final class TrackerTest {
             && !TrackerBackup.isIsoTimestamp("2026-12-27T10:30:00+0900:00"),
         "isIsoTimestamp accepts real ISO-8601 dates/times and rejects junk dates");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"27\"") && manifest.contains("android:versionName=\"0.1.17\""),
+    check(manifest.contains("android:versionCode=\"28\"") && manifest.contains("android:versionName=\"0.1.18\""),
         "manifest is versionCode 23 / versionName 0.1.13");
   }
 
@@ -3745,7 +3746,7 @@ public final class TrackerTest {
 
 
   /**
-   * v0.1.17 audit: the official object backup grammar only accepts real JSON values — a bare
+   * v0.1.18 audit: the official object backup grammar only accepts real JSON values — a bare
    * non-JSON token (hello, True, NaN, 12abc) or a Java-float number (01, -01, 1., -.5, 1e) is
    * bad_json, while true / false / null and strict JSON numbers in extra fields stay valid.
    */
@@ -3780,7 +3781,7 @@ public final class TrackerTest {
   }
 
   /**
-   * v0.1.17: tracked-list filter/search zero-result summary (per-cause counts + cause sentence +
+   * v0.1.18: tracked-list filter/search zero-result summary (per-cause counts + cause sentence +
    * one-tap reset) and the backup restore diff (new / already tracked / excluded counts with up
    * to three package examples and what Replace would drop).
    */
@@ -3970,6 +3971,56 @@ public final class TrackerTest {
         "the restore confirm dialog shows the diff before the merge / replace buttons");
     check(dialog.indexOf("TrackerBackup.diff(") > dialog.indexOf("backup_dialog_body"),
         "the diff sits under the existing found-apps body");
+  }
+
+  /**
+   * v0.1.18 audit: the 0-row cause sentence folds a pasted line break / control character / lone
+   * surrogate in the search text to one line before cutting it (TrackerApps.quoteQuery), so the
+   * caption can never split into several lines or forge a second line.
+   */
+  private static void v0118Audit() {
+    Lang.setActive("ko");
+    List<String> all = Arrays.asList("com.kakao.talk", "com.google.android.gm");
+    // plain query stays as before
+    eq("zzz", TrackerApps.quoteQuery("zzz"), "a plain query is kept");
+    eq("", TrackerApps.quoteQuery(null), "null query -> empty");
+    eq("", TrackerApps.quoteQuery("   "), "blank query -> empty");
+    // line breaks / tabs / U+2028 / NUL fold into one space and never survive as a break
+    for (String raw : new String[] {"ab\ncd", "ab\r\ncd", "ab\tcd", "ab\u2028cd", "ab\u2029cd", "ab\u0085cd",
+        "ab\u0000cd", "  ab  \n  cd  "}) {
+      String q = TrackerApps.quoteQuery(raw);
+      check(!q.contains("\n") && !q.contains("\r") && !q.contains("\t") && !q.contains("\u2028")
+              && !q.contains("\u2029") && !q.contains("\u0000") && !q.contains("\u0085"),
+          "quoteQuery folds every line break / control char: [" + raw.replace("\n", "\\n") + "] -> [" + q + "]");
+    }
+    eq("ab cd", TrackerApps.quoteQuery("ab\ncd"), "a newline becomes one space (no concatenation)");
+    eq("ab cd", TrackerApps.quoteQuery("ab\r\n\t cd"), "runs of whitespace collapse to one space");
+    // a lone surrogate (half an emoji) is dropped before the cut
+    String lone = TrackerApps.quoteQuery("ab\uD83Dcd");
+    check(!lone.contains("\uD83D") && lone.startsWith("ab"), "a lone high surrogate is dropped: " + lone);
+    // long text still cuts with the ellipsis at ZERO_QUERY_CHARS
+    String longQ = TrackerApps.quoteQuery(rep('q', 40));
+    check(longQ.endsWith("…") && longQ.length() == TrackerApps.ZERO_QUERY_CHARS,
+        "a long query is still cut at 24 chars with an ellipsis");
+    // the real 0-row cause sentence is one line in every language, even with a newline in the query
+    java.util.Map<String, String> labels = new java.util.HashMap<>();
+    labels.put("com.kakao.talk", "KakaoTalk");
+    for (String code : Lang.CODES) {
+      Lang.setActive(code);
+      TrackerApps.FilterSummary q1 = TrackerApps.summarize(all, Collections.emptyList(), false, labels, "zz\nzz");
+      String cause = TrackerApps.zeroCauseText(q1);
+      check(cause.indexOf('\n') < 0 && cause.indexOf('\r') < 0 && cause.indexOf('\u2028') < 0
+              && cause.contains("zz zz"),
+          code + " 0-row query cause stays one line and keeps the folded query: " + cause);
+      TrackerApps.FilterSummary q2 = TrackerApps.summarize(all, Collections.emptyList(), true, labels, "zz\nzz");
+      String fcause = TrackerApps.zeroCauseText(q2);
+      check(fcause.indexOf('\n') < 0, code + " filtered 0-row cause stays one line too");
+      // a forged-looking second line in the query never appears as its own line
+      TrackerApps.FilterSummary q3 = TrackerApps.summarize(all, Collections.emptyList(), false, labels, "x\n✓ OK");
+      String c3 = TrackerApps.zeroCauseText(q3);
+      check(c3.indexOf('\n') < 0, code + " a query cannot forge a second line: " + c3);
+    }
+    Lang.setActive("ko");
   }
 
   private static String rep(char c, int n) {
