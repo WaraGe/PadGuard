@@ -2,20 +2,18 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | 日本語 | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [変更履歴](CHANGELOG.md) · [v0.1.11 リリースノート](docs/releases/v0.1.11.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [変更履歴](CHANGELOG.md) · [v0.1.12 リリースノート](docs/releases/v0.1.12.md)
 
-> **`v0.1.11` 設定画面の折りたたみグループ（`SettingsGroups`）+ ボトムバーの自動非表示・アニメーション速度（`DockMotion`）+ 厳格なバックアップ検証（`backup_invalid_field_type` · `backup_invalid_too_many`）+ 機密情報を伏せた診断ログ（`redactSensitive`）+ 更新の進捗・再試行（`UpdateProgress` · `downloadVerified` · `update_retry`）** — 長く縦に伸びていた設定画面を 5 つの折りたたみグループに整理し（既定は閉じた状態、右側にライブ状態、一度に 1 つだけ開く）、すべてのボタン・トグル・設定を監査して無反応な操作系と誤解を招く表示を修正しました。
+> **`v0.1.12` コンパクトな UI サイズ（`UiMetrics`）+ システム文字サイズの上限（`clampFontScale`）+ ダイアログ・更新ポップアップの文字・余白監査（`applyDialogWindow` · `dialogFooterHeightDp`）+ JSON エスケープ・診断マスク・ノート整形** — ボタンは 38dp・13sp のピル、ダイアログは 17sp 見出し・13sp 本文に抑え、360×640・960×540・800×480dp の予算を数式で検証しました。
 
-## v0.1.11 の変更点
+## v0.1.12 の変更点
 
-- **設定タブの折りたたみグループ（`SettingsGroups`、`toggleSettingsGroup`、`buildSettingsGroupHeader`）**：`画面・ガラス` / `ボトムバー` / `言語・アイコン` / `アップデート` / `アプリ情報・ガイド` の 5 グループが既定で閉じ、右側にライブ状態（テーマ・ガラス %、自動非表示・速度、言語・アイコン、バージョン・更新状態、バージョン・Athena）を表示し、タップで 1 つだけ開きます。既存のカードビルダーはすべてグループ内に残るので機能の欠落はありません。
-- **ボトムバーの自動非表示 ON/OFF + アニメーション速度（`DockMotion`、`GlassDock`、`GlassSeekBar`）**：スクロール時の自動非表示を切り替え、非表示・表示とタブインジケーターのアニメーション速度を 0.5×〜2.0×（既定 1.0×、タッチ探索中は自動非表示しない）に調整できます。
-- **バックアップ検証の強化（`TrackerBackup`、`backup_invalid_field_type`、`backup_invalid_too_many`）**：JSON フィールドの型を厳密に検査し、失敗したフィールド（`packages[3]`、`schema`、`app` …）を人が読める理由で通知します。10,000 件上限・1M 文字・64 階層の保護を維持し、拒否された復元はどの項目も部分反映しません。
-- **機密情報を伏せた診断ログ（`Diagnostic`、`redactSensitive`）**：診断ログをコピー/共有するレポートはトークン、Bearer、URL 認証情報、パスワードのキー/値、生のシェル認証情報（`adb shell`、`su -c`、`| su`）、ユーザー識別を含むパス（`/data`、`/storage`、`/home`、`C:\Users` …）を `[redacted]`/`[path]`/`[shell command]` に伏せ、アプリバージョン・SDK・ADB/su モード・phantom 設定状態・Athena 状態・追跡アプリ数・最終確認時刻は残します。
-- **更新の進捗・再試行（`UpdateProgress`、`downloadVerified`）**：ダウンロード中は `XX% · X.X / Y.Y MB`（Content-Length がない場合は不定表示）とプログレスバーを表示し、`.part` のサイズと SHA-256 を検証してから初めて既存 APK を原子的に置き換えます（失敗時は以前の検証済み APK を保持）。失敗後はワンタップの `update_retry`（再試行）ボタンを表示します。
-- **全アプリ操作系の監査**：上部の更新ボタンは表示中のタブに合わせて動作し（通知チェック・設定でも有効）、ロック中の上部ボタンはタップを無視せず薄く無効化され、グループ状態の文言とスライダー/スイッチの変更は即時反映されます。
-- **検証**：`sh tests/run-tests.sh` ALL TESTS PASSED — 23,829 チェック（430 キー · `v0111Audit`）。リリースノート: [docs/releases/v0.1.11.md](docs/releases/v0.1.11.md)
-
+- **コンパクトなサイズ体系（`UiMetrics`）**：すべてのボタン・ダイアログ・カード・ボトムバーのサイズを一か所で定義。文字スケール 22/17/15/14/12/11sp、ボタンは **38dp**（`BUTTON_HEIGHT_DP`）・13sp・14/8dp 余白・8dp 間隔、トーン付きピル 38dp・アイコン 16dp、アイコンボタン 40dp、検索欄 44dp・結果行 52dp・確認行 52dp、設定アコーディオンヘッダー 44dp・17sp 見出し・13sp 状態、ボトムドック 66dp。
+- **伸びるボタンを廃止**：`Views.styledButton` は縦の列で `WRAP_CONTENT`（最小 64dp）になり、タブレットのカード幅いっぱいに伸びるボタンが消えました。横の行は 360〜480dp の狭いウィンドウでのみ等分し、長い 6 言語ラベルがセル内で折り返します。ボタン文字 15sp→13sp、高さ 50dp→38dp。
+- **ダイアログ・更新ポップアップの監査（`applyDialogWindow`、`dialogFooterHeightDp`）**：見出し 17sp（20→17）・本文 13sp・ボタン 13sp・余白 18dp、フッターは上 4dp・下 14dp。幅 90%・最大 520dp を `applyDialogWindow` に集約。フッターは 64dp（更新の横 2 ボタン）・110dp（2 ボタン）・156dp（3 ボタン）に減り、360×640dp で更新ポップアップのスクロール 480dp・3 ボタンダイアログ 388dp、960×540dp で 395/303dp、800×480dp で 344/252dp を確保します。更新ノートは 13sp・行間 1.2 で、6 言語すべてで見出し・バージョン・変更点の見出しが最初の画面に入ります。
+- **システム文字サイズの上限（`UiMetrics.clampFontScale`）**：`attachBaseContext` が常に `ThemePreference.override(base)` を適用し、システムの文字サイズ倍率を 0.85×〜1.15× に制限します。最大に設定しても 17sp 見出しは 19.55sp を超えず、固定 dp 予算が保たれます。
+- **JSON パーサー・診断マスク・ノート整形**：`AppUpdater` の `\uXXXX` は 4 桁の ASCII 16 進数のみ許可（`isAsciiHex4` — 符号・全角・アラビア数字は拒否）、JSON 文字列内の生の制御文字（U+0000〜U+001F）は拒否、`summarizeNotes` は `**太字**` とバッククォートを除去します。`Diagnostic.redactSensitive` は PEM 秘密鍵ブロック（`PRIVATE_KEY_BLOCK`）を `[redacted]` に伏せ、`GlassDock` は `AccessibilityManager` がなくても安全です。
+- **検証**：`sh tests/run-tests.sh` ALL TESTS PASSED — 24,273 チェック（430 キー · `v0112Features` · `v0112Audit`）。リリースノート: [docs/releases/v0.1.12.md](docs/releases/v0.1.12.md)
 ## できること
 
 ### 1) 子プロセス制限 — クイック設定タイル＋ワンタップ切替
@@ -72,11 +70,11 @@ iDroid のように数百の子プロセスを生むアプリを使うときだ�
   5. **通知ガード** — アンバータイル＋白いベル＋小さな盾バッジ
 - **アプリ内アップデート**：起動時ポップアップ ON/OFF、毎日自動確認、手動確認、`WaraGe/PadGuard` GitHub Releases の APK + `.sha256` の SHA-256 検証、API 403 レート制限時は `github.com/…/releases/latest` の 302 リダイレクトへフォールバック、インストール前の署名・バージョン互換チェック。
 - **6 言語**：한국어 · English · 中文 · 日本語 · Русский · ไทย（その他は英語）。
-- **明確なセクション分け**：タブごとに役割を分け、カードごとに固有のセクション見出し（`PHANTOM PROCESS`、`ONE-TAP`、`ADB / ROOT`、`QUICK SETTINGS`、`NOTIFICATION GUARD`、`ADD APP`、`COLOROS TIPS`、`THEME`、`LIQUID GLASS · DOCK / CARD`、`LANGUAGE`、`APP ICON`、`UPDATE`、`GUIDE`）。ボタンと行のタッチ領域は 48dp 以上。
+- **明確なセクション分け**：タブごとに役割を分け、カードごとに固有のセクション見出し（`PHANTOM PROCESS`、`ONE-TAP`、`ADB / ROOT`、`QUICK SETTINGS`、`NOTIFICATION GUARD`、`ADD APP`、`COLOROS TIPS`、`THEME`、`LIQUID GLASS · DOCK / CARD`、`LANGUAGE`、`APP ICON`、`UPDATE`、`GUIDE`）。ボタンは 38dp のコンパクトなピル（34〜40dp）、行のタッチ領域は 48dp 以上。
 
 ## インストールと使い方
 
-1. [最新リリース](https://github.com/WaraGe/PadGuard/releases/latest) から `PadGuard-0.1.11.apk` をダウンロードしてインストール（`.sha256` で検証可）。
+1. [最新リリース](https://github.com/WaraGe/PadGuard/releases/latest) から `PadGuard-0.1.12.apk` をダウンロードしてインストール（`.sha256` で検証可）。
 2. アプリを開き **[ガード · タイル]** で方法を選びます。
    - **ADB 権限（root 不要・一度だけ）**
      ```bash
@@ -122,7 +120,7 @@ iDroid のように数百の子プロセスを生むアプリを使うときだ�
 - v0.0.7 も実機では未検証です：韓国語/日本語 IME の変換中の検索フィルター更新とキーボード維持、200 件リストのスクロール・入力の体感、360dp でのバッジの折り返し、`presentDialog` の置き換えと `onDestroy` の後始末、タイル解除後に遅れて届くコールバックと負の root プローブの `setRootStateIfEpoch` 競合、Unicode 区切り文字（`U+3000`・`、` など）のクリップボード復元。
 - v0.0.9 も実機では未検証です：ColorOS 17 での SAF ファイル選択画面と既定ファイル名、選んだドキュメント Uri の書き込み・読み込み、ファイル選択中の回転・復帰、360dp での新しいファイルボタン 2 つと「たった今確認」キャプションの折り返し、4 MB 上限ファイルの体感。
 - v0.1.0 も実機では未検証です：設定タブの PadGuard 情報カード（バージョン pill・権限チップ 3 つと 360dp の折り返し・Athena 読み取り専用 pill）、バックアップファイル書き出し後の「バックアップを保存 · 追跡アプリ N 件」スナックとキャプション（再生成後も保持）、昼夜切り替え中の開いたダイアログの背景・文字・ボタン色の即時変更、実際の GitHub リリース HTML でのコメント・引用符属性の処理。
-- v0.1.11 も実機では未確認です：OPD2515・ColorOS 17 での設定グループの開閉と 360dp の省略表示、ボトムバー自動非表示 OFF・速度スライダーの実際のアニメーション、スマホ/タブレットでの設定 1 画面レイアウト、進捗バー・再試行ボタンと失敗後に旧 APK が残ること、診断ログの実際の共有画面。
+- v0.1.12 も実機では未確認です：OPD2515・ColorOS 17 での 38dp ボタン・17sp 見出し・13sp 本文の実際の見た目、360dp 幅での長いロシア語・タイ語ラベルの折り返し、タブレット横向きの更新ポップアップの最初の画面とスクロール、システム文字サイズ最大時の 1.15× 上限、伸びないピルの整列、PEM マスク・JSON パーサー強化後の実際のリリース認識。
 - v0.1.10 も実機では未確認です：OPD2515 の横画面で更新ポップアップのタイトル・バージョン行・リリースノートが表示されスクロールできるか、ポップアップを開いたまま回転したときの幅（90%・最大 520dp）と高さ予算の再計算、残り 4 つのダイアログの横画面表示。
 - v0.1.9 も実機では未確認です：ADB 権限だけの OPD2515 で [制限を解除] 後の `settings_enable_monitor_phantom_procs=0` 表示と `guard_note_max32` の文言、Windows CMD での引用符付き dumpsys コマンドと `findstr` 代替、360dp 端末・横向き・タブレットでの 5 ダイアログのスクロールと下部ボタン表示（特に更新ノートが長い場合）、ダイアログを開いたまま回転したときの幅再計算。
 - v0.1.8 も実機では未確認です：TalkBack が有効なフィルター/並び替えチップを「…、選択済み」と読むか（実際の発話）、`cache/updates` のリンク/ハードリンクの入れ替えを `apkFileIntact`/`UpdateFileProvider.openFile`/`downloadToFile` が拒否・整理するか、タグ名に `=` や引用符を含む壊れたタグの後の canonical リンク、壊れた `backup_last_ms` の 2100-01-01 制限。
@@ -145,13 +143,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- パッケージ `dev.warage.padguard` · `versionName 0.1.11` · `versionCode 21` · minSdk 28 · targetSdk 35 · 純 Java。
-- テスト：`PhantomProcessTest`（状態解析・判定・コマンド生成・タイムアウト/拒否処理・タイル対応・同期モード・起動スタンプ/`boot_count`・SDK 別確認コマンド・`partialLiftOnly`・タイルゲート・Athena 読み取り専用解析・`cacheFresh`・タイル再プローブ・dumpsys 非数値スキップ・トグル判定・`CACHE_EPOCH`）· `TrackerTest`（追跡アプリ CRUD・シリアライズ・ColorOS インテント候補フォールバック・`attentionFirst` の並びと削除インデックス対応・要確認ルール・`TrackerBackup` JSON バックアップ/復元（schema/exportedAt・BOM・理由）、`BatteryWhitelist` ADB 一括コマンド）· `LangTest`（6 言語 430 キーの整合性・プレースホルダー一致・ソースキー存在）· `UiModelTest`（タブ・セクション分離・`DIALOG_PERCENT=0`・中性背景・ライト/ダークのコントラスト・`dock_glass_pct 0/35/100` と `card_glass_pct 0/20/100` のコントラスト・5 アイコン一致・48dp タッチ領域・5 ダイアログ不透明・7 README リンク一致・360/800dp レイアウト予算・`DeferredRecreate` 状態機械）· `AppUpdaterTest`（403→302 フォールバック・SHA-256・マニフェスト権限 3 つ・壊れた APK `InstallCheck.CORRUPT`・`upToDateVersion`・pending 往復順序・HTML 200 フォールバック `tagFromHtml`・タグ検証）· `SliderTouchTest`（タッチ状態機械・6dp トラック）· `RootRunnerTest`（実 `sh` タイムアウト・孫プロセスのパイプ・stdin クローズ・20 MB stderr 氾濫）— 合計 **23,829 チェック**。
+- パッケージ `dev.warage.padguard` · `versionName 0.1.12` · `versionCode 22` · minSdk 28 · targetSdk 35 · 純 Java。
+- テスト：`PhantomProcessTest`（状態解析・判定・コマンド生成・タイムアウト/拒否処理・タイル対応・同期モード・起動スタンプ/`boot_count`・SDK 別確認コマンド・`partialLiftOnly`・タイルゲート・Athena 読み取り専用解析・`cacheFresh`・タイル再プローブ・dumpsys 非数値スキップ・トグル判定・`CACHE_EPOCH`）· `TrackerTest`（追跡アプリ CRUD・シリアライズ・ColorOS インテント候補フォールバック・`attentionFirst` の並びと削除インデックス対応・要確認ルール・`TrackerBackup` JSON バックアップ/復元（schema/exportedAt・BOM・理由）、`BatteryWhitelist` ADB 一括コマンド）· `LangTest`（6 言語 430 キーの整合性・プレースホルダー一致・ソースキー存在）· `UiModelTest`（タブ・セクション分離・`DIALOG_PERCENT=0`・中性背景・ライト/ダークのコントラスト・`dock_glass_pct 0/35/100` と `card_glass_pct 0/20/100` のコントラスト・5 アイコン一致・38dp コンパクトボタンと 48dp の行・5 ダイアログ不透明・7 README リンク一致・360/800dp レイアウト予算・`DeferredRecreate` 状態機械）· `AppUpdaterTest`（403→302 フォールバック・SHA-256・マニフェスト権限 3 つ・壊れた APK `InstallCheck.CORRUPT`・`upToDateVersion`・pending 往復順序・HTML 200 フォールバック `tagFromHtml`・タグ検証）· `SliderTouchTest`（タッチ状態機械・6dp トラック）· `RootRunnerTest`（実 `sh` タイムアウト・孫プロセスのパイプ・stdin クローズ・20 MB stderr 氾濫）— 合計 **24,273 チェック**。
 - 署名：APK Signature Scheme **v3-only** 専用キー（`/workspace/padguard-keystore`、非公開）。
 
 ## ファイル
 
-- `docs/releases/v0.1.11.md` — リリースノート（サイズ・ハッシュ・証明書指紋・検証）
+- `docs/releases/v0.1.12.md` — リリースノート（サイズ・ハッシュ・証明書指紋・検証）
 - `CHANGELOG.md` — バージョン履歴
 - `docs/icon.png` — 既定アイコンのプレビュー
 

@@ -27,8 +27,16 @@ import android.widget.TextView;
 final class Views {
   private Views() {}
 
-  /** Type scale, in sp. */
-  static final int DISPLAY = 26, TITLE = 20, HEADING = 17, BODY = 15, CAPTION = 13, LABEL = 12;
+  /**
+   * Type scale, in sp (v0.1.12 compact scale — see {@link UiMetrics}).
+   * DISPLAY 22 · TITLE 17 · HEADING 15 · BODY 14 · CAPTION 12 · LABEL 11.
+   */
+  static final int DISPLAY = UiMetrics.DISPLAY_SP,
+      TITLE = UiMetrics.TITLE_SP,
+      HEADING = UiMetrics.HEADING_SP,
+      BODY = UiMetrics.BODY_SP,
+      CAPTION = UiMetrics.CAPTION_SP,
+      LABEL = UiMetrics.LABEL_SP;
 
   private static final int READABLE_WIDTH = 960;
 
@@ -96,7 +104,7 @@ final class Views {
     LinearLayout row = new LinearLayout(c);
     row.setOrientation(wide(c) ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-    p.setMargins(0, dp(c, 10), 0, 0);
+    p.setMargins(0, dp(c, 8), 0, 0);
     parent.addView(row, p);
     return row;
   }
@@ -124,9 +132,11 @@ final class Views {
     // the dock are independent), with a clear 100% state (no tint, rim + outside shadow only).
     // Side padding stays 18 dp so the narrow-window (360–480 dp) width budgets do not shrink.
     card.setBackground(LiquidGlassDrawable.card(c));
-    card.setPadding(dp(c, 18), dp(c, 18), dp(c, 18), dp(c, 20));
+    // v0.1.12: compact card chrome — 18 dp sides kept (narrow-width budgets), 14/16 dp top/bottom
+    // and a 14 dp section gap instead of the old 18/20/18 dp.
+    card.setPadding(dp(c, 18), dp(c, 14), dp(c, 18), dp(c, 16));
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-    p.setMargins(0, 0, 0, dp(c, 18));
+    p.setMargins(0, 0, 0, dp(c, 14));
     parent.addView(card, p);
     return card;
   }
@@ -136,7 +146,7 @@ final class Views {
     View line = new View(c);
     line.setBackgroundColor(color(c, R.color.op_outline));
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, Math.max(1, dp(c, 1)));
-    p.setMargins(0, dp(c, 16), 0, dp(c, 12));
+    p.setMargins(0, dp(c, 12), 0, dp(c, 8));
     parent.addView(line, p);
   }
 
@@ -157,13 +167,13 @@ final class Views {
 
   static TextView title(LinearLayout parent, String value) {
     TextView t = styled(parent, value, TITLE, R.color.op_text, true);
-    t.setPadding(0, 0, 0, dp(parent.getContext(), 6));
+    t.setPadding(0, 0, 0, dp(parent.getContext(), 4));
     return t;
   }
 
   static TextView heading(LinearLayout parent, String value) {
     TextView t = styled(parent, value, HEADING, R.color.op_text, true);
-    t.setPadding(0, dp(parent.getContext(), 3), 0, dp(parent.getContext(), 6));
+    t.setPadding(0, dp(parent.getContext(), 2), 0, dp(parent.getContext(), 4));
     return t;
   }
 
@@ -171,21 +181,21 @@ final class Views {
   static TextView subheading(LinearLayout parent, String value) {
     Context c = parent.getContext();
     TextView t = styled(parent, value, HEADING - 2, R.color.op_text, true);
-    t.setPadding(0, dp(c, 16), 0, dp(c, 3));
+    t.setPadding(0, dp(c, 12), 0, dp(c, 2));
     return t;
   }
 
   static TextView body(LinearLayout parent, String value) {
     TextView t = styled(parent, value, BODY, R.color.op_text_secondary, false);
-    t.setLineSpacing(0, 1.24f);
-    t.setPadding(0, dp(parent.getContext(), 2), 0, dp(parent.getContext(), 8));
+    t.setLineSpacing(0, 1.22f);
+    t.setPadding(0, dp(parent.getContext(), 2), 0, dp(parent.getContext(), 6));
     return t;
   }
 
   static TextView caption(LinearLayout parent, String value) {
     TextView t = styled(parent, value, CAPTION, R.color.op_text_muted, false);
     t.setLineSpacing(0, 1.16f);
-    t.setPadding(0, dp(parent.getContext(), 2), 0, dp(parent.getContext(), 3));
+    t.setPadding(0, dp(parent.getContext(), 2), 0, dp(parent.getContext(), 2));
     return t;
   }
 
@@ -193,7 +203,7 @@ final class Views {
   static TextView overline(LinearLayout parent, String value) {
     TextView t = styled(parent, value, LABEL, R.color.op_primary, true);
     t.setLetterSpacing(0.10f);
-    t.setPadding(0, 0, 0, dp(parent.getContext(), 6));
+    t.setPadding(0, 0, 0, dp(parent.getContext(), 4));
     return t;
   }
 
@@ -207,10 +217,10 @@ final class Views {
     t.setTextColor(color(c, R.color.op_text_secondary));
     t.setTextIsSelectable(true);
     t.setBackground(rounded(c, color(c, R.color.op_surface_high), 12));
-    t.setPadding(dp(c, 14), dp(c, 12), dp(c, 14), dp(c, 12));
+    t.setPadding(dp(c, 12), dp(c, 10), dp(c, 12), dp(c, 10));
     t.setLineSpacing(0, 1.15f);
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-    p.setMargins(0, dp(c, 8), 0, dp(c, 4));
+    p.setMargins(0, dp(c, 6), 0, dp(c, 4));
     parent.addView(t, p);
     return t;
   }
@@ -227,7 +237,7 @@ final class Views {
     if (summary != null) {
       TextView s = styled(words, summary, BODY, R.color.op_text_secondary, false);
       s.setLineSpacing(0, 1.22f);
-      s.setPadding(0, dp(c, 6), 0, 0);
+      s.setPadding(0, dp(c, 4), 0, 0);
     }
     row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
     if (trailing != null) {
@@ -236,7 +246,7 @@ final class Views {
       row.addView(trailing, tp);
     }
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-    p.setMargins(0, 0, 0, dp(c, 22));
+    p.setMargins(0, 0, 0, dp(c, 16));
     page.addView(row, p);
   }
 
@@ -258,18 +268,18 @@ final class Views {
             ColorStateList.valueOf((fg & 0x00ffffff) | 0x33000000),
             rounded(c, color(c, R.color.op_primary_container), 999),
             null));
-    b.setPadding(dp(c, 13), dp(c, 10), dp(c, 16), dp(c, 10));
-    b.setMinimumHeight(dp(c, 48));
-    ImageView i = icon(c, iconRes, fg, 18);
+    b.setPadding(dp(c, 12), dp(c, 8), dp(c, 14), dp(c, 8));
+    b.setMinimumHeight(dp(c, UiMetrics.TONAL_BUTTON_HEIGHT_DP));
+    ImageView i = icon(c, iconRes, fg, UiMetrics.TONAL_ICON_DP);
     b.addView(i);
     TextView t = new TextView(c);
     t.setText(label);
-    t.setTextSize(CAPTION);
+    t.setTextSize(UiMetrics.BUTTON_TEXT_SP);
     t.setTypeface(medium());
     t.setTextColor(fg);
     t.setSingleLine(true);
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-    lp.setMargins(dp(c, 6), 0, 0, 0);
+    lp.setMargins(dp(c, 5), 0, 0, 0);
     b.addView(t, lp);
     b.setOnClickListener(v -> action.run());
     return b;
@@ -282,7 +292,7 @@ final class Views {
     if (summary != null && !summary.isEmpty()) {
       TextView s = styled(card, summary, BODY, R.color.op_text_secondary, false);
       s.setLineSpacing(0, 1.22f);
-      s.setPadding(0, 0, 0, dp(card.getContext(), 8));
+      s.setPadding(0, 0, 0, dp(card.getContext(), 6));
     }
   }
 
@@ -333,28 +343,47 @@ final class Views {
             null));
   }
 
+  /**
+   * v0.1.12 compact action pill: 38 dp tall (was 50 dp), 13 sp label (was 15 sp BODY), 14 dp side
+   * and 8 dp vertical padding (was 18/12), 8 dp gaps between neighbouring buttons (was 10 dp).
+   *
+   * <p>Widths never stretch a button across a tablet card: in a vertical column the pill is
+   * WRAP_CONTENT (hugging its label, at least {@link UiMetrics#BUTTON_MIN_WIDTH_DP}), and in a
+   * horizontal row it stays WRAP_CONTENT on a wide screen (>= 600 dp) while a narrow 360–480 dp
+   * window keeps the equal-weight share so long 6-language labels wrap inside their cell instead
+   * of pushing the neighbour off the row.
+   */
   private static Button styledButton(
       LinearLayout l, String title, Runnable action, int fillRes, int textRes) {
     Context c = l.getContext();
     Button b = new Button(c);
     b.setText(title);
     b.setAllCaps(false);
-    b.setTextSize(BODY);
+    b.setTextSize(UiMetrics.BUTTON_TEXT_SP);
     b.setTypeface(medium());
     b.setStateListAnimator(null);
     b.setBackgroundTintList(null);
     applyButtonPalette(b, c, fillRes, textRes);
-    b.setMinHeight(dp(c, 50));
-    b.setMinimumHeight(dp(c, 50));
-    b.setPadding(dp(c, 18), dp(c, 12), dp(c, 18), dp(c, 12));
+    b.setMinHeight(dp(c, UiMetrics.BUTTON_HEIGHT_DP));
+    b.setMinimumHeight(dp(c, UiMetrics.BUTTON_HEIGHT_DP));
+    b.setMinWidth(dp(c, UiMetrics.BUTTON_MIN_WIDTH_DP));
+    b.setPadding(
+        dp(c, UiMetrics.BUTTON_PAD_H_DP),
+        dp(c, UiMetrics.BUTTON_PAD_V_DP),
+        dp(c, UiMetrics.BUTTON_PAD_H_DP),
+        dp(c, UiMetrics.BUTTON_PAD_V_DP));
     b.setOnClickListener(v -> action.run());
     LinearLayout.LayoutParams p;
     if (l.getOrientation() == LinearLayout.HORIZONTAL) {
-      p = new LinearLayout.LayoutParams(0, -2, 1);
-      p.setMargins(0, dp(c, 5), dp(c, 8), dp(c, 5));
+      if (wide(c)) {
+        p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+      } else {
+        p = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+      }
+      p.setMargins(0, dp(c, UiMetrics.BUTTON_HALF_GAP_DP), dp(c, UiMetrics.BUTTON_GAP_DP), dp(c, UiMetrics.BUTTON_HALF_GAP_DP));
     } else {
-      p = new LinearLayout.LayoutParams(-1, -2);
-      p.setMargins(0, dp(c, 5), 0, dp(c, 5));
+      p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+      p.setMargins(0, dp(c, UiMetrics.BUTTON_HALF_GAP_DP), 0, dp(c, UiMetrics.BUTTON_HALF_GAP_DP));
     }
     l.addView(b, p);
     return b;
@@ -377,7 +406,8 @@ final class Views {
     b.setContentDescription(description);
     b.setTooltipText(description);
     b.setOnClickListener(v -> action.run());
-    b.setLayoutParams(new LinearLayout.LayoutParams(dp(c, 48), dp(c, 48)));
+    b.setLayoutParams(
+        new LinearLayout.LayoutParams(dp(c, UiMetrics.ICON_BUTTON_DP), dp(c, UiMetrics.ICON_BUTTON_DP)));
     return b;
   }
 
@@ -425,13 +455,13 @@ final class Views {
     t.setEllipsize(TextUtils.TruncateAt.END);
     t.setGravity(Gravity.CENTER_VERTICAL);
     t.setBackground(rounded(c, bg, 999));
-    t.setPadding(dp(c, 10), dp(c, 4), dp(c, 12), dp(c, 4));
+    t.setPadding(dp(c, 9), dp(c, 3), dp(c, 10), dp(c, 3));
     GradientDrawable dot = new GradientDrawable();
     dot.setShape(GradientDrawable.OVAL);
     dot.setColor(fg);
-    dot.setSize(dp(c, 8), dp(c, 8));
+    dot.setSize(dp(c, 7), dp(c, 7));
     t.setCompoundDrawablesRelativeWithIntrinsicBounds(dot, null, null, null);
-    t.setCompoundDrawablePadding(dp(c, 6));
+    t.setCompoundDrawablePadding(dp(c, 5));
     return t;
   }
 
@@ -450,8 +480,8 @@ final class Views {
     LinearLayout row = new LinearLayout(c);
     row.setOrientation(LinearLayout.HORIZONTAL);
     row.setGravity(Gravity.CENTER_VERTICAL);
-    row.setMinimumHeight(dp(c, 60));
-    row.setPadding(dp(c, 8), dp(c, 10), dp(c, 8), dp(c, 10));
+    row.setMinimumHeight(dp(c, UiMetrics.CHECK_ROW_HEIGHT_DP));
+    row.setPadding(dp(c, 8), dp(c, 8), dp(c, 8), dp(c, 8));
     row.setClickable(true);
     row.setFocusable(true);
     row.setBackground(
@@ -543,7 +573,7 @@ final class Views {
     t.setTypeface(medium());
     t.setTextColor(color(c, fgRes));
     t.setBackground(rounded(c, color(c, bgRes), 999));
-    t.setPadding(dp(c, 11), dp(c, 6), dp(c, 11), dp(c, 6));
+    t.setPadding(dp(c, 10), dp(c, 4), dp(c, 10), dp(c, 4));
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
     p.setMargins(0, dp(c, 4), dp(c, 6), 0);
     t.setLayoutParams(p);
@@ -678,8 +708,8 @@ final class Views {
     }
     LinearLayout box = new LinearLayout(c);
     box.setBackground(rounded(c, color(c, bg), 16));
-    box.setPadding(dp(c, 16), dp(c, 14), dp(c, 16), dp(c, 14));
-    ImageView i = icon(c, glyph, color(c, fg), 20);
+    box.setPadding(dp(c, 12), dp(c, 10), dp(c, 12), dp(c, 10));
+    ImageView i = icon(c, glyph, color(c, fg), 18);
     ((LinearLayout.LayoutParams) i.getLayoutParams()).setMargins(0, dp(c, 1), dp(c, 12), 0);
     box.addView(i);
     LinearLayout words = new LinearLayout(c);
@@ -691,7 +721,7 @@ final class Views {
     styled(words, text, CAPTION + 1, R.color.op_text, false);
     box.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-    p.setMargins(0, dp(c, 10), 0, dp(c, 10));
+    p.setMargins(0, dp(c, 8), 0, dp(c, 8));
     parent.addView(box, p);
     return box;
   }
@@ -705,7 +735,7 @@ final class Views {
     String pref = "open." + key;
     LinearLayout row = new LinearLayout(c);
     row.setGravity(Gravity.CENTER_VERTICAL);
-    row.setMinimumHeight(dp(c, 48));
+    row.setMinimumHeight(dp(c, 44));
     row.setBackground(
         new RippleDrawable(
             ColorStateList.valueOf(color(c, R.color.op_outline)),

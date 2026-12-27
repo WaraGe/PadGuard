@@ -260,6 +260,14 @@ public final class Diagnostic {
       java.util.regex.Pattern.compile("(?i)[^\\n]*\\|\\s*(?:su|sudo)\\b[^\\n]*");
   private static final java.util.regex.Pattern SHELL_CMD =
       java.util.regex.Pattern.compile("(?i)\\b(adb\\s+shell|su\\s+-c|sh\\s+-c|sudo\\s+-S)\\b[^\\n]*");
+  /**
+   * v0.1.12: a PEM private-key block (any key type) is masked as one [redacted] token before the
+   * line-based patterns run — a copied key header is not a "token=value" pair and used to survive
+   * the sanitizer verbatim.
+   */
+  private static final java.util.regex.Pattern PRIVATE_KEY_BLOCK =
+      java.util.regex.Pattern.compile(
+          "(?i)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\\s\\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)");
   private static final java.util.regex.Pattern USER_PATH =
       java.util.regex.Pattern.compile(
           "(?i)(?:/(?:data|storage|sdcard|home|Users|mnt|media|var|system|proc|run/user|tmp|root)/"
@@ -275,7 +283,8 @@ public final class Diagnostic {
    */
   public static String redactSensitive(String value) {
     if (value == null || value.isEmpty()) return value;
-    String out = URL_CREDS.matcher(value).replaceAll("$1[redacted]@");
+    String out = PRIVATE_KEY_BLOCK.matcher(value).replaceAll("[redacted]");
+    out = URL_CREDS.matcher(out).replaceAll("$1[redacted]@");
     out = AUTH_VALUE.matcher(out).replaceAll("$1 [redacted]");
     out = TOKEN_VALUE.matcher(out).replaceAll("[redacted]");
     out = SECRET_PAIR.matcher(out).replaceAll("$1=[redacted]");

@@ -28,7 +28,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.1.11}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.1.12}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -49,7 +49,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.1.11";
+  public static final String USER_AGENT = "PadGuard/0.1.12";
   public static final int TIMEOUT_MS = 8000;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
   public static final long MAX_APK_BYTES = 64L * 1024L * 1024L;
@@ -2087,6 +2087,11 @@ public final class AppUpdater {
       if (line.isEmpty() || line.equals("---") || line.startsWith("<!--")) continue;
       while (line.startsWith("#")) line = line.substring(1).trim();
       if (line.isEmpty()) continue;
+      // v0.1.12: strip inline markdown so the popup shows clean text instead of "**bold**" and
+      // backticks around code names. Only the two emphasis/code markers are removed; package
+      // names, underscores and parentheses stay untouched.
+      line = stripInlineMarkdown(line);
+      if (line.isEmpty()) continue;
       if (line.length() > 140) line = line.substring(0, 139) + "…";
       if (sb.length() > 0) sb.append('\n');
       sb.append(line);
@@ -2094,6 +2099,22 @@ public final class AppUpdater {
       if (used >= maxLines) break;
     }
     return sb.toString();
+  }
+
+  /** v0.1.12: removes inline markdown markers ({@code **} bold, backticks) from one notes line. */
+  private static String stripInlineMarkdown(String line) {
+    if (line == null || line.isEmpty()) return "";
+    StringBuilder sb = new StringBuilder(line.length());
+    for (int i = 0; i < line.length(); i++) {
+      char c = line.charAt(i);
+      if (c == '*' && i + 1 < line.length() && line.charAt(i + 1) == '*') {
+        i++;
+        continue;
+      }
+      if (c == '`') continue;
+      sb.append(c);
+    }
+    return sb.toString().trim();
   }
 
   // ---------------------------------------------------------------- versions
@@ -2680,6 +2701,18 @@ public final class AppUpdater {
     }
   }
 
+  /** v0.1.12: true when {@code h} is exactly four ASCII hexadecimal digits ([0-9a-fA-F]). */
+  private static boolean isAsciiHex4(String h) {
+    if (h == null || h.length() != 4) return false;
+    for (int i = 0; i < 4; i++) {
+      char c = h.charAt(i);
+      boolean ok =
+          (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+      if (!ok) return false;
+    }
+    return true;
+  }
+
   private static final class Parser {
     private final String s;
     private int pos;
@@ -2830,18 +2863,23 @@ public final class AppUpdater {
               sb.append('\t');
               break;
             case 'u':
+              // v0.1.12 audit: a JSON unicode escape is exactly four ASCII hex digits (RFC 8259).
+              // Integer.parseInt(hex, 16) also accepts a sign and any Unicode digit, so an escape
+              // written with a plus sign or full-width digits used to decode to 'A' — a non-JSON
+              // escape slipping through the release parser. Anything else is a malformed document.
               if (pos + 4 > s.length()) throw new IOException("bad unicode escape");
               String hex = s.substring(pos, pos + 4);
-              try {
-                sb.append((char) Integer.parseInt(hex, 16));
-              } catch (NumberFormatException ex) {
-                throw new IOException("bad unicode escape \\u" + hex);
-              }
+              if (!isAsciiHex4(hex)) throw new IOException("bad unicode escape \\u" + hex);
+              sb.append((char) Integer.parseInt(hex, 16));
               pos += 4;
               break;
             default:
               throw new IOException("bad escape \\" + e);
           }
+        } else if (c < 0x20) {
+          // v0.1.12 audit: RFC 8259 forbids unescaped control characters (U+0000–U+001F) inside
+          // a JSON string; a raw NUL/TAB/newline is a malformed document, never part of a value.
+          throw new IOException("control character in JSON string at " + (pos - 1));
         } else {
           sb.append(c);
         }

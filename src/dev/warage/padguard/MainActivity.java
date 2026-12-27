@@ -291,9 +291,10 @@ public final class MainActivity extends Activity {
   @Override
   protected void attachBaseContext(Context base) {
     super.attachBaseContext(base);
-    if (!ThemePreference.followsSystem(base)) {
-      applyOverrideConfiguration(ThemePreference.override(base));
-    }
+    // v0.1.12: always apply the override — the explicit dark/light night bits AND the clamped
+    // system font scale (UiMetrics.clampFontScale, 0.85x..1.15x) that keeps every sp label inside
+    // its fixed dp budget. In auto theme the uiMode stays the base (system) value.
+    applyOverrideConfiguration(ThemePreference.override(base));
   }
 
   @Override
@@ -475,8 +476,8 @@ public final class MainActivity extends Activity {
     LinearLayout box = new LinearLayout(this);
     box.setOrientation(LinearLayout.VERTICAL);
     resetDialogPaletteHooks();
-    int pad = dp(22);
-    box.setPadding(pad, pad, pad, dp(6));
+    int pad = dp(UiMetrics.DIALOG_PAD_DP);
+    box.setPadding(pad, pad, pad, dp(4));
     return box;
   }
 
@@ -484,7 +485,11 @@ public final class MainActivity extends Activity {
   private LinearLayout dialogButtons() {
     LinearLayout col = new LinearLayout(this);
     col.setOrientation(LinearLayout.VERTICAL);
-    col.setPadding(dp(22), dp(6), dp(22), dp(16));
+    col.setPadding(
+        dp(UiMetrics.DIALOG_PAD_DP),
+        dp(UiMetrics.DIALOG_FOOTER_PAD_TOP_DP),
+        dp(UiMetrics.DIALOG_PAD_DP),
+        dp(UiMetrics.DIALOG_FOOTER_PAD_BOTTOM_DP));
     return col;
   }
 
@@ -492,8 +497,32 @@ public final class MainActivity extends Activity {
   private LinearLayout dialogButtonRow() {
     LinearLayout row = new LinearLayout(this);
     row.setOrientation(LinearLayout.HORIZONTAL);
-    row.setPadding(dp(22), dp(6), dp(22), dp(16));
+    row.setPadding(
+        dp(UiMetrics.DIALOG_PAD_DP),
+        dp(UiMetrics.DIALOG_FOOTER_PAD_TOP_DP),
+        dp(UiMetrics.DIALOG_PAD_DP),
+        dp(UiMetrics.DIALOG_FOOTER_PAD_BOTTOM_DP));
     return row;
+  }
+
+  /**
+   * v0.1.12: one place for the dialog window geometry — transparent window background (the
+   * DialogFrame draws the opaque Liquid Glass surface itself) and a width of 90% of the screen,
+   * capped at 520 dp ({@link UiMetrics#DIALOG_WIDTH_PERCENT} / {@link UiMetrics#DIALOG_WIDTH_MAX_DP}).
+   * Every show*Dialog calls this after {@link #presentDialog}; the constants live in UiMetrics so
+   * the desktop tests can check them against the 360 dp phone and tablet landscape budgets.
+   */
+  private void applyDialogWindow(AlertDialog dialog) {
+    if (dialog == null) return;
+    Window w = dialog.getWindow();
+    if (w == null) return;
+    w.setBackgroundDrawable(new ColorDrawable(0x00000000));
+    int width =
+        (int)
+            (getResources().getDisplayMetrics().widthPixels
+                * (UiMetrics.DIALOG_WIDTH_PERCENT / 100f));
+    w.setLayout(
+        Math.min(width, dp(UiMetrics.DIALOG_WIDTH_MAX_DP)), ViewGroup.LayoutParams.WRAP_CONTENT);
   }
 
   /**
@@ -703,8 +732,12 @@ public final class MainActivity extends Activity {
         // height against the live screen height on the next measure).
         // v0.1.10: also requestLayout so the live height budget and the CappedScrollView cap are
         // re-measured for the new orientation instead of only repainting the old boxes.
-        int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.9f);
-        w.setLayout(Math.min(width, dp(520)), ViewGroup.LayoutParams.WRAP_CONTENT);
+        int width =
+            (int)
+                (getResources().getDisplayMetrics().widthPixels
+                    * (UiMetrics.DIALOG_WIDTH_PERCENT / 100f));
+        w.setLayout(
+            Math.min(width, dp(UiMetrics.DIALOG_WIDTH_MAX_DP)), ViewGroup.LayoutParams.WRAP_CONTENT);
         w.getDecorView().requestLayout();
         w.getDecorView().invalidate();
       }
@@ -928,7 +961,7 @@ public final class MainActivity extends Activity {
     shell.setOrientation(LinearLayout.VERTICAL);
     shell.addView(topBar());
 
-    LinearLayout page = Views.page(this, 140);
+    LinearLayout page = Views.page(this, 104);
     buildPage(page);
 
     scroll = (ScrollView) Views.scroll(page);
@@ -964,7 +997,7 @@ public final class MainActivity extends Activity {
       render();
       return;
     }
-    LinearLayout page = Views.page(this, 140);
+    LinearLayout page = Views.page(this, 104);
     settingsStatusViews.clear();
     buildPage(page);
     scroll.removeAllViews();
@@ -976,8 +1009,8 @@ public final class MainActivity extends Activity {
     int width = getResources().getDisplayMetrics().widthPixels - dp(32);
     width = Math.min(width, dp(440));
     FrameLayout.LayoutParams lp =
-        new FrameLayout.LayoutParams(Math.max(width, dp(240)), dp(74), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-    lp.setMargins(0, 0, 0, dp(16));
+        new FrameLayout.LayoutParams(Math.max(width, dp(240)), dp(66), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+    lp.setMargins(0, 0, 0, dp(12));
     return lp;
   }
 
@@ -1010,15 +1043,15 @@ public final class MainActivity extends Activity {
       cell.setOnClickListener(v -> selectTab(t.id));
       ImageView icon = new ImageView(this);
       icon.setImageResource(tabIconRes(t.id));
-      icon.setLayoutParams(new LinearLayout.LayoutParams(dp(22), dp(22)));
+      icon.setLayoutParams(new LinearLayout.LayoutParams(dp(20), dp(20)));
       cell.addView(icon);
       TextView text = new TextView(this);
       text.setText(label);
-      text.setTextSize(11);
+      text.setTextSize(Views.LABEL);
       text.setGravity(Gravity.CENTER);
       text.setSingleLine(true);
       text.setEllipsize(TextUtils.TruncateAt.END);
-      text.setPadding(dp(2), dp(3), dp(2), 0);
+      text.setPadding(dp(2), dp(2), dp(2), 0);
       cell.addView(text);
       row.addView(cell, new LinearLayout.LayoutParams(0, -1, 1f));
       navIcons.add(icon);
@@ -1119,15 +1152,15 @@ public final class MainActivity extends Activity {
   private View topBar() {
     LinearLayout bar = new LinearLayout(this);
     bar.setGravity(Gravity.CENTER_VERTICAL);
-    bar.setPadding(dp(18), dp(8), dp(6), dp(2));
+    bar.setPadding(dp(16), dp(6), dp(4), dp(2));
     ImageView logo = new ImageView(this);
     logo.setImageResource(previewIconRes(iconId));
     logo.setScaleType(ImageView.ScaleType.CENTER_CROP);
     logo.setBackground(Views.rounded(this, 0x00000000, 8));
     logo.setClipToOutline(true);
     logo.setContentDescription("PadGuard");
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(30), dp(30));
-    lp.setMargins(0, 0, dp(12), 0);
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(26), dp(26));
+    lp.setMargins(0, 0, dp(10), 0);
     bar.addView(logo, lp);
     TextView brand = new TextView(this);
     brand.setText("PadGuard");
@@ -1185,17 +1218,17 @@ public final class MainActivity extends Activity {
   private void busyRow(LinearLayout parent, String text) {
     LinearLayout busyRow = new LinearLayout(this);
     busyRow.setGravity(Gravity.CENTER_VERTICAL);
-    busyRow.setPadding(0, dp(8), 0, dp(4));
+    busyRow.setPadding(0, dp(6), 0, dp(2));
     ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleSmall);
     pb.setIndeterminateTintList(ColorStateList.valueOf(ink(R.color.op_primary)));
-    busyRow.addView(pb, new LinearLayout.LayoutParams(dp(24), dp(24)));
+    busyRow.addView(pb, new LinearLayout.LayoutParams(dp(20), dp(20)));
     TextView bt = new TextView(this);
     bt.setText(text);
     bt.setTextSize(Views.BODY);
     bt.setTypeface(Views.medium());
     bt.setTextColor(ink(R.color.op_primary));
     LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
-    bp.setMargins(dp(10), 0, 0, 0);
+    bp.setMargins(dp(8), 0, 0, 0);
     busyRow.addView(bt, bp);
     parent.addView(busyRow);
   }
@@ -1205,8 +1238,8 @@ public final class MainActivity extends Activity {
     LinearLayout row = new LinearLayout(this);
     row.setOrientation(LinearLayout.HORIZONTAL);
     row.setGravity(Gravity.CENTER_VERTICAL);
-    row.setMinimumHeight(dp(44));
-    row.setPadding(0, dp(4), 0, dp(4));
+    row.setMinimumHeight(dp(40));
+    row.setPadding(0, dp(3), 0, dp(3));
     TextView l = new TextView(this);
     l.setText(label);
     l.setTextSize(Views.BODY);
@@ -1312,10 +1345,10 @@ public final class MainActivity extends Activity {
       LinearLayout card, String label, String value, int valueColorRes, boolean monoKey) {
     LinearLayout block = new LinearLayout(this);
     block.setOrientation(LinearLayout.VERTICAL);
-    block.setPadding(0, dp(9), 0, dp(9));
+    block.setPadding(0, dp(7), 0, dp(7));
     TextView l = new TextView(this);
     l.setText(label);
-    l.setTextSize(monoKey ? Views.LABEL - 1 : Views.CAPTION);
+    l.setTextSize(monoKey ? Views.LABEL : Views.CAPTION);
     l.setTypeface(monoKey ? Typeface.MONOSPACE : Typeface.create("sans-serif", Typeface.NORMAL));
     l.setTextColor(ink(R.color.op_text_muted));
     l.setLineSpacing(0, 1.12f);
@@ -1764,7 +1797,7 @@ public final class MainActivity extends Activity {
         R.color.op_text);
     TextView body = new TextView(this);
     body.setText(Lang.t(persist ? "sync_dialog_persist_body" : "sync_dialog_restore_body"));
-    body.setTextSize(Views.CAPTION + 1);
+    body.setTextSize(UiMetrics.DIALOG_BODY_SP);
     dialogText(body, R.color.op_text_secondary);
     body.setLineSpacing(0, 1.18f);
     body.setPadding(0, dp(4), 0, dp(4));
@@ -1790,12 +1823,7 @@ public final class MainActivity extends Activity {
     AlertDialog dialog = buildDialog(box, buttons);
     holder[0] = dialog;
     if (!presentDialog(dialog)) return;
-    Window w = dialog.getWindow();
-    if (w != null) {
-      w.setBackgroundDrawable(new ColorDrawable(0x00000000));
-      int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.9f);
-      w.setLayout(Math.min(width, dp(520)), ViewGroup.LayoutParams.WRAP_CONTENT);
-    }
+    applyDialogWindow(dialog);
   }
 
   private void runSyncToggle(final boolean persist) {
@@ -2014,7 +2042,7 @@ public final class MainActivity extends Activity {
     dialogText(Views.title(box, Lang.t("guard_dialog_perm_title")), R.color.op_text);
     TextView body = new TextView(this);
     body.setText(Lang.t("guard_dialog_perm_intro"));
-    body.setTextSize(Views.CAPTION + 1);
+    body.setTextSize(UiMetrics.DIALOG_BODY_SP);
     dialogText(body, R.color.op_text_secondary);
     body.setLineSpacing(0, 1.18f);
     body.setPadding(0, dp(4), 0, dp(4));
@@ -2043,12 +2071,7 @@ public final class MainActivity extends Activity {
     AlertDialog dialog = buildDialog(box, buttons);
     holder[0] = dialog;
     if (!presentDialog(dialog)) return;
-    Window w = dialog.getWindow();
-    if (w != null) {
-      w.setBackgroundDrawable(new ColorDrawable(0x00000000));
-      int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.9f);
-      w.setLayout(Math.min(width, dp(520)), ViewGroup.LayoutParams.WRAP_CONTENT);
-    }
+    applyDialogWindow(dialog);
   }
 
   // ---------------------------------------------------------------- NOTIFY tab
@@ -2253,8 +2276,8 @@ public final class MainActivity extends Activity {
         GradientDrawable listSearchBg = Views.rounded(this, ink(R.color.op_surface_high), 14);
         listSearchBg.setStroke(dp(1), ink(R.color.op_choice_stroke));
         listSearch.setBackground(listSearchBg);
-        listSearch.setPadding(dp(16), dp(13), dp(16), dp(13));
-        listSearch.setMinHeight(dp(50));
+        listSearch.setPadding(dp(14), dp(10), dp(14), dp(10));
+        listSearch.setMinHeight(dp(UiMetrics.SEARCH_FIELD_HEIGHT_DP));
         listSearch.setText(notifyListQuery);
         if (!notifyListQuery.isEmpty()) listSearch.setSelection(notifyListQuery.length());
         LinearLayout.LayoutParams lslp = new LinearLayout.LayoutParams(-1, -2);
@@ -2352,7 +2375,7 @@ public final class MainActivity extends Activity {
     top.setOrientation(LinearLayout.HORIZONTAL);
     top.setGravity(Gravity.CENTER_VERTICAL);
 
-    int iconSize = dp(42);
+    int iconSize = dp(38);
     FrameLayout iconWrap = new FrameLayout(this);
     GradientDrawable iconBg = Views.rounded(this, ink(R.color.op_surface_high), 12);
     iconBg.setStroke(dp(1), ink(R.color.op_outline));
@@ -2386,12 +2409,12 @@ public final class MainActivity extends Activity {
     words.addView(name);
     TextView pk = new TextView(this);
     pk.setText(pkg);
-    pk.setTextSize(Views.LABEL - 1);
+    pk.setTextSize(Views.LABEL);
     pk.setTypeface(Typeface.MONOSPACE);
     pk.setTextColor(ink(R.color.op_text_muted));
     pk.setSingleLine(true);
     pk.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-    pk.setPadding(0, dp(2), 0, 0);
+    pk.setPadding(0, dp(1), 0, 0);
     words.addView(pk);
     LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(0, -2, 1f);
     wlp.setMargins(0, 0, dp(4), 0);
@@ -2538,8 +2561,8 @@ public final class MainActivity extends Activity {
     GradientDrawable bg = Views.rounded(this, ink(R.color.op_surface_high), 14);
     bg.setStroke(dp(1), ink(R.color.op_choice_stroke));
     search.setBackground(bg);
-    search.setPadding(dp(16), dp(13), dp(16), dp(13));
-    search.setMinHeight(dp(50));
+    search.setPadding(dp(14), dp(10), dp(14), dp(10));
+    search.setMinHeight(dp(UiMetrics.SEARCH_FIELD_HEIGHT_DP));
     search.setText(notifyQuery);
     if (notifyQuery != null && !notifyQuery.isEmpty()) {
       search.setSelection(notifyQuery.length());
@@ -2608,8 +2631,8 @@ public final class MainActivity extends Activity {
     t.setText(text);
     t.setTextSize(Views.CAPTION + 1);
     t.setTextColor(ink(R.color.op_text_muted));
-    t.setLineSpacing(0, 1.18f);
-    t.setPadding(0, dp(10), 0, dp(8));
+    t.setLineSpacing(0, 1.16f);
+    t.setPadding(0, dp(8), 0, dp(6));
     return t;
   }
 
@@ -2617,10 +2640,10 @@ public final class MainActivity extends Activity {
     LinearLayout row = new LinearLayout(this);
     row.setOrientation(LinearLayout.HORIZONTAL);
     row.setGravity(Gravity.CENTER_VERTICAL);
-    row.setMinimumHeight(dp(56));
-    row.setPadding(0, dp(8), 0, dp(8));
+    row.setMinimumHeight(dp(UiMetrics.SEARCH_ROW_HEIGHT_DP));
+    row.setPadding(0, dp(6), 0, dp(6));
 
-    int iconSize = dp(36);
+    int iconSize = dp(32);
     ImageView icon = new ImageView(this);
     GradientDrawable iconBg = Views.rounded(this, ink(R.color.op_surface_high), 10);
     iconBg.setStroke(dp(1), ink(R.color.op_outline));
@@ -2652,7 +2675,7 @@ public final class MainActivity extends Activity {
     words.addView(name);
     TextView pk = new TextView(this);
     pk.setText(app.pkg);
-    pk.setTextSize(Views.LABEL - 1);
+    pk.setTextSize(Views.LABEL);
     pk.setTypeface(Typeface.MONOSPACE);
     pk.setTextColor(ink(R.color.op_text_muted));
     pk.setSingleLine(true);
@@ -2810,7 +2833,7 @@ public final class MainActivity extends Activity {
     GradientDrawable bg = Views.rounded(this, ink(R.color.op_surface_high), 14);
     bg.setStroke(dp(1), ink(R.color.op_choice_stroke));
     input.setBackground(bg);
-    input.setPadding(dp(14), dp(11), dp(14), dp(11));
+    input.setPadding(dp(12), dp(9), dp(12), dp(9));
     input.setText(backupInput);
     if (backupInput != null && !backupInput.isEmpty()) {
       input.setSelection(backupInput.length());
@@ -3185,7 +3208,7 @@ public final class MainActivity extends Activity {
     TextView body = new TextView(this);
     body.setText(
         Lang.f("backup_dialog_body", result.packages.size(), result.ignored, tracked.size()));
-    body.setTextSize(Views.CAPTION + 1);
+    body.setTextSize(UiMetrics.DIALOG_BODY_SP);
     dialogText(body, R.color.op_text_secondary);
     body.setLineSpacing(0, 1.18f);
     body.setPadding(0, dp(4), 0, dp(4));
@@ -3223,12 +3246,7 @@ public final class MainActivity extends Activity {
     AlertDialog dialog = buildDialog(box, buttons);
     holder[0] = dialog;
     if (!presentDialog(dialog)) return;
-    Window w = dialog.getWindow();
-    if (w != null) {
-      w.setBackgroundDrawable(new ColorDrawable(0x00000000));
-      int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.9f);
-      w.setLayout(Math.min(width, dp(520)), ViewGroup.LayoutParams.WRAP_CONTENT);
-    }
+    applyDialogWindow(dialog);
   }
 
   private void restoreBackup(List<String> packages, boolean replace) {
@@ -3294,11 +3312,11 @@ public final class MainActivity extends Activity {
     String title = Lang.t(SettingsGroups.titleKey(id));
     String status = settingsGroupStatus(id);
     LinearLayout card = Views.card(page);
-    card.setPadding(dp(18), dp(13), dp(18), dp(13));
+    card.setPadding(dp(18), dp(12), dp(18), dp(12));
     LinearLayout row = new LinearLayout(this);
     row.setOrientation(LinearLayout.HORIZONTAL);
     row.setGravity(Gravity.CENTER_VERTICAL);
-    row.setMinimumHeight(dp(46));
+    row.setMinimumHeight(dp(44));
     row.setClickable(true);
     row.setFocusable(true);
     row.setContentDescription(
@@ -3331,7 +3349,7 @@ public final class MainActivity extends Activity {
     arrow.setImageResource(R.drawable.op_ic_expand_more);
     arrow.setImageTintList(ColorStateList.valueOf(ink(R.color.op_primary)));
     arrow.setRotation(expanded ? 180f : 0f);
-    row.addView(arrow, new LinearLayout.LayoutParams(dp(22), dp(22)));
+    row.addView(arrow, new LinearLayout.LayoutParams(dp(20), dp(20)));
     card.addView(row, new LinearLayout.LayoutParams(-1, -2));
     settingsStatusViews.put(id, statusView);
   }
@@ -3456,7 +3474,7 @@ public final class MainActivity extends Activity {
     value.setGravity(Gravity.END);
     value.setSingleLine(true);
     value.setIncludeFontPadding(false);
-    value.setMinWidth(dp(64));
+    value.setMinWidth(dp(56));
     value.setContentDescription(Lang.t(dock ? "glass_dock_slider_desc" : "glass_card_slider_desc"));
     valueRow.addView(value, new LinearLayout.LayoutParams(-2, -2));
     card.addView(valueRow, new LinearLayout.LayoutParams(-1, -2));
@@ -3549,7 +3567,7 @@ public final class MainActivity extends Activity {
     autoSwitch.setTextSize(Views.BODY);
     autoSwitch.setTextColor(ink(R.color.op_text));
     autoSwitch.setChecked(autoHide);
-    autoSwitch.setPadding(0, dp(10), 0, dp(4));
+    autoSwitch.setPadding(0, dp(8), 0, dp(2));
     autoSwitch.setOnCheckedChangeListener(
         (btn, checked) -> {
           DockMotion.saveAutoHide(store, checked);
@@ -3564,7 +3582,7 @@ public final class MainActivity extends Activity {
     LinearLayout valueRow = new LinearLayout(this);
     valueRow.setOrientation(LinearLayout.HORIZONTAL);
     valueRow.setGravity(Gravity.CENTER_VERTICAL);
-    valueRow.setPadding(0, dp(12), 0, 0);
+    valueRow.setPadding(0, dp(10), 0, 0);
     TextView label = new TextView(this);
     label.setText(Lang.t("dock_speed_label"));
     label.setTextSize(Views.CAPTION + 1);
@@ -3581,7 +3599,7 @@ public final class MainActivity extends Activity {
     value.setGravity(Gravity.END);
     value.setSingleLine(true);
     value.setIncludeFontPadding(false);
-    value.setMinWidth(dp(64));
+    value.setMinWidth(dp(56));
     value.setContentDescription(Lang.t("dock_speed_slider_desc"));
     valueRow.addView(value, new LinearLayout.LayoutParams(-2, -2));
     card.addView(valueRow, new LinearLayout.LayoutParams(-1, -2));
@@ -3687,7 +3705,7 @@ public final class MainActivity extends Activity {
     popupSwitch.setTextSize(Views.BODY);
     popupSwitch.setTextColor(ink(R.color.op_text));
     popupSwitch.setChecked(launchPopup);
-    popupSwitch.setPadding(0, dp(10), 0, dp(4));
+    popupSwitch.setPadding(0, dp(8), 0, dp(2));
     popupSwitch.setOnCheckedChangeListener(
         (btn, checked) -> {
           launchPopup = checked;
@@ -3704,7 +3722,7 @@ public final class MainActivity extends Activity {
     autoSwitch.setTextSize(Views.BODY);
     autoSwitch.setTextColor(ink(R.color.op_text));
     autoSwitch.setChecked(autoUpdate);
-    autoSwitch.setPadding(0, dp(10), 0, dp(8));
+    autoSwitch.setPadding(0, dp(8), 0, dp(4));
     autoSwitch.setOnCheckedChangeListener(
         (btn, checked) -> {
           autoUpdate = checked;
@@ -3895,8 +3913,8 @@ public final class MainActivity extends Activity {
     LinearLayout cell = new LinearLayout(this);
     cell.setOrientation(LinearLayout.VERTICAL);
     cell.setGravity(Gravity.CENTER_HORIZONTAL);
-    cell.setPadding(dp(4), dp(8), dp(4), dp(8));
-    cell.setMinimumHeight(dp(96));
+    cell.setPadding(dp(4), dp(6), dp(4), dp(6));
+    cell.setMinimumHeight(dp(88));
     cell.setClickable(true);
     cell.setFocusable(true);
     cell.setEnabled(!locked);
@@ -3910,7 +3928,7 @@ public final class MainActivity extends Activity {
         new RippleDrawable(ColorStateList.valueOf(ink(R.color.op_outline)), cellBg, null));
     cell.setOnClickListener(v -> selectIcon(opt.id));
 
-    int thumbSize = dp(52);
+    int thumbSize = dp(46);
     FrameLayout wrap = new FrameLayout(this);
     GradientDrawable thumbBg = Views.rounded(this, 0x00000000, 14);
     thumbBg.setStroke(
@@ -3947,7 +3965,7 @@ public final class MainActivity extends Activity {
     label.setMaxLines(wrapLabel ? 2 : 1);
     label.setEllipsize(TextUtils.TruncateAt.END);
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-    lp.setMargins(0, dp(7), 0, 0);
+    lp.setMargins(0, dp(5), 0, 0);
     cell.addView(label, lp);
     return cell;
   }
@@ -4397,15 +4415,15 @@ public final class MainActivity extends Activity {
         Lang.f("update_dialog_versions", AppUpdater.normalizeVersion(currentVersion), rel.version));
     versions.setTextSize(Views.BODY);
     dialogText(versions, R.color.op_text_secondary);
-    versions.setPadding(0, dp(2), 0, dp(6));
+    versions.setPadding(0, dp(2), 0, dp(4));
     box.addView(versions);
     dialogText(Views.subheading(box, Lang.t("update_dialog_notes_title")), R.color.op_text);
     String notes = rel.notes();
     TextView notesView = new TextView(this);
     notesView.setText(notes.isEmpty() ? Lang.t("update_dialog_notes_empty") : notes);
-    notesView.setTextSize(Views.CAPTION + 1);
+    notesView.setTextSize(UiMetrics.DIALOG_BODY_SP);
     dialogText(notesView, R.color.op_text_secondary);
-    notesView.setLineSpacing(0, 1.18f);
+    notesView.setLineSpacing(0, 1.2f);
     box.addView(notesView);
     final AlertDialog[] holder = new AlertDialog[1];
     LinearLayout buttons = dialogButtonRow();
@@ -4427,12 +4445,7 @@ public final class MainActivity extends Activity {
     AlertDialog dialog = buildDialog(box, buttons);
     holder[0] = dialog;
     if (!presentDialog(dialog)) return;
-    Window w = dialog.getWindow();
-    if (w != null) {
-      w.setBackgroundDrawable(new ColorDrawable(0x00000000));
-      int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.9f);
-      w.setLayout(Math.min(width, dp(520)), ViewGroup.LayoutParams.WRAP_CONTENT);
-    }
+    applyDialogWindow(dialog);
   }
 
   private void startUpdate(final AppUpdater.Release rel) {
@@ -4752,7 +4765,7 @@ public final class MainActivity extends Activity {
     dialogText(Views.title(box, Lang.t("update_blocked_title")), R.color.op_text);
     TextView body = new TextView(this);
     body.setText(Lang.t(InstallCheck.messageKey(reason)));
-    body.setTextSize(Views.CAPTION + 1);
+    body.setTextSize(UiMetrics.DIALOG_BODY_SP);
     dialogText(body, R.color.op_text_secondary);
     body.setLineSpacing(0, 1.18f);
     body.setPadding(0, dp(6), 0, dp(6));
@@ -4780,12 +4793,7 @@ public final class MainActivity extends Activity {
     AlertDialog dialog = buildDialog(box, buttons);
     holder[0] = dialog;
     if (!presentDialog(dialog)) return;
-    Window w = dialog.getWindow();
-    if (w != null) {
-      w.setBackgroundDrawable(new ColorDrawable(0x00000000));
-      int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.9f);
-      w.setLayout(Math.min(width, dp(520)), ViewGroup.LayoutParams.WRAP_CONTENT);
-    }
+    applyDialogWindow(dialog);
   }
 
   private void openUrl(String url) {

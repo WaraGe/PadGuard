@@ -33,8 +33,11 @@ final class GlassDock {
         int delta = y - oldY;
         if (Integer.signum(delta) != Integer.signum(travel)) travel = 0;
         travel += delta;
-        boolean accessible = v.getContext().getSystemService(
-            android.view.accessibility.AccessibilityManager.class).isTouchExplorationEnabled();
+        // v0.1.12: null-safe accessibility lookup (a device without an AccessibilityManager must
+        // not crash the scroll listener; no service = no touch exploration = auto-hide allowed).
+        android.view.accessibility.AccessibilityManager am =
+            v.getContext().getSystemService(android.view.accessibility.AccessibilityManager.class);
+        boolean accessible = am != null && am.isTouchExplorationEnabled();
         // v0.1.11: the auto-hide switch and animation speed are read live from the shared "ui"
         // preferences, so changing them in Settings applies without restarting the screen.
         Lang.Store store = uiStore(context);

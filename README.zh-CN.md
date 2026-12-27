@@ -2,20 +2,18 @@
 
 [한국어](README.md) | [English](README.en.md) | 简体中文 | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [更新日志](CHANGELOG.md) · [v0.1.11 发布说明](docs/releases/v0.1.11.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [更新日志](CHANGELOG.md) · [v0.1.12 发布说明](docs/releases/v0.1.12.md)
 
-> **`v0.1.11` 设置页可折叠分组（`SettingsGroups`）+ 底部栏自动隐藏与动画速度（`DockMotion`）+ 严格备份校验（`backup_invalid_field_type` · `backup_invalid_too_many`）+ 移除敏感信息的诊断日志（`redactSensitive`）+ 更新进度与重试（`UpdateProgress` · `downloadVerified` · `update_retry`）** — 把很长的设置页整理为 5 个可折叠分组（默认收起、右侧实时状态、一次只展开一个），并逐个审计所有按钮、开关和设置，修复无响应控件与误导文案。
+> **`v0.1.12` 紧凑 UI 尺寸体系（`UiMetrics`）+ 系统字体大小上限（`clampFontScale`）+ 对话框与更新弹窗字体/边距审计（`applyDialogWindow` · `dialogFooterHeightDp`）+ JSON 转义、诊断脱敏与说明清理** — 按钮为 38dp / 13sp 胶囊，对话框标题 17sp、正文 13sp，并以公式验证 360×640、960×540、800×480dp 预算。
 
-## v0.1.11 变更
+## v0.1.12 变更
 
-- **设置页可折叠分组（`SettingsGroups`、`toggleSettingsGroup`、`buildSettingsGroupHeader`）**：`外观 · 玻璃` / `底部栏` / `语言 · 图标` / `更新` / `应用信息 · 指南` 5 个分组默认收起，右侧显示实时状态（主题·玻璃 %、自动隐藏·速度、语言·图标、版本·更新状态、版本·Athena），点按一次只展开一个。原有卡片构建器全部保留在分组内，功能零损失。
-- **底部栏自动隐藏开关 + 动画速度（`DockMotion`、`GlassDock`、`GlassSeekBar`）**：可开关滚动时的自动隐藏，并把隐藏/显示和标签指示器动画速度调为 0.5×~2.0×（默认 1.0×；无障碍触摸浏览时不自动隐藏）。
-- **加强备份文件校验（`TrackerBackup`、`backup_invalid_field_type`、`backup_invalid_too_many`）**：严格检查 JSON 字段类型，以可读消息指出失败字段（`packages[3]`、`schema`、`app` …），并保持 10,000 个上限、1M 字符、64 层深度保护；被拒绝的恢复不会部分导入任何条目。
-- **敏感信息诊断日志（`Diagnostic`、`redactSensitive`）**：复制日志/分享报告会把令牌、Bearer、URL 凭据、密钥键值、原始 shell 凭据（`adb shell`、`su -c`、`| su`）和含用户标识的路径（`/data`、`/storage`、`/home`、`C:\Users` …）替换为 `[redacted]`/`[path]`/`[shell command]`，同时保留应用版本、SDK、ADB/su 模式、phantom 设置状态、Athena 状态、追踪应用数和最后检查时间。
-- **更新进度与重试（`UpdateProgress`、`downloadVerified`）**：下载时显示 `XX% · X.X / Y.Y MB`（没有 Content-Length 时使用不确定进度）和进度条；在大小与 SHA-256 校验通过后才原子替换 APK（失败时保留之前已验证的 APK），失败后显示一键 `update_retry`（重试）按钮。
-- **全应用控件审计**：顶部刷新按当前标签页工作（通知检查/设置也生效），被锁定的顶部按钮会变灰禁用而不是忽略点击，分组状态文字与滑块/开关变化立即刷新。
-- **验证**：`sh tests/run-tests.sh` ALL TESTS PASSED — 23,829 项检查（430 个字符串键 · `v0111Audit`）。发布说明：[docs/releases/v0.1.11.md](docs/releases/v0.1.11.md)
-
+- **紧凑尺寸体系（`UiMetrics`）**：所有按钮、对话框、卡片与底部栏的尺寸集中定义。字号刻度 22/17/15/14/12/11sp；按钮高 **38dp**（`BUTTON_HEIGHT_DP`）、文字 13sp、边距 14/8dp、间距 8dp；胶囊按钮 38dp、图标 16dp；图标按钮 40dp；搜索框 44dp、结果行 52dp、检查行 52dp；设置分组标题行 44dp（标题 17sp、状态 13sp）；底部栏 66dp。
+- **不再拉伸按钮**：`Views.styledButton` 在纵向列中使用 `WRAP_CONTENT`（最小 64dp），按钮不再横跨平板卡片；横向行只在 360–480dp 窄窗口等分宽度，使 6 种语言的长标签在格内换行。按钮文字 15sp → 13sp，高度 50dp → 38dp。
+- **对话框与更新弹窗全面检查（`applyDialogWindow`、`dialogFooterHeightDp`）**：标题 17sp（原 20）、正文 13sp、按钮 13sp、边距 18dp，底栏上 4dp、下 14dp。窗口宽度 90% · 最大 520dp 统一到 `applyDialogWindow`。底栏降至 64dp（更新弹窗横向两按钮）、110dp（两按钮）、156dp（三按钮）；360×640dp 下更新弹窗滚动区 480dp、三按钮对话框 388dp，960×540dp 下 395/303dp，800×480dp 下 344/252dp。更新说明为 13sp、行距 1.2，标题、版本行与“更新内容”在 6 种语言中都显示在首屏。
+- **系统字体大小上限（`UiMetrics.clampFontScale`）**：`attachBaseContext` 始终应用 `ThemePreference.override(base)`，将系统字体缩放限制在 0.85×–1.15×，即使把字体调到最大，17sp 标题也不会超过 19.55sp，固定 dp 预算全部有效。
+- **JSON 解析、诊断脱敏与说明清理**：`AppUpdater` 的 `\uXXXX` 转义只接受 4 位 ASCII 十六进制（`isAsciiHex4` — 拒绝正负号、全角与阿拉伯数字），拒绝 JSON 字符串中的裸控制字符（U+0000–U+001F），`summarizeNotes` 去除 `**粗体**` 与反引号。`Diagnostic.redactSensitive` 将 PEM 私钥块（`PRIVATE_KEY_BLOCK`）遮蔽为 `[redacted]`，`GlassDock` 在没有 `AccessibilityManager` 时也安全。
+- **验证**：`sh tests/run-tests.sh` ALL TESTS PASSED — 24,273 项检查（430 个字符串键 · `v0112Features` · `v0112Audit`）。发布说明：[docs/releases/v0.1.12.md](docs/releases/v0.1.12.md)
 ## 功能
 
 ### 1) 子进程限制 — 快捷设置磁贴 + 一键切换
@@ -72,11 +70,11 @@
   5. **通知守护** — 琥珀色底 + 白色铃铛 + 小盾牌徽章
 - **应用内更新**：启动弹窗开关、每日自动检查、手动检查、`WaraGe/PadGuard` GitHub Releases APK + `.sha256` 的 SHA-256 校验、API 403 限流时回退到 `github.com/…/releases/latest` 302 跳转、安装前签名与版本兼容检查。
 - **6 种语言**：한국어 · English · 中文 · 日本語 · Русский · ไทย（其他语言回退英文）。
-- **清晰分区**：每个标签只负责一类工作，每张卡片都有自己的分区眉题（`PHANTOM PROCESS`、`ONE-TAP`、`ADB / ROOT`、`QUICK SETTINGS`、`NOTIFICATION GUARD`、`ADD APP`、`COLOROS TIPS`、`THEME`、`LIQUID GLASS · DOCK / CARD`、`LANGUAGE`、`APP ICON`、`UPDATE`、`GUIDE`）。按钮与行触摸区域 ≥ 48dp。
+- **清晰分区**：每个标签只负责一类工作，每张卡片都有自己的分区眉题（`PHANTOM PROCESS`、`ONE-TAP`、`ADB / ROOT`、`QUICK SETTINGS`、`NOTIFICATION GUARD`、`ADD APP`、`COLOROS TIPS`、`THEME`、`LIQUID GLASS · DOCK / CARD`、`LANGUAGE`、`APP ICON`、`UPDATE`、`GUIDE`）。按钮为 38dp 紧凑胶囊（34–40dp），行触摸区域 ≥ 48dp。
 
 ## 安装与使用
 
-1. 从 [最新发布](https://github.com/WaraGe/PadGuard/releases/latest) 下载 `PadGuard-0.1.11.apk` 并安装（可用 `.sha256` 校验）。
+1. 从 [最新发布](https://github.com/WaraGe/PadGuard/releases/latest) 下载 `PadGuard-0.1.12.apk` 并安装（可用 `.sha256` 校验）。
 2. 打开应用 → **[守护 · 磁贴]**，选择一种方式：
    - **ADB 授权（无需 root，一次）**
      ```bash
@@ -122,7 +120,7 @@
 - v0.0.7 同样尚未在真机验证：韩文/日文输入法组合输入时的搜索过滤与键盘保持、200 个应用的滚动与输入体验、360dp 下徽章换行、`presentDialog` 替换与 `onDestroy` 清理、磁贴解绑后的迟到回调与负向 root 探测的 `setRootStateIfEpoch` 竞态、Unicode 分隔符（`U+3000`、`、` 等）的剪贴板恢复。
 - v0.0.9 同样尚未在真机验证：ColorOS 17 上的 SAF 文件选择界面与建议文件名、所选文档 Uri 的写入/读取、文件选择中旋转与返回、360dp 下两个新文件按钮和“刚刚检查”说明的换行、读取 4 MB 文件的体感。
 - v0.1.0 同样尚未在真机验证：设置页 PadGuard 信息卡片的版本 pill、三个权限标签（360dp 换行）与 Athena 只读 pill，备份文件导出后的“已保存备份 · 追踪应用 N 个”提示条与说明（重建后保留），日夜切换时已打开对话框背景/文字/按钮颜色的即时变化，以及真实 GitHub 发布 HTML 上的注释与引号属性处理。
-- v0.1.11 也尚未在实机上验证：OPD2515 · ColorOS 17 上设置分组展开/收起与 360dp 文字省略，底部栏自动隐藏 OFF 与速度滑块的实际动画手感，手机/平板上的单屏设置布局，下载进度条/重试按钮及失败后保留旧 APK，以及诊断日志的实际分享界面。
+- v0.1.12 也尚未在实机上验证：OPD2515 · ColorOS 17 上 38dp 按钮、17sp 标题与 13sp 正文的实际观感，360dp 宽度下俄语/泰语长标签换行，平板横屏更新弹窗的首屏与滚动，系统字体调到最大时的 1.15× 上限，不拉伸胶囊的对齐，以及 PEM 遮蔽与 JSON 解析强化后的真实版本识别。
 - v0.1.10 也尚未在实机上验证：OPD2515 横屏时更新弹窗的标题、版本行和发布说明可见且可滚动，打开弹窗旋转时宽度（90%·最大 520dp）与高度预算重新计算，以及其余四个对话框的横屏显示。
 - v0.1.9 也尚未在实机上验证：在只有 ADB 权限的 OPD2515 上点[解除限制]后的 `settings_enable_monitor_phantom_procs=0` 显示与 `guard_note_max32` 文案、Windows CMD 中带引号的 dumpsys 命令与 `findstr` 替代、360dp 手机·横屏·平板上五个对话框的滚动与底部按钮可见性（尤其更新说明较长时）、已打开的对话框旋转后宽度重算。
 - v0.1.8 也尚未在实机上验证：TalkBack 将启用的筛选/排序芯片读作“……，已选择”（实际朗读）、`cache/updates` 中链接/硬链接被 `apkFileIntact`/`UpdateFileProvider.openFile`/`downloadToFile` 拒绝并清理、标签名含 `=` 或引号的畸形标签之后的 canonical 链接、损坏的 `backup_last_ms` 被限制为 2100-01-01。
@@ -145,13 +143,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- 包名 `dev.warage.padguard` · `versionName 0.1.11` · `versionCode 21` · minSdk 28 · targetSdk 35 · 纯 Java。
-- 测试：`PhantomProcessTest`（解析、判定、命令生成、超时/拒绝处理、磁贴映射、同步模式、开机时间戳/`boot_count`、按 SDK 的检查命令、`partialLiftOnly`、磁贴闸门、Athena 只读解析、`cacheFresh`、磁贴重新探测、dumpsys 跳过非数字、切换判定、`CACHE_EPOCH`）· `TrackerTest`（追踪应用 CRUD、序列化、ColorOS 意图候选回退、`attentionFirst` 排序与删除索引映射、需要检查规则、`TrackerBackup` JSON 备份/恢复（schema/exportedAt、BOM、原因）、`BatteryWhitelist` ADB 批量命令）· `LangTest`（6 种语言 430 键完整性、占位符一致、源键存在）· `UiModelTest`（标签、分区、`DIALOG_PERCENT=0`、中性背景、明暗对比、`dock_glass_pct 0/35/100` 与 `card_glass_pct 0/20/100` 对比、5 种图标一致、48dp 触控区域、5 个不透明对话框、7 个 README 链接一致、360/800dp 布局预算、`DeferredRecreate` 状态机）· `AppUpdaterTest`（403→302 回退、SHA-256、清单 3 个权限、损坏 APK `InstallCheck.CORRUPT`、`upToDateVersion`、pending 往返顺序、HTML 200 回退 `tagFromHtml`、标签校验）· `SliderTouchTest`（触控状态机、6dp 轨道）· `RootRunnerTest`（真实 `sh` 超时、孙进程管道、stdin 关闭、20 MB stderr 洪流）— 合计 **23,829 项检查**。
+- 包名 `dev.warage.padguard` · `versionName 0.1.12` · `versionCode 22` · minSdk 28 · targetSdk 35 · 纯 Java。
+- 测试：`PhantomProcessTest`（解析、判定、命令生成、超时/拒绝处理、磁贴映射、同步模式、开机时间戳/`boot_count`、按 SDK 的检查命令、`partialLiftOnly`、磁贴闸门、Athena 只读解析、`cacheFresh`、磁贴重新探测、dumpsys 跳过非数字、切换判定、`CACHE_EPOCH`）· `TrackerTest`（追踪应用 CRUD、序列化、ColorOS 意图候选回退、`attentionFirst` 排序与删除索引映射、需要检查规则、`TrackerBackup` JSON 备份/恢复（schema/exportedAt、BOM、原因）、`BatteryWhitelist` ADB 批量命令）· `LangTest`（6 种语言 430 键完整性、占位符一致、源键存在）· `UiModelTest`（标签、分区、`DIALOG_PERCENT=0`、中性背景、明暗对比、`dock_glass_pct 0/35/100` 与 `card_glass_pct 0/20/100` 对比、5 种图标一致、38dp 紧凑按钮与 48dp 行、5 个不透明对话框、7 个 README 链接一致、360/800dp 布局预算、`DeferredRecreate` 状态机）· `AppUpdaterTest`（403→302 回退、SHA-256、清单 3 个权限、损坏 APK `InstallCheck.CORRUPT`、`upToDateVersion`、pending 往返顺序、HTML 200 回退 `tagFromHtml`、标签校验）· `SliderTouchTest`（触控状态机、6dp 轨道）· `RootRunnerTest`（真实 `sh` 超时、孙进程管道、stdin 关闭、20 MB stderr 洪流）— 合计 **24,273 项检查**。
 - 签名：APK Signature Scheme **v3-only** 专用密钥（`/workspace/padguard-keystore`，非公开）。
 
 ## 文件
 
-- `docs/releases/v0.1.11.md` — 发布说明（大小、哈希、证书指纹、验证）
+- `docs/releases/v0.1.12.md` — 发布说明（大小、哈希、证书指纹、验证）
 - `CHANGELOG.md` — 版本变更历史
 - `docs/icon.png` — 默认图标预览
 

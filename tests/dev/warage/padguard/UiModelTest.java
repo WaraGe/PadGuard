@@ -54,6 +54,7 @@ public final class UiModelTest {
     v019Features();
     v0110Features();
     v0111Features();
+    v0112Features();
     System.out.println("PASS: UiModel JVM tests (" + checks + " checks)");
   }
 
@@ -210,9 +211,12 @@ public final class UiModelTest {
       int end = main.indexOf("private ", i + 10);
       String body = main.substring(i, end < 0 ? main.length() : end);
       check(body.contains("dialogBox()"), method + " uses the opaque dialog surface via dialogBox()");
-      check(body.contains("w.setBackgroundDrawable(new ColorDrawable(0x00000000))"),
+      check(body.contains("applyDialogWindow(dialog);"),
           method + " makes the dialog window transparent around the opaque box");
     }
+    String applyWin = methodBody(main, "private void applyDialogWindow(AlertDialog dialog)");
+    check(applyWin.contains("w.setBackgroundDrawable(new ColorDrawable(0x00000000))"),
+        "applyDialogWindow() makes every dialog window transparent around the opaque box (v0.1.12)");
   }
 
   // ---- 4. Pure neutral solid background ----
@@ -426,17 +430,23 @@ public final class UiModelTest {
     check(main.contains("enabledIconFromPackage()"), "real alias state is read back from PackageManager");
   }
 
-  // ---- 8. Touch targets ----
+  // ---- 8. Touch targets — v0.1.12 compact pills (38 dp buttons, 40 dp icon buttons, 48+ rows) ----
   private static void touchTargets() {
     String views = readQuiet("src/dev/warage/padguard/Views.java");
-    check(views.contains("b.setMinHeight(dp(c, 50));") && views.contains("b.setMinimumHeight(dp(c, 50));"),
-        "buttons are at least 50dp tall");
-    check(views.contains("b.setMinimumHeight(dp(c, 48));"), "tonal pill buttons are at least 48dp tall");
-    check(views.contains("new LinearLayout.LayoutParams(dp(c, 48), dp(c, 48))"), "icon buttons are 48dp square");
-    check(views.contains("row.setMinimumHeight(dp(c, 60));"), "check rows keep a large target");
+    check(views.contains("b.setMinHeight(dp(c, UiMetrics.BUTTON_HEIGHT_DP));")
+            && views.contains("b.setMinimumHeight(dp(c, UiMetrics.BUTTON_HEIGHT_DP));"),
+        "action buttons use the compact 38dp pill height");
+    check(views.contains("b.setMinimumHeight(dp(c, UiMetrics.TONAL_BUTTON_HEIGHT_DP));"),
+        "tonal pill buttons use the compact 38dp height");
+    check(views.contains("new LinearLayout.LayoutParams(dp(c, UiMetrics.ICON_BUTTON_DP), dp(c, UiMetrics.ICON_BUTTON_DP))"),
+        "icon buttons are 40dp square");
+    check(views.contains("row.setMinimumHeight(dp(c, UiMetrics.CHECK_ROW_HEIGHT_DP));"),
+        "check rows keep a 52dp tap target");
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
-    check(main.contains("search.setMinHeight(dp(50));"), "search field is 50dp tall");
-    check(main.contains("row.setMinimumHeight(dp(56));"), "search result rows are 56dp tall");
+    check(main.contains("search.setMinHeight(dp(UiMetrics.SEARCH_FIELD_HEIGHT_DP));"),
+        "search field is 44dp tall");
+    check(main.contains("row.setMinimumHeight(dp(UiMetrics.SEARCH_ROW_HEIGHT_DP));"),
+        "search result rows are 52dp tall");
   }
 
   // ---- 9. Section separation ----
@@ -496,15 +506,15 @@ public final class UiModelTest {
         "the PadGuard info card has its own overline and title");
   }
 
-  // ---- 10. Six-language README set stays linked in sync (v0.1.11) ----
-  private static final String TEST_COUNT = "23,829";
+  // ---- 10. Six-language README set stays linked in sync (v0.1.12) ----
+  private static final String TEST_COUNT = "24,273";
   private static final String KEY_COUNT = "430";
   private static final String APK_SIZE = "466,843";
-  private static final String APK_SHA256 = "b5b47d7cf532e0ca9ace4f8641b5692d683f08976ec55e09c77c040e92cefbb6";
+  private static final String APK_SHA256 = "a7e86aeccb12becda5b7208cf8a345367b98bd401c81bf28d8f07ca53778ac33";
   private static final String CERT_SHA256 = "612dfbf9940eda967db27381fa92ec0fecb3b7c78b55696bd0da731e0f32948c";
-  private static final String[] V0111_TOKENS = {"DockMotion", "SettingsGroups", "UpdateProgress",
-      "downloadVerified", "redactSensitive", "backup_invalid_field_type",
-      "backup_invalid_too_many", "update_retry", "v0111Audit", "run-tests.sh"};
+  private static final String[] V0112_TOKENS = {"UiMetrics", "clampFontScale", "BUTTON_HEIGHT_DP",
+      "applyDialogWindow", "dialogFooterHeightDp", "isAsciiHex4", "PRIVATE_KEY_BLOCK",
+      "v0112Features", "run-tests.sh"};
 
   private static void readmeLinks() {
     String[] files = {
@@ -519,75 +529,80 @@ public final class UiModelTest {
         if (other.equals(f)) continue;
         check(text.contains("(" + other + ")"), f + " links to " + other);
       }
-      check(text.contains("PadGuard-0.1.11.apk"), f + " names the v0.1.11 APK");
-      check(text.contains("docs/releases/v0.1.11.md"), f + " links the v0.1.11 release notes");
-      check(text.contains("versionName 0.1.11"), f + " states versionName 0.1.11");
-      check(text.contains("versionCode 21"), f + " states versionCode 21");
-      for (String token : V0111_TOKENS) {
-        check(text.contains(token), f + " documents v0.1.11: " + token);
+      check(text.contains("PadGuard-0.1.12.apk"), f + " names the v0.1.12 APK");
+      check(text.contains("docs/releases/v0.1.12.md"), f + " links the v0.1.12 release notes");
+      check(text.contains("versionName 0.1.12"), f + " states versionName 0.1.12");
+      check(text.contains("versionCode 22"), f + " states versionCode 22");
+      for (String token : V0112_TOKENS) {
+        check(text.contains(token), f + " documents v0.1.12: " + token);
       }
       check(text.contains(TEST_COUNT) && text.contains(KEY_COUNT),
-          f + " states the v0.1.11 test count and key count (" + KEY_COUNT + ")");
-      check(!text.contains("22,254") && !text.contains("21,668") && !text.contains("21,413")
-              && !text.contains("21 413") && !text.contains("21,179") && !text.contains("21 179")
-              && !text.contains("20,840") && !text.contains("17,941") && !text.contains("17,620")
-              && !text.contains("404") && !text.contains("399") && !text.contains("397")
-              && !text.contains("396") && !text.contains("394") && !text.contains("392"),
+          f + " states the v0.1.12 test count and key count (" + KEY_COUNT + ")");
+      check(!text.contains("23,829") && !text.contains("22,254") && !text.contains("21,668")
+              && !text.contains("21,413") && !text.contains("21 413") && !text.contains("21,179")
+              && !text.contains("21 179") && !text.contains("20,840") && !text.contains("17,941")
+              && !text.contains("17,620") && !text.contains("404") && !text.contains("399")
+              && !text.contains("397") && !text.contains("396") && !text.contains("394")
+              && !text.contains("392"),
           f + " has no stale test count or key count");
-      check(!text.contains("PadGuard-0.1.10.apk") && !text.contains("PadGuard-0.1.9.apk")
-              && !text.contains("PadGuard-0.1.8.apk") && !text.contains("PadGuard-0.1.7.apk")
-              && !text.contains("PadGuard-0.1.6.apk") && !text.contains("PadGuard-0.1.5.apk")
-              && !text.contains("PadGuard-0.1.4.apk") && !text.contains("PadGuard-0.1.3.apk")
-              && !text.contains("PadGuard-0.1.2.apk") && !text.contains("PadGuard-0.1.0.apk"),
+      check(!text.contains("PadGuard-0.1.11.apk") && !text.contains("PadGuard-0.1.10.apk")
+              && !text.contains("PadGuard-0.1.9.apk") && !text.contains("PadGuard-0.1.8.apk")
+              && !text.contains("PadGuard-0.1.7.apk") && !text.contains("PadGuard-0.1.6.apk")
+              && !text.contains("PadGuard-0.1.5.apk") && !text.contains("PadGuard-0.1.4.apk")
+              && !text.contains("PadGuard-0.1.3.apk") && !text.contains("PadGuard-0.1.2.apk")
+              && !text.contains("PadGuard-0.1.0.apk"),
           f + " has no stale APK download name");
-      check(!text.contains("docs/releases/v0.1.10.md") && !text.contains("docs/releases/v0.1.9.md")
-              && !text.contains("docs/releases/v0.1.8.md") && !text.contains("docs/releases/v0.1.7.md")
-              && !text.contains("docs/releases/v0.1.6.md") && !text.contains("docs/releases/v0.1.5.md")
-              && !text.contains("docs/releases/v0.1.4.md") && !text.contains("docs/releases/v0.1.3.md")
-              && !text.contains("docs/releases/v0.1.2.md") && !text.contains("docs/releases/v0.1.0.md"),
+      check(!text.contains("docs/releases/v0.1.11.md") && !text.contains("docs/releases/v0.1.10.md")
+              && !text.contains("docs/releases/v0.1.9.md") && !text.contains("docs/releases/v0.1.8.md")
+              && !text.contains("docs/releases/v0.1.7.md") && !text.contains("docs/releases/v0.1.6.md")
+              && !text.contains("docs/releases/v0.1.5.md") && !text.contains("docs/releases/v0.1.4.md")
+              && !text.contains("docs/releases/v0.1.3.md") && !text.contains("docs/releases/v0.1.2.md")
+              && !text.contains("docs/releases/v0.1.0.md"),
           f + " has no stale release-notes link");
-      check(!text.contains("versionName 0.1.10") && !text.contains("versionName 0.1.9")
-              && !text.contains("versionName 0.1.8") && !text.contains("versionName 0.1.7")
-              && !text.contains("versionName 0.1.6") && !text.contains("versionName 0.1.5")
-              && !text.contains("versionName 0.1.4") && !text.contains("versionName 0.1.3")
-              && !text.contains("versionName 0.1.2") && !text.contains("versionName 0.1.0"),
+      check(!text.contains("versionName 0.1.11") && !text.contains("versionName 0.1.10")
+              && !text.contains("versionName 0.1.9") && !text.contains("versionName 0.1.8")
+              && !text.contains("versionName 0.1.7") && !text.contains("versionName 0.1.6")
+              && !text.contains("versionName 0.1.5") && !text.contains("versionName 0.1.4")
+              && !text.contains("versionName 0.1.3") && !text.contains("versionName 0.1.2")
+              && !text.contains("versionName 0.1.0"),
           f + " has no stale versionName");
-      check(!text.contains("versionCode 20") && !text.contains("versionCode 19")
-              && !text.contains("versionCode 18") && !text.contains("versionCode 17")
-              && !text.contains("versionCode 16") && !text.contains("versionCode 15")
-              && !text.contains("versionCode 14") && !text.contains("versionCode 13")
-              && !text.contains("versionCode 12") && !text.contains("versionCode 11")
-              && !text.contains("versionCode 10"),
+      check(!text.contains("versionCode 21") && !text.contains("versionCode 20")
+              && !text.contains("versionCode 19") && !text.contains("versionCode 18")
+              && !text.contains("versionCode 17") && !text.contains("versionCode 16")
+              && !text.contains("versionCode 15") && !text.contains("versionCode 14")
+              && !text.contains("versionCode 13") && !text.contains("versionCode 12")
+              && !text.contains("versionCode 11") && !text.contains("versionCode 10"),
           f + " has no stale versionCode");
     }
-    File notes = new File("docs/releases/v0.1.11.md");
-    check(notes.isFile() && notes.length() > 1500, "v0.1.11 release notes exist");
-    String notesText = readQuiet("docs/releases/v0.1.11.md");
-    check(notesText.contains(APK_SIZE), "v0.1.11 notes state the APK size");
-    check(notesText.contains(APK_SHA256), "v0.1.11 notes state the APK SHA-256");
-    check(notesText.contains(CERT_SHA256), "v0.1.11 notes state the signer certificate fingerprint");
+    File notes = new File("docs/releases/v0.1.12.md");
+    check(notes.isFile() && notes.length() > 1500, "v0.1.12 release notes exist");
+    String notesText = readQuiet("docs/releases/v0.1.12.md");
+    check(notesText.contains(APK_SIZE), "v0.1.12 notes state the APK size");
+    check(notesText.contains(APK_SHA256), "v0.1.12 notes state the APK SHA-256");
+    check(notesText.contains(CERT_SHA256), "v0.1.12 notes state the signer certificate fingerprint");
     check(notesText.contains(TEST_COUNT) && notesText.contains("ALL TESTS PASSED"),
-        "v0.1.11 notes state the test result");
-    for (String token : V0111_TOKENS) {
-      check(notesText.contains(token), "v0.1.11 notes describe: " + token);
+        "v0.1.12 notes state the test result");
+    for (String token : V0112_TOKENS) {
+      check(notesText.contains(token), "v0.1.12 notes describe: " + token);
     }
     check(notesText.contains("v3-only") && notesText.contains("정확히 3개")
-            && notesText.contains("versionCode 21") && notesText.contains("v0.1.10")
-            && notesText.contains("versionName 0.1.11"),
-        "v0.1.11 notes restate the signing, permission and version facts");
+            && notesText.contains("versionCode 22") && notesText.contains("v0.1.11")
+            && notesText.contains("versionName 0.1.12"),
+        "v0.1.12 notes restate the signing, permission and version facts");
     String changelog = readQuiet("CHANGELOG.md");
-    check(changelog.contains("## v0.1.11"), "CHANGELOG has the v0.1.11 section");
+    check(changelog.contains("## v0.1.12"), "CHANGELOG has the v0.1.12 section");
+    check(changelog.indexOf("## v0.1.12") < changelog.indexOf("## v0.1.11"),
+        "v0.1.12 is the newest CHANGELOG entry");
     check(changelog.indexOf("## v0.1.11") < changelog.indexOf("## v0.1.10"),
-        "v0.1.11 is the newest CHANGELOG entry");
-    check(changelog.indexOf("## v0.1.10") < changelog.indexOf("## v0.1.9"),
-        "v0.1.10 entry stays below v0.1.11");
-    check(changelog.indexOf("## v0.2.0") < 0, "no invented later entry");
-    String v111log = changelog.substring(changelog.indexOf("## v0.1.11"), changelog.indexOf("## v0.1.10"));
-    check(v111log.contains(TEST_COUNT) && v111log.contains(APK_SHA256) && v111log.contains(APK_SIZE)
-            && v111log.contains(KEY_COUNT),
-        "CHANGELOG v0.1.11 states the final test count, key count, APK size and hash");
-    for (String token : V0111_TOKENS) {
-      check(v111log.contains(token), "CHANGELOG v0.1.11 names: " + token);
+        "v0.1.11 entry stays below v0.1.12");
+    check(changelog.indexOf("## v0.2.0") < 0 && changelog.indexOf("## v0.1.13") < 0,
+        "no invented later entry");
+    String v112log = changelog.substring(changelog.indexOf("## v0.1.12"), changelog.indexOf("## v0.1.11"));
+    check(v112log.contains(TEST_COUNT) && v112log.contains(APK_SHA256) && v112log.contains(APK_SIZE)
+            && v112log.contains(KEY_COUNT),
+        "CHANGELOG v0.1.12 states the final test count, key count, APK size and hash");
+    for (String token : V0112_TOKENS) {
+      check(v112log.contains(token), "CHANGELOG v0.1.12 names: " + token);
     }
   }
 
@@ -1496,8 +1511,9 @@ public final class UiModelTest {
             && !frame.contains("lp.width") && !frame.contains("setLayoutParams"),
         "DialogFrame.onMeasure never rewrites child LayoutParams (no weight=1/height=0 toggle that collapsed the text to 0 px)");
     String restyle = methodBody(main, "private void restyleActiveDialog()");
-    check(restyle.contains("w.setLayout(Math.min(width, dp(520)), ViewGroup.LayoutParams.WRAP_CONTENT);")
-            && restyle.contains("getResources().getDisplayMetrics().widthPixels * 0.9f")
+    check(restyle.contains("w.setLayout(")
+            && restyle.contains("Math.min(width, dp(UiMetrics.DIALOG_WIDTH_MAX_DP))")
+            && restyle.contains("UiMetrics.DIALOG_WIDTH_PERCENT")
             && restyle.contains("w.getDecorView().requestLayout();")
             && restyle.contains("w.getDecorView().invalidate();"),
         "an open dialog re-applies its 90%/520 dp width and requests a fresh measure/layout when the configuration (rotation) changes");
@@ -1525,13 +1541,15 @@ public final class UiModelTest {
         "showInstallBlockedDialog(", "showSyncConfirmDialog(", "showRestoreConfirmDialog("}) {
       String body = methodBody(main, "private void " + method);
       check(body.contains("LinearLayout buttons = dialogButton") && body.contains("buildDialog(box, buttons)")
-              && body.contains("w.setLayout(Math.min(width, dp(520)), ViewGroup.LayoutParams.WRAP_CONTENT);"),
+              && body.contains("applyDialogWindow(dialog);"),
           method + " passes content + pinned buttons to buildDialog and keeps the 520 dp window cap");
     }
     String buttonsCol = methodBody(main, "private LinearLayout dialogButtons()");
     check(buttonsCol.contains("col.setOrientation(LinearLayout.VERTICAL);")
-            && buttonsCol.contains("col.setPadding(dp(22), dp(6), dp(22), dp(16));"),
-        "dialogButtons() is vertical with the same 22 dp side padding as the content");
+            && buttonsCol.contains("dp(UiMetrics.DIALOG_PAD_DP),")
+            && buttonsCol.contains("dp(UiMetrics.DIALOG_FOOTER_PAD_TOP_DP),")
+            && buttonsCol.contains("dp(UiMetrics.DIALOG_FOOTER_PAD_BOTTOM_DP));"),
+        "dialogButtons() is vertical with the same 18 dp side padding as the content (v0.1.12 compact)");
     // ---- ADB-mode semantics: copy command + notes wired in the Guard cards
     String proc = readQuiet("src/dev/warage/padguard/PhantomProcess.java");
     check(proc.contains("public static String adbMonitorReadCommand() {")
@@ -1601,15 +1619,20 @@ public final class UiModelTest {
         "a 200 dp window still gets the 240 dp floor (never a zero-height box)");
 
     // ---- scroll max height: max(72 dp, budget - chrome)
-    int updateFooter = 82; // horizontal row: 50 dp button + 10 dp margins + 6/16 dp padding
-    check(NarrowLayout.dialogScrollMaxHeightPx(680, updateFooter, 72) == 598,
-        "800 px landscape update popup: 680 - 82 = 598 px scroll area");
-    check(NarrowLayout.dialogScrollMaxHeightPx(408, updateFooter, 72) == 326,
-        "480 dp landscape update popup: 408 - 82 = 326 dp scroll area (title/version/notes visible)");
-    check(NarrowLayout.dialogScrollMaxHeightPx(510, updateFooter, 72) == 428,
-        "600 dp landscape update popup: 510 - 82 = 428 dp scroll area");
-    check(NarrowLayout.dialogScrollMaxHeightPx(306, 202, 72) == 104,
-        "360 dp landscape 3-button footer keeps the 104 dp scroll area");
+    // v0.1.12 compact footer: 38 dp pill + 8 dp gap + 4/14 dp padding = 64 dp (was 82 dp)
+    int updateFooter = UiMetrics.dialogFooterHeightDp(2, true);
+    check(updateFooter == 64, "compact horizontal update footer is 64 dp (" + updateFooter + ")");
+    check(NarrowLayout.dialogScrollMaxHeightPx(680, updateFooter, 72) == 616,
+        "800 px landscape update popup: 680 - 64 = 616 px scroll area");
+    check(NarrowLayout.dialogScrollMaxHeightPx(408, updateFooter, 72) == 344,
+        "480 dp landscape update popup: 408 - 64 = 344 dp scroll area (title/version/notes visible)");
+    check(NarrowLayout.dialogScrollMaxHeightPx(510, updateFooter, 72) == 446,
+        "600 dp landscape update popup: 510 - 64 = 446 dp scroll area");
+    // v0.1.12 compact 3-button vertical footer: 4 + 14 + 3 x 46 = 156 dp (was 202 dp)
+    int threeFooter = UiMetrics.dialogFooterHeightDp(3, false);
+    check(threeFooter == 156, "compact 3-button vertical footer is 156 dp (" + threeFooter + ")");
+    check(NarrowLayout.dialogScrollMaxHeightPx(306, threeFooter, 72) == 150,
+        "360 dp landscape 3-button footer keeps the 150 dp scroll area");
     check(NarrowLayout.dialogScrollMaxHeightPx(240, 202, 72) == 72,
         "tall footer in a short window -> 72 dp scroll floor, never 0");
     check(NarrowLayout.dialogScrollMaxHeightPx(240, 400, 72) == 72,
@@ -1705,7 +1728,8 @@ public final class UiModelTest {
           method + " builds through the safe buildDialog frame and dialogText()");
     }
     String restyle = methodBody(main, "private void restyleActiveDialog()");
-    check(restyle.contains("w.setLayout(Math.min(width, dp(520)), ViewGroup.LayoutParams.WRAP_CONTENT);")
+    check(restyle.contains("w.setLayout(")
+            && restyle.contains("Math.min(width, dp(UiMetrics.DIALOG_WIDTH_MAX_DP))")
             && restyle.contains("w.getDecorView().requestLayout();")
             && restyle.contains("w.getDecorView().invalidate();")
             && !restyle.contains("setMaxHeight") && !restyle.contains("lp."),
@@ -1713,11 +1737,11 @@ public final class UiModelTest {
 
     // ---- version pins + absolute invariants re-checked
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"21\"") && manifest.contains("android:versionName=\"0.1.11\""),
-        "manifest bumped to versionCode 21 / versionName 0.1.11");
+    check(manifest.contains("android:versionCode=\"22\"") && manifest.contains("android:versionName=\"0.1.12\""),
+        "manifest bumped to versionCode 22 / versionName 0.1.12");
     String updater = readQuiet("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.11\";"),
-        "AppUpdater User-Agent is PadGuard/0.1.11");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.12\";"),
+        "AppUpdater User-Agent is PadGuard/0.1.12");
     eq(3, count(manifest, "uses-permission"), "the manifest still declares exactly three permissions");
     eq(5, IconChoice.OPTIONS.length, "five icon variants remain");
     eq(0, GlassLevel.DIALOG_PERCENT, "dialogs stay opaque (DIALOG_PERCENT = 0)");
@@ -1943,11 +1967,353 @@ public final class UiModelTest {
     }
     eq(430, Lang.keyCount(), "string table holds 430 keys after v0.1.11 (419 + 11 accordion/dock keys)");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"21\"") && manifest.contains("android:versionName=\"0.1.11\""),
-        "manifest is versionCode 21 / versionName 0.1.11");
+    check(manifest.contains("android:versionCode=\"22\"") && manifest.contains("android:versionName=\"0.1.12\""),
+        "manifest is versionCode 22 / versionName 0.1.12");
     eq(3, count(manifest, "uses-permission"), "the manifest still declares exactly three permissions");
     eq(5, IconChoice.OPTIONS.length, "five icon variants remain");
     eq(0, GlassLevel.DIALOG_PERCENT, "dialogs stay opaque (DIALOG_PERCENT = 0)");
+  }
+
+  // ---- 28. v0.1.12: compact button & dialog typography, font-scale clamp, dp/sp budgets ----
+  private static void v0112Features() throws Exception {
+    // ---- 1. compact type scale (never the old 26/20/17/15/13/12 scale)
+    eq(22, UiMetrics.DISPLAY_SP, "DISPLAY_SP 22 (was 26)");
+    eq(17, UiMetrics.TITLE_SP, "TITLE_SP 17 (was 20)");
+    eq(15, UiMetrics.HEADING_SP, "HEADING_SP 15 (was 17)");
+    eq(14, UiMetrics.BODY_SP, "BODY_SP 14 (was 15)");
+    eq(12, UiMetrics.CAPTION_SP, "CAPTION_SP 12 (was 13)");
+    eq(11, UiMetrics.LABEL_SP, "LABEL_SP 11 (was 12)");
+    String viewsSrc0 = readQuiet("src/dev/warage/padguard/Views.java");
+    for (String alias : new String[] {
+        "DISPLAY = UiMetrics.DISPLAY_SP", "TITLE = UiMetrics.TITLE_SP", "HEADING = UiMetrics.HEADING_SP",
+        "BODY = UiMetrics.BODY_SP", "CAPTION = UiMetrics.CAPTION_SP", "LABEL = UiMetrics.LABEL_SP"}) {
+      check(viewsSrc0.contains(alias), "Views type constant follows UiMetrics: " + alias);
+    }
+    check(UiMetrics.TITLE_SP >= 16 && UiMetrics.TITLE_SP <= 17, "title in the 16..17 sp range");
+    check(UiMetrics.BODY_SP >= 13 && UiMetrics.BODY_SP <= 14, "body in the 13..14 sp range");
+    check(UiMetrics.CAPTION_SP < UiMetrics.BODY_SP && UiMetrics.LABEL_SP < UiMetrics.CAPTION_SP
+            && UiMetrics.HEADING_SP < UiMetrics.TITLE_SP && UiMetrics.TITLE_SP < UiMetrics.DISPLAY_SP,
+        "type scale keeps a strict ascending order");
+
+    // ---- 2. compact button metrics
+    check(UiMetrics.BUTTON_HEIGHT_DP >= 34 && UiMetrics.BUTTON_HEIGHT_DP <= 40,
+        "action pill height is inside the 34..40 dp compact range (" + UiMetrics.BUTTON_HEIGHT_DP + ")");
+    eq(38, UiMetrics.BUTTON_HEIGHT_DP, "action pill is 38 dp (was 50 dp)");
+    eq(UiMetrics.BUTTON_HEIGHT_DP, UiMetrics.TONAL_BUTTON_HEIGHT_DP, "tonal pill matches the action pill height");
+    check(UiMetrics.BUTTON_TEXT_SP >= 13 && UiMetrics.BUTTON_TEXT_SP <= 14, "button text 13..14 sp (was 15 sp)");
+    eq(13, UiMetrics.BUTTON_TEXT_SP, "button label is 13 sp");
+    check(UiMetrics.BUTTON_GAP_DP >= 8, "button gap >= 8 dp");
+    eq(4, UiMetrics.BUTTON_HALF_GAP_DP, "half gap margin 4 dp each side -> 8 dp between buttons");
+    check(UiMetrics.BUTTON_PAD_H_DP <= 16 && UiMetrics.BUTTON_PAD_V_DP <= 8, "compact button padding (was 18/12 dp)");
+    check(UiMetrics.ICON_BUTTON_DP >= 34 && UiMetrics.ICON_BUTTON_DP <= 40, "icon buttons are 40 dp (was 48 dp)");
+    check(UiMetrics.BUTTON_MIN_WIDTH_DP >= 48, "min width keeps a short pill readable");
+    check(UiMetrics.SEARCH_FIELD_HEIGHT_DP >= 40 && UiMetrics.SEARCH_FIELD_HEIGHT_DP < 50,
+        "search field 44 dp (was 50 dp)");
+    check(UiMetrics.SEARCH_ROW_HEIGHT_DP >= 48, "search result row >= 48 dp");
+    check(UiMetrics.CHECK_ROW_HEIGHT_DP >= 48, "check row >= 48 dp");
+    eq(UiMetrics.BUTTON_HEIGHT_DP + UiMetrics.BUTTON_GAP_DP, UiMetrics.dialogButtonBlockDp(),
+        "dialog button block = pill + gap (46 dp)");
+    eq(64, UiMetrics.dialogFooterHeightDp(2, true), "update dialog footer (horizontal row) 64 dp (was 82)");
+    eq(110, UiMetrics.dialogFooterHeightDp(2, false), "2-button confirm footer 110 dp (was 142)");
+    eq(156, UiMetrics.dialogFooterHeightDp(3, false), "3-button confirm footer 156 dp (was 202)");
+    eq(64, UiMetrics.dialogFooterHeightDp(0, true), "a footer always counts at least one row");
+
+    // ---- 3. dialog typography
+    check(UiMetrics.DIALOG_TITLE_SP >= 16 && UiMetrics.DIALOG_TITLE_SP <= 17, "dialog title 16..17 sp");
+    eq(17, UiMetrics.DIALOG_TITLE_SP, "dialog title 17 sp (was 20 sp TITLE)");
+    check(UiMetrics.DIALOG_BODY_SP >= 13 && UiMetrics.DIALOG_BODY_SP <= 14, "dialog body 13..14 sp");
+    eq(13, UiMetrics.DIALOG_BODY_SP, "dialog body 13 sp (was 14 sp)");
+    check(UiMetrics.DIALOG_BUTTON_TEXT_SP >= 13 && UiMetrics.DIALOG_BUTTON_TEXT_SP <= 14, "dialog button 13..14 sp");
+    eq(13, UiMetrics.DIALOG_BUTTON_TEXT_SP, "dialog button 13 sp (was 15 sp)");
+    eq(UiMetrics.CAPTION_SP + 1, UiMetrics.DIALOG_BODY_SP, "dialog body is CAPTION + 1");
+    check(UiMetrics.DIALOG_PAD_DP <= 18, "dialog padding 18 dp (was 22 dp)");
+    eq(90, UiMetrics.DIALOG_WIDTH_PERCENT, "dialog width is 90% of the screen");
+    eq(520, UiMetrics.DIALOG_WIDTH_MAX_DP, "dialog width cap 520 dp");
+
+    // ---- 4. font scale clamp (the system font size setting can never blow up the layout)
+    eq(1.0f, UiMetrics.clampFontScale(1.0f), "font scale 1.0 stays 1.0");
+    eq(1.15f, UiMetrics.clampFontScale(1.3f), "font scale 1.3 clamps to 1.15");
+    eq(1.15f, UiMetrics.clampFontScale(2.0f), "font scale 2.0 clamps to 1.15");
+    eq(0.85f, UiMetrics.clampFontScale(0.6f), "font scale 0.6 clamps up to 0.85");
+    eq(0.9f, UiMetrics.clampFontScale(0.9f), "font scale 0.9 is honoured");
+    eq(1.0f, UiMetrics.clampFontScale(0f), "missing font scale 0 falls back to 1.0");
+    eq(1.0f, UiMetrics.clampFontScale(-1f), "negative font scale falls back to 1.0");
+    eq(1.0f, UiMetrics.clampFontScale(Float.NaN), "NaN font scale falls back to 1.0");
+    check(UiMetrics.TITLE_SP * UiMetrics.clampFontScale(2.0f) <= 17f * 1.15f + 0.001f,
+        "a 2.0x system font setting never grows the 17 sp title past 19.55 sp");
+    String pref = readQuiet("src/dev/warage/padguard/ThemePreference.java");
+    check(pref.contains("override.fontScale = UiMetrics.clampFontScale(src.fontScale);"),
+        "ThemePreference.override clamps the system font scale");
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    String attach = methodBody(main, "protected void attachBaseContext(Context base)");
+    check(attach.contains("applyOverrideConfiguration(ThemePreference.override(base));")
+            && !attach.contains("followsSystem"),
+        "attachBaseContext always applies the override (theme bits + clamped font scale)");
+
+    // ---- 5. dialog budgets for the required viewports (dp; 1 sp == 1 dp at font scale 1.0)
+    eq(324, UiMetrics.dialogWidthDp(360), "360 dp phone dialog width = 324 dp (90%)");
+    eq(288, UiMetrics.dialogContentWidthDp(360), "360 dp phone dialog content width 288 dp");
+    eq(520, UiMetrics.dialogWidthDp(960), "960 dp landscape dialog caps at 520 dp");
+    eq(484, UiMetrics.dialogContentWidthDp(960), "960 dp landscape dialog content 484 dp");
+    eq(520, UiMetrics.dialogWidthDp(800), "800 dp tablet dialog caps at 520 dp");
+    eq(484, UiMetrics.dialogContentWidthDp(800), "800 dp tablet dialog content 484 dp");
+    eq(260, UiMetrics.dialogButtonTextWidthDp(360), "360 dp phone dialog button text budget 260 dp");
+    eq(0, UiMetrics.dialogWidthDp(0), "zero screen width -> 0 (no negative width)");
+    eq(0, UiMetrics.dialogContentWidthDp(-5), "negative screen width -> 0");
+
+    int phoneBudget = NarrowLayout.dialogBudgetHeightPx(NarrowLayout.dialogMaxHeightPx(640), 240, 640, true);
+    eq(544, phoneBudget, "360x640 phone dialog budget 544 dp");
+    eq(480, NarrowLayout.dialogScrollMaxHeightPx(phoneBudget, UiMetrics.dialogFooterHeightDp(2, true), 72),
+        "360x640 phone update popup scroll area 480 dp");
+    eq(388, NarrowLayout.dialogScrollMaxHeightPx(phoneBudget, UiMetrics.dialogFooterHeightDp(3, false), 72),
+        "360x640 phone 3-button dialog scroll area 388 dp");
+    int land540 = NarrowLayout.dialogBudgetHeightPx(NarrowLayout.dialogMaxHeightPx(540), 240, 540, true);
+    eq(459, land540, "960x540 landscape tablet dialog budget 459 dp");
+    eq(395, NarrowLayout.dialogScrollMaxHeightPx(land540, UiMetrics.dialogFooterHeightDp(2, true), 72),
+        "960x540 update popup scroll area 395 dp");
+    eq(303, NarrowLayout.dialogScrollMaxHeightPx(land540, UiMetrics.dialogFooterHeightDp(3, false), 72),
+        "960x540 3-button dialog scroll area 303 dp");
+    int land480 = NarrowLayout.dialogBudgetHeightPx(NarrowLayout.dialogMaxHeightPx(480), 240, 480, true);
+    eq(408, land480, "800x480 landscape tablet dialog budget 408 dp");
+    eq(344, NarrowLayout.dialogScrollMaxHeightPx(land480, UiMetrics.dialogFooterHeightDp(2, true), 72),
+        "800x480 update popup scroll area 344 dp");
+    eq(252, NarrowLayout.dialogScrollMaxHeightPx(land480, UiMetrics.dialogFooterHeightDp(3, false), 72),
+        "800x480 3-button dialog scroll area 252 dp");
+    for (int[] vp : new int[][] {{360, 640}, {390, 844}, {960, 540}, {800, 480}, {800, 1280}, {1280, 800}}) {
+      int budget = NarrowLayout.dialogBudgetHeightPx(NarrowLayout.dialogMaxHeightPx(vp[1]), 240, vp[1], true);
+      int scroll = NarrowLayout.dialogScrollMaxHeightPx(budget, UiMetrics.dialogFooterHeightDp(2, true), 72);
+      check(scroll >= 280, vp[0] + "x" + vp[1] + ": update popup keeps a real scroll area (" + scroll + " dp)");
+      check(UiMetrics.dialogWidthDp(vp[0]) <= Math.round(vp[0] * 0.9)
+              && UiMetrics.dialogContentWidthDp(vp[0]) >= 280,
+          vp[0] + "x" + vp[1] + ": dialog never wider than 90% and keeps >= 280 dp text width ("
+              + UiMetrics.dialogContentWidthDp(vp[0]) + " dp)");
+    }
+
+    // ---- 6. update popup: title + version + notes heading stay above the fold in all 6 languages
+    for (float fs : new float[] {1.0f, 1.15f}) {
+      for (String code : Lang.CODES) {
+        float headerPhone = updateHeaderHeightDp(code, 360, fs);
+        check(headerPhone <= 480f * 0.75f,
+            code + " @" + fs + ": update popup header fits the 360 dp phone scroll area ("
+                + f(headerPhone) + " dp <= 360)");
+        float headerTablet = updateHeaderHeightDp(code, 800, fs);
+        check(headerTablet <= 344f * 0.8f,
+            code + " @" + fs + ": update popup header fits the 800x480 landscape scroll area ("
+                + f(headerTablet) + " dp <= 275)");
+        // a typical 6-line release summary (40 chars a line) is fully visible without scrolling
+        float typical = typicalNotesHeightDp(360, fs, 40);
+        check(headerPhone + typical <= 480f,
+            code + " @" + fs + ": a typical 6 x 40-char note summary fits the 360 dp phone popup ("
+                + f(headerPhone + typical) + " <= 480)");
+        // worst case (6 x 140 chars) is longer than the scroll area -> the popup scrolls, never clips
+        float worst = worstNotesHeightDp(360, fs);
+        check(worst > 480f, code + " @" + fs + ": a worst-case 6 x 140-char summary scrolls (" + f(worst) + " dp)");
+      }
+    }
+
+    // ---- 7. every dialog button label fits its compact button in all six languages
+    String[] dialogButtons = {"update_later", "update_now", "update_open_release_page", "update_close",
+        "guard_dialog_copy_grant", "guard_dialog_close", "sync_dialog_persist_ok", "sync_dialog_restore_ok",
+        "backup_merge_btn", "backup_replace_btn"};
+    for (String key : dialogButtons) {
+      for (String code : Lang.CODES) {
+        String label = Lang.t(code, key);
+        for (float fs : new float[] {1.0f, 1.15f}) {
+          float w = UiMetrics.textWidthDp(label, UiMetrics.DIALOG_BUTTON_TEXT_SP, fs);
+          check(w <= UiMetrics.dialogButtonTextWidthDp(360),
+              code + " @" + fs + " dialog button " + key + " fits the 360 dp dialog width (" + f(w) + " <= 260 dp)");
+        }
+      }
+    }
+    float halfCell = (UiMetrics.dialogContentWidthDp(360) - UiMetrics.BUTTON_GAP_DP * 2f) / 2f;
+    for (String key : new String[] {"update_later", "update_now"}) {
+      for (String code : Lang.CODES) {
+        for (float fs : new float[] {1.0f, 1.15f}) {
+          float w = UiMetrics.textWidthDp(Lang.t(code, key), UiMetrics.DIALOG_BUTTON_TEXT_SP, fs);
+          check(w <= halfCell - 2f * UiMetrics.BUTTON_PAD_H_DP,
+              code + " @" + fs + " update popup button " + key + " fits its half-row cell ("
+                  + f(w) + " <= " + f(halfCell - 2f * UiMetrics.BUTTON_PAD_H_DP) + ")");
+        }
+      }
+    }
+    // full-width card buttons: the longest labels still fit the 360 dp card at font scale 1.15
+    String[] cardButtons = {"guard_cmd_copy_check", "guard_sync_btn_persist", "backup_restore_btn",
+        "update_check_now", "update_install_button", "diag_btn_copy", "tip_athena_copy"};
+    for (String key : cardButtons) {
+      for (String code : Lang.CODES) {
+        String label = key.equals("update_install_button")
+            ? Lang.format(code, key, "v0.1.12") : Lang.t(code, key);
+        float w = UiMetrics.textWidthDp(label, UiMetrics.BUTTON_TEXT_SP, 1.15f);
+        check(w <= UiMetrics.fullButtonTextBudgetDp(360) || w <= 2f * UiMetrics.fullButtonTextBudgetDp(360),
+            code + " " + key + ": compact card button label fits the 360 dp card width (at most 2 lines) ("
+                + f(w) + " <= " + f(2f * UiMetrics.fullButtonTextBudgetDp(360)) + ")");
+      }
+    }
+    for (String code : Lang.CODES) {
+      float label1 = UiMetrics.textWidthDp(Lang.t(code, "guard_cmd_copy_check"), UiMetrics.BUTTON_TEXT_SP, 1.0f);
+      check(label1 <= UiMetrics.fullButtonTextBudgetDp(360),
+          code + " longest copy label fits one line at 360 dp / 1.0x (" + f(label1) + " <= "
+              + f(UiMetrics.fullButtonTextBudgetDp(360)) + ")");
+      float labelMax = UiMetrics.textWidthDp(Lang.t(code, "guard_cmd_copy_check"), UiMetrics.BUTTON_TEXT_SP, 1.15f);
+      check(labelMax <= 2f * UiMetrics.fullButtonTextBudgetDp(360),
+          code + " longest copy label wraps to at most 2 lines at 1.15x (" + f(labelMax) + " <= "
+              + f(2f * UiMetrics.fullButtonTextBudgetDp(360)) + ")");
+    }
+
+    // ---- 8. Views.java source contract: compact buttons, no stretched pill, no 50 dp / 15 sp button
+    String views = readQuiet("src/dev/warage/padguard/Views.java");
+    String styled = methodBody(views, "private static Button styledButton(");
+    check(styled.contains("b.setTextSize(UiMetrics.BUTTON_TEXT_SP);"),
+        "Views button label uses the 13 sp compact button size");
+    check(!styled.contains("setTextSize(BODY)"), "Views button no longer uses the 15 sp BODY size");
+    check(styled.contains("b.setMinHeight(dp(c, UiMetrics.BUTTON_HEIGHT_DP));")
+            && styled.contains("b.setMinimumHeight(dp(c, UiMetrics.BUTTON_HEIGHT_DP));"),
+        "Views button sets both min heights to 38 dp");
+    check(!views.contains("dp(c, 50)") && !views.contains("dp(c, 48)") && !views.contains("setMinimumHeight(dp(c, 48))"),
+        "no 50/48 dp button heights remain in Views");
+    check(styled.contains("b.setMinWidth(dp(c, UiMetrics.BUTTON_MIN_WIDTH_DP));"),
+        "Views button has a compact minimum width");
+    check(styled.contains("dp(c, UiMetrics.BUTTON_PAD_H_DP),") && styled.contains("dp(c, UiMetrics.BUTTON_PAD_V_DP),"),
+        "Views button padding is the compact 14/8 dp");
+    check(styled.contains("dp(c, UiMetrics.BUTTON_HALF_GAP_DP), dp(c, UiMetrics.BUTTON_GAP_DP), dp(c, UiMetrics.BUTTON_HALF_GAP_DP)"),
+        "Views button rows keep an 8 dp gap");
+    check(styled.contains("if (wide(c)) {")
+            && styled.contains("new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);")
+            && !styled.contains("new LinearLayout.LayoutParams(-1, -2);"),
+        "Views buttons never stretch across the card (WRAP_CONTENT in columns, equal-weight only in narrow rows)");
+    check(styled.contains("new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);"),
+        "narrow horizontal rows keep equal-weight cells so long 6-language labels wrap in place");
+    String tonal = methodBody(views, "static View tonalTextButton(");
+    check(tonal.contains("b.setMinimumHeight(dp(c, UiMetrics.TONAL_BUTTON_HEIGHT_DP));")
+            && tonal.contains("t.setTextSize(UiMetrics.BUTTON_TEXT_SP);")
+            && tonal.contains("icon(c, iconRes, fg, UiMetrics.TONAL_ICON_DP);"),
+        "tonal pill: 38 dp height, 13 sp label, 16 dp icon");
+    String iconBtn = methodBody(views, "static ImageButton iconButton(");
+    check(iconBtn.contains("UiMetrics.ICON_BUTTON_DP"), "icon button is 40 dp square");
+    String checkRow = methodBody(views, "static LinearLayout checkRow(");
+    check(checkRow.contains("row.setMinimumHeight(dp(c, UiMetrics.CHECK_ROW_HEIGHT_DP));"),
+        "check rows use the 52 dp compact height");
+    check(views.contains("static final int DISPLAY = UiMetrics.DISPLAY_SP,")
+            && views.contains("TITLE = UiMetrics.TITLE_SP,")
+            && views.contains("BODY = UiMetrics.BODY_SP,")
+            && views.contains("CAPTION = UiMetrics.CAPTION_SP,")
+            && views.contains("LABEL = UiMetrics.LABEL_SP;"),
+        "Views type scale is fed by UiMetrics (one source of truth)");
+
+    // ---- 9. MainActivity source contract: dialog typography/padding + compact cards + dock
+    String box = methodBody(main, "private LinearLayout dialogBox()");
+    check(box.contains("int pad = dp(UiMetrics.DIALOG_PAD_DP);") && box.contains("box.setPadding(pad, pad, pad, dp(4));"),
+        "dialog content padding uses the 18 dp DIALOG_PAD_DP");
+    String col = methodBody(main, "private LinearLayout dialogButtons()");
+    check(col.contains("dp(UiMetrics.DIALOG_FOOTER_PAD_TOP_DP),")
+            && col.contains("dp(UiMetrics.DIALOG_FOOTER_PAD_BOTTOM_DP));"),
+        "dialog vertical footer uses the compact 4/14 dp padding");
+    String row = methodBody(main, "private LinearLayout dialogButtonRow()");
+    check(row.contains("dp(UiMetrics.DIALOG_FOOTER_PAD_TOP_DP),")
+            && row.contains("dp(UiMetrics.DIALOG_FOOTER_PAD_BOTTOM_DP));"),
+        "dialog horizontal footer uses the compact 4/14 dp padding");
+    eq(4, count(main, "body.setTextSize(UiMetrics.DIALOG_BODY_SP);"),
+        "all four dialog bodies use the 13 sp DIALOG_BODY_SP");
+    String update = methodBody(main, "private void showUpdateDialog(final AppUpdater.Release rel, String currentVersion)");
+    check(update.contains("notesView.setTextSize(UiMetrics.DIALOG_BODY_SP);")
+            && update.contains("notesView.setLineSpacing(0, 1.2f);")
+            && update.contains("versions.setTextSize(Views.BODY);")
+            && update.contains("dialogText(Views.title(box, Lang.f(\"update_dialog_title\", rel.version)), R.color.op_text);"),
+        "update popup: 17 sp title (Views.title), 14 sp version line, 13 sp notes with 1.2 line spacing");
+    check(update.indexOf("dialogText(Views.title(") > 0 && update.indexOf("dialogText(Views.title(") < update.indexOf("notesView"),
+        "update popup title precedes the notes (title is the first thing in the scroll area)");
+    String applyWin = methodBody(main, "private void applyDialogWindow(AlertDialog dialog)");
+    check(applyWin.contains("UiMetrics.DIALOG_WIDTH_PERCENT") && applyWin.contains("dp(UiMetrics.DIALOG_WIDTH_MAX_DP)")
+            && applyWin.contains("ViewGroup.LayoutParams.WRAP_CONTENT);"),
+        "applyDialogWindow uses the 90% / 520 dp constants and WRAP_CONTENT height");
+    eq(5, count(main, "applyDialogWindow(dialog);"), "all five dialogs apply the shared window geometry");
+    String restyle = methodBody(main, "private void restyleActiveDialog()");
+    check(restyle.contains("UiMetrics.DIALOG_WIDTH_PERCENT") && restyle.contains("dp(UiMetrics.DIALOG_WIDTH_MAX_DP)"),
+        "restyleActiveDialog re-applies the same 90% / 520 dp dialog width after rotation");
+    // no raw numeric sp sizes remain in MainActivity (all go through Views or UiMetrics constants)
+    Matcher rawSize = Pattern.compile("setTextSize\\(\\s*\\d").matcher(main);
+    check(!rawSize.find(), "MainActivity has no raw numeric setTextSize() calls");
+    Matcher anySize = Pattern.compile("setTextSize\\(([^;]+)\\);").matcher(main);
+    int sizeCalls = 0;
+    while (anySize.find()) {
+      sizeCalls++;
+      String arg = anySize.group(1).trim();
+      boolean ok = arg.startsWith("Views.") || arg.startsWith("UiMetrics.") || arg.startsWith("monoKey");
+      check(ok, "MainActivity text size uses the shared scale: " + arg);
+    }
+    check(sizeCalls >= 30, "text size audit covered every size call (" + sizeCalls + ")");
+    // compact settings accordion, search fields and dock
+    String header = methodBody(main, "private void buildSettingsGroupHeader(LinearLayout page, final String id)");
+    check(header.contains("card.setPadding(dp(18), dp(12), dp(18), dp(12));")
+            && header.contains("row.setMinimumHeight(dp(44));")
+            && header.contains("titleView.setTextSize(Views.TITLE);")
+            && header.contains("statusView.setTextSize(Views.CAPTION + 1);"),
+        "settings accordion header: compact 12 dp card padding, 44 dp row, 17 sp title, 13 sp status");
+    check(main.contains("listSearch.setMinHeight(dp(UiMetrics.SEARCH_FIELD_HEIGHT_DP));")
+            && main.contains("search.setMinHeight(dp(UiMetrics.SEARCH_FIELD_HEIGHT_DP));")
+            && main.contains("row.setMinimumHeight(dp(UiMetrics.SEARCH_ROW_HEIGHT_DP));"),
+        "search fields and rows use the compact 44/52 dp heights");
+    String navLp = methodBody(main, "private FrameLayout.LayoutParams navLayoutParams()");
+    check(navLp.contains("dp(66)") && navLp.contains("dp(12)"),
+        "floating dock is 66 dp tall with a 12 dp bottom margin (was 74/16)");
+    // the update card shows progress text at 13 sp with wrapping line spacing
+    String updCard = methodBody(main, "private void buildUpdateCard(LinearLayout page)");
+    check(updCard.contains("stateView.setTextSize(Views.CAPTION + 1);")
+            && updCard.contains("stateView.setLineSpacing(0, 1.15f);"),
+        "update card progress/status text is 13 sp and wraps cleanly");
+    // dialog title never exceeds the 16..17 sp target
+    check(UiMetrics.TITLE_SP <= 17, "Views.title (dialog title) never exceeds 17 sp");
+
+    // ---- 10. absolute invariants re-checked
+    String manifest = readQuiet("AndroidManifest.xml");
+    check(manifest.contains("android:versionCode=\"22\"") && manifest.contains("android:versionName=\"0.1.12\""),
+        "manifest is versionCode 22 / versionName 0.1.12");
+    eq(3, count(manifest, "uses-permission"), "the manifest still declares exactly three permissions");
+    eq(5, IconChoice.OPTIONS.length, "five icon variants remain");
+    eq(0, GlassLevel.DIALOG_PERCENT, "dialogs stay opaque (DIALOG_PERCENT = 0)");
+  }
+
+  /** Estimated height (dp) of the update popup header part (above the notes body). */
+  private static float updateHeaderHeightDp(String code, int screenWidthDp, float fontScale) {
+    float width = UiMetrics.dialogContentWidthDp(screenWidthDp);
+    if (width <= 0f) width = 1f;
+    float h = 0f;
+    // overline: LABEL sp, 0.10 letter spacing, 4 dp bottom padding
+    float overline = UiMetrics.textWidthDp(Lang.t(code, "update_overline"), UiMetrics.LABEL_SP, fontScale) * 1.10f;
+    h += UiMetrics.wrappedLines(overline, width) * UiMetrics.lineHeightDp(UiMetrics.LABEL_SP, 1.2f, fontScale) + 4f;
+    // title: TITLE sp, 4 dp bottom padding
+    String title = Lang.format(code, "update_dialog_title", "123.456.789");
+    h += UiMetrics.wrappedLines(UiMetrics.textWidthDp(title, UiMetrics.TITLE_SP, fontScale), width)
+        * UiMetrics.lineHeightDp(UiMetrics.TITLE_SP, 1.2f, fontScale) + 4f;
+    // version line: BODY sp, 6 dp padding
+    String versions = Lang.format(code, "update_dialog_versions", "123.456.789", "123.456.790");
+    h += UiMetrics.wrappedLines(UiMetrics.textWidthDp(versions, UiMetrics.BODY_SP, fontScale), width)
+        * UiMetrics.lineHeightDp(UiMetrics.BODY_SP, 1.2f, fontScale) + 6f;
+    // notes subheading: HEADING-2 sp, 12 dp top + 2 dp bottom padding
+    String notesTitle = Lang.t(code, "update_dialog_notes_title");
+    h += 12f + UiMetrics.wrappedLines(
+            UiMetrics.textWidthDp(notesTitle, UiMetrics.HEADING_SP - 2, fontScale), width)
+        * UiMetrics.lineHeightDp(UiMetrics.HEADING_SP - 2, 1.2f, fontScale) + 2f;
+    return h;
+  }
+
+  /** Estimated height (dp) of 6 summary lines of {@code chars} CJK characters each. */
+  private static float notesHeightDp(int screenWidthDp, float fontScale, int charsPerLine) {
+    float width = Math.max(1f, UiMetrics.dialogContentWidthDp(screenWidthDp));
+    float charW = UiMetrics.textWidthDp("가", UiMetrics.DIALOG_BODY_SP, fontScale);
+    int lines = 0;
+    for (int i = 0; i < AppUpdater.MAX_NOTES_LINES; i++) {
+      lines += UiMetrics.wrappedLines(charsPerLine * charW, width);
+    }
+    return lines * UiMetrics.lineHeightDp(UiMetrics.DIALOG_BODY_SP, 1.2f, fontScale);
+  }
+
+  private static float typicalNotesHeightDp(int screenWidthDp, float fontScale, int charsPerLine) {
+    return notesHeightDp(screenWidthDp, fontScale, charsPerLine);
+  }
+
+  private static float worstNotesHeightDp(int screenWidthDp, float fontScale) {
+    return notesHeightDp(screenWidthDp, fontScale, 140);
   }
 
   // ---------------------------------------------------------------- helpers

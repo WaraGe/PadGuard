@@ -45,6 +45,7 @@ public final class PhantomProcessTest {
     v018Recheck();
     v019Audit();
     v0111Audit();
+    v0112Audit();
     diagnosticReport();
     System.out.println("PASS: PhantomProcess JVM tests (" + checks + " checks)");
   }
@@ -1710,9 +1711,14 @@ public final class PhantomProcessTest {
       check(!body.contains("Views.primaryButton(") && !body.contains("Views.button(")
               && wrappedByDialogText(body),
           "dialog has no untracked Views text/button/output call: " + sig);
-      check(body.contains("w.setBackgroundDrawable(new ColorDrawable(0x00000000))"),
+      check(body.contains("applyDialogWindow(dialog);"),
           "dialog keeps the transparent window around the opaque box: " + sig);
     }
+    String applyWin = methodBody(main, "private void applyDialogWindow(AlertDialog dialog)");
+    check(applyWin.contains("w.setBackgroundDrawable(new ColorDrawable(0x00000000))")
+            && applyWin.contains("w.setLayout(") && applyWin.contains("dp(UiMetrics.DIALOG_WIDTH_MAX_DP)")
+            && applyWin.contains("UiMetrics.DIALOG_WIDTH_PERCENT"),
+        "applyDialogWindow keeps the transparent 90% / 520 dp dialog window for all five dialogs");
     String restyle = methodBody(main, "private void restyleActiveDialog()");
     check(restyle.contains("if (activeDialog == null) return;")
             && restyle.contains("for (Runnable hook : new ArrayList<>(dialogPaletteHooks))")
@@ -2955,6 +2961,42 @@ public final class PhantomProcessTest {
    * paths and raw shell credentials, keeps the safe support facts, and includes the last check
    * time only when a real check ran.
    */
+  /**
+   * v0.1.12 audit: PEM private-key blocks are masked as one [redacted] token, the GlassDock
+   * scroll listener tolerates a missing AccessibilityManager, and the v0.1.12 version pins hold.
+   */
+  private static void v0112Audit() throws Exception {
+    String pem =
+        "err -----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA1234567890abcdef\n-----END RSA PRIVATE KEY----- tail";
+    String out = Diagnostic.redactSensitive(pem);
+    check(out.contains("[redacted]") && !out.contains("MIIEow") && !out.contains("BEGIN RSA PRIVATE KEY")
+            && out.contains("tail"),
+        "PEM private-key block is masked as [redacted]: " + out);
+    String pemOpenSsh = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaA==\n-----END OPENSSH PRIVATE KEY-----";
+    String out2 = Diagnostic.redactSensitive(pemOpenSsh);
+    check("[redacted]".equals(out2), "an OPENSSH key block alone becomes [redacted]: " + out2);
+    String pemUnterminated = "x -----BEGIN EC PRIVATE KEY----- abc def";
+    String out3 = Diagnostic.redactSensitive(pemUnterminated);
+    check(out3.contains("[redacted]") && !out3.contains("BEGIN EC PRIVATE KEY") && !out3.contains("abc def"),
+        "an unterminated private-key header still hides the rest of the value: " + out3);
+    check("no key here".equals(Diagnostic.redactSensitive("no key here")),
+        "ordinary text without a key block is untouched");
+    Diagnostic.Report r = new Diagnostic.Report();
+    r.device = pem;
+    r.time = "2026-12-27 10:00";
+    String report = Diagnostic.build(r);
+    check(!report.contains("MIIEow") && report.contains("device: err [redacted] tail"),
+        "the report masks a key block inside a field value: " + report);
+
+    String dock = read("src/dev/warage/padguard/GlassDock.java");
+    check(dock.contains("AccessibilityManager am =")
+            && dock.contains("boolean accessible = am != null && am.isTouchExplorationEnabled();"),
+        "GlassDock scroll listener is null-safe when no AccessibilityManager exists");
+    String manifest = read("AndroidManifest.xml");
+    check(manifest.contains("android:versionCode=\"22\"") && manifest.contains("android:versionName=\"0.1.12\""),
+        "manifest is versionCode 22 / versionName 0.1.12");
+  }
+
   private static void v0111Audit() throws Exception {
     String[] tokens = {
       "ghp_ABCDEFGHIJKLMNOPQRSTUVWX1234567890",
