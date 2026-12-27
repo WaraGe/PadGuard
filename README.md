@@ -8,13 +8,19 @@
 
 PadGuard는 OPPO Pad Mini에서 자식 프로세스 제한을 전환하고, 알림이 늦게 오는 앱의 배터리·자동 시작 설정을 점검합니다.
 
+<div align="left">
+
 - **보호 · 타일**에서 여러 프로세스가 필요한 앱을 쓸 때 제한을 풀고, 사용 후 다시 켤 수 있습니다.
 - **알림 점검**에서 앱을 등록하고 배터리 최적화, 알림 권한과 자동 시작 설정을 확인합니다. 자동 시작과 최근 앱 잠금은 직접 확인해야 합니다.
 - **Service Doctor**에서 조치가 필요한 항목을 필터링하고 PC용 ADB 명령을 모아 볼 수 있습니다. 실행 전 대상 앱과 변경할 설정을 확인하세요.
 
+</div>
+
 > OPD2515와 ColorOS 17 실기기에서는 아직 검증하지 않았습니다. 기기에 따라 설정 화면과 타일 표시가 다를 수 있습니다.
 
 ## 설치하고 쓰는 방법
+
+<div align="left">
 
 1. [최신 릴리스](https://github.com/WaraGe/PadGuard/releases/latest)에서 `PadGuard-0.2.0.apk`를 받아 설치합니다. `.sha256`으로 무결성을 확인할 수 있습니다.
 2. 앱을 열고 **[보호 · 타일]** 탭에서 원하는 방법 하나를 고릅니다.
@@ -33,6 +39,8 @@ PadGuard는 OPPO Pad Mini에서 자식 프로세스 제한을 전환하고, 알�
      > ADB 모드에서는 이 값만 바꿔요. dumpsys의 max_phantom_processes=32는 그대로일 수 있으니 `adb shell settings get global settings_enable_monitor_phantom_procs`(0=해제)로 확인하고, dumpsys는 따옴표로 감싼 `adb shell "dumpsys activity settings | grep max_phantom_processes"`(Windows는 `| findstr max_phantom_processes`도 가능)로 확인하세요.
 3. **빠른 설정 타일 추가**: 알림 패널을 내려 편집(연필) → **PadGuard 자식 프로세스 제한** 타일을 길게 눌러 위로 끌어다 놓습니다. 이제 패널에서 바로 켜고 끕니다.
 4. **[알림 점검]** 탭에서 앱을 검색해 추가하고 **[배터리 설정] · [자동 시작] · [알림 설정]** 버튼으로 해당 화면을 열어 허용합니다. PC ADB로 한 번에 배터리 최적화 제외를 걸려면 목록 아래 **[N개 ADB 명령 복사]** 블록을 붙여넣어 실행하세요(Doze 화이트리스트 — `adb shell dumpsys deviceidle whitelist +<pkg>`).
+
+</div>
 
 > 임시 루팅은 완전 재부팅하면 풀립니다. PadGuard는 `su`가 있을 때만 `su` 경로를 쓰고, 없으면 ADB 권한 경로나 안내로 동작합니다.
 
@@ -77,12 +85,18 @@ PadGuard는 OPPO Pad Mini에서 자식 프로세스 제한을 전환하고, 알�
 | `REQUEST_INSTALL_PACKAGES` | 다운로드한 업데이트 APK의 시스템 설치 화면 열기 |
 | `WRITE_SECURE_SETTINGS` | (ADB로 한 번 허용, 선택) 루트 없이 `settings_enable_monitor_phantom_procs` 값을 바꿀 때만 사용. 허용하지 않으면 임시 루팅(`su`)으로 동작 |
 
+<div align="left">
+
 - 추가 권한 없음: `POST_NOTIFICATIONS`, `FOREGROUND_SERVICE`, `READ_LOGS`, `QUERY_ALL_PACKAGES`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, 접근성, 저장소 권한 모두 없습니다.
 - 앱 목록은 Android 11+ 패키지 가시성에 따라 **런처 아이콘이 있는 앱**과 아래 `<queries>`에 명시한 패키지만 조회합니다: `com.kakao.talk`, `com.sampleapp`, `com.google.android.gm`, `dev.warage.padcts`, `dev.warage.nextstop`, `dev.warage.padlink`, `dev.idroid.panel`, 그리고 자동 시작 화면 후보 패키지(`com.oplus.battery`, `com.oplus.safecenter`, `com.coloros.safecenter`, `com.oppo.safe`, `com.oneplus.security`, `com.coloros.oppoguardelf`).
+
+</div>
 
 기기별 확인 사항과 버전별 테스트 기록은 [이전 README 전문](https://github.com/WaraGe/PadGuard/blob/f93c78620f0b9d117cfe0808fbf0a85f308e96e5/README.md)을 참고하세요.
 
 ## 빌드와 테스트
+
+<div align="left">
 
 ```bash
 # JDK 17 + Android SDK 35 (build-tools 35.0.0), Gradle 없음
@@ -93,15 +107,25 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
+</div>
+
+<div align="left">
+
 - 패키지 `dev.warage.padguard` · `versionName 0.2.0` · `versionCode 30` · minSdk 28 · targetSdk 35 · 순수 Java.
 - 테스트에서는 프로세스 제한 판정, 명령 생성, 권한 거부와 시간 초과 처리, 타일 상태를 확인합니다.
 - 서명: APK Signature Scheme **v3-only** 전용 키(`/workspace/padguard-keystore`, 비공개).
 
+</div>
+
 ## 파일
+
+<div align="left">
 
 - `docs/releases/v0.2.0.md` — 릴리스 노트 (크기·해시·서명 지문·검증 내역)
 - `CHANGELOG.md` — 버전별 변경 이력
 - `docs/icon.png` — 기본 아이콘 미리보기
+
+</div>
 
 ## 라이선스
 

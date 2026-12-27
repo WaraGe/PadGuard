@@ -12,6 +12,8 @@
 
 ## Установка и использование
 
+<div align="left">
+
 1. Скачайте `PadGuard-0.2.0.apk` со страницы [Последний релиз](https://github.com/WaraGe/PadGuard/releases/latest) и установите (можно сверить `.sha256`).
 2. Откройте приложение → вкладка **[Защита]** и выберите путь:
    - **Разрешение ADB (без root, один раз)**
@@ -30,6 +32,8 @@
 3. **Добавьте плитку**: откройте шторку → редактирование (карандаш) → зажмите плитку **PadGuard: Дочерние процессы** и перетащите вверх. Теперь переключение доступно прямо из шторки.
 4. Во вкладке **[Уведомления]** найдите и добавьте приложения, затем кнопками **[Батарея] · [Автозапуск] · [Уведомления]** откройте экраны и разрешите.
 
+</div>
+
 > Временный root теряется после полной перезагрузки. PadGuard использует `su` только когда он доступен; иначе работает путь с разрешением ADB или показывает подсказку.
 
 | Плитка | Значение |
@@ -46,11 +50,17 @@
 | `REQUEST_INSTALL_PACKAGES` | Открытие системного установщика для скачанного APK обновления |
 | `WRITE_SECURE_SETTINGS` | По желанию, выдаётся один раз через ADB; только для смены `settings_enable_monitor_phantom_procs` без root. Без него работает временный root (`su`) |
 
+<div align="left">
+
 - Других разрешений нет: `POST_NOTIFICATIONS`, `FOREGROUND_SERVICE`, `READ_LOGS`, `QUERY_ALL_PACKAGES`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, доступность и хранилище не запрашиваются.
 - С учётом видимости пакетов Android 11+ список приложений видит только **запускаемые приложения** и пакеты из `<queries>`: `com.kakao.talk`, `com.sampleapp`, `com.google.android.gm`, `dev.warage.padcts`, `dev.warage.nextstop`, `dev.warage.padlink`, `dev.idroid.panel`, а также кандидаты автозапуска (`com.oplus.battery`, `com.oplus.safecenter`, `com.coloros.safecenter`, `com.oppo.safe`, `com.oneplus.security`, `com.coloros.oppoguardelf`).
 
+</div>
+
 <details>
 <summary>Сборка и тесты</summary>
+
+<div align="left">
 
 ```bash
 # JDK 17 + Android SDK 35 (build-tools 35.0.0), без Gradle
@@ -61,7 +71,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
+</div>
+
+<div align="left">
+
 - Пакет `dev.warage.padguard` · `versionName 0.2.0` · `versionCode 30` · minSdk 28 · targetSdk 35 · чистый Java.
+
+</div>
 
 </details>
 
