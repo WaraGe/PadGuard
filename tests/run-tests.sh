@@ -19,6 +19,7 @@ mkdir -p build/test-classes
   src/dev/warage/padguard/GuideLinks.java \
   src/dev/warage/padguard/Readiness.java \
   src/dev/warage/padguard/PhantomProcess.java \
+  src/dev/warage/padguard/GuardHistory.java \
   src/dev/warage/padguard/TrackerApps.java \
   src/dev/warage/padguard/TrackerBackup.java \
   src/dev/warage/padguard/BackupStamp.java \

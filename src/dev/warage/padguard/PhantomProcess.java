@@ -512,9 +512,51 @@ public final class PhantomProcess {
    * device shell — Windows CMD, PowerShell, macOS and Linux all accept the same quoted line
    * (Windows users who prefer a local filter can pipe the output to {@code findstr
    * max_phantom_processes} instead).
+   *
+   * <p>v0.1.14: this zero-argument form stays the device-side {@code grep} pipeline (macOS /
+   * Linux and Git Bash). The Terminal-specific forms are {@link #adbDumpsysMaxCommand(int)}.
    */
   public static String adbDumpsysMaxCommand() {
     return "adb shell \"" + suDumpsysMaxCommand() + "\"";
+  }
+
+  // ------------------------------------------------- v0.1.14 PC terminal formats
+
+  /** Windows {@code cmd.exe}: the pipe runs on the PC and filters with the built-in {@code findstr}. */
+  public static final int SHELL_CMD = 0;
+  /** Windows PowerShell: the pipe runs on the PC and filters with {@code Select-String}. */
+  public static final int SHELL_POWERSHELL = 1;
+  /** macOS / Linux / Git Bash (POSIX sh, zsh, bash): {@code grep} runs on the device shell. */
+  public static final int SHELL_POSIX = 2;
+
+  /** Any unknown value falls back to {@link #SHELL_CMD} (the Windows default of this app). */
+  public static int normalizeShell(int kind) {
+    return kind == SHELL_POWERSHELL ? SHELL_POWERSHELL : kind == SHELL_POSIX ? SHELL_POSIX : SHELL_CMD;
+  }
+
+  /**
+   * v0.1.14: the dumpsys effective-value read in the PC terminal's own syntax, so the user no
+   * longer has to know where the pipe should run.
+   *
+   * <ul>
+   *   <li>CMD: {@code adb shell "dumpsys activity settings" | findstr max_phantom_processes} — the
+   *       quoted device command is the only adb argument; Windows pipes its output into findstr.
+   *   <li>PowerShell: {@code adb shell "dumpsys activity settings" | Select-String
+   *       max_phantom_processes} — PowerShell's own filter, no findstr/grep on the PC.
+   *   <li>Shell (POSIX): {@code adb shell "dumpsys activity settings | grep
+   *       max_phantom_processes"} — the quoted pipeline is handed to the device shell (toybox
+   *       grep ships with Android).
+   * </ul>
+   */
+  public static String adbDumpsysMaxCommand(int shellKind) {
+    switch (normalizeShell(shellKind)) {
+      case SHELL_POWERSHELL:
+        return "adb shell \"dumpsys activity settings\" | Select-String " + KEY_MAX;
+      case SHELL_POSIX:
+        return adbDumpsysMaxCommand();
+      default:
+        return "adb shell \"dumpsys activity settings\" | findstr " + KEY_MAX;
+    }
   }
 
   /**
@@ -534,13 +576,22 @@ public final class PhantomProcess {
    * v0.1.9: line 1 is {@link #adbMonitorReadCommand()} and the dumpsys line is the quoted form.
    */
   public static String adbVerifyScript(int sdkInt) {
+    return adbVerifyScript(sdkInt, SHELL_POSIX);
+  }
+
+  /**
+   * v0.1.14: the same four-line verify block with the dumpsys line written for the chosen PC
+   * terminal ({@link #SHELL_CMD} / {@link #SHELL_POWERSHELL} / {@link #SHELL_POSIX}). Lines 1–3
+   * have no pipe and are identical in every terminal; only line 4 changes.
+   */
+  public static String adbVerifyScript(int sdkInt, int shellKind) {
     return adbMonitorReadCommand()
         + "\n"
         + adbDeviceConfigReadCommand()
         + "\n"
         + adbSyncReadCommand(sdkInt)
         + "\n"
-        + adbDumpsysMaxCommand();
+        + adbDumpsysMaxCommand(shellKind);
   }
 
   /**

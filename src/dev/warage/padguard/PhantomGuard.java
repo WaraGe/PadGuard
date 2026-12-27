@@ -634,6 +634,192 @@ final class PhantomGuard {
     }
   }
 
+  // ------------------------------------- v0.1.14 state change detection + local history
+
+  /** Last state the user confirmed/set (encoded {@link GuardHistory.Known}). */
+  static final String KEY_LAST_KNOWN = "guard_last_known";
+  /** Epoch ms when that state was confirmed/set (the Guard card's lastChangedAt). */
+  static final String KEY_LAST_CHANGED = "guard_last_changed_at";
+  /** Bounded local log of recent state changes, newest first (numbers only). */
+  static final String KEY_HISTORY = "guard_history";
+  /** The pending "state changed" banner (encoded {@link GuardHistory.Drift}), cleared on re-apply/dismiss. */
+  static final String KEY_DRIFT = "guard_drift";
+  /** PC terminal format chosen for the ADB copy commands (CMD / PowerShell / Shell). */
+  static final String KEY_ADB_SHELL = "guard_adb_shell";
+
+  /** Serializes the history read-modify-write against a tile tap and a screen read. */
+  private static final Object HISTORY_LOCK = new Object();
+
+  /** Stored last known/confirmed state, or null when none was recorded yet. */
+  static GuardHistory.Known lastKnown(Context c) {
+    try {
+      return GuardHistory.decodeKnown(SafePrefs.text(prefs(c), KEY_LAST_KNOWN, ""));
+    } catch (RuntimeException e) {
+      return null;
+    }
+  }
+
+  /** Epoch ms of the last known/confirmed state (0 when none). */
+  static long lastChangedAt(Context c) {
+    try {
+      long ms = SafePrefs.number(prefs(c), KEY_LAST_CHANGED, 0L);
+      return ms > 0 ? Math.min(ms, GuardHistory.MAX_AT_MS) : 0L;
+    } catch (RuntimeException e) {
+      return 0L;
+    }
+  }
+
+  /** Decoded history, newest first (malformed lines skipped, at most MAX_ENTRIES). */
+  static java.util.List<GuardHistory.Entry> history(Context c) {
+    try {
+      return GuardHistory.entries(SafePrefs.text(prefs(c), KEY_HISTORY, ""));
+    } catch (RuntimeException e) {
+      return new java.util.ArrayList<>();
+    }
+  }
+
+  /** Clears only the local change log; the last known state (and detection) stays. */
+  static void clearHistory(Context c) {
+    synchronized (HISTORY_LOCK) {
+      try {
+        prefs(c).edit().remove(KEY_HISTORY).apply();
+      } catch (RuntimeException ignored) {
+      }
+    }
+  }
+
+  /** The pending state-change banner, or null. */
+  static GuardHistory.Drift pendingDrift(Context c) {
+    try {
+      return GuardHistory.decodeDrift(SafePrefs.text(prefs(c), KEY_DRIFT, ""));
+    } catch (RuntimeException e) {
+      return null;
+    }
+  }
+
+  /** Hides the pending state-change banner (the state itself is not changed). */
+  static void dismissDrift(Context c) {
+    synchronized (HISTORY_LOCK) {
+      try {
+        prefs(c).edit().remove(KEY_DRIFT).apply();
+      } catch (RuntimeException ignored) {
+      }
+    }
+  }
+
+  /** PC terminal format stored for the ADB copy commands (default {@link PhantomProcess#SHELL_CMD}). */
+  static int adbShellKind(Context c) {
+    try {
+      return PhantomProcess.normalizeShell(
+          SafePrefs.integer(prefs(c), KEY_ADB_SHELL, PhantomProcess.SHELL_CMD));
+    } catch (RuntimeException e) {
+      return PhantomProcess.SHELL_CMD;
+    }
+  }
+
+  static void setAdbShellKind(Context c, int kind) {
+    try {
+      prefs(c).edit().putInt(KEY_ADB_SHELL, PhantomProcess.normalizeShell(kind)).apply();
+    } catch (RuntimeException ignored) {
+    }
+  }
+
+  /**
+   * v0.1.14: called after every successful Guard read (app open, onResume, tab select, re-check).
+   * Compares the fresh state with the stored last known/confirmed state:
+   *
+   * <ul>
+   *   <li>first read ever → remembers it as the known state (no alert);
+   *   <li>same state → nothing (a banner whose old state is back on clears itself);
+   *   <li>different state → appends a {@link GuardHistory#KIND_DETECTED} entry to the bounded
+   *       history, stores the alert banner (drift) and moves the known state to the fresh one, so
+   *       the same difference is reported once.
+   * </ul>
+   *
+   * Only numbers are stored. Runs under one lock so a Quick Settings tile tap and a screen read
+   * cannot interleave a read-modify-write of the history.
+   */
+  static void onStateRead(Context c, PhantomProcess.State cur) {
+    if (c == null || cur == null) return;
+    synchronized (HISTORY_LOCK) {
+      try {
+        SharedPreferences p = prefs(c);
+        GuardHistory.Known known = GuardHistory.decodeKnown(SafePrefs.text(p, KEY_LAST_KNOWN, ""));
+        int boot = bootCount(c);
+        long now = System.currentTimeMillis();
+        GuardHistory.Obs obs = GuardHistory.observe(known, cur, boot, now);
+        if (obs.first) {
+          GuardHistory.Known fresh = GuardHistory.knownOf(cur, boot, now, GuardHistory.KIND_NONE);
+          if (fresh != null) {
+            p.edit()
+                .putString(KEY_LAST_KNOWN, fresh.encode())
+                .putLong(KEY_LAST_CHANGED, now)
+                .apply();
+          }
+          return;
+        }
+        if (obs.changed && obs.entry != null && obs.drift != null) {
+          String hist = GuardHistory.appendEntry(SafePrefs.text(p, KEY_HISTORY, ""), obs.entry);
+          GuardHistory.Known fresh = GuardHistory.knownOf(cur, boot, now, GuardHistory.KIND_NONE);
+          SharedPreferences.Editor e =
+              p.edit()
+                  .putString(KEY_HISTORY, hist)
+                  .putString(KEY_DRIFT, obs.drift.encode())
+                  .putLong(KEY_LAST_CHANGED, now);
+          if (fresh != null) e.putString(KEY_LAST_KNOWN, fresh.encode());
+          e.apply();
+          return;
+        }
+        GuardHistory.Drift d = GuardHistory.decodeDrift(SafePrefs.text(p, KEY_DRIFT, ""));
+        if (d != null && d.matchesFrom(cur)) {
+          p.edit().remove(KEY_DRIFT).apply();
+        }
+      } catch (RuntimeException ignored) {
+      }
+    }
+  }
+
+  /**
+   * v0.1.14: records a change PadGuard itself made (in-app toggle, DeviceConfig sync change or
+   * Quick Settings tile tap) as a history entry, moves the known state to {@code after} and
+   * clears any pending drift banner (a deliberate change supersedes an old alert).
+   */
+  static void recordManual(
+      Context c, int kind, PhantomProcess.State before, PhantomProcess.State after) {
+    if (c == null || after == null) return;
+    synchronized (HISTORY_LOCK) {
+      try {
+        SharedPreferences p = prefs(c);
+        long now = System.currentTimeMillis();
+        int boot = bootCount(c);
+        GuardHistory.Entry e = GuardHistory.entry(now, kind, before, after);
+        if (e == null) return;
+        String hist = GuardHistory.appendEntry(SafePrefs.text(p, KEY_HISTORY, ""), e);
+        GuardHistory.Known fresh = GuardHistory.knownOf(after, boot, now, kind);
+        SharedPreferences.Editor ed =
+            p.edit()
+                .putString(KEY_HISTORY, hist)
+                .putLong(KEY_LAST_CHANGED, now)
+                .remove(KEY_DRIFT);
+        if (fresh != null) ed.putString(KEY_LAST_KNOWN, fresh.encode());
+        ed.apply();
+      } catch (RuntimeException ignored) {
+      }
+    }
+  }
+
+  /**
+   * v0.1.14: cheap check used on resume from the other tabs (no su): reads only the global
+   * monitor switch and reports true when it differs from the last known state's switch — the
+   * reboot / GMS sync flip PadGuard is looking for. Callers then run the full quiet read.
+   */
+  static boolean monitorDrifted(Context c) {
+    if (c == null) return false;
+    GuardHistory.Known known = lastKnown(c);
+    if (known == null) return false;
+    return readMonitorValue(c) != known.monitor;
+  }
+
   /** Asks the system to call {@link PhantomTileService#onStartListening()} again. */
   static void refreshTile(Context c) {
     try {

@@ -46,6 +46,7 @@ public final class TrackerTest {
     v018Audit();
     v019Audit();
     v0111Audit();
+    v0114Audit();
     jumpPlans();
     jumpComponents();
     sourceContracts();
@@ -1835,7 +1836,7 @@ public final class TrackerTest {
     // --- 7. MainActivity SAF export/import + check-stamp source contracts ---
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionName=\"0.1.13\"") && manifest.contains("android:versionCode=\"23\""),
+    check(manifest.contains("android:versionName=\"0.1.14\"") && manifest.contains("android:versionCode=\"24\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
     check(!manifest.contains("WRITE_EXTERNAL_STORAGE") && !manifest.contains("READ_EXTERNAL_STORAGE")
             && !manifest.contains("MANAGE_EXTERNAL_STORAGE"),
@@ -2831,7 +2832,7 @@ public final class TrackerTest {
     check(okEsc.valid && okEsc.packages.equals(Collections.singletonList("com.a.b")), "an ASCII \\u0063 escape still decodes");
 
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"23\"") && manifest.contains("android:versionName=\"0.1.13\""),
+    check(manifest.contains("android:versionCode=\"24\"") && manifest.contains("android:versionName=\"0.1.14\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -2998,7 +2999,7 @@ public final class TrackerTest {
           code + " last-backup caption still fits 360 dp and ends with the change hint (same wording)");
     }
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"23\"") && manifest.contains("android:versionName=\"0.1.13\""),
+    check(manifest.contains("android:versionCode=\"24\"") && manifest.contains("android:versionName=\"0.1.14\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3144,9 +3145,9 @@ public final class TrackerTest {
             code + " active chip description is the short description plus the selected suffix (" + active.length() + "): " + active);
       }
     }
-    eq(430, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
+    eq(472, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"23\"") && manifest.contains("android:versionName=\"0.1.13\""),
+    check(manifest.contains("android:versionCode=\"24\"") && manifest.contains("android:versionName=\"0.1.14\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3155,7 +3156,7 @@ public final class TrackerTest {
    * check label/caption/copy), the updated toggle/verify captions and their 360 dp budgets.
    */
   private static void v019Audit() throws Exception {
-    eq(430, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
+    eq(472, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
     String[] added = {"guard_note_max32", "guard_note_adb_ready", "guard_cmd_check_label",
         "guard_cmd_check_caption", "guard_cmd_copy_check"};
     for (String key : added) {
@@ -3197,7 +3198,7 @@ public final class TrackerTest {
     check(Lang.t("ko", "guard_note_adb_ready").startsWith("기본 사용 준비 완료"),
         "ko ADB-only note leads with '기본 사용 준비 완료'");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"23\"") && manifest.contains("android:versionName=\"0.1.13\""),
+    check(manifest.contains("android:versionCode=\"24\"") && manifest.contains("android:versionName=\"0.1.14\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3374,8 +3375,293 @@ public final class TrackerTest {
             && !TrackerBackup.isIsoTimestamp("2026-12-27T10:30:00+0900:00"),
         "isIsoTimestamp accepts real ISO-8601 dates/times and rejects junk dates");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"23\"") && manifest.contains("android:versionName=\"0.1.13\""),
+    check(manifest.contains("android:versionCode=\"24\"") && manifest.contains("android:versionName=\"0.1.14\""),
         "manifest is versionCode 23 / versionName 0.1.13");
+  }
+
+  /**
+   * v0.1.14 audit: GuardHistory (state-change detection, bounded numeric-only history codec,
+   * ADB/root guidance keys and restore commands) and the two TrackerBackup audit fixes
+   * (exportedAt fractional-minute / out-of-range offset hole, strict object-array commas).
+   */
+  private static void v0114Audit() throws Exception {
+    Lang.setActive("ko");
+    PhantomProcess.State lifted = PhantomProcess.evaluate(0, 2147483647L, PhantomProcess.SYNC_NONE);
+    PhantomProcess.State liftedAdb = PhantomProcess.evaluate(0, -1, PhantomProcess.SYNC_UNKNOWN);
+    PhantomProcess.State restricted = PhantomProcess.evaluate(1, 32, PhantomProcess.SYNC_NONE);
+    PhantomProcess.State partial = PhantomProcess.evaluate(1, 2147483647L, PhantomProcess.SYNC_NONE);
+    eq(PhantomProcess.VERDICT_LIFTED, lifted.verdict, "sanitiy: lifted verdict");
+    eq(PhantomProcess.VERDICT_RESTRICTED, restricted.verdict, "sanity: restricted verdict");
+    eq(PhantomProcess.VERDICT_LIFTED, partial.verdict, "sanity: partial lift is still LIFTED");
+
+    // ---- 1. entry / history codec: numbers only, newest first, bounded to 16
+    GuardHistory.Entry e = GuardHistory.entry(1000L, GuardHistory.KIND_ADB, lifted, restricted);
+    String enc = GuardHistory.encodeEntries(Collections.singletonList(e));
+    eq("1000|1|1|2|0|1|2147483647|32|0|0", enc, "entry encoding is numbers only (at|kind|before/after verdict etc.)");
+    check(!enc.contains("com.") && !enc.contains("/") && !enc.contains(" "),
+        "history text carries no package, path or free text");
+    List<GuardHistory.Entry> back = GuardHistory.entries(enc);
+    eq(1, back.size(), "one entry round-trips");
+    eq(1000L, back.get(0).atMs, "atMs round-trips");
+    eq(GuardHistory.KIND_ADB, back.get(0).kind, "kind round-trips");
+    eq(lifted.verdict, back.get(0).fromVerdict, "fromVerdict round-trips");
+    eq(restricted.verdict, back.get(0).toVerdict, "toVerdict round-trips");
+    eq(0, back.get(0).fromMonitor, "fromMonitor round-trips");
+    eq(1, back.get(0).toMonitor, "toMonitor round-trips");
+    eq(2147483647L, back.get(0).fromMax, "fromMax round-trips");
+    eq(32L, back.get(0).toMax, "toMax round-trips");
+    eq(GuardHistory.KIND_ADB, back.get(0).fromSync == back.get(0).toSync ? 1 : 0, "sync fields round-trip");
+    eq(16, GuardHistory.MAX_ENTRIES, "history keeps 16 entries (within the 10-20 request)");
+    String hist = "";
+    for (int i = 0; i < 25; i++) {
+      hist = GuardHistory.appendEntry(hist, GuardHistory.entry(1000L + i, GuardHistory.KIND_TILE, lifted, restricted));
+    }
+    List<GuardHistory.Entry> capped = GuardHistory.entries(hist);
+    eq(GuardHistory.MAX_ENTRIES, capped.size(), "history is capped at 16 entries");
+    eq(1024L, capped.get(0).atMs, "the newest entry is first");
+    eq(1009L, capped.get(15).atMs, "the oldest kept entry is 16th (the oldest 9 fell off)");
+    eq(GuardHistory.MAX_ENTRIES, hist.split("\n").length, "encoded history has exactly 16 lines");
+    List<GuardHistory.Entry> mixed = GuardHistory.entries(
+        "garbage\n\n1|2|3\n" + enc + "\n1|9|1|2|0|1|-1|-1|0|0\n1|1|5|2|0|1|-1|-1|0|0\n"
+            + "1|1|1|2|7|1|-1|-1|0|0\n1|1|1|2|0|1|-2|-1|0|0\n1|1|1|2|0|1|-1|-1|0|9\n"
+            + "99999999999999|1|1|2|0|1|-1|-1|0|0");
+    eq(1, mixed.size(), "malformed history lines are skipped and valid ones kept");
+    eq(0, GuardHistory.entries(new String(new char[9000]).replace('\0', 'x')).size(),
+        "an oversized stored value is bounded and ignored");
+    eq(0L, GuardHistory.entry(-5L, GuardHistory.KIND_ADB, lifted, restricted).atMs, "negative time clamps to 0");
+    eq(GuardHistory.MAX_AT_MS, GuardHistory.entry(Long.MAX_VALUE, GuardHistory.KIND_ADB, lifted, restricted).atMs,
+        "far-future time clamps to MAX_AT_MS");
+    eq(GuardHistory.KIND_DETECTED, GuardHistory.entry(1L, 77, lifted, restricted).kind, "unknown method kind normalizes to detected");
+    check(GuardHistory.entry(1L, GuardHistory.KIND_ADB, lifted, null) == null, "no after-state -> no entry");
+    GuardHistory.Entry fromNone = GuardHistory.entry(1L, GuardHistory.KIND_ADB, null, restricted);
+    eq(PhantomProcess.VERDICT_UNKNOWN, fromNone.fromVerdict, "null before-state -> unknown verdict");
+    eq(PhantomProcess.MONITOR_UNSET, fromNone.fromMonitor, "null before-state -> unset monitor");
+    eq(-1L, fromNone.fromMax, "null before-state -> unknown max");
+    check(GuardHistory.entries(null).isEmpty() && GuardHistory.entries("").isEmpty() && GuardHistory.encodeEntries(null).equals(""),
+        "null / empty history is safe");
+    eq("", GuardHistory.appendEntry("", null), "appending no entry leaves the history unchanged");
+
+    // ---- 2. Known snapshot
+    GuardHistory.Known k = GuardHistory.knownOf(lifted, 7, 5000L, GuardHistory.KIND_ADB);
+    eq("1|0|2147483647|3|0|5000|7|1", k.encode(), "Known encoding carries verdict/monitor/max/source/sync/at/boot/method");
+    GuardHistory.Known kd = GuardHistory.decodeKnown(k.encode());
+    check(kd != null && kd.verdict == k.verdict && kd.monitor == k.monitor && kd.max == k.max
+            && kd.source == k.source && kd.sync == k.sync && kd.atMs == k.atMs && kd.boot == k.boot
+            && kd.method == k.method, "Known round-trips every field");
+    for (String bad : new String[] {"", "1|2", "9|0|2147483647|3|0|1|1|1", "1|0|-2|3|0|1|1|1",
+        "1|0|2147483647|9|0|1|1|1", "1|0|2147483647|3|0|99999999999999|1|1", "1|0|2147483647|3|0|1|1"}) {
+      check(GuardHistory.decodeKnown(bad) == null, "corrupt Known rejected: " + bad);
+    }
+    GuardHistory.Known bogusMethod = GuardHistory.decodeKnown("1|0|2147483647|3|0|5000|7|77");
+    check(bogusMethod != null && bogusMethod.method == GuardHistory.KIND_NONE, "unknown method in Known normalizes to none");
+
+    // ---- 3. observe: first read / same / changed + drift
+    check(GuardHistory.observe(null, lifted, 7, 6000L).first, "first read ever only remembers");
+    GuardHistory.Obs same = GuardHistory.observe(k, lifted, 7, 6000L);
+    check(!same.first && !same.changed && same.entry == null && same.drift == null, "same state -> nothing");
+    check(!GuardHistory.observe(k, lifted, 6, 6000L).changed, "a boot change alone with the same state is not drift");
+    check(!GuardHistory.observe(k, null, 7, 6000L).changed, "null read -> nothing");
+    GuardHistory.Obs ch = GuardHistory.observe(k, restricted, 8, 6000L);
+    check(ch.changed && !ch.first && ch.entry != null && ch.drift != null, "a different state is recorded as drift");
+    eq(6000L, ch.entry.atMs, "observed entry carries the detection time");
+    eq(GuardHistory.KIND_DETECTED, ch.entry.kind, "observed entry is KIND_DETECTED");
+    eq(1, ch.entry.fromVerdict, "entry from = known verdict");
+    eq(2, ch.entry.toVerdict, "entry to = current verdict");
+    eq(0, ch.entry.fromMonitor, "entry fromMonitor");
+    eq(1, ch.entry.toMonitor, "entry toMonitor");
+    eq(2147483647L, ch.entry.fromMax, "entry fromMax");
+    eq(32L, ch.entry.toMax, "entry toMax");
+    check(ch.drift.afterReboot, "boot counter 7 -> 8 marks the drift as after-reboot");
+    eq(5000L, ch.drift.knownAtMs, "drift remembers when the old state was confirmed");
+    eq(6000L, ch.drift.detectedAtMs, "drift remembers when it was detected");
+    eq(GuardHistory.KIND_ADB, ch.drift.fromMethod, "drift keeps the method that produced the old state");
+    check(ch.drift.matchesFrom(lifted) && !ch.drift.matchesFrom(restricted), "drift.matchesFrom");
+    check(ch.drift.matchesFrom(PhantomProcess.evaluate(0, 2100000000L, PhantomProcess.SYNC_NONE)),
+        "matchesFrom compares the max by bucket (any unlimited value matches)");
+    GuardHistory.Obs noReboot = GuardHistory.observe(k, restricted, 7, 6000L);
+    check(!noReboot.drift.afterReboot, "same boot counter -> not afterReboot");
+    GuardHistory.Obs bootUnknown =
+        GuardHistory.observe(GuardHistory.knownOf(lifted, -1, 10L, GuardHistory.KIND_ADB), restricted, 8, 20L);
+    check(!bootUnknown.drift.afterReboot, "an unreadable boot counter is not guessed as a reboot");
+
+    // ---- 4. state signature: verdict + monitor + source + max bucket
+    check(GuardHistory.sameState(k, lifted), "identical state is same");
+    check(!GuardHistory.sameState(k, partial), "monitor 0 -> 1 with the same max is a change");
+    check(!GuardHistory.sameState(GuardHistory.knownOf(liftedAdb, 1, 1L, 0), lifted),
+        "ADB-only lift (SOURCE_SETTINGS) differs from a both-source lift");
+    check(GuardHistory.sameState(
+            GuardHistory.knownOf(PhantomProcess.evaluate(0, 200000L, PhantomProcess.SYNC_UNKNOWN), 1, 1L, 0), lifted),
+        "two unlimited max values share one bucket");
+    check(!GuardHistory.sameState(
+            GuardHistory.knownOf(PhantomProcess.evaluate(1, 64, PhantomProcess.SYNC_UNKNOWN), 1, 1L, 0), restricted),
+        "custom max 64 differs from default 32");
+    check(GuardHistory.sameState(k,
+            PhantomProcess.evaluate(0, 2147483647L, PhantomProcess.SYNC_PERSISTENT)),
+        "a sync-mode-only change does not make the state different");
+
+    // ---- 5. transition / badge / reason keys
+    eq(GuardHistory.TRANSITION_REVERTED, GuardHistory.transition(ch.drift), "lifted -> restricted = reverted");
+    eq("drift_badge_reverted", GuardHistory.badgeKey(ch.drift), "reverted badge key");
+    eq("drift_reason_reboot", GuardHistory.reasonKey(ch.drift), "after reboot reason key");
+    eq("drift_reason_switched_on", GuardHistory.reasonKey(noReboot.drift), "no reboot, monitor 0 -> 1 reason key");
+    GuardHistory.Obs up = GuardHistory.observe(
+        GuardHistory.knownOf(restricted, 7, 5000L, GuardHistory.KIND_ADB), lifted, 7, 6000L);
+    eq(GuardHistory.TRANSITION_LIFTED, GuardHistory.transition(up.drift), "restricted -> lifted = lifted");
+    eq("drift_badge_lifted", GuardHistory.badgeKey(up.drift), "lifted badge key");
+    eq("drift_reason_switched_off", GuardHistory.reasonKey(up.drift), "no reboot, monitor 1 -> 0 reason key");
+    GuardHistory.Obs monOn = GuardHistory.observe(k, partial, 7, 6000L);
+    eq(GuardHistory.TRANSITION_MONITOR_ON, GuardHistory.transition(monOn.drift), "both LIFTED, monitor 0 -> 1 = monitor on");
+    eq("drift_badge_monitor_on", GuardHistory.badgeKey(monOn.drift), "monitor-on badge key");
+    eq("drift_reason_switched_on", GuardHistory.reasonKey(monOn.drift), "monitor-on reason key");
+    GuardHistory.Obs monOff = GuardHistory.observe(
+        GuardHistory.knownOf(partial, 7, 5000L, GuardHistory.KIND_ROOT), lifted, 7, 6000L);
+    eq(GuardHistory.TRANSITION_MONITOR_OFF, GuardHistory.transition(monOff.drift), "both LIFTED, monitor 1 -> 0 = monitor off");
+    eq("drift_badge_monitor_off", GuardHistory.badgeKey(monOff.drift), "monitor-off badge key");
+    eq("drift_reason_switched_off", GuardHistory.reasonKey(monOff.drift), "monitor-off reason key");
+    GuardHistory.Obs fromUnknown = GuardHistory.observe(
+        GuardHistory.knownOf(PhantomProcess.evaluate(-1, -1), 1, 10L, 0), restricted, 1, 20L);
+    eq(GuardHistory.TRANSITION_OTHER, GuardHistory.transition(fromUnknown.drift), "UNKNOWN -> restricted = other");
+    eq("drift_badge_changed", GuardHistory.badgeKey(fromUnknown.drift), "other badge key");
+    eq("drift_reason_other", GuardHistory.reasonKey(fromUnknown.drift), "other reason key");
+    eq(0, GuardHistory.reapplyLift(fromUnknown.drift), "UNKNOWN before-state has nothing to re-apply");
+    eq("", GuardHistory.reapplyCommand(fromUnknown.drift, true), "no command when there is nothing to restore");
+
+    // ---- 6. mode-accurate notes and restore commands
+    GuardHistory.Obs adbDrift = GuardHistory.observe(
+        GuardHistory.knownOf(liftedAdb, 5, 1000L, GuardHistory.KIND_ADB), restricted, 6, 2000L);
+    eq("drift_note_adb", GuardHistory.noteKey(adbDrift.drift, true, false), "ADB-only mode note");
+    eq("drift_note_root", GuardHistory.noteKey(adbDrift.drift, false, true), "root mode note");
+    eq("drift_note_both", GuardHistory.noteKey(adbDrift.drift, true, true), "both-available note");
+    eq("drift_note_none", GuardHistory.noteKey(adbDrift.drift, false, false), "ADB-made state without any permission -> none note");
+    eq(1, GuardHistory.reapplyLift(adbDrift.drift), "lifted before-state re-applies lift");
+    eq("adb shell settings put global settings_enable_monitor_phantom_procs 0",
+        GuardHistory.reapplyCommand(adbDrift.drift, false), "ADB-only lift re-apply is the one settings line");
+    eq(1, GuardHistory.reapplyCommand(adbDrift.drift, false).split("\n").length, "one-line ADB command");
+    eq(2, GuardHistory.reapplyCommand(adbDrift.drift, true).split("\n").length, "root re-apply adds the device_config line");
+    GuardHistory.Obs rootDrift = GuardHistory.observe(
+        GuardHistory.knownOf(lifted, 5, 1000L, GuardHistory.KIND_ROOT), restricted, 6, 2000L);
+    eq("drift_note_root_lost", GuardHistory.noteKey(rootDrift.drift, false, false), "root-made state with lost su -> root_lost note");
+    String rootCmd = GuardHistory.reapplyCommand(rootDrift.drift, false);
+    check(rootCmd.contains("adb shell settings put global settings_enable_monitor_phantom_procs 0")
+            && rootCmd.contains("adb shell device_config put activity_manager max_phantom_processes 2147483647")
+            && rootCmd.split("\n").length == 2,
+        "a root-made lift restores both the monitor switch and max_phantom_processes: " + rootCmd);
+    check(!rootCmd.contains("|"), "the restore block has no pipe (same in CMD / PowerShell / Shell)");
+    GuardHistory.Obs restrictDrift = GuardHistory.observe(
+        GuardHistory.knownOf(restricted, 5, 1000L, GuardHistory.KIND_ROOT), liftedAdb, 5, 2000L);
+    eq(-1, GuardHistory.reapplyLift(restrictDrift.drift), "restricted before-state re-applies restrict");
+    eq("drift_note_root_lost", GuardHistory.noteKey(restrictDrift.drift, true, false),
+        "ADB-only restricting a root-made state points at the two-line guidance");
+    check(GuardHistory.reapplyCommand(restrictDrift.drift, false)
+            .contains("adb shell device_config delete activity_manager max_phantom_processes"),
+        "restricting a root-made state includes the device_config delete line");
+    GuardHistory.Obs adbRestrictDrift = GuardHistory.observe(
+        GuardHistory.knownOf(restricted, 5, 1000L, GuardHistory.KIND_ADB), liftedAdb, 5, 2000L);
+    eq("drift_note_adb", GuardHistory.noteKey(adbRestrictDrift.drift, true, false), "ADB-only restricting an ADB-made state -> ADB note");
+    eq("adb shell settings put global settings_enable_monitor_phantom_procs 1",
+        GuardHistory.reapplyCommand(adbRestrictDrift.drift, false), "ADB-only restrict re-apply is the one settings line");
+
+    // ---- 7. drift codec
+    GuardHistory.Drift d0 = rootDrift.drift;
+    GuardHistory.Drift d1 = GuardHistory.decodeDrift(d0.encode());
+    check(d1 != null && d1.knownAtMs == d0.knownAtMs && d1.detectedAtMs == d0.detectedAtMs
+            && d1.afterReboot == d0.afterReboot && d1.fromVerdict == d0.fromVerdict
+            && d1.toVerdict == d0.toVerdict && d1.fromMonitor == d0.fromMonitor
+            && d1.toMonitor == d0.toMonitor && d1.fromSource == d0.fromSource
+            && d1.toSource == d0.toSource && d1.fromSync == d0.fromSync && d1.toSync == d0.toSync
+            && d1.fromMax == d0.fromMax && d1.toMax == d0.toMax && d1.fromMethod == d0.fromMethod,
+        "Drift round-trips every field");
+    for (String bad : new String[] {"", "1|2|3", "1000|2000|2|1|2|0|1|3|1|0|0|2147483647|32|2",
+        "1000|2000|1|9|2|0|1|3|1|0|0|2147483647|32|1", d0.encode() + "|9",
+        "-1|2000|1|1|2|0|1|3|1|0|0|2147483647|32|1"}) {
+      check(GuardHistory.decodeDrift(bad) == null, "corrupt Drift rejected: " + bad);
+    }
+    GuardHistory.Entry de = GuardHistory.driftEntry(d0);
+    check(de != null && de.kind == GuardHistory.KIND_DETECTED && de.atMs == d0.detectedAtMs
+            && de.fromVerdict == d0.fromVerdict && de.toVerdict == d0.toVerdict,
+        "driftEntry builds the KIND_DETECTED history row for a drift");
+    check(GuardHistory.driftEntry(null) == null, "driftEntry(null) -> null");
+
+    // ---- 8. labels + describeEntry in the ko table
+    eq("hist_kind_adb", GuardHistory.kindLabelKey(GuardHistory.KIND_ADB), "kind label ADB");
+    eq("hist_kind_root", GuardHistory.kindLabelKey(GuardHistory.KIND_ROOT), "kind label root");
+    eq("hist_kind_tile", GuardHistory.kindLabelKey(GuardHistory.KIND_TILE), "kind label tile");
+    eq("hist_kind_sync", GuardHistory.kindLabelKey(GuardHistory.KIND_SYNC), "kind label sync");
+    eq("hist_kind_detected", GuardHistory.kindLabelKey(GuardHistory.KIND_DETECTED), "kind label detected");
+    eq("hist_kind_detected", GuardHistory.kindLabelKey(0), "unknown kind label falls back to detected");
+    eq("제한 해제됨 → 제한 켜짐", GuardHistory.describeEntry(e), "describeEntry: lifted -> restricted");
+    eq("제한 해제됨 → 제한 해제됨 (감시 0 → 1)", GuardHistory.describeEntry(GuardHistory.entry(1L, GuardHistory.KIND_ROOT, lifted, partial)),
+        "describeEntry: same verdict, monitor changed shows the switch values");
+    eq("영구 고정 (persistent) → 켜짐 (기본 · none)",
+        GuardHistory.describeEntry(GuardHistory.entry(1L, GuardHistory.KIND_SYNC,
+            PhantomProcess.evaluate(0, 2147483647L, PhantomProcess.SYNC_PERSISTENT),
+            PhantomProcess.evaluate(0, 2147483647L, PhantomProcess.SYNC_NONE))),
+        "describeEntry: a sync change lists the two sync-mode labels");
+    eq("", GuardHistory.describeEntry(null), "describeEntry(null) -> empty");
+    for (String code : Lang.CODES) {
+      for (String key : new String[] {"drift_badge_reverted", "drift_badge_lifted", "drift_badge_monitor_on",
+          "drift_badge_monitor_off", "drift_badge_changed", "drift_body_changed", "drift_reason_reboot",
+          "drift_reason_switched_on", "drift_reason_switched_off", "drift_reason_other", "drift_note_adb",
+          "drift_note_root", "drift_note_both", "drift_note_none", "drift_note_root_lost", "drift_btn_reapply",
+          "drift_btn_copy", "drift_btn_dismiss", "drift_copied", "guard_last_known", "hist_overline", "hist_title",
+          "hist_summary", "hist_empty", "hist_btn_clear", "hist_clear_title", "hist_clear_body", "hist_clear_ok",
+          "hist_cleared", "hist_kind_adb", "hist_kind_root", "hist_kind_tile", "hist_kind_sync",
+          "hist_kind_detected", "hist_state_arrow", "hist_monitor_arrow", "hist_more", "adb_shell_label",
+          "adb_shell_cmd", "adb_shell_powershell", "adb_shell_posix", "adb_shell_caption"}) {
+        check(Lang.hasKey(key) && !Lang.t(code, key).equals(key), code + " translates " + key);
+      }
+      check(Lang.format(code, "drift_body_changed", "12-27 08:12", "A", "B").contains("12-27 08:12")
+              && !Lang.format(code, "drift_body_changed", "12-27 08:12", "A", "B").contains("%1$s"),
+          code + " drift_body_changed formats its three arguments");
+      check(Lang.format(code, "hist_monitor_arrow", "A", "B", "0", "1").contains("0") ,
+          code + " hist_monitor_arrow formats");
+      check(Lang.format(code, "hist_more", 6, 16).contains("6") && Lang.format(code, "hist_more", 6, 16).contains("16"),
+          code + " hist_more formats its counts");
+    }
+
+    // ---- 9. TrackerBackup audit fixes: exportedAt grammar
+    check(!TrackerBackup.isIsoTimestamp("2026-12-26T04:30.5Z"), "fractional minutes without seconds are rejected");
+    check(!TrackerBackup.isIsoTimestamp("2026-12-26T04:30.5"), "fractional minutes without seconds (no zone) rejected");
+    check(TrackerBackup.isIsoTimestamp("2026-12-26T04:30:00.5Z") && TrackerBackup.isIsoTimestamp("2026-12-26T04:30:00.123+09:00")
+            && TrackerBackup.isIsoTimestamp("2026-12-26 04:30:00.5+09:00"),
+        "a fraction after seconds is still accepted");
+    check(!TrackerBackup.isIsoTimestamp("2026-12-26T04:30:00+23:59") && !TrackerBackup.isIsoTimestamp("2026-12-26T04:30:00-15:00")
+            && !TrackerBackup.isIsoTimestamp("2026-12-26T04:30:00+14:30") && !TrackerBackup.isIsoTimestamp("2026-12-26T04:30:00-9900"),
+        "zone offsets beyond -12:00..+14:00 are rejected");
+    check(TrackerBackup.isIsoTimestamp("2026-12-26T04:30:00+14:00") && TrackerBackup.isIsoTimestamp("2026-12-26T04:30:00-14:00")
+            && TrackerBackup.isIsoTimestamp("2026-12-26T04:30:00+13:59") && TrackerBackup.isIsoTimestamp("2026-12-26T04:30:00-0530"),
+        "real offsets up to 14:00 are still accepted");
+    TrackerBackup.Result badFrac = TrackerBackup.parse(
+        "{\"schema\":2,\"exportedAt\":\"2026-12-26T04:30.5Z\",\"packages\":[\"com.a.b\"]}");
+    check(badFrac.valid && badFrac.exportedAt.isEmpty() && badFrac.packages.equals(Collections.singletonList("com.a.b")),
+        "a malformed exportedAt is dropped while the packages still restore");
+    check(!TrackerBackup.exportJson(Collections.singletonList("com.a.b"), "2026-12-26T04:30.5Z").contains("exportedAt"),
+        "export omits the fractional-minute value");
+    check(!TrackerBackup.exportJson(Collections.singletonList("com.a.b"), "2026-12-26T04:30:00+23:59").contains("exportedAt"),
+        "export omits the out-of-range offset value");
+
+    // ---- 10. TrackerBackup audit fixes: strict object backup needs real JSON commas
+    for (String bad : new String[] {
+        "{\"packages\":[\"com.a.b\" \"com.c.d\"]}",
+        "{\"packages\":[,\"com.a.b\"]}",
+        "{\"packages\":[\"com.a.b\",]}",
+        "{\"packages\":[\"com.a.b\",,\"com.c.d\"]}",
+        "{\"packages\":[\"com.a.b\" 123]}"}) {
+      TrackerBackup.Result br = TrackerBackup.parse(bad);
+      check(!br.valid && TrackerBackup.REASON_BAD_JSON.equals(br.reason),
+          "invalid strict packages array is bad_json: " + bad + " -> " + br.reason);
+    }
+    TrackerBackup.Result goodComma = TrackerBackup.parse("{\"schema\":2,\"packages\":[\"com.a.b\",\"com.c.d\"]}");
+    check(goodComma.valid && goodComma.packages.size() == 2, "well-formed object array still restores");
+    TrackerBackup.Result legacyArr = TrackerBackup.parse("[\"com.a.b\" \"com.c.d\"]");
+    check(legacyArr.valid && legacyArr.packages.size() == 2, "a bare JSON string array paste keeps the tolerant rule");
+    TrackerBackup.Result legacyNum = TrackerBackup.parse("[\"com.a.b\", 123]");
+    check(legacyNum.valid && legacyNum.packages.equals(Collections.singletonList("com.a.b")) && legacyNum.ignored == 1,
+        "bare array still skips a non-string entry");
+    String exported = TrackerBackup.exportJson(Arrays.asList("com.a.b", "com.c.d"), "2026-12-27T10:00:00+09:00");
+    TrackerBackup.Result rt = TrackerBackup.parse(exported);
+    check(rt.valid && rt.packages.equals(Arrays.asList("com.a.b", "com.c.d"))
+            && rt.exportedAt.equals("2026-12-27T10:00:00+09:00"), "normal export/parse round trip unchanged");
   }
 
   private static String readQuiet(String path) {

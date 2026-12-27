@@ -130,6 +130,12 @@ public final class PhantomTileService extends TileService {
       // Direct Settings.Global write (a quick binder call); never falls back to su on the main
       // thread. A failed write opens the app guide instead.
       PhantomGuard.ToggleResult r = PhantomGuard.toggleDirect(this, lift);
+      if (r.ok) {
+        // v0.1.14: a tile tap is a user action — record it in the local history and move the
+        // known state so the screen does not report PadGuard's own tap as an external change.
+        PhantomGuard.recordManual(
+            this, GuardHistory.KIND_TILE, st, PhantomGuard.readQuickState(this));
+      }
       updateTile();
       if (!listening) PhantomGuard.refreshTile(getApplicationContext());
       if (!r.ok) openApp();
@@ -159,6 +165,11 @@ public final class PhantomTileService extends TileService {
                           openApp();
                         });
                     return;
+                  }
+                  // v0.1.14: record the su tile toggle as a user action too (before → after).
+                  if (r.ok) {
+                    PhantomGuard.recordManual(
+                        app, GuardHistory.KIND_TILE, st, PhantomGuard.readQuickState(app));
                   }
                   MAIN.post(
                       () -> {

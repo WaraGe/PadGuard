@@ -440,6 +440,12 @@ public final class TrackerBackup {
     int ignored = 0;
     int itemIndex = 0;
     boolean closed = false;
+    // v0.1.14: in the strict object backup format the packages array must be real JSON: commas
+    // are required between entries and there is no leading / duplicate / trailing comma. The
+    // old scanner just skipped every ',' so a corrupt paste such as ["com.a.b" "com.c.d"] (no
+    // comma) or [, "com.a.b"] was accepted and restored silently. A bare JSON string array
+    // (legacy paste, strict == false) keeps the old tolerant rule.
+    boolean needValue = true;
     int i = open + 1;
     while (i < t.length()) {
       char c = t.charAt(i);
@@ -448,12 +454,22 @@ public final class TrackerBackup {
         continue;
       }
       if (c == ']') {
+        if (strict && needValue && itemIndex > 0) {
+          return Result.invalid(REASON_BAD_JSON, ignored, "packages");
+        }
         closed = true;
         break;
       }
       if (c == ',') {
+        if (strict && needValue) {
+          return Result.invalid(REASON_BAD_JSON, ignored, "packages");
+        }
         i++;
+        needValue = true;
         continue;
+      }
+      if (strict && !needValue) {
+        return Result.invalid(REASON_BAD_JSON, ignored, "packages");
       }
       if (c == '"') {
         int end = stringEnd(t, i);
@@ -465,6 +481,7 @@ public final class TrackerBackup {
         // nothing valid remains, so a rejected restore never overwrites anything partially.
         raw.add(entry);
         itemIndex++;
+        needValue = false;
         i = end + 1;
         continue;
       }
@@ -497,6 +514,7 @@ public final class TrackerBackup {
       }
       ignored++;
       itemIndex++;
+      needValue = false;
     }
     if (!closed) return Result.invalid(REASON_BAD_JSON, ignored, "packages");
     if (raw.isEmpty() && ignored == 0) return Result.invalid(REASON_EMPTY_LIST, 0, "packages");
@@ -758,13 +776,18 @@ public final class TrackerBackup {
     int minute = digits(t, 14, 2);
     if (minute < 0 || minute > 59) return false;
     int p = 16;
+    // v0.1.14: a fractional part is only valid after seconds (the documented
+    // THH:MM[:SS[.fff]] grammar). The old code accepted "2026-12-26T04:30.5Z" (fraction on
+    // minutes, no seconds), which is not a valid RFC 3339 / ISO exportedAt value.
+    boolean hasSeconds = false;
     if (p < n && t.charAt(p) == ':') {
       if (p + 3 > n) return false;
       int second = digits(t, p + 1, 2);
       if (second < 0 || second > 60) return false;
       p += 3;
+      hasSeconds = true;
     }
-    if (p < n && t.charAt(p) == '.') {
+    if (hasSeconds && p < n && t.charAt(p) == '.') {
       int q = p + 1;
       while (q < n && t.charAt(q) >= '0' && t.charAt(q) <= '9') q++;
       if (q == p + 1) return false;
@@ -774,17 +797,25 @@ public final class TrackerBackup {
     char z = t.charAt(p);
     if (z == 'Z' || z == 'z') return p + 1 == n;
     if (z != '+' && z != '-') return false;
+    // v0.1.14: real UTC offsets span -12:00 .. +14:00 (ISO 8601 / IANA zones). The old check
+    // accepted any hour up to 23, so junk like "+23:59" was shown as the backup time.
     if (p + 6 <= n && t.charAt(p + 3) == ':') {
       int oh = digits(t, p + 1, 2);
       int om = digits(t, p + 4, 2);
-      return oh >= 0 && om >= 0 && oh <= 23 && om <= 59 && p + 6 == n;
+      return validOffset(oh, om) && p + 6 == n;
     }
     if (p + 5 <= n) {
       int oh = digits(t, p + 1, 2);
       int om = digits(t, p + 3, 2);
-      return oh >= 0 && om >= 0 && oh <= 23 && om <= 59 && p + 5 == n;
+      return validOffset(oh, om) && p + 5 == n;
     }
     return false;
+  }
+
+  /** v0.1.14: true for a real numeric zone offset: 00:00 .. 13:59, or exactly 14:00. */
+  private static boolean validOffset(int oh, int om) {
+    if (oh < 0 || om < 0 || om > 59) return false;
+    return oh < 14 || (oh == 14 && om == 0);
   }
 
   /** v0.1.13: value of {@code count} ASCII digits at {@code at}, or -1 when any char is not one. */

@@ -259,8 +259,12 @@ public final class Diagnostic {
   private static final java.util.regex.Pattern SECRET_PAIR =
       java.util.regex.Pattern.compile(
           "(?i)\\b(token|password|passwd|pwd|secret|api[_-]?key|apikey|auth(?:orization)?"
-              + "|cookie|session(?:id)?|credential|private[_-]?key|su[_-]?pass(?:word)?)"
-              + "\\b\\s*[:=]\\s*(\"[^\"]*\"|'[^']*'|[^\\s,;]+)");
+              + "|cookie|session(?:[_-]?id)?|credential|private[_-]?key|su[_-]?pass(?:word)?)"
+              // v0.1.14: a JSON / quoted key such as \"password\":\"hunter2\" or 'token': 'abc'
+              // closes its own quote before the ':'. The old pattern expected [: =] right after
+              // the word, so quoted key/value pairs slipped through unmasked (opening quote is
+              // left in place, the closing quote is replaced with the [redacted] value).
+              + "\\b[\"']?\\s*[:=]\\s*(\"[^\"]*\"|'[^']*'|[^\\s,;]+)");
   private static final java.util.regex.Pattern PIPE_SU =
       java.util.regex.Pattern.compile("(?i)[^\\n]*\\|\\s*(?:su|sudo)\\b[^\\n]*");
   private static final java.util.regex.Pattern SHELL_CMD =
@@ -268,11 +272,15 @@ public final class Diagnostic {
   /**
    * v0.1.12: a PEM private-key block (any key type) is masked as one [redacted] token before the
    * line-based patterns run — a copied key header is not a "token=value" pair and used to survive
-   * the sanitizer verbatim.
+   * the sanitizer verbatim. v0.1.14: the OpenPGP armor form
+   * ({@code -----BEGIN PGP PRIVATE KEY BLOCK----- … -----END PGP PRIVATE KEY BLOCK-----}) is
+   * matched too; the old pattern only allowed a header ending with the PRIVATE KEY dashes, so
+   * an armored OpenPGP private key went out in a shared report unredacted.
    */
   private static final java.util.regex.Pattern PRIVATE_KEY_BLOCK =
       java.util.regex.Pattern.compile(
-          "(?i)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\\s\\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)");
+          "(?i)-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\\s\\S]*?"
+              + "(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|$)");
   private static final java.util.regex.Pattern USER_PATH =
       java.util.regex.Pattern.compile(
           "(?i)(?:/(?:data|storage|sdcard|home|Users|mnt|media|var|system|proc|run/user|tmp|root)/"

@@ -2,18 +2,17 @@
 
 한국어 | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[최신 배포 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [변경 이력](CHANGELOG.md) · [v0.1.13 릴리스 노트](docs/releases/v0.1.13.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[최신 배포 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [변경 이력](CHANGELOG.md) · [v0.1.14 릴리스 노트](docs/releases/v0.1.14.md)
 
-> **`v0.1.13` 옆 앱 교차 감사 — 서로게이트 안전 절단 · 업데이트 팝업 표 정리(`summarizeNotes` · `isMarkdownRule`) · 화면 맞춤 요약(`popupNotesLimit`) · 진행률 마무리 보장(`isFinal`) · 보이지 않는 열 정리(`isBlankColumn`) · 글꼴 배율 실시간 반영(`refitTextSizes`) · 가로 동작 줄 420dp(`ACTION_ROW_MAX_DP`) · 360dp 설정 머리줄 2줄(`stackSettingsStatus`)** — PadRemote v0.1.11 · PayCal v0.2.8–0.2.9 · NextStop v0.1.12–0.1.13에서 나온 실제 결함 유형을 PadGuard에 같은 기준으로 적용해 고치고, 6개 화면 × 글꼴 배율 0.85~2.0배 예산을 수식으로 검증했습니다.
+> **`v0.1.14` 상태 변화 감지 — 재부팅·Play 서비스 동기화 뒤 되돌아간 감시 스위치 경고 배지(`GuardHistory` · `buildGuardDriftBlock` · `reapplyCommand`) · 원터치 재적용/명령 복사 · 최근 상태 변화 로컬 이력(`buildGuardHistoryCard`) · PC 터미널별 ADB 명령 칩(`CMD` / `PowerShell` / `Shell` · `adb_shell_powershell` · `findstr` / `Select-String` / `grep`) · 잔여 감사 수정(`Diagnostic` JSON 따옴표 비밀·PGP 블록 마스킹 · `TrackerBackup` ISO 문법·쉼표 검증 · `formatCheckTime` 2100년 상한)** — 새 권한 없이 앱을 열 때와 `onResume` 때 마지막으로 확인한 상태와 비교합니다.
 
-## v0.1.13 변경점
+## v0.1.14 변경점
 
-- **업데이트 팝업 요약 정리 (`summarizeNotes` · `isMarkdownRule` · `cutWithEllipsis`)**: `|---|---|` 표 구분줄과 `---`/`***`/`___`/`- - -` 가로줄을 건너뛰고 `| a | b |` 표 한 줄을 `a · b`로 접습니다. 짝 없는 서로게이트를 버리고, 절단은 서로게이트 쌍 경계에서 한 글자 물러나 자릅니다. `UiMetrics.popupNotesLimit`이 화면 폭·높이·글꼴 배율로 글자 한도를 계산합니다(폰 ≤ 320자 · 태블릿 ≤ 480자 · 최소 160자; 360×640dp 320자 / 1.15배+ 300자, 800×480dp 440자, 960×540dp 480자). `showUpdateDialog`가 `Release.notes(maxChars)`를 씁니다.
-- **진행률 (`UpdateProgress`)**: `format`이 받은 양을 전체로 잘라 표시하고(`2.2 / 2.1 MB` 방지), `percent`의 `done * 100` 오버플로를 고쳤으며(완료 전 0..99), 다운로드 스로틀이 마지막 `done >= total` 100% 콜백을 버리지 않습니다(`isFinal`).
-- **글꼴 배율 실시간 반영 (`Views.textSize` · `refitTextSizes`)**: 0.85×~1.15× 상한(`clampFontScale`)을 세션 내내 고정되던 `attachBaseContext` override에서 빼고 TextView마다 픽셀로 적용하며, 열린 다이얼로그는 `onConfigurationChanged`에서 다시 맞춥니다.
-- **360dp 설정 머리줄·가로 동작 줄 (`stackSettingsStatus` · `ACTION_ROW_MAX_DP`)**: 설정 5묶음 머리줄의 제목과 라이브 상태를 최대 2줄로 줄바꿈하고(720dp 미만은 상태를 제목 아래로), 넓은 화면의 가로 버튼 줄을 420dp로 자릅니다. 6개 화면 × 글꼴 배율 0.85~2.0배 다이얼로그·요약 예산을 수식으로 검증합니다.
-- **파서·백업·진단 (`isBlankColumn` · `isIsoTimestamp`)**: `sanitizeProjection`이 NBSP·전각 공백·BOM·폭 0 문자만 있는 열 이름도 버리고, `TrackerBackup`은 `exportedAt`이 실제 ISO-8601 날짜·시각일 때만 유지하며 배열 수준 실패의 `Result.field`를 `packages`로 이름 붙입니다. `Diagnostic`·`PhantomProcess.oneLine` 잘림도 서로게이트 안전하고, 설정 업데이트 상태는 `AppUpdater.isNewer`로 비교합니다.
-- **검증**: `sh tests/run-tests.sh` ALL TESTS PASSED — 37,019체크 (문자열 430키 · `v0113Features` · `v0113Audit`). 릴리스 노트: [docs/releases/v0.1.13.md](docs/releases/v0.1.13.md)
+- **상태 변화 감지·경고 배지 (`GuardHistory.observe` · `buildGuardDriftBlock` · `PhantomGuard.onStateRead` · `monitorDrifted`)**: 앱을 열 때(`onCreate` → `refreshGuard`)와 `onResume`, 탭 전환, 빠른 설정 패널이 닫힐 때 읽은 상태를 마지막으로 확인/설정한 상태(`lastKnown` · `lastChangedAt`)와 비교합니다. 다르면 상태 카드에 한 줄 경고 배지(`drift_badge_reverted` · `drift_badge_lifted` · `drift_badge_monitor_on` / `_off`), `마지막 확인 시각 → 지금` 본문과 원인(재부팅 · 감시 스위치 1/0 전환), ADB 모드·su 모드·둘 다·권한 없음에 맞는 안내를 띄우고 `[다시 적용]`(검증 토글) · `[명령 복사]`(`reapplyCommand` — su/DeviceConfig 상태면 device_config 줄까지) · 닫기(X)를 제공합니다. 다른 탭에서 `onResume`되면 su 없이 `Settings.Global` 감시 스위치만 비교(`monitorDrifted`)해 다를 때만 전체 조용한 재읽기를 돌립니다.
+- **최근 상태 변화 로컬 이력 (`GuardHistory` · `buildGuardHistoryCard`)**: 사용자의 앱 전환·빠른 설정 타일(`KIND_TILE`)·동기화 변경(`KIND_SYNC`)과 앱이 감지한 변화(`KIND_DETECTED`)를 숫자만으로(패키지·경로·자유 텍스트 없음) 최신순 최대 16건 이 기기에만 저장하고, 새 이력 카드에 최근 6건(시각 · 방식 · 이전 → 이후)을 보여 줍니다. `[기록 지우기]`는 확인 다이얼로그 뒤 이력만 지우고 마지막 확인 상태는 남깁니다.
+- **PC 터미널별 ADB 명령 (`adbDumpsysMaxCommand(shellKind)` · `adbVerifyScript(sdk, shellKind)` · `adb_shell_*`)**: 권한 카드의 확인 명령 영역에 `CMD` / `PowerShell` / `Shell` 칩을 추가해, CMD는 `adb shell "dumpsys activity settings" | findstr max_phantom_processes`, PowerShell은 `| Select-String max_phantom_processes`, Shell(macOS·Linux)은 기기 안 `adb shell "dumpsys activity settings | grep max_phantom_processes"`로 dumpsys 줄을 맞춰 복사합니다. 고른 형식은 `guard_adb_shell`에 저장됩니다.
+- **잔여 감사 수정 (`Diagnostic` · `TrackerBackup` · `MainActivity.formatCheckTime`)**: `Diagnostic.redactSensitive`가 `{"password":"hunter2"}` · `{"token": "abc"}` · `'secret': …` · `{"session_id": …}`처럼 따옴표로 닫힌 키-값과 `-----BEGIN PGP PRIVATE KEY BLOCK-----` OpenPGP 개인키 블록을 `[redacted]`로 가립니다. `TrackerBackup.isIsoTimestamp`는 초 없는 소수(`04:30.5Z`)와 ±14:00을 넘는 오프셋(`+23:59`)을 거부하고, 공식 객체 백업의 `packages` 배열은 쉼표 없는 항목·앞/중복/뒤 쉼표를 `bad_json`으로 거부합니다(맨 문자열 배열 붙여넣기는 기존 관대 규칙 유지). `formatCheckTime`은 손상된 `update_last_ms`를 2100-01-01로 제한합니다. `TrackerBackup.exportedAt`·`Diagnostic` 서로게이트/PEM 마스킹·`UpdateProgress`는 그대로 유지됩니다.
+- **검증**: `sh tests/run-tests.sh` ALL TESTS PASSED — 39,316체크 (문자열 472키 · `v0114Features` · `v0114Audit`). 릴리스 노트: [docs/releases/v0.1.14.md](docs/releases/v0.1.14.md)
 
 ## 무엇을 해 주나요?
 
@@ -76,7 +75,7 @@ iDroid처럼 자식 프로세스를 수백 개 띄우는 앱을 쓸 때만 Andro
 
 ## 설치하고 쓰는 방법
 
-1. [최신 릴리스](https://github.com/WaraGe/PadGuard/releases/latest)에서 `PadGuard-0.1.13.apk`를 받아 설치합니다. `.sha256`으로 무결성을 확인할 수 있습니다.
+1. [최신 릴리스](https://github.com/WaraGe/PadGuard/releases/latest)에서 `PadGuard-0.1.14.apk`를 받아 설치합니다. `.sha256`으로 무결성을 확인할 수 있습니다.
 2. 앱을 열고 **[보호 · 타일]** 탭에서 원하는 방법 하나를 고릅니다.
    - **ADB 권한 (루트 불필요, 1회)**
      ```bash
@@ -121,6 +120,7 @@ iDroid처럼 자식 프로세스를 수백 개 띄우는 앱을 쓸 때만 Andro
 - v0.0.6도 실기기에서는 아직 확인 전입니다: 되돌리기(-) 명령이 ColorOS 17의 Doze 화이트리스트에서 실제로 항목을 빼는지, 큰 200 HTML 폴백·`readHtmlTag`가 실제 프록시 환경에서 동작하는지, 새 비텍스트 3:1 색이 실기기 디스플레이에서 구분되는지, 360dp에서 되돌리기 토글·캡션의 줄바꿈.
 - v0.0.7도 실기기에서는 아직 확인 전입니다: 한글/일본어 IME 조합 중 검색 필터 갱신과 키보드 유지, 200개 목록 스크롤·타이핑 체감 성능, 제외 현황 배지의 360dp 줄바꿈, `presentDialog` 교체와 `onDestroy` 정리, 타일 해제 후 늦은 콜백·음성 root 프로브의 `setRootStateIfEpoch` 경합, Unicode 구분자(`U+3000`·`、` 등) 클립보드 복원.
 - v0.0.9도 실기기에서는 아직 확인 전입니다: SAF 파일 선택 화면이 ColorOS 17에서 뜨는지와 제안 이름, 고른 문서 Uri 쓰기/읽기, 파일 선택 중 회전·복귀, 360dp에서 새 파일 버튼 두 개와 "방금 점검" 캡션 줄바꿈, 4 MB 상한 파일의 메모리 체감.
+- v0.1.14도 실기기에서는 아직 확인 전입니다: OPD2515·ColorOS 17에서 재부팅·Play 서비스 동기화 뒤 감시 스위치가 실제로 1로 되돌아갈 때의 경고 배지·다시 적용·명령 복사, 다른 탭에서 `onResume` 시 감시 스위치 비교, 빠른 설정 타일 탭의 이력 기록, 360dp에서 러시아어·태국어 배지 말줄임과 이력 카드 줄바꿈, `CMD`/`PowerShell`/`Shell` 칩으로 복사한 명령이 실제 터미널에서 동작하는지.
 - v0.1.13도 실기기에서는 아직 확인 전입니다: OPD2515·ColorOS 17에서 360dp 설정 5묶음 머리줄의 2줄 줄바꿈(러시아어·태국어), 420dp 가로 동작 줄, 앱이 열린 채 시스템 글자 크기를 바꿀 때의 실시간 재반영(`refitTextSizes`), 0.85~1.15배 상한의 실제 체감, 업데이트 팝업 화면별 요약 한도.
 - v0.1.10도 실기기에서는 아직 확인 전입니다: OPPO Pad Mini(OPD2515) 가로모드에서 업데이트 팝업의 제목·버전 줄·릴리스 노트가 보이고 스크롤되는지, 연 채 가로↔세로 회전 시 폭(90%·최대 520dp)과 높이 예산이 다시 계산되는지, 나머지 4개 다이얼로그의 가로모드 표시.
 - v0.1.9도 실기기에서는 아직 확인 전입니다: ADB 권한만 준 ADB 모드 OPD2515에서 [제한 해제하기] → `settings_enable_monitor_phantom_procs=0` 표시와 `guard_note_max32` 문구, Windows CMD에서 따옴표 dumpsys 명령 실행과 `findstr` 대안, 360dp 폰·가로 회전·태블릿에서 다섯 다이얼로그의 스크롤과 하단 버튼 표시(특히 업데이트 노트가 긴 경우), 열린 다이얼로그에서 회전 시 폭 재계산.
@@ -144,13 +144,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- 패키지 `dev.warage.padguard` · `versionName 0.1.13` · `versionCode 23` · minSdk 28 · targetSdk 35 · 순수 Java.
-- 테스트 구성: `PhantomProcessTest`(상태 파싱·판정·명령 생성·타임아웃/거부 처리·타일 매핑·동기화 모드·부팅 스탬프/`boot_count`·SDK별 확인 명령·`partialLiftOnly`·타일 게이트·Athena 읽기 전용 파싱·`cacheFresh`·타일 재프로브·dumpsys 비숫자 건너뜀·토글 판정·`CACHE_EPOCH`) · `TrackerTest`(추적 앱 CRUD·직렬화·ColorOS 인텐트 후보 폴백·`attentionFirst` 정렬과 삭제 인덱스 매핑·점검 필요 규칙·`TrackerBackup` JSON 백업/복원(schema/exportedAt·BOM·사유), `BatteryWhitelist` ADB 일괄 명령) · `LangTest`(6개 언어 430키 무결성·자리표시자 일치·소스 키 존재) · `UiModelTest`(탭·섹션 분리·`DIALOG_PERCENT=0`·중성 배경·라이트/다크 대비·`dock_glass_pct 0/35/100` 및 `card_glass_pct 0/20/100` 대비·5종 아이콘 일관성·컴팩트 버튼 38dp·터치 행 48dp·5개 다이얼로그 불투명·7개 README 링크 일치·360/800dp 레이아웃 예산·`DeferredRecreate` 상태 기계) · `AppUpdaterTest`(403→302 폴백·SHA-256·매니페스트 권한 3개·손상 APK `InstallCheck.CORRUPT`·`upToDateVersion`·pending 왕복 순서·HTML 200 폴백 `tagFromHtml`·태그 검증) · `SliderTouchTest`(터치 상태 기계·6dp 트랙) · `RootRunnerTest`(실제 `sh` 타임아웃·손자 파이프·stdin 닫힘·20 MB stderr 폭주) — 합계 **37,019체크**.
+- 패키지 `dev.warage.padguard` · `versionName 0.1.14` · `versionCode 24` · minSdk 28 · targetSdk 35 · 순수 Java.
+- 테스트 구성: `PhantomProcessTest`(상태 파싱·판정·명령 생성·타임아웃/거부 처리·타일 매핑·동기화 모드·부팅 스탬프/`boot_count`·SDK별 확인 명령·`partialLiftOnly`·타일 게이트·Athena 읽기 전용 파싱·`cacheFresh`·타일 재프로브·dumpsys 비숫자 건너뜀·토글 판정·`CACHE_EPOCH`) · `TrackerTest`(추적 앱 CRUD·직렬화·ColorOS 인텐트 후보 폴백·`attentionFirst` 정렬과 삭제 인덱스 매핑·점검 필요 규칙·`TrackerBackup` JSON 백업/복원(schema/exportedAt·BOM·사유), `BatteryWhitelist` ADB 일괄 명령) · `LangTest`(6개 언어 472키 무결성·자리표시자 일치·소스 키 존재) · `UiModelTest`(탭·섹션 분리·`DIALOG_PERCENT=0`·중성 배경·라이트/다크 대비·`dock_glass_pct 0/35/100` 및 `card_glass_pct 0/20/100` 대비·5종 아이콘 일관성·컴팩트 버튼 38dp·터치 행 48dp·6개 다이얼로그 불투명·7개 README 링크 일치·360/800dp 레이아웃 예산·`DeferredRecreate` 상태 기계) · `AppUpdaterTest`(403→302 폴백·SHA-256·매니페스트 권한 3개·손상 APK `InstallCheck.CORRUPT`·`upToDateVersion`·pending 왕복 순서·HTML 200 폴백 `tagFromHtml`·태그 검증) · `SliderTouchTest`(터치 상태 기계·6dp 트랙) · `RootRunnerTest`(실제 `sh` 타임아웃·손자 파이프·stdin 닫힘·20 MB stderr 폭주) — 합계 **39,316체크**.
 - 서명: APK Signature Scheme **v3-only** 전용 키(`/workspace/padguard-keystore`, 비공개).
 
 ## 파일
 
-- `docs/releases/v0.1.13.md` — 릴리스 노트 (크기·해시·서명 지문·검증 내역)
+- `docs/releases/v0.1.14.md` — 릴리스 노트 (크기·해시·서명 지문·검증 내역)
 - `CHANGELOG.md` — 버전별 변경 이력
 - `docs/icon.png` — 기본 아이콘 미리보기
 

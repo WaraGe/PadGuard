@@ -182,6 +182,21 @@ public final class MainActivity extends Activity {
    */
   private long guardStateEpoch = -1L;
 
+  /**
+   * v0.1.14: last state the user confirmed or set ("last known mode") and when (lastChangedAt),
+   * mirrored from the "ui" prefs ({@code guard_last_known} / {@code guard_last_changed_at}).
+   * The Guard status card shows it as a caption and every fresh read is compared against it
+   * ({@link PhantomGuard#onStateRead}) to catch a reboot / Play services sync flip.
+   */
+  private GuardHistory.Known lastKnown;
+  private long lastChangedAt;
+  /** v0.1.14: pending "state changed" banner ({@code guard_drift}), or null. */
+  private GuardHistory.Drift drift;
+  /** v0.1.14: PC terminal format for the ADB copy commands (CMD / PowerShell / Shell). */
+  private int adbShellKind = PhantomProcess.SHELL_CMD;
+  /** v0.1.14: most history entries the Guard history card lists (the log itself keeps 16). */
+  private static final int HISTORY_VISIBLE = 6;
+
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
   private final DeferredRecreate themeRecreate = new DeferredRecreate();
 
@@ -310,6 +325,7 @@ public final class MainActivity extends Activity {
     iconId = enabledIconFromPackage();
     loadUpdateState();
     loadLastBackup();
+    reloadGuardHistory();
     adoptUpdateDownload();
     adoptUpdateCheck();
     tracked = TrackingStore.load(this);
@@ -789,6 +805,17 @@ public final class MainActivity extends Activity {
     } else if (Tabs.SETTINGS.equals(tab)) {
       refreshAthena(false);
     } else if (Tabs.GUARD.equals(tab) || guardState == null) {
+      refreshGuardQuiet();
+    }
+    // v0.1.14: on the other tabs a cheap Settings.Global read (no su) compares the monitor
+    // switch with the last known state; only when it differs does the full quiet read run, so a
+    // reboot / Play services flip is detected even when PadGuard reopens on another tab.
+    if (!Tabs.GUARD.equals(tab)
+        && guardState != null
+        && !guardBusy
+        && !syncBusy
+        && !guardLoading
+        && PhantomGuard.monitorDrifted(this)) {
       refreshGuardQuiet();
     }
   }
@@ -1342,9 +1369,171 @@ public final class MainActivity extends Activity {
 
     buildGuardStatusCard(page);
     buildGuardToggleCard(page);
+    buildGuardHistoryCard(page);
     buildGuardPermissionCard(page);
     buildGuardTileCard(page);
     footer(page);
+  }
+
+  /**
+   * v0.1.14: state-change alert banner inside the status card. One-line warning badge + a close
+   * (X) button, the last-confirmed → now line with its reason, the mode note that is accurate for
+   * what PadGuard can do right now (ADB-only vs su vs no permission), and two one-tap actions:
+   * [다시 적용] (the normal verified toggle back to the old verdict) and [명령 복사] (the PC ADB
+   * command for the same direction, in the right shape for the change method).
+   */
+  private void buildGuardDriftBlock(LinearLayout card, final GuardHistory.Drift d) {
+    boolean adbOk = PhantomGuard.hasWritePermission(this);
+    boolean rootOk = PhantomGuard.rootCached(this);
+    LinearLayout block = new LinearLayout(this);
+    block.setOrientation(LinearLayout.VERTICAL);
+    block.setPadding(0, dp(10), 0, dp(2));
+    LinearLayout head = new LinearLayout(this);
+    head.setOrientation(LinearLayout.HORIZONTAL);
+    head.setGravity(Gravity.CENTER_VERTICAL);
+    TextView badge = Views.levelPill(this, Readiness.Level.WARN, Lang.t(GuardHistory.badgeKey(d)));
+    // Weight 1 so a long badge in Russian / Thai ellipsizes instead of pushing the X out.
+    head.addView(badge, new LinearLayout.LayoutParams(0, -2, 1f));
+    ImageButton dismiss =
+        Views.iconButton(
+            this, R.drawable.op_ic_close, Lang.t("drift_btn_dismiss"), this::dismissDriftBanner);
+    head.addView(dismiss);
+    block.addView(head, new LinearLayout.LayoutParams(-1, -2));
+
+    TextView body = new TextView(this);
+    body.setText(
+        Lang.f(
+                "drift_body_changed",
+                CheckStamp.dateClock(d.knownAtMs),
+                Lang.t(PhantomProcess.stateLabelKey(d.fromVerdict)),
+                Lang.t(PhantomProcess.stateLabelKey(d.toVerdict)))
+            + "\n"
+            + Lang.t(GuardHistory.reasonKey(d)));
+    Views.textSize(body, Views.BODY);
+    body.setTextColor(ink(R.color.op_text_secondary));
+    body.setLineSpacing(0, 1.22f);
+    body.setPadding(0, dp(8), 0, 0);
+    block.addView(body);
+    Views.caption(block, Lang.t(GuardHistory.noteKey(d, adbOk, rootOk)));
+
+    final int target = GuardHistory.reapplyLift(d);
+    if (target != 0) {
+      LinearLayout row = Views.actions(block);
+      Button reapply =
+          Views.primaryButton(row, Lang.t("drift_btn_reapply"), this::onDriftReapplyClick);
+      boolean enabled = !guardBusy && !syncBusy && !guardLoading;
+      reapply.setEnabled(enabled);
+      reapply.setAlpha(enabled ? 1f : 0.45f);
+      copyButton(
+          row,
+          Lang.t("drift_btn_copy"),
+          GuardHistory.reapplyCommand(d, rootOk),
+          Lang.t("drift_copied"));
+    }
+    card.addView(block);
+  }
+
+  /** v0.1.14: re-applies the last known verdict with the normal verified toggle. */
+  private void onDriftReapplyClick() {
+    if (drift == null || guardBusy || syncBusy || guardLoading) return;
+    int target = GuardHistory.reapplyLift(drift);
+    if (target == 0) return;
+    if (!PhantomGuard.capable(this)) {
+      showPermissionDialog();
+      return;
+    }
+    runToggle(target == 1);
+  }
+
+  /** v0.1.14: hides the state-change banner without changing the setting. */
+  private void dismissDriftBanner() {
+    PhantomGuard.dismissDrift(this);
+    reloadGuardHistory();
+    render();
+  }
+
+  /**
+   * v0.1.14: local change history card (numbers only, this device only): the latest user toggles
+   * (app / Quick Settings tile), DeviceConfig sync changes and changes PadGuard detected. Lists
+   * the newest {@link #HISTORY_VISIBLE} entries and offers a confirm-guarded clear button.
+   */
+  private void buildGuardHistoryCard(LinearLayout page) {
+    LinearLayout card = Views.card(page);
+    Views.cardHeader(card, Lang.t("hist_overline"), Lang.t("hist_title"), Lang.t("hist_summary"));
+    List<GuardHistory.Entry> log = PhantomGuard.history(this);
+    if (log.isEmpty()) {
+      Views.caption(card, Lang.t("hist_empty"));
+      return;
+    }
+    final int shown = Math.min(log.size(), HISTORY_VISIBLE);
+    for (int i = 0; i < shown; i++) {
+      GuardHistory.Entry e = log.get(i);
+      TextView row = new TextView(this);
+      row.setText(
+          CheckStamp.dateClock(e.atMs)
+              + " · "
+              + Lang.t(GuardHistory.kindLabelKey(e.kind))
+              + "\n"
+              + GuardHistory.describeEntry(e));
+      Views.textSize(row, Views.CAPTION + 1);
+      row.setTextColor(ink(R.color.op_text_secondary));
+      row.setLineSpacing(0, 1.16f);
+      row.setPadding(0, dp(6), 0, dp(2));
+      card.addView(row);
+    }
+    if (log.size() > shown) {
+      Views.caption(card, Lang.f("hist_more", shown, GuardHistory.MAX_ENTRIES));
+    }
+    Views.divider(card);
+    LinearLayout clearRow = Views.actions(card);
+    Views.button(clearRow, Lang.t("hist_btn_clear"), this::showClearHistoryDialog);
+  }
+
+  /** v0.1.14: confirm before clearing the local change log (the known state stays). */
+  private void showClearHistoryDialog() {
+    if (isDestroyed() || isFinishing()) return;
+    LinearLayout box = dialogBox();
+    dialogText(Views.overline(box, Lang.t("hist_overline")), R.color.op_primary);
+    dialogText(Views.title(box, Lang.t("hist_clear_title")), R.color.op_text);
+    TextView body = new TextView(this);
+    body.setText(Lang.t("hist_clear_body"));
+    Views.textSize(body, UiMetrics.DIALOG_BODY_SP);
+    dialogText(body, R.color.op_text_secondary);
+    body.setLineSpacing(0, 1.18f);
+    body.setPadding(0, dp(4), 0, dp(4));
+    box.addView(body);
+    final AlertDialog[] holder = new AlertDialog[1];
+    LinearLayout buttons = dialogButtons();
+    dialogButton(
+        buttons,
+        Lang.t("hist_clear_ok"),
+        true,
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+          PhantomGuard.clearHistory(this);
+          Toast.makeText(this, Lang.t("hist_cleared"), Toast.LENGTH_SHORT).show();
+          render();
+        });
+    dialogButton(
+        buttons,
+        Lang.t("btn_cancel"),
+        false,
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+        });
+    AlertDialog dialog = buildDialog(box, buttons);
+    holder[0] = dialog;
+    if (!presentDialog(dialog)) return;
+    applyDialogWindow(dialog);
+  }
+
+  /** v0.1.14: switches the ADB verify command format between CMD / PowerShell / Shell. */
+  private void chooseAdbShellKind(int kind) {
+    int next = PhantomProcess.normalizeShell(kind);
+    if (next == adbShellKind) return;
+    adbShellKind = next;
+    PhantomGuard.setAdbShellKind(this, next);
+    render();
   }
 
   /** One label/value detail block (label above the value so long keys never clip on narrow screens). */
@@ -1408,6 +1597,21 @@ public final class MainActivity extends Activity {
     // v0.1.2: when the verdict above was last read (kept across rotation; hidden until a read succeeds).
     if (lastGuardCheckMs > 0) {
       Views.caption(card, Lang.f("guard_checked_at", CheckStamp.clock(lastGuardCheckMs)));
+    }
+    // v0.1.14: the last state the user confirmed/set — the baseline every fresh read is compared
+    // against for change detection after a reboot or a Play services sync.
+    if (lastKnown != null && lastChangedAt > 0) {
+      Views.caption(
+          card,
+          Lang.f(
+              "guard_last_known",
+              CheckStamp.dateClock(lastChangedAt),
+              Lang.t(PhantomProcess.stateLabelKey(lastKnown.verdict))));
+    }
+    // v0.1.14: the state differs from the last known one — one-line warning badge with a
+    // one-tap re-apply and the exact ADB command for the current change method.
+    if (drift != null && st != null) {
+      buildGuardDriftBlock(card, drift);
     }
 
     if (st != null) {
@@ -1686,8 +1890,29 @@ public final class MainActivity extends Activity {
 
     // v0.0.3: Android-version-aware read/verify block (Android 12 legacy vs 13+ sync command,
     // and the dumpsys effective value for ROMs where device_config get answers null).
+    // v0.1.14: PC terminal chips (CMD / PowerShell / Shell) — the dumpsys line of the verify
+    // block is written in the chosen terminal's own pipe syntax (Windows findstr / PowerShell
+    // Select-String / device-side grep), so nobody has to guess where the pipe runs.
     Views.subheading(card, Lang.t("guard_cmd_verify_label"));
-    final String verifyScript = PhantomProcess.adbVerifyScript(Build.VERSION.SDK_INT);
+    Views.caption(card, Lang.t("adb_shell_label"));
+    LinearLayout shellRow = Views.actions(card);
+    final String[] shellLabels = {
+      Lang.t("adb_shell_cmd"), Lang.t("adb_shell_powershell"), Lang.t("adb_shell_posix")
+    };
+    final int[] shellKinds = {
+      PhantomProcess.SHELL_CMD, PhantomProcess.SHELL_POWERSHELL, PhantomProcess.SHELL_POSIX
+    };
+    for (int i = 0; i < shellKinds.length; i++) {
+      final int kind = shellKinds[i];
+      boolean selected = adbShellKind == kind;
+      Button chip =
+          selected
+              ? Views.primaryButton(shellRow, shellLabels[i], () -> chooseAdbShellKind(kind))
+              : Views.button(shellRow, shellLabels[i], () -> chooseAdbShellKind(kind));
+      Views.chipState(chip, shellLabels[i] + " · " + Lang.t("adb_shell_label"), selected);
+    }
+    Views.caption(card, Lang.t("adb_shell_caption"));
+    final String verifyScript = PhantomProcess.adbVerifyScript(Build.VERSION.SDK_INT, adbShellKind);
     Views.output(card, verifyScript);
     LinearLayout verifyRow = Views.actions(card);
     copyButton(
@@ -1755,6 +1980,7 @@ public final class MainActivity extends Activity {
       PhantomGuard.ToggleResult r, PhantomProcess.State after, boolean lift, long readEpoch) {
     guardBusy = false;
     guardLoading = false;
+    PhantomProcess.State before = guardState;
     if (after != null) {
       guardState = after;
       guardStateEpoch = readEpoch;
@@ -1770,6 +1996,14 @@ public final class MainActivity extends Activity {
       guardProblem = r.detail;
       guardNotice = null;
     }
+    recordGuardChange(
+        r,
+        before,
+        after,
+        readEpoch,
+        PhantomGuard.METHOD_PERMISSION.equals(r.method)
+            ? GuardHistory.KIND_ADB
+            : GuardHistory.KIND_ROOT);
     PhantomGuard.refreshTile(this);
     if (applyDeferredThemeRecreate()) return;
     render();
@@ -1866,6 +2100,7 @@ public final class MainActivity extends Activity {
       PhantomGuard.ToggleResult r, PhantomProcess.State after, boolean persist, long readEpoch) {
     syncBusy = false;
     guardLoading = false;
+    PhantomProcess.State before = guardState;
     if (after != null) {
       guardState = after;
       guardStateEpoch = readEpoch;
@@ -1878,6 +2113,7 @@ public final class MainActivity extends Activity {
       guardProblem = r.detail;
       guardNotice = null;
     }
+    recordGuardChange(r, before, after, readEpoch, GuardHistory.KIND_SYNC);
     PhantomGuard.refreshTile(this);
     if (applyDeferredThemeRecreate()) return;
     render();
@@ -1992,6 +2228,7 @@ public final class MainActivity extends Activity {
                   guardState = fs;
                   guardStateEpoch = epochAtRead;
                   lastGuardCheckMs = readAt;
+                  adoptGuardObservation(fs, epochAtRead);
                 }
                 guardError = fe;
                 PhantomGuard.refreshTile(MainActivity.this);
@@ -2031,6 +2268,7 @@ public final class MainActivity extends Activity {
                 guardStateEpoch = epochAtRead;
                 lastGuardCheckMs = readAt;
                 guardError = null;
+                adoptGuardObservation(fs, epochAtRead);
                 PhantomGuard.refreshTile(MainActivity.this);
                 render();
                 // v0.1.6: same self-heal as refreshGuard — a write during this read leaves the
@@ -2040,6 +2278,43 @@ public final class MainActivity extends Activity {
                 }
               });
         });
+  }
+
+  /**
+   * v0.1.14: mirrors the stored last known state, the pending change banner and the chosen PC
+   * terminal format from the "ui" prefs (called on create and after every change/observation).
+   */
+  private void reloadGuardHistory() {
+    lastKnown = PhantomGuard.lastKnown(this);
+    lastChangedAt = PhantomGuard.lastChangedAt(this);
+    drift = PhantomGuard.pendingDrift(this);
+    adbShellKind = PhantomGuard.adbShellKind(this);
+  }
+
+  /**
+   * v0.1.14: compares a fresh Guard read with the last known/confirmed state (state-change
+   * detection after a reboot or a Play services sync). Skipped when PadGuard itself wrote the
+   * state during this read (stale epoch): the follow-up quiet read observes the final state
+   * instead, so a tile tap is never reported back as an external change.
+   */
+  private void adoptGuardObservation(PhantomProcess.State st, long readEpoch) {
+    if (st == null) return;
+    if (PhantomProcess.stateStale(readEpoch, PhantomProcess.stateEpoch())) return;
+    PhantomGuard.onStateRead(this, st);
+    reloadGuardHistory();
+  }
+
+  /** v0.1.14: records a change PadGuard itself made (toggle / sync) and refreshes the banner state. */
+  private void recordGuardChange(
+      PhantomGuard.ToggleResult r,
+      PhantomProcess.State before,
+      PhantomProcess.State after,
+      long readEpoch,
+      int kind) {
+    if (r == null || !r.ok || after == null) return;
+    if (PhantomProcess.stateStale(readEpoch, PhantomProcess.stateEpoch())) return;
+    PhantomGuard.recordManual(this, kind, before, after);
+    reloadGuardHistory();
   }
 
   private void showPermissionDialog() {
@@ -4900,10 +5175,14 @@ public final class MainActivity extends Activity {
   }
 
   private static String formatCheckTime(long ms) {
+    // v0.1.14: same 2100-01-01 bound BackupStamp applies to backup_last_ms. A hand-edited /
+    // corrupted update_last_ms pref (Long.MAX_VALUE) used to render an absurd far-future date
+    // such as year 292278994 in "마지막 확인: …". Anything outside 0..MAX_AT_MS is clamped.
+    long t = Math.min(BackupStamp.MAX_AT_MS, Math.max(0L, ms));
     try {
-      return new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(new Date(ms));
+      return new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(new Date(t));
     } catch (RuntimeException e) {
-      return String.valueOf(ms);
+      return String.valueOf(t);
     }
   }
 }

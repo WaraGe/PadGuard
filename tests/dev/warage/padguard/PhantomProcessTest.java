@@ -47,6 +47,7 @@ public final class PhantomProcessTest {
     v0111Audit();
     v0112Audit();
     v0113Audit();
+    v0114Audit();
     diagnosticReport();
     System.out.println("PASS: PhantomProcess JVM tests (" + checks + " checks)");
   }
@@ -538,7 +539,7 @@ public final class PhantomProcessTest {
     String main = read("src/dev/warage/padguard/MainActivity.java");
     for (String needle : new String[] {
       "PhantomProcess.partialLiftOnly(st)", "guard_note_partial",
-      "PhantomProcess.adbVerifyScript(Build.VERSION.SDK_INT)", "guard_cmd_verify_label",
+      "PhantomProcess.adbVerifyScript(Build.VERSION.SDK_INT, adbShellKind)", "guard_cmd_verify_label",
       "guard_cmd_copy_verify", "guard_cmd_verify_caption",
       "Diagnostic.tally(", "new Diagnostic.AppCheck()",
       "send.resolveActivity(getPackageManager()) == null",
@@ -1493,10 +1494,10 @@ public final class PhantomProcessTest {
             && onDestroy.indexOf("activeDialog.dismiss();") < onDestroy.indexOf("worker.shutdown();")
             && onDestroy.contains("activeDialog = null;"),
         "onDestroy drops callbacks, dismisses the dialog and shuts the worker down in that order");
-    check(count(main, "if (!presentDialog(dialog)) return;") == 5
-            && count(main, "AlertDialog dialog = buildDialog(box, buttons);") == 5
+    check(count(main, "if (!presentDialog(dialog)) return;") == 6
+            && count(main, "AlertDialog dialog = buildDialog(box, buttons);") == 6
             && count(main, "new AlertDialog.Builder(this).setView(frame).create()") == 1,
-        "the five custom dialogs all build through buildDialog and go through presentDialog (single window, no duplicates)");
+        "the six custom dialogs (v0.1.14 adds the clear-history confirm) all build through buildDialog and go through presentDialog (single window, no duplicates)");
     check(main.contains("out.putString(\"notifyListQuery\", notifyListQuery);")
             && main.contains("out.putBoolean(\"notifySortByName\", notifySortByName);")
             && main.contains("out.putString(\"backupInput\", backupInput);")
@@ -1700,8 +1701,8 @@ public final class PhantomProcessTest {
         "private void restyleActiveDialog()"}) {
       check(main.contains(helper), "dialog palette/scroll helper exists: " + helper);
     }
-    eq(5, count(main, "LinearLayout box = dialogBox();"), "all five dialogs are built by dialogBox()");
-    eq(5, count(main, "AlertDialog dialog = buildDialog(box, buttons);"), "all five dialogs pass content + pinned buttons to buildDialog()");
+    eq(6, count(main, "LinearLayout box = dialogBox();"), "all six dialogs are built by dialogBox()");
+    eq(6, count(main, "AlertDialog dialog = buildDialog(box, buttons);"), "all six dialogs pass content + pinned buttons to buildDialog()");
     for (String sig : new String[] {"private void showSyncConfirmDialog(final boolean persist)",
         "private void showPermissionDialog()", "private void showRestoreConfirmDialog(final TrackerBackup.Result result)",
         "private void showUpdateDialog(final AppUpdater.Release rel, String currentVersion)",
@@ -2994,7 +2995,7 @@ public final class PhantomProcessTest {
             && dock.contains("boolean accessible = am != null && am.isTouchExplorationEnabled();"),
         "GlassDock scroll listener is null-safe when no AccessibilityManager exists");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"23\"") && manifest.contains("android:versionName=\"0.1.13\""),
+    check(manifest.contains("android:versionCode=\"24\"") && manifest.contains("android:versionName=\"0.1.14\""),
         "manifest is versionCode 23 / versionName 0.1.13");
   }
 
@@ -3137,7 +3138,7 @@ public final class PhantomProcessTest {
     check(single.length() <= 3 && !loneSurrogate(single) && single.startsWith("…"),
         "oneLine max 3 with a trailing emoji never splits the pair: " + single);
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"23\"") && manifest.contains("android:versionName=\"0.1.13\""),
+    check(manifest.contains("android:versionCode=\"24\"") && manifest.contains("android:versionName=\"0.1.14\""),
         "manifest is versionCode 23 / versionName 0.1.13");
   }
 
@@ -3414,6 +3415,217 @@ public final class PhantomProcessTest {
     eq(b, gate.take(), "second flight delivered");
     gate.reset();
     check(!gate.isBusy(), "reset clears the gate");
+  }
+
+  /**
+   * v0.1.14 audit: PC terminal-specific ADB commands (CMD findstr / PowerShell Select-String /
+   * Shell device-side grep), the Diagnostic sanitizer gaps found by the audit (JSON-quoted secret
+   * keys and OpenPGP private-key armor), and the state-change detection wiring (no new
+   * permission, history/drift storage, screen + tile recording, 360 dp badge budgets).
+   */
+  private static void v0114Audit() throws Exception {
+    // --- 1. per-terminal dumpsys command
+    eq(0, PhantomProcess.SHELL_CMD, "SHELL_CMD is 0");
+    eq(1, PhantomProcess.SHELL_POWERSHELL, "SHELL_POWERSHELL is 1");
+    eq(2, PhantomProcess.SHELL_POSIX, "SHELL_POSIX is 2");
+    eq(
+        "adb shell \"dumpsys activity settings\" | findstr max_phantom_processes",
+        PhantomProcess.adbDumpsysMaxCommand(PhantomProcess.SHELL_CMD),
+        "CMD form pipes the quoted device command into Windows findstr");
+    eq(
+        "adb shell \"dumpsys activity settings\" | Select-String max_phantom_processes",
+        PhantomProcess.adbDumpsysMaxCommand(PhantomProcess.SHELL_POWERSHELL),
+        "PowerShell form uses Select-String on the PC");
+    eq(
+        PhantomProcess.adbDumpsysMaxCommand(),
+        PhantomProcess.adbDumpsysMaxCommand(PhantomProcess.SHELL_POSIX),
+        "POSIX form is the existing quoted device-side grep pipeline");
+    eq(PhantomProcess.SHELL_CMD, PhantomProcess.normalizeShell(-5), "unknown shell kind falls back to CMD");
+    eq(PhantomProcess.SHELL_CMD, PhantomProcess.normalizeShell(99), "bogus shell kind falls back to CMD");
+    eq(PhantomProcess.SHELL_POWERSHELL, PhantomProcess.normalizeShell(PhantomProcess.SHELL_POWERSHELL), "PowerShell kind kept");
+    eq(PhantomProcess.SHELL_POSIX, PhantomProcess.normalizeShell(PhantomProcess.SHELL_POSIX), "POSIX kind kept");
+    String cmdLine = PhantomProcess.adbDumpsysMaxCommand(PhantomProcess.SHELL_CMD);
+    String psLine = PhantomProcess.adbDumpsysMaxCommand(PhantomProcess.SHELL_POWERSHELL);
+    String shLine = PhantomProcess.adbDumpsysMaxCommand(PhantomProcess.SHELL_POSIX);
+    check(cmdLine.contains("| findstr ") && !cmdLine.contains("grep") && !cmdLine.contains("Select-String"),
+        "CMD form uses findstr only (no grep/Select-String): " + cmdLine);
+    check(psLine.contains("| Select-String ") && !psLine.contains("findstr") && !psLine.contains("grep"),
+        "PowerShell form uses Select-String only: " + psLine);
+    check(shLine.contains("| grep ") && !shLine.contains("findstr") && !shLine.contains("Select-String"),
+        "POSIX form uses device-side grep only: " + shLine);
+    check(cmdLine.indexOf('"') < cmdLine.indexOf('|') && cmdLine.lastIndexOf('"') < cmdLine.indexOf('|'),
+        "CMD form closes the device-command quote before the PC pipe");
+    check(psLine.indexOf('"') < psLine.indexOf('|') && psLine.lastIndexOf('"') < psLine.indexOf('|'),
+        "PowerShell form closes the device-command quote before the PC pipe");
+    check(shLine.indexOf('"') < shLine.indexOf('|') && shLine.lastIndexOf('"') > shLine.indexOf('|'),
+        "POSIX form keeps the pipe inside the device-command quotes");
+    int[] kinds = {PhantomProcess.SHELL_CMD, PhantomProcess.SHELL_POWERSHELL, PhantomProcess.SHELL_POSIX};
+    for (int kind : kinds) {
+      String[] lines35 = PhantomProcess.adbVerifyScript(35, kind).split("\n");
+      eq(4, lines35.length, "verify script with shell kind " + kind + " has 4 lines");
+      eq(PhantomProcess.adbMonitorReadCommand(), lines35[0], "line 1 is the same in every terminal");
+      eq(PhantomProcess.adbDeviceConfigReadCommand(), lines35[1], "line 2 is the same in every terminal");
+      eq("adb shell device_config get_sync_disabled_for_tests", lines35[2], "line 3 uses the 13+ sync read");
+      eq(PhantomProcess.adbDumpsysMaxCommand(kind), lines35[3], "line 4 is the terminal's own dumpsys command");
+      String[] lines32 = PhantomProcess.adbVerifyScript(32, kind).split("\n");
+      eq("adb shell device_config is_sync_disabled_for_tests", lines32[2], "Android 12 keeps the legacy sync line for kind " + kind);
+    }
+    for (int sdk : new int[] {28, 32, 33, 36}) {
+      eq(PhantomProcess.adbVerifyScript(sdk), PhantomProcess.adbVerifyScript(sdk, PhantomProcess.SHELL_POSIX),
+          "the one-argument verify script stays the POSIX form (API " + sdk + ")");
+    }
+    check(!PhantomProcess.adbToggleCommand(true).contains("|")
+            && !PhantomProcess.adbToggleCommand(false).contains("|")
+            && !PhantomProcess.adbDeviceConfigCommand(true).contains("|")
+            && !PhantomProcess.adbDeviceConfigCommand(false).contains("|"),
+        "toggle / device_config commands have no pipe so one string works in all three terminals");
+
+    // --- 2. Diagnostic sanitizer fixes: JSON-quoted secret keys and OpenPGP armor
+    String[][] jsonSecrets = {
+      {"{\"password\":\"hunter2\"}", "hunter2"},
+      {"{\"token\": \"abc12345\"}", "abc12345"},
+      {"{'secret':'s3cr3t'}", "s3cr3t"},
+      {"{\"API_KEY\": \"zz9988\"}", "zz9988"},
+      {"{\"session_id\":\"sess-xyz\"}", "sess-xyz"},
+      {"{\"cookie\": \"sid=999\"}", "sid=999"},
+      {"config {\"private_key\": \"rawkeydata\"}", "rawkeydata"},
+    };
+    for (String[] pair : jsonSecrets) {
+      String masked = Diagnostic.redactSensitive(pair[0]);
+      check(masked.contains("[redacted]") && !masked.contains(pair[1]),
+          "JSON-quoted secret is masked: " + pair[0] + " -> " + masked);
+    }
+    String benignJson = "{\"verdict\":\"LIFTED\",\"monitor\":1}";
+    eq(benignJson, Diagnostic.redactSensitive(benignJson), "ordinary JSON fields stay untouched");
+    eq("password=[redacted]", Diagnostic.redactSensitive("password=hunter2"), "bare key=value masking unchanged");
+    eq("token=[redacted]", Diagnostic.redactSensitive("token: abc123"), "bare key: value masking unchanged");
+    String pgp =
+        "err -----BEGIN PGP PRIVATE KEY BLOCK-----\nVersion: GnuPG\n\nlQOYBG1234567890\n-----END PGP PRIVATE KEY BLOCK----- tail";
+    String pgpOut = Diagnostic.redactSensitive(pgp);
+    check(pgpOut.contains("[redacted]") && !pgpOut.contains("lQOYBG") && !pgpOut.contains("PRIVATE KEY BLOCK")
+            && pgpOut.contains("tail"),
+        "OpenPGP private-key armor is masked as [redacted]: " + pgpOut);
+    String pgpOpen = Diagnostic.redactSensitive("x -----BEGIN PGP PRIVATE KEY BLOCK-----\nABCDEF");
+    check(pgpOpen.contains("[redacted]") && !pgpOpen.contains("ABCDEF"),
+        "an unterminated OpenPGP block is masked to the end");
+    eq(
+        "[redacted]",
+        Diagnostic.redactSensitive("-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----"),
+        "OpenSSH private-key block is still masked (v0.1.12 rule kept)");
+    Diagnostic.Report rep = new Diagnostic.Report();
+    rep.device = "Pixel {\"password\":\"hunter2\"}";
+    String repBuilt = Diagnostic.build(rep);
+    check(!repBuilt.contains("hunter2") && repBuilt.contains("[redacted]"),
+        "a JSON-quoted secret in a report field is redacted by Diagnostic.build");
+
+    // --- 3. permissions: still exactly three, no boot receiver / broadcast (detection on open)
+    String manifest = read("AndroidManifest.xml");
+    eq(3, count(manifest, "<uses-permission"), "manifest declares exactly three permissions");
+    check(!manifest.contains("RECEIVE_BOOT_COMPLETED") && !manifest.contains("BOOT_COMPLETED")
+            && !manifest.contains("<receiver"),
+        "no boot permission / receiver was added for the v0.1.14 state-change detection");
+    check(manifest.contains("versionCode=\"24\"") && manifest.contains("versionName=\"0.1.14\""),
+        "manifest is versionCode 24 / versionName 0.1.14");
+    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/0.1.14\""),
+        "AppUpdater USER_AGENT is PadGuard/0.1.14");
+
+    // --- 4. screen / guard / tile wiring
+    String main = read("src/dev/warage/padguard/MainActivity.java");
+    String guard = read("src/dev/warage/padguard/PhantomGuard.java");
+    String tile = read("src/dev/warage/padguard/PhantomTileService.java");
+    for (String needle : new String[] {
+      "private GuardHistory.Known lastKnown;",
+      "private long lastChangedAt;",
+      "private GuardHistory.Drift drift;",
+      "private int adbShellKind = PhantomProcess.SHELL_CMD;",
+      "reloadGuardHistory();",
+      "adoptGuardObservation(fs, epochAtRead);",
+      "recordGuardChange(",
+      "GuardHistory.KIND_ADB",
+      "GuardHistory.KIND_ROOT",
+      "GuardHistory.KIND_SYNC",
+      "buildGuardDriftBlock(card, drift)",
+      "buildGuardHistoryCard(page)",
+      "private void buildGuardDriftBlock(LinearLayout card, final GuardHistory.Drift d)",
+      "private void buildGuardHistoryCard(LinearLayout page)",
+      "private void showClearHistoryDialog()",
+      "private void onDriftReapplyClick()",
+      "private void dismissDriftBanner()",
+      "private void chooseAdbShellKind(int kind)",
+      "PhantomGuard.onStateRead(this, st);",
+      "PhantomGuard.recordManual(this, kind, before, after);",
+      "PhantomProcess.adbVerifyScript(Build.VERSION.SDK_INT, adbShellKind)",
+      "PhantomGuard.setAdbShellKind(this, next)",
+      "PhantomGuard.monitorDrifted(this)",
+      "PhantomGuard.history(this)",
+      "PhantomGuard.clearHistory(this)",
+      "PhantomGuard.dismissDrift(this)",
+      "GuardHistory.reapplyCommand(d, rootOk)",
+      "Lang.t(\"adb_shell_cmd\"), Lang.t(\"adb_shell_powershell\"), Lang.t(\"adb_shell_posix\")",
+      "Views.chipState(chip, shellLabels[i] + \" · \" + Lang.t(\"adb_shell_label\"), selected);",
+      "\"guard_last_known\",",
+      "Lang.t(\"hist_btn_clear\")",
+      "Lang.t(\"hist_clear_ok\")",
+    }) {
+      check(main.contains(needle), "MainActivity v0.1.14 source has: " + needle);
+    }
+    for (String needle : new String[] {
+      "KEY_LAST_KNOWN",
+      "KEY_LAST_CHANGED",
+      "KEY_HISTORY",
+      "KEY_DRIFT",
+      "KEY_ADB_SHELL",
+      "static void onStateRead(Context c, PhantomProcess.State cur)",
+      "static void recordManual(",
+      "static boolean monitorDrifted(Context c)",
+      "static void clearHistory(Context c)",
+      "static void dismissDrift(Context c)",
+      "static int adbShellKind(Context c)",
+      "static void setAdbShellKind(Context c, int kind)",
+      "static GuardHistory.Known lastKnown(Context c)",
+      "static long lastChangedAt(Context c)",
+      "static GuardHistory.Drift pendingDrift(Context c)",
+    }) {
+      check(guard.contains(needle), "PhantomGuard v0.1.14 source has: " + needle);
+    }
+    eq(2, count(tile, "GuardHistory.KIND_TILE"), "tile has two KIND_TILE recordManual calls (direct + su)");
+    check(tile.contains("PhantomGuard.recordManual(\n            this, GuardHistory.KIND_TILE, st, PhantomGuard.readQuickState(this));"),
+        "the direct (WRITE_SECURE_SETTINGS) tile tap records before -> after as KIND_TILE");
+    check(tile.contains("PhantomGuard.recordManual(\n                        app, GuardHistory.KIND_TILE, st, PhantomGuard.readQuickState(app));"),
+        "the su tile tap records before -> after as KIND_TILE");
+    String onResume = methodBody(main, "protected void onResume()");
+    int guardBranch = onResume.indexOf("Tabs.GUARD.equals(tab) || guardState == null");
+    check(guardBranch > 0 && onResume.indexOf("PhantomGuard.monitorDrifted(this)") > guardBranch
+            && onResume.contains("!Tabs.GUARD.equals(tab)"),
+        "onResume runs the cheap monitor-drift check (no su) only on the other tabs, after the Guard branch");
+    String driftBlock = methodBody(main, "private void buildGuardDriftBlock(LinearLayout card, final GuardHistory.Drift d)");
+    check(driftBlock.contains("GuardHistory.badgeKey(d)") && driftBlock.contains("GuardHistory.reasonKey(d)")
+            && driftBlock.contains("GuardHistory.noteKey(d, adbOk, rootOk)")
+            && driftBlock.contains("Lang.t(\"drift_btn_reapply\")") && driftBlock.contains("Lang.t(\"drift_btn_copy\")")
+            && driftBlock.contains("Lang.t(\"drift_btn_dismiss\")") && driftBlock.contains("GuardHistory.reapplyLift(d)"),
+        "the drift block shows badge + reason + mode note and offers re-apply / copy / dismiss");
+    String histCard = methodBody(main, "private void buildGuardHistoryCard(LinearLayout page)");
+    check(histCard.contains("PhantomGuard.history(this)") && histCard.contains("GuardHistory.describeEntry(e)")
+            && histCard.contains("Lang.t(GuardHistory.kindLabelKey(e.kind))") && histCard.contains("showClearHistoryDialog")
+            && histCard.contains("HISTORY_VISIBLE"),
+        "the history card lists recent changes with method + before/after and a confirm-guarded clear button");
+    String clearDialog = methodBody(main, "private void showClearHistoryDialog()");
+    check(clearDialog.contains("PhantomGuard.clearHistory(this)") && clearDialog.contains("dialogButton(")
+            && clearDialog.contains("Lang.t(\"hist_cleared\")"),
+        "clear-history dialog clears only the log with a toast");
+    String reapply = methodBody(main, "private void onDriftReapplyClick()");
+    check(reapply.contains("GuardHistory.reapplyLift(drift)") && reapply.contains("PhantomGuard.capable(this)")
+            && reapply.contains("showPermissionDialog();") && reapply.contains("runToggle(target == 1);"),
+        "re-apply uses the verified toggle, or the permission guide when PadGuard cannot write");
+    // 360 dp badge budget: every badge fits one pill line at 1.15x next to the 40 dp close button.
+    float badgeBudget = NarrowLayout.cardContentWidthDp(360) - 40f - 31f;
+    for (String code : Lang.CODES) {
+      for (String key : new String[] {"drift_badge_reverted", "drift_badge_lifted", "drift_badge_monitor_on",
+          "drift_badge_monitor_off", "drift_badge_changed"}) {
+        float w = UiMetrics.textWidthDp(Lang.t(code, key), 11, 1.15f);
+        check(w <= badgeBudget, code + " " + key + " fits the 360 dp one-line badge (" + w + " <= " + badgeBudget + ")");
+      }
+    }
   }
 
   private static String read(String path) throws IOException {
