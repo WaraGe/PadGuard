@@ -5,10 +5,10 @@
 package dev.warage.padguard;
 
 /**
- * The five hard terms PadGuard shows — {@code settings_enable_monitor_phantom_procs},
- * {@code max_phantom_processes=32}, {@code device_config}, {@code Athena} and
- * {@code WRITE_SECURE_SETTINGS} — each with a compact {@code ?} button that opens a one-line
- * plain-language explanation in all six languages.
+ * The hard terms PadGuard shows — {@code settings_enable_monitor_phantom_procs},
+ * {@code max_phantom_processes=32}, {@code device_config}, {@code Athena},
+ * {@code WRITE_SECURE_SETTINGS} and (v0.1.16) {@code App Standby Bucket} — each with a compact
+ * {@code ?} button that opens a one-line plain-language explanation in all six languages.
  *
  * <p>The term itself is kept exactly as it appears in Android and in the on-screen rows (never
  * translated); only the explanation is localized ({@code gloss_<id>_desc}).
@@ -21,11 +21,13 @@ public final class Glossary {
   public static final String DEVICE_CONFIG = "device_config";
   public static final String ATHENA = "athena";
   public static final String WSS = "wss";
+  /** v0.1.16: app standby bucket + RUN_ANY_IN_BACKGROUND explanation on the background row. */
+  public static final String BUCKET = "bucket";
 
   /** Display / picker order of the glossary entries. */
-  public static final String[] IDS = {MONITOR, MAX32, DEVICE_CONFIG, ATHENA, WSS};
+  public static final String[] IDS = {MONITOR, MAX32, DEVICE_CONFIG, ATHENA, WSS, BUCKET};
 
-  /** True when {@code id} is one of the five glossary entries. */
+  /** True when {@code id} is one of the six glossary entries. */
   public static boolean valid(String id) {
     if (id == null) return false;
     for (String known : IDS) {
@@ -44,6 +46,7 @@ public final class Glossary {
     if (DEVICE_CONFIG.equals(id)) return "device_config";
     if (ATHENA.equals(id)) return "Athena";
     if (WSS.equals(id)) return "WRITE_SECURE_SETTINGS";
+    if (BUCKET.equals(id)) return "App Standby Bucket";
     return "";
   }
 

@@ -41,7 +41,7 @@ public final class AppUpdaterTest {
         "https://api.github.com/repos/WaraGe/PadGuard/releases/latest"
             .equals(AppUpdater.RELEASES_LATEST_API),
         "latest release API URL");
-    check("PadGuard/0.1.15".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.1.15");
+    check("PadGuard/0.1.16".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.1.16");
     // v1.1.9: only a manual check / check-then-install shows the busy state (busy line +
     // disabled update buttons); the silent daily auto check must not touch the UI state.
     check(!AppUpdater.checkShowsBusy(false, false),
@@ -371,7 +371,7 @@ public final class AppUpdaterTest {
     // ---- 6. Static source checks: timeouts, User-Agent, no cleartext ----
     String updaterSrc = read("src/dev/warage/padguard/AppUpdater.java");
     for (String needle : new String[] {
-      "https://api.github.com/repos/", "PadGuard/0.1.15", "setConnectTimeout(connectTimeoutMs)",
+      "https://api.github.com/repos/", "PadGuard/0.1.16", "setConnectTimeout(connectTimeoutMs)",
       "setReadTimeout(readTimeoutMs)", "MessageDigest.getInstance(\"SHA-256\")",
       "setRequestProperty(\"User-Agent\", USER_AGENT)", "MAX_NOTES_LINES = 6", "TIMEOUT_MS = 8000",
       "MAX_JSON_DEPTH = 64", "private void enter() throws IOException", "JSON nesting too deep"
@@ -1113,8 +1113,8 @@ public final class AppUpdaterTest {
         "no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission");
     check(!manifest.contains("READ_LOGS") && !manifest.contains("BIND_ACCESSIBILITY_SERVICE"),
         "no log or accessibility permissions");
-    check(manifest.contains("android:versionName=\"0.1.15\""), "manifest versionName 0.1.11");
-    check(manifest.contains("android:versionCode=\"25\""), "manifest versionCode 21");
+    check(manifest.contains("android:versionName=\"0.1.16\""), "manifest versionName 0.1.11");
+    check(manifest.contains("android:versionCode=\"26\""), "manifest versionCode 21");
     check(manifest.contains("android:name=\".UpdateFileProvider\""), "UpdateFileProvider declared");
     check(manifest.contains("android:authorities=\"dev.warage.padguard.updates\""),
         "UpdateFileProvider authority");
@@ -1238,6 +1238,7 @@ public final class AppUpdaterTest {
     v0113Audit();
     v0114Audit();
     v0115Audit();
+    v0116Audit();
     System.out.println("PASS: AppUpdater + manifest JVM tests (" + checks + " checks)");
   }
 
@@ -1250,9 +1251,9 @@ public final class AppUpdaterTest {
             && !AppUpdater.isNewer("v0.1.14", "v0.1.14") && !AppUpdater.isNewer("v0.1.15", "0.1.14"),
         "semver: 0.1.14 is newer than 0.1.13 and equal to its own tag");
     String manifest = readText("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"25\"") && manifest.contains("android:versionName=\"0.1.15\""),
+    check(manifest.contains("android:versionCode=\"26\"") && manifest.contains("android:versionName=\"0.1.16\""),
         "manifest is versionCode 24 / versionName 0.1.14");
-    eq("PadGuard/0.1.15", AppUpdater.USER_AGENT, "User-Agent is PadGuard/0.1.15");
+    eq("PadGuard/0.1.16", AppUpdater.USER_AGENT, "User-Agent is PadGuard/0.1.16");
     String notes = readText("docs/releases/v0.1.14.md");
     String json = "{\"tag_name\":\"v0.1.14\",\"name\":\"PadGuard v0.1.14\",\"body\":\""
         + notes.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
@@ -1284,11 +1285,11 @@ public final class AppUpdaterTest {
             && !AppUpdater.isNewer("0.1.15", "0.1.14"),
         "semver: 0.1.15 is newer than 0.1.14 and equal to its own tag");
     String manifest = readText("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"25\"") && manifest.contains("android:versionName=\"0.1.15\""),
+    check(manifest.contains("android:versionCode=\"26\"") && manifest.contains("android:versionName=\"0.1.16\""),
         "manifest is versionCode 25 / versionName 0.1.15");
-    eq("PadGuard/0.1.15", AppUpdater.USER_AGENT, "User-Agent is PadGuard/0.1.15");
+    eq("PadGuard/0.1.16", AppUpdater.USER_AGENT, "User-Agent is PadGuard/0.1.16");
     String updater = readText("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("User-Agent: PadGuard/0.1.15"), "AppUpdater javadoc names PadGuard/0.1.15");
+    check(updater.contains("User-Agent: PadGuard/0.1.16"), "AppUpdater javadoc names PadGuard/0.1.16");
     String notes = readText("docs/releases/v0.1.15.md");
     String json = "{\"tag_name\":\"v0.1.15\",\"name\":\"PadGuard v0.1.15\",\"body\":\""
         + notes.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
@@ -1316,6 +1317,59 @@ public final class AppUpdaterTest {
         "ASCII comparison + upToDateVersion unchanged");
   }
 
+
+  /**
+   * v0.1.16 audit: the release JSON parser enforces the RFC 8259 number grammar — leading zeros
+   * (01, -01, 00), a trailing dot (1.), a bare fraction (-.5), a dangling exponent (1e, 1e+) and
+   * signs are malformed documents — while every valid JSON number form still parses.
+   */
+  private static void v0116Audit() throws Exception {
+    String head = "{\"tag_name\":\"v0.1.16\",\"assets\":[{\"name\":\"PadGuard-0.1.16.apk\",\"size\":";
+    String tail = ",\"browser_download_url\":\"https://x/PadGuard-0.1.16.apk\"}]}";
+    String[] badNumbers = {"01", "-01", "00", "1.", "-.5", ".5", "1.e2", "1e", "1e+", "1e-", "+1",
+        "--1", "-", "1.2.3", "1-2", "0x10", "1_000", "NaN", "Infinity"};
+    for (String n : badNumbers) {
+      boolean threw = false;
+      try {
+        AppUpdater.parseLatestRelease(head + n + tail);
+      } catch (IOException expected) {
+        threw = true;
+      }
+      check(threw, "RFC 8259 rejects the number literal: " + n);
+    }
+    String[][] okNumbers = {{"0", "0"}, {"-0", "0"}, {"0.5", "0"}, {"10", "10"}, {"1e2", "100"},
+        {"1E+2", "100"}, {"1e-2", "0"}, {"511972", "511972"}, {"2147483647", "2147483647"}};
+    for (String[] n : okNumbers) {
+      AppUpdater.Release rr = AppUpdater.parseLatestRelease(head + n[0] + tail);
+      check(rr.apkSize == Long.parseLong(n[1]), "valid JSON number is accepted: " + n[0] + " -> " + rr.apkSize);
+      check("0.1.16".equals(rr.version) && "PadGuard-0.1.16.apk".equals(rr.apkName), "the release still parses: " + n[0]);
+    }
+    // a bad number in any member of the document (not only size) is malformed JSON
+    for (String doc : new String[] {
+        "{\"tag_name\":\"v0.1.16\",\"id\":01}",
+        "{\"tag_name\":\"v0.1.16\",\"extra\":1.}",
+        "{\"tag_name\":\"v0.1.16\",\"extra\":-01}",
+        "{\"tag_name\":\"v0.1.16\",\"extra\":+.5}",
+        "{\"tag_name\":\"v0.1.16\",\"extra\":1e}"}) {
+      boolean threw = false;
+      try {
+        AppUpdater.parseLatestRelease(doc);
+      } catch (IOException expected) {
+        threw = true;
+      }
+      check(threw, "a non-JSON number anywhere in the document throws: " + doc);
+    }
+    boolean arrThrew = false;
+    try {
+      AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.1.16\",\"assets\":[{\"name\":\"PadGuard-0.1.16.apk\",\"size\":01,\"browser_download_url\":\"https://x/a\"}]}");
+    } catch (IOException expected) {
+      arrThrew = true;
+    }
+    check(arrThrew, "an asset size 01 inside the array is rejected");
+    AppUpdater.Release edge = AppUpdater.parseLatestRelease(
+        "{\"tag_name\":\"v0.1.16\",\"assets\":[{\"name\":\"PadGuard-0.1.16.apk\",\"size\":0,\"browser_download_url\":\"https://x/a\"}]}");
+    check(edge.apkSize == 0 && "PadGuard-0.1.16.apk".equals(edge.apkName), "size 0 is a valid JSON number");
+  }
   /**
    * v0.1.1 audit: readHtmlTag handles the HTML5 empty comments {@code <!-->} / {@code <!--->} (they
    * used to swallow the rest of the page and hide the canonical link), ends CDATA only at
@@ -1939,14 +1993,14 @@ public final class AppUpdaterTest {
 
     // --- 5. source contracts ---
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.15\";"), "User-Agent is PadGuard/0.1.15");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.16\";"), "User-Agent is PadGuard/0.1.16");
     check(updater.contains("private static boolean isShaLineBreak(char c)")
             && updater.contains("c == '\\n' || c == '\\r' || c == '\\u2028' || c == '\\u2029'")
             && updater.contains("if (ch <= 0x1F || (ch >= 0x7F && ch <= 0x9F)) return null;")
             && updater.contains("if (ch == '\\u2028' || ch == '\\u2029' || ch == '\\u3000' || ch == '\\uFEFF') {"),
         "parseSha256File uses the shared line-break helper and rejects control/invisible filename characters (v0.1.5 widened to C1)");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"25\"") && manifest.contains("android:versionName=\"0.1.15\""),
+    check(manifest.contains("android:versionCode=\"26\"") && manifest.contains("android:versionName=\"0.1.16\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -2146,9 +2200,9 @@ public final class AppUpdaterTest {
 
     // manifest / User-Agent pins for v0.1.5
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"25\"") && manifest.contains("android:versionName=\"0.1.15\""),
+    check(manifest.contains("android:versionCode=\"26\"") && manifest.contains("android:versionName=\"0.1.16\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.15\";"), "User-Agent is PadGuard/0.1.15");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.16\";"), "User-Agent is PadGuard/0.1.16");
   }
 
   /**
@@ -2372,9 +2426,9 @@ public final class AppUpdaterTest {
 
     // manifest / User-Agent pins for v0.1.6
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"25\"") && manifest.contains("android:versionName=\"0.1.15\""),
+    check(manifest.contains("android:versionCode=\"26\"") && manifest.contains("android:versionName=\"0.1.16\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.15\";"), "User-Agent is PadGuard/0.1.15");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.16\";"), "User-Agent is PadGuard/0.1.16");
   }
 
   /**
@@ -2603,9 +2657,9 @@ public final class AppUpdaterTest {
           "sha256Hex / verifySha256 / apkFileIntact still refuse a symbolic link through NOFOLLOW_LINKS");
     }
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"25\"") && manifest.contains("android:versionName=\"0.1.15\""),
+    check(manifest.contains("android:versionCode=\"26\"") && manifest.contains("android:versionName=\"0.1.16\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.15\";"), "User-Agent is PadGuard/0.1.15");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.16\";"), "User-Agent is PadGuard/0.1.16");
   }
 
   /**
@@ -2814,9 +2868,9 @@ public final class AppUpdaterTest {
 
     // --- 6. version pins ---
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"25\"") && manifest.contains("android:versionName=\"0.1.15\""),
+    check(manifest.contains("android:versionCode=\"26\"") && manifest.contains("android:versionName=\"0.1.16\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.15\";"), "User-Agent is PadGuard/0.1.15");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.16\";"), "User-Agent is PadGuard/0.1.16");
   }
 
   /**
@@ -2857,14 +2911,14 @@ public final class AppUpdaterTest {
     eq("PadGuard-0.1.9.apk", fb.apkName, "web fallback names PadGuard-0.1.9.apk");
     eq("https://github.com/WaraGe/PadGuard/releases/download/v0.1.9/PadGuard-0.1.9.apk",
         fb.apkUrl, "web fallback download URL points at the v0.1.9 tag");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.1.15"), "User-Agent is PadGuard/0.1.15");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.1.16"), "User-Agent is PadGuard/0.1.16");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"25\"") && manifest.contains("android:versionName=\"0.1.15\""),
+    check(manifest.contains("android:versionCode=\"26\"") && manifest.contains("android:versionName=\"0.1.16\""),
         "manifest is versionCode 23 / versionName 0.1.13");
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.15\";"),
-        "USER_AGENT constant is PadGuard/0.1.15");
-    check(updater.contains("User-Agent: PadGuard/0.1.15"), "AppUpdater javadoc names PadGuard/0.1.15");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.16\";"),
+        "USER_AGENT constant is PadGuard/0.1.16");
+    check(updater.contains("User-Agent: PadGuard/0.1.16"), "AppUpdater javadoc names PadGuard/0.1.16");
   }
 
   /**
@@ -2907,15 +2961,15 @@ public final class AppUpdaterTest {
     eq("PadGuard-0.1.10.apk", fb.apkName, "web fallback names PadGuard-0.1.10.apk");
     eq("https://github.com/WaraGe/PadGuard/releases/download/v0.1.10/PadGuard-0.1.10.apk",
         fb.apkUrl, "web fallback download URL points at the v0.1.10 tag");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.1.15"), "User-Agent is PadGuard/0.1.15");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.1.16"), "User-Agent is PadGuard/0.1.16");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"25\"") && manifest.contains("android:versionName=\"0.1.15\""),
+    check(manifest.contains("android:versionCode=\"26\"") && manifest.contains("android:versionName=\"0.1.16\""),
         "manifest is versionCode 23 / versionName 0.1.13");
     check(eq3(manifest, 3), "manifest still declares exactly three permissions");
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.15\";"),
-        "USER_AGENT constant is PadGuard/0.1.15");
-    check(updater.contains("User-Agent: PadGuard/0.1.15"), "AppUpdater javadoc names PadGuard/0.1.15");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.16\";"),
+        "USER_AGENT constant is PadGuard/0.1.16");
+    check(updater.contains("User-Agent: PadGuard/0.1.16"), "AppUpdater javadoc names PadGuard/0.1.16");
   }
 
   private static boolean eq3(String manifest, int want) {
@@ -3220,7 +3274,7 @@ public final class AppUpdaterTest {
     eq("PadGuard-0.1.12.apk", fb12.apkName, "web fallback names PadGuard-0.1.12.apk");
     eq("https://github.com/WaraGe/PadGuard/releases/download/v0.1.12/PadGuard-0.1.12.apk",
         fb12.apkUrl, "web fallback download URL points at the v0.1.12 tag");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.1.15"), "User-Agent is PadGuard/0.1.15");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.1.16"), "User-Agent is PadGuard/0.1.16");
   }
 
   /**
@@ -3280,9 +3334,9 @@ public final class AppUpdaterTest {
 
     // ---- 3. manifest + User-Agent + version pins
     String manifest = readText("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"25\"") && manifest.contains("android:versionName=\"0.1.15\""),
+    check(manifest.contains("android:versionCode=\"26\"") && manifest.contains("android:versionName=\"0.1.16\""),
         "manifest is versionCode 23 / versionName 0.1.13");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.1.15"), "User-Agent is PadGuard/0.1.15");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.1.16"), "User-Agent is PadGuard/0.1.16");
   }
 
   /**
@@ -3492,9 +3546,9 @@ public final class AppUpdaterTest {
     check(AppUpdater.isNewer("0.1.12", rel13.tagName) && !AppUpdater.isNewer("0.1.13", rel13.tagName),
         "v0.1.13 is newer than v0.1.12 and not newer than itself");
     String manifest = readText("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"25\"") && manifest.contains("android:versionName=\"0.1.15\""),
+    check(manifest.contains("android:versionCode=\"26\"") && manifest.contains("android:versionName=\"0.1.16\""),
         "manifest is versionCode 23 / versionName 0.1.13");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.1.15"), "User-Agent is PadGuard/0.1.15");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.1.16"), "User-Agent is PadGuard/0.1.16");
     eq(3, count(manifest, "uses-permission"), "the manifest still declares exactly three permissions");
   }
 

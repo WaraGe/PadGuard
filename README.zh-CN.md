@@ -2,16 +2,16 @@
 
 [한국어](README.md) | [English](README.en.md) | 简体中文 | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [更新日志](CHANGELOG.md) · [v0.1.15 发布说明](docs/releases/v0.1.15.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [更新日志](CHANGELOG.md) · [v0.1.16 发布说明](docs/releases/v0.1.16.md)
 
-> **`v0.1.15` Service Doctor · 厂商指南 · 术语说明 · 新功能提示** — Guard 标签页的红绿灯检查表 ✓ 已确认 / ! 需手动 / ? 未知（`ServiceDoctor` · `buildServiceDoctorCard`）、自动识别厂商的三项核心设置指南（`OemGuide` · `buildOemGuideCard`）、难懂术语旁的 `?` 一句话说明（`Glossary` · `showGlossaryDialog` · `op_ic_help`）、更新后仅显示一次的新功能提示（`buildWhatsNewBadge` · `showWhatsNewDialog`）、API 28 `DeviceConfig` 安全防护，以及 4 项残留缺陷与安全修正。
+> **`v0.1.16` 诊断摘要复制 · ADB 助手 · 修复虚假绿灯** — Service Doctor 新增 [复制诊断摘要] 按钮（`ServiceDoctor.summaryReport` · `doctor_copy_btn`，不含敏感信息，并加入共享 `Diagnostic` 报告），沿用 CMD/PowerShell/Shell 芯片的只读 ADB 检查与恢复命令助手（`AdbDoctor.checkScript` · `recoveryScript`），后台 app-op 与待机分组只读到一项时不再显示 ✓ 而显示 ?（`doctor_bg_partial`），新增 `App Standby Bucket` `?` 术语说明（`Glossary`），以及 3 项残留缺陷与安全修正。
 
-## v0.1.15 变更
+## v0.1.16 变更
 
-- **Service Doctor（`ServiceDoctor` · `buildServiceDoctorCard`）**：七项实时检查 — ① `WRITE_SECURE_SETTINGS` ② 监控开关 ③ `device_config` 同步（没有 su 时如实显示 `?` 并给出 ADB 手动命令）④ Root（`su`）⑤ 电池优化豁免 ⑥ 厂商后台管理（**绝不亮绿灯，始终 `! 需手动`**）⑦ 自行发掘：`RUN_ANY_IN_BACKGROUND` app-op 与 `getAppStandbyBucket()` 待机分组。
-- **厂商自动识别 → 三项核心设置指南（`OemGuide` · `buildOemGuideCard`）**：识别 OPPO/ColorOS · OnePlus/OxygenOS · Samsung/One UI · Xiaomi/HyperOS · vivo/Funtouch · 原生 Android，并安全打开 ① 自启动 ② 电池无限制 ③ 最近任务锁定 / 权限监控，失败时回退到应用信息。
-- **术语 `?` 说明（`Glossary` · `showGlossaryDialog`）** + **更新后一次性新功能提示（`buildWhatsNewBadge` · `showWhatsNewDialog` · `last_seen_version`）** + **4 项审计修正**：带前缀的密钥（`access_token` 等）遮蔽、官方备份 JSON 语法校验、历史记录 8192 字符边界截断、版本比较中的全角数字。
-- **验证**：`sh tests/run-tests.sh` ALL TESTS PASSED — 44,042 项检查（566 个字符串键 · `v0115Features` · `v0115Audit`）。发布说明：[docs/releases/v0.1.15.md](docs/releases/v0.1.15.md)
+- **诊断摘要复制（`ServiceDoctor.summaryReport` · `doctor_copy_btn`）**：一键复制摘要、七项判定与检测到的厂商名称（+应用版本）——不含设备型号、账号、包名或路径，并经过 `Diagnostic.redactSensitive` 遮蔽。共享 `Diagnostic` 报告也会追加 `service doctor: N ok, M manual, K unknown`、`service doctor oem: …` 以及每项一行 `service doctor [STATE] id: 标题 — 说明`（240 字单行清理）。
+- **ADB 助手（`AdbDoctor` · `checkScript` · `recoveryScript`）**：沿用现有 CMD/PowerShell/Shell 芯片，提供并复制 ① 电池白名单（`dumpsys deviceidle whitelist`）② 应用待机分组（`am get-standby-bucket`）③ `RUN_ANY_IN_BACKGROUND`（`cmd appops get`）④ `sync_disabled_for_tests` 的只读命令，以及单独的仅复制恢复命令（白名单添加 · app-op allow · 待机分组 active · sync none）。PadGuard 不会执行这些命令。
+- **审计修正 4 项 + 自行发掘 1 项**：① Service Doctor 第⑦行只在 app-op 与待机分组都读到且都良好时才显示 ✓，任一项读不到就显示 `? 未知`（`doctor_bg_partial`），`MODE_FOREGROUND` → 需手动 ② `AppUpdater` 严格拒绝非 RFC 8259 数字（`01`、`-01`、`1.`、`-.5`、`1e`）③ `TrackerBackup` 官方对象备份拒绝非 JSON 标量（`hello`、`01`、`12abc`、`NaN`）并返回 `bad_json` ④ What's New 徽章的 X 关闭按钮不再被行的 contentDescription 对 TalkBack 隐藏。自行发掘：后台行的 `App Standby Bucket` `?` 说明。360dp 摘要胶囊容器改为 match_parent。
+- **验证**：`sh tests/run-tests.sh` ALL TESTS PASSED — 45,071 项检查（583 个字符串键 · `v0116Features` · `v0116Audit`）。发布说明：[docs/releases/v0.1.16.md](docs/releases/v0.1.16.md)
 
 ## 功能
 
@@ -73,7 +73,7 @@
 
 ## 安装与使用
 
-1. 从 [最新发布](https://github.com/WaraGe/PadGuard/releases/latest) 下载 `PadGuard-0.1.15.apk` 并安装（可用 `.sha256` 校验）。
+1. 从 [最新发布](https://github.com/WaraGe/PadGuard/releases/latest) 下载 `PadGuard-0.1.16.apk` 并安装（可用 `.sha256` 校验）。
 2. 打开应用 → **[守护 · 磁贴]**，选择一种方式：
    - **ADB 授权（无需 root，一次）**
      ```bash
@@ -119,6 +119,7 @@
 - v0.0.7 同样尚未在真机验证：韩文/日文输入法组合输入时的搜索过滤与键盘保持、200 个应用的滚动与输入体验、360dp 下徽章换行、`presentDialog` 替换与 `onDestroy` 清理、磁贴解绑后的迟到回调与负向 root 探测的 `setRootStateIfEpoch` 竞态、Unicode 分隔符（`U+3000`、`、` 等）的剪贴板恢复。
 - v0.0.9 同样尚未在真机验证：ColorOS 17 上的 SAF 文件选择界面与建议文件名、所选文档 Uri 的写入/读取、文件选择中旋转与返回、360dp 下两个新文件按钮和“刚刚检查”说明的换行、读取 4 MB 文件的体感。
 - v0.1.0 同样尚未在真机验证：设置页 PadGuard 信息卡片的版本 pill、三个权限标签（360dp 换行）与 Athena 只读 pill，备份文件导出后的“已保存备份 · 追踪应用 N 个”提示条与说明（重建后保留），日夜切换时已打开对话框背景/文字/按钮颜色的即时变化，以及真实 GitHub 发布 HTML 上的注释与引号属性处理。
+- v0.1.16 也尚未在实机上验证：OPD2515 · ColorOS 17 上 [复制诊断摘要] 的剪贴板内容与共享报告、各 CMD/PowerShell/Shell 芯片的 `dumpsys deviceidle whitelist` / `am get-standby-bucket` / `cmd appops get` 输出、手动执行恢复命令的结果、360dp 下俄语/泰语新文案换行与平板横屏 420dp 操作行。
 - v0.1.15 也尚未在实机上验证：OPD2515 · ColorOS 17 上 Service Doctor 七项的真实数值（`RUN_ANY_IN_BACKGROUND` app-op、应用待机分组、电池优化豁免）、ColorOS 自启动/电池/应用信息候选画面能否真正打开与回退提示、360dp 下俄语/泰语 doctor 行与 OEM 正文换行、`?` 术语弹窗和更新后一次性新功能提示。
 - v0.1.14 也尚未在实机上验证：OPD2515 · ColorOS 17 上重启或 Play 服务同步真的把监控开关恢复为 1 时的警告徽章、重新应用与复制命令，其他标签 `onResume` 时的监控开关比较，快捷设置磁贴的历史记录，360dp 下俄语/泰语徽章省略与历史卡片换行，以及 `CMD`/`PowerShell`/`Shell` 芯片复制的命令在真实终端中运行。
 - v0.1.13 也尚未在实机上验证：OPD2515 · ColorOS 17 上 360dp 设置 5 组标题的两行换行（俄语/泰语）、420dp 宽屏操作行、应用打开时更改系统字体大小的实时重新适配（`refitTextSizes`）、0.85–1.15× 上限的实际体感，以及更新弹窗的按屏幕摘要上限。
@@ -144,13 +145,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- 包名 `dev.warage.padguard` · `versionName 0.1.15` · `versionCode 25` · minSdk 28 · targetSdk 35 · 纯 Java。
-- 测试：`PhantomProcessTest`（解析、判定、命令生成、超时/拒绝处理、磁贴映射、同步模式、开机时间戳/`boot_count`、按 SDK 的检查命令、`partialLiftOnly`、磁贴闸门、Athena 只读解析、`cacheFresh`、磁贴重新探测、dumpsys 跳过非数字、切换判定、`CACHE_EPOCH`）· `TrackerTest`（追踪应用 CRUD、序列化、ColorOS 意图候选回退、`attentionFirst` 排序与删除索引映射、需要检查规则、`TrackerBackup` JSON 备份/恢复（schema/exportedAt、BOM、原因）、`BatteryWhitelist` ADB 批量命令）· `LangTest`（6 种语言 566 键完整性、占位符一致、源键存在）· `UiModelTest`（标签、分区、`DIALOG_PERCENT=0`、中性背景、明暗对比、`dock_glass_pct 0/35/100` 与 `card_glass_pct 0/20/100` 对比、5 种图标一致、38dp 紧凑按钮与 48dp 行、8 个不透明对话框、7 个 README 链接一致、360/800dp 布局预算、`DeferredRecreate` 状态机）· `AppUpdaterTest`（403→302 回退、SHA-256、清单 3 个权限、损坏 APK `InstallCheck.CORRUPT`、`upToDateVersion`、pending 往返顺序、HTML 200 回退 `tagFromHtml`、标签校验）· `SliderTouchTest`（触控状态机、6dp 轨道）· `RootRunnerTest`（真实 `sh` 超时、孙进程管道、stdin 关闭、20 MB stderr 洪流）— 合计 **44,042 项检查**。
+- 包名 `dev.warage.padguard` · `versionName 0.1.16` · `versionCode 26` · minSdk 28 · targetSdk 35 · 纯 Java。
+- 测试：`PhantomProcessTest`（解析、判定、命令生成、超时/拒绝处理、磁贴映射、同步模式、开机时间戳/`boot_count`、按 SDK 的检查命令、`partialLiftOnly`、磁贴闸门、Athena 只读解析、`cacheFresh`、磁贴重新探测、dumpsys 跳过非数字、切换判定、`CACHE_EPOCH`）· `TrackerTest`（追踪应用 CRUD、序列化、ColorOS 意图候选回退、`attentionFirst` 排序与删除索引映射、需要检查规则、`TrackerBackup` JSON 备份/恢复（schema/exportedAt、BOM、原因）、`BatteryWhitelist` ADB 批量命令）· `LangTest`（6 种语言 583 键完整性、占位符一致、源键存在）· `UiModelTest`（标签、分区、`DIALOG_PERCENT=0`、中性背景、明暗对比、`dock_glass_pct 0/35/100` 与 `card_glass_pct 0/20/100` 对比、5 种图标一致、38dp 紧凑按钮与 48dp 行、8 个不透明对话框、7 个 README 链接一致、360/800dp 布局预算、`DeferredRecreate` 状态机）· `AppUpdaterTest`（403→302 回退、SHA-256、清单 3 个权限、损坏 APK `InstallCheck.CORRUPT`、`upToDateVersion`、pending 往返顺序、HTML 200 回退 `tagFromHtml`、标签校验）· `SliderTouchTest`（触控状态机、6dp 轨道）· `RootRunnerTest`（真实 `sh` 超时、孙进程管道、stdin 关闭、20 MB stderr 洪流）— 合计 **45,071 项检查**。
 - 签名：APK Signature Scheme **v3-only** 专用密钥（`/workspace/padguard-keystore`，非公开）。
 
 ## 文件
 
-- `docs/releases/v0.1.15.md` — 发布说明（大小、哈希、证书指纹、验证）
+- `docs/releases/v0.1.16.md` — 发布说明（大小、哈希、证书指纹、验证）
 - `CHANGELOG.md` — 版本变更历史
 - `docs/icon.png` — 默认图标预览
 

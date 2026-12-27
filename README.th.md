@@ -2,16 +2,16 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | ไทย
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[APK ล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) · [ประวัติการเปลี่ยนแปลง](CHANGELOG.md) · [บันทึกรีลีส v0.1.15](docs/releases/v0.1.15.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[APK ล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) · [ประวัติการเปลี่ยนแปลง](CHANGELOG.md) · [บันทึกรีลีส v0.1.16](docs/releases/v0.1.16.md)
 
-> **`v0.1.15` Service Doctor · คู่มือผู้ผลิต · อธิบายคำศัพท์ · มีอะไรใหม่** — ตรวจแบบไฟจราจรในแท็บ Guard: ✓ ยืนยันแล้ว / ! ต้องตั้งเอง / ? ไม่ทราบ (`ServiceDoctor` · `buildServiceDoctorCard`), คู่มือ 3 การตั้งค่าหลักที่ตรวจผู้ผลิตอัตโนมัติ (`OemGuide` · `buildOemGuideCard`), ปุ่ม `?` อธิบายคำศัพท์ยากด้วยประโยคง่าย ๆ (`Glossary` · `showGlossaryDialog` · `op_ic_help`), ป้ายมีอะไรใหม่ครั้งเดียวหลังอัปเดต (`buildWhatsNewBadge` · `showWhatsNewDialog`), การ์ดกัน `DeviceConfig` บน API 28 และแก้บั๊ก/ความปลอดภัย 4 จุด
+> **`v0.1.16` คัดลอกสรุปการวินิจฉัย · ตัวช่วย ADB · แก้ไฟเขียวหลอก** — ปุ่ม [คัดลอกสรุป] ใน Service Doctor คัดลอกผลตัดสิน 7 ข้อและชื่อผู้ผลิตโดยไม่มีข้อมูลส่วนตัว (`ServiceDoctor.summaryReport` · `doctor_copy_btn` และใส่ในรายงาน `Diagnostic` ที่แชร์), ตัวช่วยคำสั่ง ADB อ่านอย่างเดียวและคำสั่งกู้คืนตามชิป CMD/PowerShell/Shell เดิม (`AdbDoctor.checkScript` · `recoveryScript`), แก้ไฟเขียวหลอก (`doctor_bg_partial` — แสดง ? แทน ✓ เมื่ออ่านค่าพื้นหลังได้เพียงด้านเดียว), คำอธิบาย `?` ของ `App Standby Bucket` (`Glossary`) และแก้บั๊ก/ความปลอดภัย 3 จุด
 
-## สิ่งที่เปลี่ยนแปลงใน v0.1.15
+## สิ่งที่เปลี่ยนแปลงใน v0.1.16
 
-- **Service Doctor (`ServiceDoctor` · `buildServiceDoctorCard`)**: ตรวจสถานะจริง 7 ข้อ — ① `WRITE_SECURE_SETTINGS` ② สวิตช์เฝ้าดู ③ การซิงก์ `device_config` (ไม่มี su จะแสดง `?` ตามจริงพร้อมคำสั่ง ADB) ④ Root (`su`) ⑤ ยกเว้นการปรับแบตเตอรี่ให้เหมาะสม ⑥ การจัดการพื้นหลังของผู้ผลิต (**ไม่ขึ้นสีเขียวเด็ดขาด ขึ้น `! ต้องตั้งเอง` เสมอ**) ⑦ การค้นพบเพิ่มเติม: app-op `RUN_ANY_IN_BACKGROUND` และบักเก็ตสแตนด์บาย `getAppStandbyBucket()`
-- **ตรวจผู้ผลิตอัตโนมัติ → คู่มือ 3 การตั้งค่าหลัก (`OemGuide` · `buildOemGuideCard`)**: ตรวจ OPPO/ColorOS · OnePlus/OxygenOS · Samsung/One UI · Xiaomi/HyperOS · vivo/Funtouch · Android ทั่วไป แล้วเปิด ① เริ่มอัตโนมัติ ② แบตเตอรี่ไม่จำกัด ③ ล็อกแอปล่าสุด / การเฝ้าดูสิทธิ์ อย่างปลอดภัย และถ้าเปิดไม่ได้จะถอยไปที่ข้อมูลแอป
-- **อธิบายคำศัพท์ด้วย `?` (`Glossary` · `showGlossaryDialog`)** + **ประกาศมีอะไรใหม่ครั้งเดียวหลังอัปเดต (`buildWhatsNewBadge` · `showWhatsNewDialog` · `last_seen_version`)** + **แก้จากการตรวจสอบ 4 จุด**: มาสก์ความลับที่มีคำนำหน้า (`access_token` ฯลฯ), ตรวจไวยากรณ์ JSON ของแบ็กอัปทางการ, การตัดบันทึกที่ขอบ 8192 ตัวอักษร, ตัวเลขเต็มความกว้างในการเทียบเวอร์ชัน
-- **ตรวจสอบ**: `sh tests/run-tests.sh` ALL TESTS PASSED — 44,042 การตรวจ (566 คีย์ · `v0115Features` · `v0115Audit`) บันทึกรีลีส: [docs/releases/v0.1.15.md](docs/releases/v0.1.15.md)
+- **คัดลอกสรุปการวินิจฉัย (`ServiceDoctor.summaryReport` · `doctor_copy_btn`)**: คัดลอกสรุป ผลตัดสินทั้ง 7 ข้อ และชื่อผู้ผลิตที่ตรวจพบ (+เวอร์ชันแอป) ในครั้งเดียว — ไม่มีรุ่นอุปกรณ์ บัญชี รายการแพ็กเกจ หรือพาธ และผ่านการมาสก์ของ `Diagnostic.redactSensitive` รายงาน `Diagnostic` ที่แชร์จะเพิ่มบรรทัด `service doctor: N ok, M manual, K unknown`, `service doctor oem: …` และหนึ่งบรรทัด `service doctor [STATE] id: ชื่อ — คำอธิบาย` ต่อข้อ (ตัดเป็นบรรทัดเดียวไม่เกิน 240 ตัวอักษร)
+- **ตัวช่วย ADB (`AdbDoctor` · `checkScript` · `recoveryScript`)**: ตามชิป CMD/PowerShell/Shell เดิม แสดงและคัดลอกคำสั่งอ่านอย่างเดียว ① รายการแบตเตอรี่ (`dumpsys deviceidle whitelist`) ② บักเก็ตสแตนด์บาย (`am get-standby-bucket`) ③ `RUN_ANY_IN_BACKGROUND` (`cmd appops get`) ④ `sync_disabled_for_tests` พร้อมบล็อกคำสั่งกู้คืนสำหรับคัดลอกอย่างเดียว (เพิ่มรายการ · app-op allow · บักเก็ต active · sync none) PadGuard ไม่รันคำสั่งเหล่านี้
+- **แก้จากการตรวจสอบ 4 จุด + ค้นพบเอง 1 จุด**: ① แถว ⑦ ของ Service Doctor แสดง ✓ เฉพาะเมื่ออ่านทั้ง app-op และบักเก็ตสแตนด์บายได้และดีทั้งคู่ ถ้าอ่านได้ด้านเดียวแสดง `? ไม่ทราบ` (`doctor_bg_partial`), `MODE_FOREGROUND` → ต้องตั้งเอง ② `AppUpdater` ปฏิเสธตัวเลขที่ไม่เป็น RFC 8259 (`01`, `-01`, `1.`, `-.5`, `1e`) ③ `TrackerBackup` แบ็กอัปทางการปฏิเสธสเกลาร์ที่ไม่ใช่ JSON (`hello`, `01`, `12abc`, `NaN`) เป็น `bad_json` ④ ปุ่ม X ของป้าย What's New ไม่ถูก contentDescription ของแถวบังจาก TalkBack อีกต่อไป การค้นพบเอง: คำอธิบาย `?` ของ `App Standby Bucket` ในแถวพื้นหลัง กรอบสรุปที่ 360dp เปลี่ยนเป็น match_parent
+- **ตรวจสอบ**: `sh tests/run-tests.sh` ALL TESTS PASSED — 45,071 การตรวจ (583 คีย์ · `v0116Features` · `v0116Audit`) บันทึกรีลีส: [docs/releases/v0.1.16.md](docs/releases/v0.1.16.md)
 
 ## ทำอะไรได้บ้าง
 
@@ -73,7 +73,7 @@
 
 ## ติดตั้งและใช้งาน
 
-1. ดาวน์โหลด `PadGuard-0.1.15.apk` จาก [รีลีสล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) แล้วติดตั้ง (ตรวจ `.sha256` ได้)
+1. ดาวน์โหลด `PadGuard-0.1.16.apk` จาก [รีลีสล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) แล้วติดตั้ง (ตรวจ `.sha256` ได้)
 2. เปิดแอป → แท็บ **[การ์ด · ไทล์]** แล้วเลือกวิธีใดวิธีหนึ่ง:
    - **สิทธิ์ ADB (ไม่ต้อง root ครั้งเดียว)**
      ```bash
@@ -119,6 +119,7 @@
 - v0.0.7 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: การกรองระหว่างพิมพ์ด้วย IME เกาหลี/ญี่ปุ่นและการคงแป้นพิมพ์, การเลื่อนและพิมพ์ในรายการ 200 แอป, การตัดบรรทัดของป้ายที่ 360dp, การแทนที่ `presentDialog` และการล้างใน `onDestroy`, คอลแบ็กไทล์ที่มาถึงช้าหลังปลด และการแข่งกันของ `setRootStateIfEpoch` กับโพรบ root เชิงลบ, การกู้คืนรายการที่คั่นด้วย Unicode (`U+3000`, `、` ฯลฯ) จากคลิปบอร์ด
 - v0.0.9 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: หน้าจอเลือกไฟล์ SAF บน ColorOS 17 และชื่อไฟล์ที่เสนอ, การเขียน/อ่าน Uri เอกสารที่เลือก, การหมุน/กลับมาระหว่างเปิดตัวเลือกไฟล์, การตัดบรรทัดของปุ่มไฟล์ใหม่สองปุ่มและคำบรรยาย "ตรวจสอบเมื่อสักครู่" ที่ 360dp, ความรู้สึกของไฟล์ 4 MB
 - v0.1.0 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: การ์ดข้อมูล PadGuard ในแท็บตั้งค่า (pill เวอร์ชัน, ชิปสิทธิ์สามรายการที่ตัดบรรทัดที่ 360dp, pill Athena แบบอ่านอย่างเดียว), snack และคำบรรยาย "บันทึกไฟล์สำรองแล้ว · แอปที่ติดตาม N รายการ" หลังส่งออก (คงอยู่หลังสร้างหน้าจอใหม่), การเปลี่ยนสีพื้นหลัง/ข้อความ/ปุ่มของไดอะล็อกที่เปิดอยู่ทันทีเมื่อสลับโหมดสว่าง/มืด และการจัดการคอมเมนต์และเครื่องหมายคำพูดในหน้า HTML รีลีส GitHub จริง
+- v0.1.16 ยังไม่ได้ตรวจสอบบนอุปกรณ์จริง: เนื้อหาคลิปบอร์ดของ [คัดลอกสรุป] และรายงานที่แชร์บน OPD2515 · ColorOS 17, ผลลัพธ์ของ `dumpsys deviceidle whitelist` / `am get-standby-bucket` / `cmd appops get` ในแต่ละชิป CMD/PowerShell/Shell, ผลเมื่อรันคำสั่งกู้คืนเอง, การตัดบรรทัดข้อความใหม่ภาษาไทย/รัสเซียที่ 360dp และแถวการทำงาน 420dp บนแท็บเล็ตแนวนอน
 - v0.1.15 ยังไม่ได้ตรวจสอบบนอุปกรณ์จริง: ค่าจริงของ Service Doctor ทั้ง 7 ข้อบน OPD2515 · ColorOS 17 (app-op `RUN_ANY_IN_BACKGROUND`, บักเก็ตสแตนด์บายของแอป, การยกเว้นแบตเตอรี่), หน้าจอตัวเลือกของ ColorOS (เริ่มอัตโนมัติ/แบตเตอรี่/ข้อมูลแอป) เปิดได้จริงหรือไม่และการถอยไปหน้าข้อมูลแอป, การตัดบรรทัดของแถว doctor และเนื้อหา OEM ในภาษาไทย/รัสเซียที่ 360dp, ไดอะล็อกคำศัพท์ `?` และป้ายมีอะไรใหม่ครั้งเดียวหลังอัปเดต
 - v0.1.14 ยังไม่ได้ตรวจสอบบนอุปกรณ์จริง: การ์ดเตือน การใช้ซ้ำ และการคัดลอกคำสั่งเมื่อรีบูตหรือการซิงก์ Play Services สลับสวิตช์เฝ้าดูเป็น 1 จริงบน OPD2515 · ColorOS 17, การเทียบสวิตช์เฝ้าดูตอน `onResume` จากแท็บอื่น, การบันทึกการแตะไทล์การตั้งค่าด่วน, การตัดข้อความป้ายและการตัดบรรทัดการ์ดประวัติภาษาไทย/รัสเซียที่ 360dp และคำสั่ง `CMD`/`PowerShell`/`Shell` ที่คัดลอกไปรันในเทอร์มินัลจริง
 - v0.1.13 ยังไม่ได้ตรวจสอบบนอุปกรณ์จริง: การตัดหัวข้อ 5 กลุ่มการตั้งค่าเป็น 2 บรรทัดที่ 360dp (รัสเซีย/ไทย), แถวปุ่มแนวนอน 420dp, การปรับ `refitTextSizes` แบบทันทีเมื่อเปลี่ยนขนาดตัวอักษรระบบขณะเปิดแอป, ความรู้สึกของขีดจำกัด 0.85–1.15× และขีดจำกัดสรุปป๊อปอัปอัปเดตตามหน้าจอบน OPD2515 · ColorOS 17
@@ -144,13 +145,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- แพ็กเกจ `dev.warage.padguard` · `versionName 0.1.15` · `versionCode 25` · minSdk 28 · targetSdk 35 · Java ล้วน
-- ชุดทดสอบ: `PhantomProcessTest` (แกะค่า/ตัดสิน/สร้างคำสั่ง/จัดการหมดเวลาและปฏิเสธ/แมปไทล์/โหมดซิงก์/ตราประทับการบูต `boot_count`/คำสั่งตรวจตาม SDK/`partialLiftOnly`/เกตไทล์/แกะ Athena แบบอ่านอย่างเดียว/`cacheFresh`/ตรวจไทล์ใหม่/ข้ามรายการไม่ใช่ตัวเลขใน dumpsys/ผลตัดสินการสลับ/`CACHE_EPOCH`) · `TrackerTest` (CRUD แอปที่ติดตาม/การ serialize/ทางถอยอินเทนต์ ColorOS/ลำดับ `attentionFirst` และการแมปอินเด็กซ์ลบ/กฎต้องตรวจสอบ/`TrackerBackup` สำรอง-กู้คืน JSON (schema/exportedAt, BOM, เหตุผล), `BatteryWhitelist` คำสั่ง ADB แบบชุด) · `LangTest` (ความครบถ้วน 566 คีย์ × 6 ภาษา/พอยต์เพลซโฮลเดอร์ตรงกัน/คีย์ในซอร์สมีจริง) · `UiModelTest` (แท็บ/แยกส่วน/`DIALOG_PERCENT=0`/พื้นหลังกลาง/คอนทราสต์สว่าง-มืด/คอนทราสต์ `dock_glass_pct 0/35/100` และ `card_glass_pct 0/20/100`/ไอคอน 5 แบบสอดคล้อง/ปุ่มกะทัดรัด 38dp และแถว 48dp/กล่องทึบ 6 กล่อง/ลิงก์ README 7 ไฟล์ตรงกัน/งบเลย์เอาต์ 360/800dp/สถานะ `DeferredRecreate`) · `AppUpdaterTest` (403→302/SHA-256/สิทธิ์ 3 อย่างในแมนิเฟสต์/APK เสีย `InstallCheck.CORRUPT`/`upToDateVersion`/ลำดับ pending/HTML ฟอลแบ็ก 200 `tagFromHtml`/ตรวจสอบแท็ก) · `SliderTouchTest` (สถานะการแตะ/แทร็ก 6dp) · `RootRunnerTest` (หมดเวลา `sh` จริง/ไปป์หลาน/ปิด stdin/stderr 20 MB) — รวม **44,042 การตรวจสอบ**
+- แพ็กเกจ `dev.warage.padguard` · `versionName 0.1.16` · `versionCode 26` · minSdk 28 · targetSdk 35 · Java ล้วน
+- ชุดทดสอบ: `PhantomProcessTest` (แกะค่า/ตัดสิน/สร้างคำสั่ง/จัดการหมดเวลาและปฏิเสธ/แมปไทล์/โหมดซิงก์/ตราประทับการบูต `boot_count`/คำสั่งตรวจตาม SDK/`partialLiftOnly`/เกตไทล์/แกะ Athena แบบอ่านอย่างเดียว/`cacheFresh`/ตรวจไทล์ใหม่/ข้ามรายการไม่ใช่ตัวเลขใน dumpsys/ผลตัดสินการสลับ/`CACHE_EPOCH`) · `TrackerTest` (CRUD แอปที่ติดตาม/การ serialize/ทางถอยอินเทนต์ ColorOS/ลำดับ `attentionFirst` และการแมปอินเด็กซ์ลบ/กฎต้องตรวจสอบ/`TrackerBackup` สำรอง-กู้คืน JSON (schema/exportedAt, BOM, เหตุผล), `BatteryWhitelist` คำสั่ง ADB แบบชุด) · `LangTest` (ความครบถ้วน 583 คีย์ × 6 ภาษา/พอยต์เพลซโฮลเดอร์ตรงกัน/คีย์ในซอร์สมีจริง) · `UiModelTest` (แท็บ/แยกส่วน/`DIALOG_PERCENT=0`/พื้นหลังกลาง/คอนทราสต์สว่าง-มืด/คอนทราสต์ `dock_glass_pct 0/35/100` และ `card_glass_pct 0/20/100`/ไอคอน 5 แบบสอดคล้อง/ปุ่มกะทัดรัด 38dp และแถว 48dp/กล่องทึบ 6 กล่อง/ลิงก์ README 7 ไฟล์ตรงกัน/งบเลย์เอาต์ 360/800dp/สถานะ `DeferredRecreate`) · `AppUpdaterTest` (403→302/SHA-256/สิทธิ์ 3 อย่างในแมนิเฟสต์/APK เสีย `InstallCheck.CORRUPT`/`upToDateVersion`/ลำดับ pending/HTML ฟอลแบ็ก 200 `tagFromHtml`/ตรวจสอบแท็ก) · `SliderTouchTest` (สถานะการแตะ/แทร็ก 6dp) · `RootRunnerTest` (หมดเวลา `sh` จริง/ไปป์หลาน/ปิด stdin/stderr 20 MB) — รวม **45,071 การตรวจสอบ**
 - ลายเซ็น: APK Signature Scheme **v3-only** คีย์เฉพาะ (`/workspace/padguard-keystore`, ไม่เปิดเผย)
 
 ## ไฟล์
 
-- `docs/releases/v0.1.15.md` — บันทึกรีลีส (ขนาด, แฮช, ลายนิ้วมือใบรับรอง, การตรวจสอบ)
+- `docs/releases/v0.1.16.md` — บันทึกรีลีส (ขนาด, แฮช, ลายนิ้วมือใบรับรอง, การตรวจสอบ)
 - `CHANGELOG.md` — ประวัติเวอร์ชัน
 - `docs/icon.png` — ตัวอย่างไอคอนเริ่มต้น
 

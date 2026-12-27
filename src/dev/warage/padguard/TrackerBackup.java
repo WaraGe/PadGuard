@@ -689,7 +689,50 @@ public final class TrackerBackup {
       if (ch == ',' || ch == '}' || ch == ']' || isJsonWs(ch)) break;
       p++;
     }
-    return p == i ? FIELD_MALFORMED : p;
+    if (p == i) return FIELD_MALFORMED;
+    // v0.1.16 audit: a bare scalar value in the official object backup must be real JSON — a
+    // string (handled above), true / false / null, or a strict RFC 8259 number. The old scanner
+    // accepted any bare token ({"packages":[], "x": hello}, NaN, True) and Java-float numbers
+    // such as 01, -01, 1. or -.5, so a non-JSON paste could still pass the strict member grammar.
+    if (!isJsonScalar(t, i, p)) return FIELD_MALFORMED;
+    return p;
+  }
+
+  /** True for a bare JSON literal (true / false / null) or a strict RFC 8259 number token. */
+  private static boolean isJsonScalar(String t, int from, int to) {
+    int len = to - from;
+    if (len == 4 && t.regionMatches(from, "true", 0, 4)) return true;
+    if (len == 5 && t.regionMatches(from, "false", 0, 5)) return true;
+    if (len == 4 && t.regionMatches(from, "null", 0, 4)) return true;
+    return isJsonNumber(t, from, to);
+  }
+
+  /** RFC 8259 number grammar ({@code [minus] int [frac] [exp]}) over {@code t[from, to)}. */
+  private static boolean isJsonNumber(String t, int from, int to) {
+    int i = from;
+    if (i < to && t.charAt(i) == '-') i++;
+    if (i >= to) return false;
+    char first = t.charAt(i);
+    if (first == '0') {
+      i++;
+    } else if (first >= '1' && first <= '9') {
+      i++;
+      while (i < to && t.charAt(i) >= '0' && t.charAt(i) <= '9') i++;
+    } else {
+      return false;
+    }
+    if (i < to && t.charAt(i) == '.') {
+      i++;
+      if (i >= to || t.charAt(i) < '0' || t.charAt(i) > '9') return false;
+      while (i < to && t.charAt(i) >= '0' && t.charAt(i) <= '9') i++;
+    }
+    if (i < to && (t.charAt(i) == 'e' || t.charAt(i) == 'E')) {
+      i++;
+      if (i < to && (t.charAt(i) == '+' || t.charAt(i) == '-')) i++;
+      if (i >= to || t.charAt(i) < '0' || t.charAt(i) > '9') return false;
+      while (i < to && t.charAt(i) >= '0' && t.charAt(i) <= '9') i++;
+    }
+    return i == to;
   }
 
   /** String value at a value start (from {@link #topLevelValueStart}); "" when not a closed string. */

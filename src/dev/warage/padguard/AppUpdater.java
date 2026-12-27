@@ -28,7 +28,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.1.15}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.1.16}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -49,7 +49,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.1.15";
+  public static final String USER_AGENT = "PadGuard/0.1.16";
   public static final int TIMEOUT_MS = 8000;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
   public static final long MAX_APK_BYTES = 64L * 1024L * 1024L;
@@ -3040,15 +3040,45 @@ public final class AppUpdater {
       throw new IOException("unterminated string");
     }
 
+    /**
+     * RFC 8259 JSON number: {@code [minus] int [frac] [exp]} where {@code int} is a single 0 or
+     * 1-9 followed by digits, {@code frac} is '.' plus at least one digit and {@code exp} is
+     * e/E, an optional sign and at least one digit.
+     *
+     * <p>v0.1.16 audit: the old scanner accepted every character in {@code 0-9 . e E + -} and
+     * left the check to {@link Double#valueOf(String)}, which is Java float syntax rather than
+     * JSON — so {@code 01}, {@code -01}, {@code 1.}, {@code -.5}, {@code 1.e2} and {@code 00}
+     * were read as numbers even though RFC 8259 forbids them. Each production is now checked in
+     * place and the number must stop at a delimiter; anything else is a malformed document.
+     */
     private Double number() throws IOException {
       int start = pos;
       if (!eof() && s.charAt(pos) == '-') pos++;
-      while (!eof()) {
-        char c = s.charAt(pos);
-        if ((c >= '0' && c <= '9') || c == '.' || c == 'e' || c == 'E' || c == '+' || c == '-') {
-          pos++;
-        } else {
-          break;
+      if (eof()) throw new IOException("bad number at " + start);
+      char first = s.charAt(pos);
+      if (first == '0') {
+        pos++;
+        if (!eof() && isAsciiDigit(s.charAt(pos))) throw new IOException("leading zero in number at " + start);
+      } else if (first >= '1' && first <= '9') {
+        while (!eof() && isAsciiDigit(s.charAt(pos))) pos++;
+      } else {
+        throw new IOException("bad number at " + start);
+      }
+      if (!eof() && s.charAt(pos) == '.') {
+        pos++;
+        if (eof() || !isAsciiDigit(s.charAt(pos))) throw new IOException("bad fraction at " + start);
+        while (!eof() && isAsciiDigit(s.charAt(pos))) pos++;
+      }
+      if (!eof() && (s.charAt(pos) == 'e' || s.charAt(pos) == 'E')) {
+        pos++;
+        if (!eof() && (s.charAt(pos) == '+' || s.charAt(pos) == '-')) pos++;
+        if (eof() || !isAsciiDigit(s.charAt(pos))) throw new IOException("bad exponent at " + start);
+        while (!eof() && isAsciiDigit(s.charAt(pos))) pos++;
+      }
+      if (!eof()) {
+        char next = s.charAt(pos);
+        if (isAsciiDigit(next) || next == '.' || next == 'e' || next == 'E' || next == '+' || next == '-') {
+          throw new IOException("bad number at " + start);
         }
       }
       try {
@@ -3056,6 +3086,10 @@ public final class AppUpdater {
       } catch (NumberFormatException e) {
         throw new IOException("bad number at " + start);
       }
+    }
+
+    private static boolean isAsciiDigit(char c) {
+      return c >= '0' && c <= '9';
     }
 
     private void expect(String word) throws IOException {

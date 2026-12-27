@@ -2,16 +2,16 @@
 
 한국어 | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[최신 배포 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [변경 이력](CHANGELOG.md) · [v0.1.15 릴리스 노트](docs/releases/v0.1.15.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[최신 배포 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [변경 이력](CHANGELOG.md) · [v0.1.16 릴리스 노트](docs/releases/v0.1.16.md)
 
-> **`v0.1.15` Service Doctor · 제조사(OEM) 가이드 · 용어 설명 · What's New** — Guard 탭에 ✓ 확인됨 / ! 수동 필요 / ? 미지원·미확인 신호등(`ServiceDoctor` · `buildServiceDoctorCard`), 제조사 자동 감지 3대 설정 가이드(`OemGuide` · `buildOemGuideCard`), 어려운 용어 `?` 한 줄 설명(`Glossary` · `showGlossaryDialog` · `op_ic_help`), 업데이트 직후 1회 What's New 배지(`buildWhatsNewBadge` · `showWhatsNewDialog`), API 28 `DeviceConfig` 안전 가드, 잔여 버그·보안 감사 4건.
+> **`v0.1.16` 진단 요약 복사 · ADB 도우미 확장 · 가짜 초록불 수정** — Service Doctor의 7행 판정과 제조사 이름을 민감정보 없이 한 번에 복사하는 [진단 요약 복사] 버튼(`ServiceDoctor.summaryReport` · `doctor_copy_btn`, 공유 `Diagnostic` 보고서에도 포함), 기존 CMD/PowerShell/Shell 칩을 그대로 따르는 읽기 전용 ADB 점검·복구 명령 도우미(`AdbDoctor.checkScript` · `recoveryScript`), 백그라운드 한쪽을 못 읽으면 ✓ 대신 ?로 보여 주는 가짜 초록불 수정(`doctor_bg_partial`), 대기 버킷 `?` 용어 설명(`Glossary`), 잔여 버그·보안 감사 3건.
 
-## v0.1.15 변경점
+## v0.1.16 변경점
 
-- **Service Doctor (`ServiceDoctor` · `buildServiceDoctorCard`)**: ① `WRITE_SECURE_SETTINGS` ② 감시 스위치 ③ `device_config` 동기화(su 없으면 정직하게 `?` + ADB 수동 명령) ④ Root(`su`) ⑤ 배터리 최적화 제외 ⑥ 제조사 백그라운드 관리(**절대 초록불 없이 항상 `! 수동 필요`**) ⑦ 자체 발굴: `RUN_ANY_IN_BACKGROUND` 앱옵 + `getAppStandbyBucket()` 대기 버킷.
-- **제조사 자동 감지 3대 설정 가이드 (`OemGuide` · `buildOemGuideCard`)**: OPPO/ColorOS · OnePlus/OxygenOS · Samsung/One UI · Xiaomi/HyperOS · vivo/Funtouch · 일반 Android를 감지해 ① 자동 실행 ② 배터리 제한 없음 ③ 최근 앱 잠금/권한 모니터링 화면으로 안전하게 보내고, 실패하면 앱 정보로 폴백합니다.
-- **용어 `?` 설명 (`Glossary` · `showGlossaryDialog`)** + **What's New 1회 안내 (`buildWhatsNewBadge` · `showWhatsNewDialog` · `last_seen_version`)** + **잔여 감사 4건**: 접두사 붙은 비밀 키(`access_token` 등) 마스킹, 공식 백업 JSON 문법 검증, 이력 8192자 경계 잘림, 전각 숫자 버전 비교 수정.
-- **검증**: `sh tests/run-tests.sh` ALL TESTS PASSED — 44,042체크 (문자열 566키 · `v0115Features` · `v0115Audit`). 릴리스 노트: [docs/releases/v0.1.15.md](docs/releases/v0.1.15.md)
+- **진단 요약 복사 (`ServiceDoctor.summaryReport` · `doctor_copy_btn`)**: 요약 pill 문구·7행 판정·감지된 제조사 이름(+앱 버전)을 한 번에 복사합니다. 기기 모델·계정·패키지 목록·경로 같은 민감정보는 넣지 않으며 기존 `Diagnostic.redactSensitive` 마스킹을 거칩니다. 공유하는 `Diagnostic` 보고서에도 `service doctor: N ok, M manual, K unknown` / `service doctor oem: …` / `service doctor [STATE] id: 제목 — 설명` 줄이 240자 한 줄 정리를 거쳐 추가됩니다.
+- **ADB 도우미 확장 (`AdbDoctor` · `checkScript` · `recoveryScript`)**: Guard › ADB/ROOT 카드의 기존 CMD/PowerShell/Shell 칩을 그대로 따라 ① 배터리 화이트리스트(`dumpsys deviceidle whitelist`) ② 앱 대기 버킷(`am get-standby-bucket`) ③ `RUN_ANY_IN_BACKGROUND`(`cmd appops get`) ④ `sync_disabled_for_tests`를 읽기 전용으로 보여 주고 복사합니다. 별도의 복구 명령(화이트리스트 추가·app-op allow·대기 버킷 active·sync none)은 복사만 되며 PadGuard는 실행하거나 강제로 바꾸지 않습니다.
+- **감사 수정 4건 + 자체 발굴 1건**: ① Service Doctor ⑦행이 앱옵·대기 버킷 중 한쪽만 읽혀도 ✓를 주던 가짜 초록불 → 둘 다 읽혀 둘 다 좋을 때만 ✓, 한쪽이라도 못 읽으면 `? 미지원·미확인`(`doctor_bg_partial`), `MODE_FOREGROUND`는 `! 수동 필요` ② `AppUpdater` JSON 파서가 `01`·`-01`·`1.`·`-.5`·`1e` 같은 비-RFC 8259 숫자를 통과시키던 것 ③ `TrackerBackup` 공식 객체 백업이 `hello`·`01`·`12abc`·`NaN` 같은 비JSON 스칼라를 받아들이던 것 → `bad_json` ④ What's New 배지 행의 contentDescription이 TalkBack에서 X 닫기 버튼을 가리던 접근성 수정. 자체 발굴: 백그라운드 행 `App Standby Bucket` `?` 용어(`Glossary`). 360dp 요약 pill 컨테이너 `match_parent`.
+- **검증**: `sh tests/run-tests.sh` ALL TESTS PASSED — 45,071체크 (문자열 583키 · `v0116Features` · `v0116Audit`). 릴리스 노트: [docs/releases/v0.1.16.md](docs/releases/v0.1.16.md)
 
 ## 무엇을 해 주나요?
 
@@ -74,7 +74,7 @@ iDroid처럼 자식 프로세스를 수백 개 띄우는 앱을 쓸 때만 Andro
 
 ## 설치하고 쓰는 방법
 
-1. [최신 릴리스](https://github.com/WaraGe/PadGuard/releases/latest)에서 `PadGuard-0.1.15.apk`를 받아 설치합니다. `.sha256`으로 무결성을 확인할 수 있습니다.
+1. [최신 릴리스](https://github.com/WaraGe/PadGuard/releases/latest)에서 `PadGuard-0.1.16.apk`를 받아 설치합니다. `.sha256`으로 무결성을 확인할 수 있습니다.
 2. 앱을 열고 **[보호 · 타일]** 탭에서 원하는 방법 하나를 고릅니다.
    - **ADB 권한 (루트 불필요, 1회)**
      ```bash
@@ -119,6 +119,7 @@ iDroid처럼 자식 프로세스를 수백 개 띄우는 앱을 쓸 때만 Andro
 - v0.0.6도 실기기에서는 아직 확인 전입니다: 되돌리기(-) 명령이 ColorOS 17의 Doze 화이트리스트에서 실제로 항목을 빼는지, 큰 200 HTML 폴백·`readHtmlTag`가 실제 프록시 환경에서 동작하는지, 새 비텍스트 3:1 색이 실기기 디스플레이에서 구분되는지, 360dp에서 되돌리기 토글·캡션의 줄바꿈.
 - v0.0.7도 실기기에서는 아직 확인 전입니다: 한글/일본어 IME 조합 중 검색 필터 갱신과 키보드 유지, 200개 목록 스크롤·타이핑 체감 성능, 제외 현황 배지의 360dp 줄바꿈, `presentDialog` 교체와 `onDestroy` 정리, 타일 해제 후 늦은 콜백·음성 root 프로브의 `setRootStateIfEpoch` 경합, Unicode 구분자(`U+3000`·`、` 등) 클립보드 복원.
 - v0.0.9도 실기기에서는 아직 확인 전입니다: SAF 파일 선택 화면이 ColorOS 17에서 뜨는지와 제안 이름, 고른 문서 Uri 쓰기/읽기, 파일 선택 중 회전·복귀, 360dp에서 새 파일 버튼 두 개와 "방금 점검" 캡션 줄바꿈, 4 MB 상한 파일의 메모리 체감.
+- v0.1.16도 실기기에서는 아직 확인 전입니다: OPD2515·ColorOS 17에서 [진단 요약 복사] 클립보드 내용과 공유 보고서, CMD/PowerShell/Shell 칩별 `dumpsys deviceidle whitelist`·`am get-standby-bucket`·`cmd appops get` 출력, 복구 명령을 직접 실행했을 때의 결과, 360dp에서 러시아어·태국어 새 문구 줄바꿈과 태블릿 가로모드 420dp 동작 줄.
 - v0.1.15도 실기기에서는 아직 확인 전입니다: OPD2515·ColorOS 17에서 Service Doctor 7개 행의 실제 값(`RUN_ANY_IN_BACKGROUND` 앱옵·앱 대기 버킷·배터리 최적화 제외), ColorOS 자동 실행/배터리/앱 정보 후보 화면이 실제로 열리는지와 앱 정보 폴백 토스트, 360dp에서 러시아어·태국어 doctor 행·OEM 본문 줄바꿈, `?` 용어 다이얼로그와 업데이트 직후 What's New 배지 1회 표시.
 - v0.1.14도 실기기에서는 아직 확인 전입니다: OPD2515·ColorOS 17에서 재부팅·Play 서비스 동기화 뒤 감시 스위치가 실제로 1로 되돌아갈 때의 경고 배지·다시 적용·명령 복사, 다른 탭에서 `onResume` 시 감시 스위치 비교, 빠른 설정 타일 탭의 이력 기록, 360dp에서 러시아어·태국어 배지 말줄임과 이력 카드 줄바꿈, `CMD`/`PowerShell`/`Shell` 칩으로 복사한 명령이 실제 터미널에서 동작하는지.
 - v0.1.13도 실기기에서는 아직 확인 전입니다: OPD2515·ColorOS 17에서 360dp 설정 5묶음 머리줄의 2줄 줄바꿈(러시아어·태국어), 420dp 가로 동작 줄, 앱이 열린 채 시스템 글자 크기를 바꿀 때의 실시간 재반영(`refitTextSizes`), 0.85~1.15배 상한의 실제 체감, 업데이트 팝업 화면별 요약 한도.
@@ -144,13 +145,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- 패키지 `dev.warage.padguard` · `versionName 0.1.15` · `versionCode 25` · minSdk 28 · targetSdk 35 · 순수 Java.
-- 테스트 구성: `PhantomProcessTest`(상태 파싱·판정·명령 생성·타임아웃/거부 처리·타일 매핑·동기화 모드·부팅 스탬프/`boot_count`·SDK별 확인 명령·`partialLiftOnly`·타일 게이트·Athena 읽기 전용 파싱·`cacheFresh`·타일 재프로브·dumpsys 비숫자 건너뜀·토글 판정·`CACHE_EPOCH`) · `TrackerTest`(추적 앱 CRUD·직렬화·ColorOS 인텐트 후보 폴백·`attentionFirst` 정렬과 삭제 인덱스 매핑·점검 필요 규칙·`TrackerBackup` JSON 백업/복원(schema/exportedAt·BOM·사유), `BatteryWhitelist` ADB 일괄 명령) · `LangTest`(6개 언어 566키 무결성·자리표시자 일치·소스 키 존재) · `UiModelTest`(탭·섹션 분리·`DIALOG_PERCENT=0`·중성 배경·라이트/다크 대비·`dock_glass_pct 0/35/100` 및 `card_glass_pct 0/20/100` 대비·5종 아이콘 일관성·컴팩트 버튼 38dp·터치 행 48dp·8개 다이얼로그 불투명·7개 README 링크 일치·360/800dp 레이아웃 예산·`DeferredRecreate` 상태 기계) · `AppUpdaterTest`(403→302 폴백·SHA-256·매니페스트 권한 3개·손상 APK `InstallCheck.CORRUPT`·`upToDateVersion`·pending 왕복 순서·HTML 200 폴백 `tagFromHtml`·태그 검증) · `SliderTouchTest`(터치 상태 기계·6dp 트랙) · `RootRunnerTest`(실제 `sh` 타임아웃·손자 파이프·stdin 닫힘·20 MB stderr 폭주) — 합계 **44,042체크**.
+- 패키지 `dev.warage.padguard` · `versionName 0.1.16` · `versionCode 26` · minSdk 28 · targetSdk 35 · 순수 Java.
+- 테스트 구성: `PhantomProcessTest`(상태 파싱·판정·명령 생성·타임아웃/거부 처리·타일 매핑·동기화 모드·부팅 스탬프/`boot_count`·SDK별 확인 명령·`partialLiftOnly`·타일 게이트·Athena 읽기 전용 파싱·`cacheFresh`·타일 재프로브·dumpsys 비숫자 건너뜀·토글 판정·`CACHE_EPOCH`) · `TrackerTest`(추적 앱 CRUD·직렬화·ColorOS 인텐트 후보 폴백·`attentionFirst` 정렬과 삭제 인덱스 매핑·점검 필요 규칙·`TrackerBackup` JSON 백업/복원(schema/exportedAt·BOM·사유), `BatteryWhitelist` ADB 일괄 명령) · `LangTest`(6개 언어 583키 무결성·자리표시자 일치·소스 키 존재) · `UiModelTest`(탭·섹션 분리·`DIALOG_PERCENT=0`·중성 배경·라이트/다크 대비·`dock_glass_pct 0/35/100` 및 `card_glass_pct 0/20/100` 대비·5종 아이콘 일관성·컴팩트 버튼 38dp·터치 행 48dp·8개 다이얼로그 불투명·7개 README 링크 일치·360/800dp 레이아웃 예산·`DeferredRecreate` 상태 기계) · `AppUpdaterTest`(403→302 폴백·SHA-256·매니페스트 권한 3개·손상 APK `InstallCheck.CORRUPT`·`upToDateVersion`·pending 왕복 순서·HTML 200 폴백 `tagFromHtml`·태그 검증) · `SliderTouchTest`(터치 상태 기계·6dp 트랙) · `RootRunnerTest`(실제 `sh` 타임아웃·손자 파이프·stdin 닫힘·20 MB stderr 폭주) — 합계 **45,071체크**.
 - 서명: APK Signature Scheme **v3-only** 전용 키(`/workspace/padguard-keystore`, 비공개).
 
 ## 파일
 
-- `docs/releases/v0.1.15.md` — 릴리스 노트 (크기·해시·서명 지문·검증 내역)
+- `docs/releases/v0.1.16.md` — 릴리스 노트 (크기·해시·서명 지문·검증 내역)
 - `CHANGELOG.md` — 버전별 변경 이력
 - `docs/icon.png` — 기본 아이콘 미리보기
 

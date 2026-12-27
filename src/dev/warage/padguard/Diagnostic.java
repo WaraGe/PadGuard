@@ -15,6 +15,13 @@ public final class Diagnostic {
   /** Longest value one report line prints; a longer value is cut with an ellipsis. */
   public static final int MAX_FIELD_CHARS = 80;
 
+  /**
+   * v0.1.16: longest Service Doctor line the shared report prints. The localized detail lines
+   * (Russian / Thai) are longer than a plain field value, so they get their own bound — still
+   * one line each (control characters folded) and still cut with an ellipsis.
+   */
+  public static final int MAX_DOCTOR_LINE_CHARS = 240;
+
   /** Notification states, the same numeric contract as {@code AppStatus}. */
   public static final int NOTIF_UNKNOWN = -1;
   public static final int NOTIF_BLOCKED = 0;
@@ -91,6 +98,9 @@ public final class Diagnostic {
     public int trackedBatteryExempt;
     public int trackedNotifAllowed;
     public int trackedNeedsAttention;
+    /** v0.1.16: Service Doctor rows (7) and detected OEM id; null / default when not collected. */
+    public java.util.List<ServiceDoctor.Check> doctorChecks;
+    public String doctorOem = OemGuide.GENERIC;
   }
 
   public static String build(Report r) {
@@ -131,6 +141,34 @@ public final class Diagnostic {
     sb.append("backup schema: ")
         .append(x.backupSchema > 0 ? String.valueOf(x.backupSchema) : "unknown")
         .append('\n');
+    // v0.1.16: the same Service Doctor verdicts the Guard card's [진단 요약 복사] button copies —
+    // counts, detected OEM name and one line per check (state code, check id, localized title and
+    // detail). Every line goes through the one-line sanitizer (secret / path masking included).
+    if (x.doctorChecks != null && !x.doctorChecks.isEmpty()) {
+      java.util.List<ServiceDoctor.Check> dr = x.doctorChecks;
+      sb.append("service doctor: ")
+          .append(ServiceDoctor.count(dr, ServiceDoctor.STATE_OK))
+          .append(" ok, ")
+          .append(ServiceDoctor.count(dr, ServiceDoctor.STATE_MANUAL))
+          .append(" manual, ")
+          .append(ServiceDoctor.count(dr, ServiceDoctor.STATE_UNKNOWN))
+          .append(" unknown\n");
+      sb.append("service doctor oem: ")
+          .append(line(Lang.t(OemGuide.nameKey(x.doctorOem)), MAX_DOCTOR_LINE_CHARS))
+          .append('\n');
+      for (ServiceDoctor.Check c : dr) {
+        if (c == null) continue;
+        sb.append("service doctor [")
+            .append(ServiceDoctor.stateCode(c.state))
+            .append("] ")
+            .append(line(c.id == null ? "?" : c.id, 40))
+            .append(": ")
+            .append(line(c.titleKey == null ? null : Lang.t(c.titleKey), MAX_DOCTOR_LINE_CHARS))
+            .append(" — ")
+            .append(line(c.detail, MAX_DOCTOR_LINE_CHARS))
+            .append('\n');
+      }
+    }
     return sb.toString();
   }
 
@@ -203,13 +241,24 @@ public final class Diagnostic {
    * so a device value containing them can no longer forge a report line either.
    */
   private static String text(String s) {
+    return line(s, MAX_FIELD_CHARS);
+  }
+
+  /**
+   * v0.1.16: one report line of at most {@code maxChars} UTF-16 units, shared by the plain field
+   * values ({@link #MAX_FIELD_CHARS}) and the Service Doctor lines ({@link #MAX_DOCTOR_LINE_CHARS}).
+   * Control characters (newline, tab, NUL, U+2028 …) fold into a single space so a supplied value
+   * can never forge an extra report line; secrets, tokens and user paths are masked first.
+   */
+  private static String line(String s, int maxChars) {
     if (s == null) return "unknown";
     // v0.1.11: a support report must never leak an accidental token, a user path or a raw shell
     // credential supplied in a field value; they are masked before the one-line folding below.
     s = redactSensitive(s);
-    // v0.1.13: a lone surrogate (half an emoji) is dropped before folding so the 80-unit cut can
-    // never leave a broken character in the report.
+    // v0.1.13: a lone surrogate (half an emoji) is dropped before folding so the cut can never
+    // leave a broken character in the report.
     s = AppUpdater.stripLoneSurrogates(s);
+    int max = Math.max(1, maxChars);
     StringBuilder sb = new StringBuilder();
     boolean pendingSpace = false;
     boolean cut = false;
@@ -219,9 +268,9 @@ public final class Diagnostic {
         if (sb.length() > 0) pendingSpace = true;
         continue;
       }
-      if (pendingSpace && sb.length() < MAX_FIELD_CHARS) sb.append(' ');
+      if (pendingSpace && sb.length() < max) sb.append(' ');
       pendingSpace = false;
-      if (sb.length() >= MAX_FIELD_CHARS) {
+      if (sb.length() >= max) {
         cut = true;
         break;
       }
@@ -230,9 +279,9 @@ public final class Diagnostic {
     String t = sb.toString().trim();
     if (t.isEmpty()) return "unknown";
     if (cut) {
-      // v0.1.13: the 79-unit cut used to split a surrogate pair (an emoji at the boundary) and
-      // leave a lone high surrogate before the ellipsis — step back before the pair instead.
-      if (t.length() >= MAX_FIELD_CHARS) return AppUpdater.cutWithEllipsis(t, MAX_FIELD_CHARS);
+      // v0.1.13: the cut used to split a surrogate pair (an emoji at the boundary) and leave a
+      // lone high surrogate before the ellipsis — step back before the pair instead.
+      if (t.length() >= max) return AppUpdater.cutWithEllipsis(t, max);
       return t + "…";
     }
     return t;

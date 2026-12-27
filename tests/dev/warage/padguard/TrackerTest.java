@@ -48,6 +48,7 @@ public final class TrackerTest {
     v0111Audit();
     v0114Audit();
     v0115Audit();
+    v0116Audit();
     jumpPlans();
     jumpComponents();
     sourceContracts();
@@ -1086,11 +1087,16 @@ public final class TrackerTest {
     check(TrackerBackup.parse(
             "{\"app\":\"PadGuard\",\"type\":\"tracked_apps\",\"schema\":2,\"exportedAt\":\"2026-12-26T04:30:00+09:00\",\"packages\":[\"com.a.b\"]}").valid,
         "v2 backup restores");
-    for (String s : new String[] {"0", "-1", "3", "99", "9999999", "\"x\"", "2.0", "12abc"}) {
+    for (String s : new String[] {"0", "-1", "3", "99", "9999999", "\"x\"", "2.0"}) {
       check(TrackerBackup.REASON_UNSUPPORTED_SCHEMA.equals(
               TrackerBackup.parse("{\"schema\":" + s + ",\"packages\":[\"com.a.b\"]}").reason),
           "schema " + s + " -> unsupported_schema");
     }
+    // v0.1.16 audit: a bare non-JSON token (12abc) is no longer a schema value — the official
+    // object grammar now rejects non-JSON scalars as bad_json.
+    check(TrackerBackup.REASON_BAD_JSON.equals(
+            TrackerBackup.parse("{\"schema\":12abc,\"packages\":[\"com.a.b\"]}").reason),
+        "schema 12abc (bare word, not JSON) -> bad_json");
     for (String s : new String[] {"null", "true", "false"}) {
       TrackerBackup.Result wrongType = TrackerBackup.parse("{\"schema\":" + s + ",\"packages\":[\"com.a.b\"]}");
       check(TrackerBackup.REASON_FIELD_TYPE.equals(wrongType.reason) && "schema".equals(wrongType.field),
@@ -1837,7 +1843,7 @@ public final class TrackerTest {
     // --- 7. MainActivity SAF export/import + check-stamp source contracts ---
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionName=\"0.1.15\"") && manifest.contains("android:versionCode=\"25\""),
+    check(manifest.contains("android:versionName=\"0.1.16\"") && manifest.contains("android:versionCode=\"26\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
     check(!manifest.contains("WRITE_EXTERNAL_STORAGE") && !manifest.contains("READ_EXTERNAL_STORAGE")
             && !manifest.contains("MANAGE_EXTERNAL_STORAGE"),
@@ -2380,7 +2386,7 @@ public final class TrackerTest {
             && copyButton.contains("holder[0] = b;"),
         "copyButton builds a shared Views.button wired to copyFromButton");
     String permCard = methodBody(main, "private void buildGuardPermissionCard(LinearLayout page)");
-    eq(7, count(permCard, "copyButton("), "all seven ADB command copy buttons in the Guard permission card use the feedback button (v0.1.9 adds the settings check copy)");
+    eq(9, count(permCard, "copyButton("), "all nine ADB command copy buttons in the Guard permission card use the feedback button (v0.1.16 adds the read-only check + recovery copy)");
     check(!permCard.contains("copyText("), "the Guard permission card no longer copies without feedback");
     String permDialog = methodBody(main, "private void showPermissionDialog()");
     check(permDialog.contains("copyFromButton(") && permDialog.contains("copyGrantBtn[0]")
@@ -2599,7 +2605,7 @@ public final class TrackerTest {
     // --- 1. full-width / Arabic-Indic digits are never a schema or legacy version ---
     String[][] badSchemas = {
       {"\"２\"", "full-width 2"}, {"\"٢\"", "Arabic-Indic 2"}, {"\"２３\"", "full-width 23"},
-      {"２", "bare full-width 2"}, {"٢", "bare Arabic-Indic 2"}, {"\"１２３４\"", "full-width 1234"},
+      {"\"１２３４\"", "full-width 1234"},
       {"\"\uFF10\uFF10\uFF12\"", "full-width 002 (U+FF10..)"}, {"\"\u0660\u0661\"", "Arabic-Indic 01"},
       {"\"\u0032\u0032\u0032\u0032\u0032\u0032\u0032\"", "7 ASCII digits (over the 6-digit cap)"}
     };
@@ -2608,10 +2614,22 @@ public final class TrackerTest {
       check(!r.valid && TrackerBackup.REASON_UNSUPPORTED_SCHEMA.equals(r.reason),
           "schema " + b[1] + " is rejected as unsupported_schema (got " + r.reason + ")");
     }
-    for (String bad : new String[] {"\"١\"", "\"１\"", "١", "１"}) {
+    // v0.1.16 audit: a bare non-ASCII digit (２, ٢) is not a JSON number at all — the strict
+    // official object grammar now rejects it as bad_json instead of reading it as a version token.
+    for (String[] b : new String[][] {{"２", "bare full-width 2"}, {"٢", "bare Arabic-Indic 2"}}) {
+      TrackerBackup.Result r = TrackerBackup.parse("{\"schema\":" + b[0] + "," + base + "}");
+      check(!r.valid && TrackerBackup.REASON_BAD_JSON.equals(r.reason),
+          "schema " + b[1] + " is rejected as bad_json (not a JSON number; got " + r.reason + ")");
+    }
+    for (String bad : new String[] {"\"١\"", "\"１\""}) {
       TrackerBackup.Result r = TrackerBackup.parse("{\"version\":" + bad + "," + base + "}");
       check(!r.valid && TrackerBackup.REASON_UNSUPPORTED_SCHEMA.equals(r.reason),
           "legacy version " + bad + " is rejected as unsupported_schema");
+    }
+    for (String bad : new String[] {"١", "１"}) {
+      TrackerBackup.Result r = TrackerBackup.parse("{\"version\":" + bad + "," + base + "}");
+      check(!r.valid && TrackerBackup.REASON_BAD_JSON.equals(r.reason),
+          "legacy bare non-ASCII version " + bad + " is rejected as bad_json (v0.1.16)");
     }
     TrackerBackup.Result ok2 = TrackerBackup.parse("{\"schema\":2," + base + "}");
     check(ok2.valid && ok2.packages.equals(Collections.singletonList("com.a.b")), "plain schema 2 still restores");
@@ -2833,7 +2851,7 @@ public final class TrackerTest {
     check(okEsc.valid && okEsc.packages.equals(Collections.singletonList("com.a.b")), "an ASCII \\u0063 escape still decodes");
 
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"25\"") && manifest.contains("android:versionName=\"0.1.15\""),
+    check(manifest.contains("android:versionCode=\"26\"") && manifest.contains("android:versionName=\"0.1.16\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3000,7 +3018,7 @@ public final class TrackerTest {
           code + " last-backup caption still fits 360 dp and ends with the change hint (same wording)");
     }
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"25\"") && manifest.contains("android:versionName=\"0.1.15\""),
+    check(manifest.contains("android:versionCode=\"26\"") && manifest.contains("android:versionName=\"0.1.16\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3146,9 +3164,9 @@ public final class TrackerTest {
             code + " active chip description is the short description plus the selected suffix (" + active.length() + "): " + active);
       }
     }
-    eq(566, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
+    eq(583, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"25\"") && manifest.contains("android:versionName=\"0.1.15\""),
+    check(manifest.contains("android:versionCode=\"26\"") && manifest.contains("android:versionName=\"0.1.16\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3157,7 +3175,7 @@ public final class TrackerTest {
    * check label/caption/copy), the updated toggle/verify captions and their 360 dp budgets.
    */
   private static void v019Audit() throws Exception {
-    eq(566, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
+    eq(583, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
     String[] added = {"guard_note_max32", "guard_note_adb_ready", "guard_cmd_check_label",
         "guard_cmd_check_caption", "guard_cmd_copy_check"};
     for (String key : added) {
@@ -3199,7 +3217,7 @@ public final class TrackerTest {
     check(Lang.t("ko", "guard_note_adb_ready").startsWith("기본 사용 준비 완료"),
         "ko ADB-only note leads with '기본 사용 준비 완료'");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"25\"") && manifest.contains("android:versionName=\"0.1.15\""),
+    check(manifest.contains("android:versionCode=\"26\"") && manifest.contains("android:versionName=\"0.1.16\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3376,7 +3394,7 @@ public final class TrackerTest {
             && !TrackerBackup.isIsoTimestamp("2026-12-27T10:30:00+0900:00"),
         "isIsoTimestamp accepts real ISO-8601 dates/times and rejects junk dates");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"25\"") && manifest.contains("android:versionName=\"0.1.15\""),
+    check(manifest.contains("android:versionCode=\"26\"") && manifest.contains("android:versionName=\"0.1.16\""),
         "manifest is versionCode 23 / versionName 0.1.13");
   }
 
@@ -3722,6 +3740,42 @@ public final class TrackerTest {
     List<GuardHistory.Entry> kept = GuardHistory.entries(hist + "\n" + junk);
     eq(GuardHistory.MAX_ENTRIES, kept.size(), "a full history followed by an oversized line keeps all 16 real entries");
     eq(5015L, kept.get(0).atMs, "newest real entry still first after the boundary fix");
+  }
+
+
+  /**
+   * v0.1.16 audit: the official object backup grammar only accepts real JSON values — a bare
+   * non-JSON token (hello, True, NaN, 12abc) or a Java-float number (01, -01, 1., -.5, 1e) is
+   * bad_json, while true / false / null and strict JSON numbers in extra fields stay valid.
+   */
+  private static void v0116Audit() throws Exception {
+    String base = "\"packages\":[\"com.a.b\"]";
+    for (String bad : new String[] {"hello", "True", "FALSE", "NaN", "Infinity", "01", "-01", "00", "1.",
+        "-.5", ".5", "1.e2", "1e", "1e+", "12abc", "0x10", "--1", "-"}) {
+      TrackerBackup.Result r = TrackerBackup.parse("{\"schema\":2,\"extra\":" + bad + "," + base + "}");
+      check(!r.valid && TrackerBackup.REASON_BAD_JSON.equals(r.reason),
+          "official backup rejects the non-JSON scalar " + bad + " (got " + r.reason + ")");
+      TrackerBackup.Result r2 = TrackerBackup.parse("{\"schema\":" + bad + "," + base + "}");
+      check(!r2.valid && TrackerBackup.REASON_BAD_JSON.equals(r2.reason),
+          "schema " + bad + " is rejected as bad_json (got " + r2.reason + ")");
+    }
+    for (String ok : new String[] {"true", "false", "null", "0", "-0", "7", "-3", "0.5", "2.5e3", "1E-2", "2147483647"}) {
+      TrackerBackup.Result r = TrackerBackup.parse("{\"schema\":2,\"extra\":" + ok + "," + base + "}");
+      check(r.valid && r.packages.equals(java.util.Collections.singletonList("com.a.b")),
+          "valid JSON scalar in an extra field is tolerated: " + ok);
+    }
+    check(TrackerBackup.parse("{\"schema\":2,\"note\":\"hello\",\"exportedAt\":\"2026-12-27T10:00:00+09:00\"," + base + "}").valid,
+        "quoted string / ISO exportedAt still restore");
+    TrackerBackup.Result arr = TrackerBackup.parse("[\"com.a.b\", 01, hello, null]");
+    check(arr.valid && arr.packages.equals(java.util.Collections.singletonList("com.a.b")),
+        "a bare JSON string array paste stays tolerant (good packages still restore)");
+    check(TrackerBackup.parse("{\"schema\":2," + base + "} trailing junk").valid,
+        "bytes after the closed top-level object are still ignored");
+    check(TrackerBackup.parse("{\"schema\":2,\"meta\":{\"a\":\"b\"}," + base + "}").valid,
+        "a nested object extra field is tolerated");
+    TrackerBackup.Result typed = TrackerBackup.parse("{\"schema\":2,\"packages\":[\"com.a.b\", 12]}");
+    check(!typed.valid && TrackerBackup.REASON_FIELD_TYPE.equals(typed.reason) && "packages[1]".equals(typed.field),
+        "a non-string packages entry inside the official object is still field_type naming packages[1]");
   }
 
   private static String readQuiet(String path) {

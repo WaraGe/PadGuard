@@ -202,7 +202,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v0115_1", "whatsnew_v0115_2", "whatsnew_v0115_3", "whatsnew_v0115_4", "whatsnew_v0115_5"
+    "whatsnew_v0116_1", "whatsnew_v0116_2", "whatsnew_v0116_3", "whatsnew_v0116_4", "whatsnew_v0116_5"
   };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
@@ -1407,7 +1407,9 @@ public final class MainActivity extends Activity {
     pillWrap.setOrientation(LinearLayout.HORIZONTAL);
     pillWrap.addView(
         Views.levelPill(this, ServiceDoctor.summaryLevel(rows), ServiceDoctor.summaryText(rows)));
-    card.addView(pillWrap);
+    // v0.1.16: match_parent so a long 6-language summary pill ellipsizes at the card edge instead
+    // of measuring past it (a wrap_content wrapper gave the single-line pill no width limit).
+    card.addView(pillWrap, new LinearLayout.LayoutParams(-1, -2));
     Views.caption(card, Lang.t("doctor_legend"));
     for (int i = 0; i < rows.size(); i++) {
       if (i > 0) Views.divider(card);
@@ -1421,6 +1423,9 @@ public final class MainActivity extends Activity {
     recheck.setEnabled(enabled);
     recheck.setAlpha(enabled ? 1f : 0.45f);
     row.addView(recheck);
+    // v0.1.16: one-tap copy of the 7-row verdict + detected OEM name (no personal data).
+    // The copy text is the pure-Java ServiceDoctor.summaryReport(doctorInputs()) block.
+    copyButton(row, Lang.t("doctor_copy_btn"), ServiceDoctor.summaryReport(doctorInputs()), Lang.t("doctor_copied"));
   }
 
   /** v0.1.15: one Service Doctor row — symbol + title + detail + state pill + optional ? help. */
@@ -1481,6 +1486,7 @@ public final class MainActivity extends Activity {
   /** v0.1.15: live readings for the Service Doctor card (never guesses: unknown stays unknown). */
   private ServiceDoctor.Inputs doctorInputs() {
     ServiceDoctor.Inputs in = new ServiceDoctor.Inputs();
+    in.appVersion = versionLabel();
     in.adbGranted = PhantomGuard.hasWritePermission(this);
     PhantomProcess.State st = guardState;
     in.monitor = st != null ? st.monitor : PhantomGuard.readMonitorValue(this);
@@ -1730,7 +1736,9 @@ public final class MainActivity extends Activity {
     row.setGravity(Gravity.CENTER_VERTICAL);
     row.setClickable(true);
     row.setFocusable(true);
-    row.setContentDescription(label);
+    // v0.1.16 audit: no contentDescription on the clickable row — a ViewGroup description makes
+    // TalkBack treat the row as one leaf and skip the X (dismiss) button inside it. The label
+    // TextView already supplies the row's text, so both the row and the X stay separate nodes.
     int fg = ink(R.color.op_on_primary_container);
     row.setBackground(
         new RippleDrawable(
@@ -2359,6 +2367,24 @@ public final class MainActivity extends Activity {
     copyButton(
         verifyRow, Lang.t("guard_cmd_copy_verify"), verifyScript, Lang.t("guard_cmd_copied"));
     Views.caption(card, Lang.t("guard_cmd_verify_caption"));
+
+    // v0.1.16: ADB keep-alive / state check helper — four read-only commands in the SAME PC
+    // terminal chip's syntax (battery allow-list, standby bucket, RUN_ANY_IN_BACKGROUND,
+    // sync_disabled_for_tests) plus the safe recovery block a user copies and runs by hand.
+    // PadGuard never runs these commands and never forces a change.
+    Views.subheading(card, Lang.t("adb_read_label"));
+    final String readScript = AdbDoctor.checkScript(Build.VERSION.SDK_INT, adbShellKind);
+    Views.output(card, readScript);
+    LinearLayout readRow = Views.actions(card);
+    copyButton(readRow, Lang.t("adb_read_copy"), readScript, Lang.t("guard_cmd_copied"));
+    Views.caption(card, Lang.t("adb_read_caption"));
+
+    Views.subheading(card, Lang.t("adb_recover_label"));
+    final String recoverScript = AdbDoctor.recoveryScript();
+    Views.output(card, recoverScript);
+    LinearLayout recoverRow = Views.actions(card);
+    copyButton(recoverRow, Lang.t("adb_recover_copy"), recoverScript, Lang.t("guard_cmd_copied"));
+    Views.caption(card, Lang.t("adb_recover_caption"));
   }
 
   private void buildGuardTileCard(LinearLayout page) {
@@ -2615,6 +2641,10 @@ public final class MainActivity extends Activity {
             return AppStatus.notificationState(MainActivity.this, pkg);
           }
         });
+    // v0.1.16: the shared diagnostic report also carries the Service Doctor 7-row verdicts and
+    // the detected OEM name (same data the card's [진단 요약 복사] button copies).
+    r.doctorChecks = ServiceDoctor.checks(doctorInputs());
+    r.doctorOem = detectedOem();
     return r;
   }
 

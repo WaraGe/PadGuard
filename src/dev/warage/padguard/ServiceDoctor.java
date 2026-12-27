@@ -72,9 +72,13 @@ public final class ServiceDoctor {
   public static final int APPOP_ALLOWED = 0;
   public static final int APPOP_IGNORED = 1;
   public static final int APPOP_DEFAULT = 3;
+  /** v0.1.16: {@code AppOpsManager.MODE_FOREGROUND} — allowed only while in the foreground. */
+  public static final int APPOP_FOREGROUND = 4;
 
   /** Live readings fed to {@link #checks(Inputs)} (plain fields so the Android layer stays thin). */
   public static final class Inputs {
+    /** v0.1.16: running app version shown in the copyable summary header (blank = hidden). */
+    public String appVersion = "";
     public boolean adbGranted;
     public int monitor = PhantomProcess.MONITOR_UNSET;
     public long maxPhantom = -1;
@@ -148,6 +152,8 @@ public final class ServiceDoctor {
       String o = OemGuide.normalize(oem);
       return OemGuide.COLOROS.equals(o) || OemGuide.OXYGENOS.equals(o) ? Glossary.ATHENA : null;
     }
+    // v0.1.16 self-found: the standby-bucket / RUN_ANY_IN_BACKGROUND ? explanation.
+    if (CHECK_BG.equals(id)) return Glossary.BUCKET;
     return null;
   }
 
@@ -195,6 +201,16 @@ public final class ServiceDoctor {
         || bucket == BUCKET_ACTIVE
         || bucket == BUCKET_WORKING_SET
         || bucket == BUCKET_FREQUENT;
+  }
+
+  /**
+   * v0.1.16: true for every real {@code AppOpsManager.MODE_*} reading of the app-op. An unknown
+   * op ({@code MODE_ERRORED}) or a failed read stays unknown; {@link #APPOP_FOREGROUND} is a real
+   * reading that does NOT allow background execution.
+   */
+  public static boolean appOpKnown(int mode) {
+    return mode == APPOP_ALLOWED || mode == APPOP_IGNORED || mode == APPOP_DEFAULT
+        || mode == APPOP_FOREGROUND;
   }
 
   /** True for the app-op modes that mean "background execution allowed" (allowed / default). */
@@ -286,27 +302,64 @@ public final class ServiceDoctor {
 
     // 7) background app-op + App Standby Bucket (DKMA Monster per-step verification)
     boolean bucketKnown = knownBucket(x.standbyBucket);
-    boolean appOpKnown = x.bgAppOp == APPOP_ALLOWED || x.bgAppOp == APPOP_IGNORED || x.bgAppOp == APPOP_DEFAULT;
+    boolean appOpKnown = appOpKnown(x.bgAppOp);
+    String bucketText = Lang.t(bucketKey(bucketKnown ? x.standbyBucket : BUCKET_UNKNOWN));
     int bgState;
     String bgDetail;
     if (!bucketKnown && !appOpKnown) {
       bgState = STATE_UNKNOWN;
       bgDetail = Lang.t("doctor_bg_unknown");
+    } else if ((appOpKnown && !appOpGood(x.bgAppOp)) || (bucketKnown && !bucketGood(x.standbyBucket))) {
+      bgState = STATE_MANUAL;
+      bgDetail = Lang.f("doctor_bg_manual", bucketText);
+    } else if (!bucketKnown || !appOpKnown) {
+      // v0.1.16 audit: a green ✓ needs BOTH readings. When only one of the app-op / bucket
+      // could be read (for example the app-op is MODE_ERRORED on a ROM that does not know the
+      // op), the row is honestly unknown — never a guess that looks confirmed.
+      bgState = STATE_UNKNOWN;
+      bgDetail = Lang.f("doctor_bg_partial", bucketText);
     } else {
-      String bucketText = Lang.t(bucketKey(bucketKnown ? x.standbyBucket : BUCKET_UNKNOWN));
-      boolean blocked =
-          (appOpKnown && !appOpGood(x.bgAppOp)) || (bucketKnown && !bucketGood(x.standbyBucket));
-      if (blocked) {
-        bgState = STATE_MANUAL;
-        bgDetail = Lang.f("doctor_bg_manual", bucketText);
-      } else {
-        bgState = STATE_OK;
-        bgDetail = Lang.f("doctor_bg_ok", bucketText);
-      }
+      bgState = STATE_OK;
+      bgDetail = Lang.f("doctor_bg_ok", bucketText);
     }
-    out.add(new Check(CHECK_BG, bgState, titleKey(CHECK_BG), bgDetail, null));
+    out.add(new Check(CHECK_BG, bgState, titleKey(CHECK_BG), bgDetail, helpTerm(CHECK_BG, oem)));
 
     return Collections.unmodifiableList(out);
+  }
+
+  /** v0.1.16: stable ASCII state code for the shared diagnostic report / copyable summary. */
+  public static String stateCode(int state) {
+    if (state == STATE_OK) return "OK";
+    if (state == STATE_MANUAL) return "MANUAL";
+    return "UNKNOWN";
+  }
+
+  /**
+   * v0.1.16: the one-tap localized "진단 요약" copied from the Service Doctor card. It carries
+   * only the detected OEM name, the running app version and the seven verdict lines — no device
+   * model, account, package list, path or other personal data — and every line still goes
+   * through {@link Diagnostic#redactSensitive(String)} so no accidental secret can ride along.
+   */
+  public static String summaryReport(Inputs in) {
+    Inputs x = in == null ? new Inputs() : in;
+    List<Check> rows = checks(x);
+    StringBuilder sb = new StringBuilder();
+    sb.append(Lang.t("doctor_summary_report_title"));
+    String ver = x.appVersion == null ? "" : x.appVersion.trim();
+    if (!ver.isEmpty()) sb.append(" · v").append(ver);
+    sb.append('\n').append(summaryText(rows)).append('\n');
+    sb.append(Lang.f("doctor_summary_oem", Lang.t(OemGuide.nameKey(x.oem)))).append('\n');
+    for (Check c : rows) {
+      sb.append(symbol(c.state))
+          .append(' ')
+          .append(Lang.t(stateLabelKey(c.state)))
+          .append(" · ")
+          .append(Lang.t(c.titleKey))
+          .append(": ")
+          .append(c.detail)
+          .append('\n');
+    }
+    return Diagnostic.redactSensitive(sb.toString().trim());
   }
 
   /** Number of rows in {@code state}. */
