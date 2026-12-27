@@ -206,7 +206,9 @@ public final class TrackerApps {
    * display label. A null/blank query matches everything (the list is not filtered).
    */
   public static boolean matchesQuery(String pkg, String label, String query) {
-    String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+    // v0.2.0 audit: the same folded query rule as filterQuery / summarize (searchQuery), so a
+    // direct call with "kakao\u3000" matches what the list shows instead of nothing.
+    String q = searchQuery(query).toLowerCase(Locale.ROOT);
     if (q.isEmpty()) return true;
     if (pkg != null && pkg.toLowerCase(Locale.ROOT).contains(q)) return true;
     return label != null && label.toLowerCase(Locale.ROOT).contains(q);
@@ -435,14 +437,28 @@ public final class TrackerApps {
     // ("검색어 ‘’와 일치하는 앱이 없어요") and hide every row. It counts as blank now, the same
     // blank rule String.trim() applies to ASCII whitespace. A lone surrogate still counts as a
     // real (non-matching) search text, and zeroCauseText falls back instead of quoting "".
-    boolean visible = false;
+    //
+    // v0.2.0 audit: a MIXED query kept its fold characters ("kakao\u3000" pasted with a
+    // full-width space stayed "kakao\u3000"), so filterQuery matched no row while the 0-row
+    // sentence quoted 'kakao' — a word that does match. The whole query is now folded exactly
+    // like quoteQuery folds it for the sentence (runs of whitespace / control characters become
+    // one space, both ends trimmed), so the match and the quoted cause always use the same text.
+    // A lone surrogate is not a fold character and stays (a real, non-matching search).
+    StringBuilder sb = new StringBuilder(q.length());
+    boolean pendingSpace = false;
     for (int i = 0; i < q.length(); i++) {
-      if (!isQueryFoldChar(q.charAt(i))) {
-        visible = true;
-        break;
+      char c = q.charAt(i);
+      if (isQueryFoldChar(c)) {
+        if (sb.length() > 0) pendingSpace = true;
+        continue;
       }
+      if (pendingSpace) {
+        sb.append(' ');
+        pendingSpace = false;
+      }
+      sb.append(c);
     }
-    return visible ? q : "";
+    return sb.toString();
   }
 
   /** v0.1.19: characters quoteQuery() folds to a space (or drops) — controls and Unicode breaks. */

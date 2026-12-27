@@ -28,7 +28,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.1.19}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.2.0}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -49,7 +49,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.1.19";
+  public static final String USER_AGENT = "PadGuard/0.2.0";
   public static final int TIMEOUT_MS = 8000;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
   public static final long MAX_APK_BYTES = 64L * 1024L * 1024L;
@@ -1611,7 +1611,7 @@ public final class AppUpdater {
     String version = normalizeVersion(t);
     // v0.0.5: only a version-like tag (digit first, version characters) yields an asset name.
     if (version.isEmpty() || !isVersionLike(version)) {
-      throw new IOException("bad release tag " + t);
+      throw new IOException("bad release tag " + PhantomProcess.oneLine(t, 80));
     }
     String apkName = "PadGuard-" + version + ".apk";
     String base = RELEASES_DOWNLOAD_BASE + t + "/";
@@ -1924,7 +1924,10 @@ public final class AppUpdater {
     // PadGuard-*.apk asset. It is rejected like fallbackRelease() already rejects it; the web
     // /releases/latest fallback gets a chance instead.
     if (version.isEmpty() || !isVersionLike(version)) {
-      throw new IOException("bad release tag " + tag);
+      // v0.2.0 audit: the error text is folded to one bounded line — the tag came straight from
+      // the API JSON / HTML, so a newline or control character in it could split the update
+      // failure caption / toast into forged lines.
+      throw new IOException("bad release tag " + PhantomProcess.oneLine(tag, 80));
     }
     String name = optionalString(map, "name");
     String body = optionalString(map, "body");
@@ -2345,9 +2348,14 @@ public final class AppUpdater {
     String[] bs = bcore.split("\\.");
     int len = Math.max(as.length, bs.length);
     for (int i = 0; i < len; i++) {
-      long an = i < as.length ? parseLongOrZero(as[i]) : 0;
-      long bn = i < bs.length ? parseLongOrZero(bs[i]) : 0;
-      if (an != bn) return an < bn ? -1 : 1;
+      // v0.2.0 audit: numeric parts are compared as arbitrary-size digit runs. parseLongOrZero
+      // saturated any overflow to Long.MAX_VALUE, so two different huge parts
+      // ("1.99999999999999999999" vs "1.99999999999999999998", 9223372036854775808 vs …807)
+      // compared equal and isNewer() refused the update.
+      String an = i < as.length ? leadingDigits(as[i]) : "";
+      String bn = i < bs.length ? leadingDigits(bs[i]) : "";
+      int c = compareDigitRuns(an, bn);
+      if (c != 0) return c < 0 ? -1 : 1;
     }
     boolean aPre = !apre.isEmpty();
     boolean bPre = !bpre.isEmpty();
@@ -2409,18 +2417,25 @@ public final class AppUpdater {
     return s.substring(i);
   }
 
-  private static long parseLongOrZero(String s) {
-    if (s == null) return 0;
+  /** v0.2.0 audit: the leading ASCII digits of a version part ("12abc" -> "12"; none -> ""). */
+  private static String leadingDigits(String s) {
+    if (s == null) return "";
     int i = 0;
-    // v0.1.15 audit: Character.isDigit / Long.parseLong also accept non-ASCII digits, so a
-    // full-width version part like "0.1.１５" compared equal to "0.1.15". Only ASCII 0-9 count.
+    // v0.1.15 audit: only ASCII 0-9 count, so a full-width part like "0.1.１５" never reads as 15.
     while (i < s.length() && s.charAt(i) >= '0' && s.charAt(i) <= '9') i++;
-    if (i == 0) return 0;
-    try {
-      return Long.parseLong(s.substring(0, i));
-    } catch (NumberFormatException e) {
-      return Long.MAX_VALUE;
-    }
+    return i == 0 ? "" : s.substring(0, i);
+  }
+
+  /**
+   * v0.2.0 audit: compares two ASCII digit runs as unsigned numbers of any length — leading
+   * zeros are ignored (an empty run counts as 0), then the longer run is larger, and equal-length
+   * runs compare lexicographically. No value ever saturates.
+   */
+  private static int compareDigitRuns(String a, String b) {
+    String x = stripLeadingZeros(a == null || a.isEmpty() ? "0" : a);
+    String y = stripLeadingZeros(b == null || b.isEmpty() ? "0" : b);
+    if (x.length() != y.length()) return x.length() < y.length() ? -1 : 1;
+    return x.compareTo(y);
   }
 
   /** True when {@code latestTag} (e.g. "v1.0.1") is newer than {@code currentVersion} ("1.0.0"). */

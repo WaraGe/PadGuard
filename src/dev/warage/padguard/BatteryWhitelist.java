@@ -117,6 +117,25 @@ public final class BatteryWhitelist {
   public static final int KEEPALIVE_LINES_PER_APP = 3;
 
   /**
+   * v0.2.0: the package names that can safely go into a copied command — valid per
+   * {@link TrackerApps#isValidPackage(String)} (letters, digits, underscore, dots only) and
+   * without duplicates, in input order. Null entries and invalid names are dropped. Every script
+   * builder and the UI's counts go through this one rule, so a shell metacharacter (`;`, `|`,
+   * `&`, backtick, `$()`, newline, quotes) can never reach a copied line even from an arbitrary
+   * list.
+   */
+  public static List<String> validPackages(List<String> packages) {
+    List<String> out = new ArrayList<>();
+    if (packages == null) return out;
+    Set<String> seen = new LinkedHashSet<>();
+    for (String pkg : packages) {
+      if (!TrackerApps.isValidPackage(pkg) || !seen.add(pkg)) continue;
+      out.add(pkg);
+    }
+    return out;
+  }
+
+  /**
    * v0.1.19: one copyable PC-ADB block that allows the tracked apps to keep running in the
    * background on an aggressive ROM — three lines per package: the {@code RUN_ANY_IN_BACKGROUND}
    * app-op ({@code allow}), the {@code active} App Standby bucket and the Doze allow-list
@@ -127,10 +146,7 @@ public final class BatteryWhitelist {
    */
   public static String keepAliveScript(List<String> packages) {
     StringBuilder sb = new StringBuilder();
-    if (packages == null) return "";
-    Set<String> seen = new LinkedHashSet<>();
-    for (String pkg : packages) {
-      if (!TrackerApps.isValidPackage(pkg) || !seen.add(pkg)) continue;
+    for (String pkg : validPackages(packages)) {
       if (sb.length() > 0) sb.append('\n');
       sb.append(ADB_APPOP_PREFIX).append(pkg).append(ADB_APPOP_SUFFIX);
       sb.append('\n').append(ADB_BUCKET_PREFIX).append(pkg).append(ADB_BUCKET_SUFFIX);
@@ -141,10 +157,7 @@ public final class BatteryWhitelist {
 
   private static String script(List<String> packages, String prefix) {
     StringBuilder sb = new StringBuilder();
-    if (packages == null) return "";
-    Set<String> seen = new LinkedHashSet<>();
-    for (String pkg : packages) {
-      if (!TrackerApps.isValidPackage(pkg) || !seen.add(pkg)) continue;
+    for (String pkg : validPackages(packages)) {
       if (sb.length() > 0) sb.append('\n');
       sb.append(prefix).append(pkg);
     }

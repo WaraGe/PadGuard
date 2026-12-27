@@ -4,6 +4,9 @@
 // commands, the read-only rule and the recovery block are covered by the desktop JVM tests.
 package dev.warage.padguard;
 
+import java.util.LinkedHashSet;
+import java.util.List;
+
 /**
  * The read-only PC ADB commands for the four "keep-alive" readings the Service Doctor uses, plus
  * the safe recovery commands a user may copy and run by hand.
@@ -158,5 +161,144 @@ public final class AdbDoctor {
         + standbyBucketActive()
         + "\n"
         + syncRestore();
+  }
+
+  // ------------------------------------- v0.2.0 unified full script (keep-alive / recovery)
+
+  /**
+   * v0.2.0: result of {@link #fullScript(ServiceDoctor.Inputs, java.util.List, int)} — the
+   * copyable text plus the counts the card and dialog captions show.
+   */
+  public static final class FullScript {
+    /** The copyable text: fix lines, tracked keep-alive lines, then the read-only check lines. */
+    public final String text;
+    /** Service Doctor {@code ! 수동 필요} rows that add at least one PC ADB fix line. */
+    public final int manualAdbItems;
+    /** {@code ! 수동 필요} rows with no PC ADB fix (OEM guide, su row) — set on the device by hand. */
+    public final int manualOtherItems;
+    /** Valid, de-duplicated tracked apps whose three keep-alive lines are included. */
+    public final int trackedApps;
+    /** Lines that change something: Service Doctor fixes + tracked keep-alive lines. */
+    public final int fixLines;
+    /** Read-only check lines at the end ({@link #READ_CHECKS}), in the chosen terminal's syntax. */
+    public final int checkLines;
+    /** Terminal kind used for the check lines ({@code PhantomProcess.SHELL_*}). */
+    public final int shellKind;
+
+    FullScript(
+        String text,
+        int manualAdbItems,
+        int manualOtherItems,
+        int trackedApps,
+        int fixLines,
+        int checkLines,
+        int shellKind) {
+      this.text = text == null ? "" : text;
+      this.manualAdbItems = manualAdbItems;
+      this.manualOtherItems = manualOtherItems;
+      this.trackedApps = trackedApps;
+      this.fixLines = fixLines;
+      this.checkLines = checkLines;
+      this.shellKind = shellKind;
+    }
+
+    /** True when nothing needs a PC ADB fix — only the read-only check lines are in the script. */
+    public boolean onlyChecks() {
+      return fixLines == 0;
+    }
+
+    /** Total number of command lines in {@link #text} (0 when the text is empty). */
+    public int lines() {
+      return text.isEmpty() ? 0 : text.split("\n").length;
+    }
+  }
+
+  /**
+   * v0.2.0: one copyable "full ADB script" that joins the problems the Service Doctor currently
+   * reports ({@code ! 수동 필요} rows that a PC ADB command can fix: the permission grant, the
+   * battery allow-list entry and the background app-op / standby bucket), the three keep-alive
+   * lines of every installed tracked app ({@link BatteryWhitelist#keepAliveScript}) and finally
+   * the four read-only check lines ({@link #checkScript}) in the chosen PC terminal's syntax.
+   *
+   * <p>Editorial limits, kept on purpose:
+   *
+   * <ul>
+   *   <li>Only {@code ! 수동 필요} rows add a command. A confirmed value (including the monitoring
+   *       switch at 1, which only means the restriction is on) never adds a toggle here, so
+   *       pasting the script can never lift the restriction by accident;
+   *   <li>a manual row without an ADB fix (the OEM guide steps, the su read) is counted in
+   *       {@link FullScript#manualOtherItems} and adds no line — PadGuard never invents a command
+   *       for something ADB cannot change;
+   *   <li>every package name goes through {@link BatteryWhitelist#validPackages(java.util.List)}'
+   *       rule ({@link TrackerApps#isValidPackage(String)}), so shell metacharacters cannot reach
+   *       the text; lines are de-duplicated in order;
+   *   <li>PadGuard only builds, shows and copies the text — it never runs a command, and the read
+   *       lines at the end only print values.
+   * </ul>
+   */
+  public static FullScript fullScript(
+      ServiceDoctor.Inputs in, List<String> trackedPackages, int shellKind) {
+    ServiceDoctor.Inputs x = in == null ? new ServiceDoctor.Inputs() : in;
+    int kind = PhantomProcess.normalizeShell(shellKind);
+    LinkedHashSet<String> lines = new LinkedHashSet<>();
+    int manualAdb = 0;
+    int manualOther = 0;
+    for (ServiceDoctor.Check c : ServiceDoctor.checks(x)) {
+      if (c == null || c.state != ServiceDoctor.STATE_MANUAL) continue;
+      int before = lines.size();
+      if (ServiceDoctor.CHECK_PERMISSION.equals(c.id)) {
+        lines.add(PhantomProcess.adbGrantCommand());
+      } else if (ServiceDoctor.CHECK_BATTERY.equals(c.id)) {
+        lines.add(batteryWhitelistAdd());
+      } else if (ServiceDoctor.CHECK_BG.equals(c.id)) {
+        lines.add(bgAppOpAllow());
+        lines.add(standbyBucketActive());
+      }
+      if (lines.size() > before) manualAdb++;
+      else manualOther++;
+    }
+    String keep = BatteryWhitelist.keepAliveScript(trackedPackages);
+    if (!keep.isEmpty()) {
+      for (String line : keep.split("\n")) lines.add(line);
+    }
+    int fixLines = lines.size();
+    for (String line : checkScript(x.sdkInt, kind).split("\n")) lines.add(line);
+    int checkLines = lines.size() - fixLines;
+    StringBuilder sb = new StringBuilder();
+    for (String line : lines) {
+      if (sb.length() > 0) sb.append('\n');
+      sb.append(line);
+    }
+    int trackedApps = BatteryWhitelist.validPackages(trackedPackages).size();
+    return new FullScript(sb.toString(), manualAdb, manualOther, trackedApps, fixLines, checkLines, kind);
+  }
+
+  // ------------------------------------- v0.2.0 self-found Deep Doze test (Brevent · App Ops)
+
+  /** v0.2.0: number of lines in {@link #dozeTestScript()}. */
+  public static final int DOZE_TEST_LINES = 3;
+
+  /**
+   * v0.2.0 self-found (Brevent · App Ops · DKMA Monster deep-Doze test): puts the device into
+   * deep Doze right now, so the user can see whether a tracked app's alert still arrives. The
+   * line is only shown and copied — PadGuard never runs it.
+   */
+  public static String dozeForceIdle() {
+    return "adb shell dumpsys deviceidle force-idle";
+  }
+
+  /** v0.2.0: reads the deep Doze state ({@code IDLE} / {@code ACTIVE} / {@code INACTIVE}). */
+  public static String dozeDeepState() {
+    return "adb shell dumpsys deviceidle get deep";
+  }
+
+  /** v0.2.0: leaves the forced Doze state again. */
+  public static String dozeUnforce() {
+    return "adb shell dumpsys deviceidle unforce";
+  }
+
+  /** v0.2.0: the three-line copyable Doze test block — enter, read the state, release. */
+  public static String dozeTestScript() {
+    return dozeForceIdle() + "\n" + dozeDeepState() + "\n" + dozeUnforce();
   }
 }

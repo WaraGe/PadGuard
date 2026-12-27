@@ -41,7 +41,7 @@ public final class AppUpdaterTest {
         "https://api.github.com/repos/WaraGe/PadGuard/releases/latest"
             .equals(AppUpdater.RELEASES_LATEST_API),
         "latest release API URL");
-    check("PadGuard/0.1.19".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.1.19");
+    check("PadGuard/0.2.0".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.2.0");
     // v1.1.9: only a manual check / check-then-install shows the busy state (busy line +
     // disabled update buttons); the silent daily auto check must not touch the UI state.
     check(!AppUpdater.checkShowsBusy(false, false),
@@ -371,7 +371,7 @@ public final class AppUpdaterTest {
     // ---- 6. Static source checks: timeouts, User-Agent, no cleartext ----
     String updaterSrc = read("src/dev/warage/padguard/AppUpdater.java");
     for (String needle : new String[] {
-      "https://api.github.com/repos/", "PadGuard/0.1.19", "setConnectTimeout(connectTimeoutMs)",
+      "https://api.github.com/repos/", "PadGuard/0.2.0", "setConnectTimeout(connectTimeoutMs)",
       "setReadTimeout(readTimeoutMs)", "MessageDigest.getInstance(\"SHA-256\")",
       "setRequestProperty(\"User-Agent\", USER_AGENT)", "MAX_NOTES_LINES = 6", "TIMEOUT_MS = 8000",
       "MAX_JSON_DEPTH = 64", "private void enter() throws IOException", "JSON nesting too deep"
@@ -1113,8 +1113,8 @@ public final class AppUpdaterTest {
         "no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission");
     check(!manifest.contains("READ_LOGS") && !manifest.contains("BIND_ACCESSIBILITY_SERVICE"),
         "no log or accessibility permissions");
-    check(manifest.contains("android:versionName=\"0.1.19\""), "manifest versionName 0.1.11");
-    check(manifest.contains("android:versionCode=\"29\""), "manifest versionCode 21");
+    check(manifest.contains("android:versionName=\"0.2.0\""), "manifest versionName 0.1.11");
+    check(manifest.contains("android:versionCode=\"30\""), "manifest versionCode 21");
     check(manifest.contains("android:name=\".UpdateFileProvider\""), "UpdateFileProvider declared");
     check(manifest.contains("android:authorities=\"dev.warage.padguard.updates\""),
         "UpdateFileProvider authority");
@@ -1242,6 +1242,7 @@ public final class AppUpdaterTest {
     v0117Audit();
     v0118Audit();
     v0119Audit();
+    v020Audit();
     System.out.println("PASS: AppUpdater + manifest JVM tests (" + checks + " checks)");
   }
 
@@ -1254,9 +1255,9 @@ public final class AppUpdaterTest {
             && !AppUpdater.isNewer("v0.1.14", "v0.1.14") && !AppUpdater.isNewer("v0.1.15", "0.1.14"),
         "semver: 0.1.14 is newer than 0.1.13 and equal to its own tag");
     String manifest = readText("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"29\"") && manifest.contains("android:versionName=\"0.1.19\""),
+    check(manifest.contains("android:versionCode=\"30\"") && manifest.contains("android:versionName=\"0.2.0\""),
         "manifest is versionCode 24 / versionName 0.1.14");
-    eq("PadGuard/0.1.19", AppUpdater.USER_AGENT, "User-Agent is PadGuard/0.1.19");
+    eq("PadGuard/0.2.0", AppUpdater.USER_AGENT, "User-Agent is PadGuard/0.2.0");
     String notes = readText("docs/releases/v0.1.14.md");
     String json = "{\"tag_name\":\"v0.1.14\",\"name\":\"PadGuard v0.1.14\",\"body\":\""
         + notes.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
@@ -1284,15 +1285,15 @@ public final class AppUpdaterTest {
    */
   private static void v0115Audit() throws Exception {
     check(AppUpdater.isNewer("0.1.14", "v0.1.15") && AppUpdater.isNewer("0.1.14", "0.1.15")
-            && !AppUpdater.isNewer("v0.1.15", "v0.1.15") && !AppUpdater.isNewer("0.1.19", "0.1.15")
+            && !AppUpdater.isNewer("v0.1.15", "v0.1.15") && !AppUpdater.isNewer("0.2.0", "0.1.15")
             && !AppUpdater.isNewer("0.1.15", "0.1.14"),
         "semver: 0.1.15 is newer than 0.1.14 and equal to its own tag");
     String manifest = readText("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"29\"") && manifest.contains("android:versionName=\"0.1.19\""),
+    check(manifest.contains("android:versionCode=\"30\"") && manifest.contains("android:versionName=\"0.2.0\""),
         "manifest is versionCode 25 / versionName 0.1.15");
-    eq("PadGuard/0.1.19", AppUpdater.USER_AGENT, "User-Agent is PadGuard/0.1.19");
+    eq("PadGuard/0.2.0", AppUpdater.USER_AGENT, "User-Agent is PadGuard/0.2.0");
     String updater = readText("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("User-Agent: PadGuard/0.1.19"), "AppUpdater javadoc names PadGuard/0.1.19");
+    check(updater.contains("User-Agent: PadGuard/0.2.0"), "AppUpdater javadoc names PadGuard/0.2.0");
     String notes = readText("docs/releases/v0.1.15.md");
     String json = "{\"tag_name\":\"v0.1.15\",\"name\":\"PadGuard v0.1.15\",\"body\":\""
         + notes.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
@@ -1322,13 +1323,13 @@ public final class AppUpdaterTest {
 
 
   /**
-   * v0.1.19 audit: the release JSON parser enforces the RFC 8259 number grammar — leading zeros
+   * v0.2.0 audit: the release JSON parser enforces the RFC 8259 number grammar — leading zeros
    * (01, -01, 00), a trailing dot (1.), a bare fraction (-.5), a dangling exponent (1e, 1e+) and
    * signs are malformed documents — while every valid JSON number form still parses.
    */
   private static void v0116Audit() throws Exception {
-    String head = "{\"tag_name\":\"v0.1.19\",\"assets\":[{\"name\":\"PadGuard-0.1.19.apk\",\"size\":";
-    String tail = ",\"browser_download_url\":\"https://x/PadGuard-0.1.19.apk\"}]}";
+    String head = "{\"tag_name\":\"v0.2.0\",\"assets\":[{\"name\":\"PadGuard-0.2.0.apk\",\"size\":";
+    String tail = ",\"browser_download_url\":\"https://x/PadGuard-0.2.0.apk\"}]}";
     String[] badNumbers = {"01", "-01", "00", "1.", "-.5", ".5", "1.e2", "1e", "1e+", "1e-", "+1",
         "--1", "-", "1.2.3", "1-2", "0x10", "1_000", "NaN", "Infinity"};
     for (String n : badNumbers) {
@@ -1345,15 +1346,15 @@ public final class AppUpdaterTest {
     for (String[] n : okNumbers) {
       AppUpdater.Release rr = AppUpdater.parseLatestRelease(head + n[0] + tail);
       check(rr.apkSize == Long.parseLong(n[1]), "valid JSON number is accepted: " + n[0] + " -> " + rr.apkSize);
-      check("0.1.19".equals(rr.version) && "PadGuard-0.1.19.apk".equals(rr.apkName), "the release still parses: " + n[0]);
+      check("0.2.0".equals(rr.version) && "PadGuard-0.2.0.apk".equals(rr.apkName), "the release still parses: " + n[0]);
     }
     // a bad number in any member of the document (not only size) is malformed JSON
     for (String doc : new String[] {
-        "{\"tag_name\":\"v0.1.19\",\"id\":01}",
-        "{\"tag_name\":\"v0.1.19\",\"extra\":1.}",
-        "{\"tag_name\":\"v0.1.19\",\"extra\":-01}",
-        "{\"tag_name\":\"v0.1.19\",\"extra\":+.5}",
-        "{\"tag_name\":\"v0.1.19\",\"extra\":1e}"}) {
+        "{\"tag_name\":\"v0.2.0\",\"id\":01}",
+        "{\"tag_name\":\"v0.2.0\",\"extra\":1.}",
+        "{\"tag_name\":\"v0.2.0\",\"extra\":-01}",
+        "{\"tag_name\":\"v0.2.0\",\"extra\":+.5}",
+        "{\"tag_name\":\"v0.2.0\",\"extra\":1e}"}) {
       boolean threw = false;
       try {
         AppUpdater.parseLatestRelease(doc);
@@ -1364,14 +1365,14 @@ public final class AppUpdaterTest {
     }
     boolean arrThrew = false;
     try {
-      AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.1.19\",\"assets\":[{\"name\":\"PadGuard-0.1.19.apk\",\"size\":01,\"browser_download_url\":\"https://x/a\"}]}");
+      AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.2.0\",\"assets\":[{\"name\":\"PadGuard-0.2.0.apk\",\"size\":01,\"browser_download_url\":\"https://x/a\"}]}");
     } catch (IOException expected) {
       arrThrew = true;
     }
     check(arrThrew, "an asset size 01 inside the array is rejected");
     AppUpdater.Release edge = AppUpdater.parseLatestRelease(
-        "{\"tag_name\":\"v0.1.19\",\"assets\":[{\"name\":\"PadGuard-0.1.19.apk\",\"size\":0,\"browser_download_url\":\"https://x/a\"}]}");
-    check(edge.apkSize == 0 && "PadGuard-0.1.19.apk".equals(edge.apkName), "size 0 is a valid JSON number");
+        "{\"tag_name\":\"v0.2.0\",\"assets\":[{\"name\":\"PadGuard-0.2.0.apk\",\"size\":0,\"browser_download_url\":\"https://x/a\"}]}");
+    check(edge.apkSize == 0 && "PadGuard-0.2.0.apk".equals(edge.apkName), "size 0 is a valid JSON number");
   }
   /**
    * v0.1.1 audit: readHtmlTag handles the HTML5 empty comments {@code <!-->} / {@code <!--->} (they
@@ -1996,14 +1997,14 @@ public final class AppUpdaterTest {
 
     // --- 5. source contracts ---
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.19\";"), "User-Agent is PadGuard/0.1.19");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.0\";"), "User-Agent is PadGuard/0.2.0");
     check(updater.contains("private static boolean isShaLineBreak(char c)")
             && updater.contains("c == '\\n' || c == '\\r' || c == '\\u2028' || c == '\\u2029'")
             && updater.contains("if (ch <= 0x1F || (ch >= 0x7F && ch <= 0x9F)) return null;")
             && updater.contains("if (ch == '\\u2028' || ch == '\\u2029' || ch == '\\u3000' || ch == '\\uFEFF') {"),
         "parseSha256File uses the shared line-break helper and rejects control/invisible filename characters (v0.1.5 widened to C1)");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"29\"") && manifest.contains("android:versionName=\"0.1.19\""),
+    check(manifest.contains("android:versionCode=\"30\"") && manifest.contains("android:versionName=\"0.2.0\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -2203,9 +2204,9 @@ public final class AppUpdaterTest {
 
     // manifest / User-Agent pins for v0.1.5
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"29\"") && manifest.contains("android:versionName=\"0.1.19\""),
+    check(manifest.contains("android:versionCode=\"30\"") && manifest.contains("android:versionName=\"0.2.0\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.19\";"), "User-Agent is PadGuard/0.1.19");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.0\";"), "User-Agent is PadGuard/0.2.0");
   }
 
   /**
@@ -2429,9 +2430,9 @@ public final class AppUpdaterTest {
 
     // manifest / User-Agent pins for v0.1.6
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"29\"") && manifest.contains("android:versionName=\"0.1.19\""),
+    check(manifest.contains("android:versionCode=\"30\"") && manifest.contains("android:versionName=\"0.2.0\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.19\";"), "User-Agent is PadGuard/0.1.19");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.0\";"), "User-Agent is PadGuard/0.2.0");
   }
 
   /**
@@ -2660,9 +2661,9 @@ public final class AppUpdaterTest {
           "sha256Hex / verifySha256 / apkFileIntact still refuse a symbolic link through NOFOLLOW_LINKS");
     }
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"29\"") && manifest.contains("android:versionName=\"0.1.19\""),
+    check(manifest.contains("android:versionCode=\"30\"") && manifest.contains("android:versionName=\"0.2.0\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.19\";"), "User-Agent is PadGuard/0.1.19");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.0\";"), "User-Agent is PadGuard/0.2.0");
   }
 
   /**
@@ -2871,9 +2872,9 @@ public final class AppUpdaterTest {
 
     // --- 6. version pins ---
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"29\"") && manifest.contains("android:versionName=\"0.1.19\""),
+    check(manifest.contains("android:versionCode=\"30\"") && manifest.contains("android:versionName=\"0.2.0\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.19\";"), "User-Agent is PadGuard/0.1.19");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.0\";"), "User-Agent is PadGuard/0.2.0");
   }
 
   /**
@@ -2914,14 +2915,14 @@ public final class AppUpdaterTest {
     eq("PadGuard-0.1.9.apk", fb.apkName, "web fallback names PadGuard-0.1.9.apk");
     eq("https://github.com/WaraGe/PadGuard/releases/download/v0.1.9/PadGuard-0.1.9.apk",
         fb.apkUrl, "web fallback download URL points at the v0.1.9 tag");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.1.19"), "User-Agent is PadGuard/0.1.19");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.2.0"), "User-Agent is PadGuard/0.2.0");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"29\"") && manifest.contains("android:versionName=\"0.1.19\""),
+    check(manifest.contains("android:versionCode=\"30\"") && manifest.contains("android:versionName=\"0.2.0\""),
         "manifest is versionCode 23 / versionName 0.1.13");
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.19\";"),
-        "USER_AGENT constant is PadGuard/0.1.19");
-    check(updater.contains("User-Agent: PadGuard/0.1.19"), "AppUpdater javadoc names PadGuard/0.1.19");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.0\";"),
+        "USER_AGENT constant is PadGuard/0.2.0");
+    check(updater.contains("User-Agent: PadGuard/0.2.0"), "AppUpdater javadoc names PadGuard/0.2.0");
   }
 
   /**
@@ -2964,15 +2965,15 @@ public final class AppUpdaterTest {
     eq("PadGuard-0.1.10.apk", fb.apkName, "web fallback names PadGuard-0.1.10.apk");
     eq("https://github.com/WaraGe/PadGuard/releases/download/v0.1.10/PadGuard-0.1.10.apk",
         fb.apkUrl, "web fallback download URL points at the v0.1.10 tag");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.1.19"), "User-Agent is PadGuard/0.1.19");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.2.0"), "User-Agent is PadGuard/0.2.0");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"29\"") && manifest.contains("android:versionName=\"0.1.19\""),
+    check(manifest.contains("android:versionCode=\"30\"") && manifest.contains("android:versionName=\"0.2.0\""),
         "manifest is versionCode 23 / versionName 0.1.13");
     check(eq3(manifest, 3), "manifest still declares exactly three permissions");
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.1.19\";"),
-        "USER_AGENT constant is PadGuard/0.1.19");
-    check(updater.contains("User-Agent: PadGuard/0.1.19"), "AppUpdater javadoc names PadGuard/0.1.19");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.0\";"),
+        "USER_AGENT constant is PadGuard/0.2.0");
+    check(updater.contains("User-Agent: PadGuard/0.2.0"), "AppUpdater javadoc names PadGuard/0.2.0");
   }
 
   private static boolean eq3(String manifest, int want) {
@@ -3277,7 +3278,7 @@ public final class AppUpdaterTest {
     eq("PadGuard-0.1.12.apk", fb12.apkName, "web fallback names PadGuard-0.1.12.apk");
     eq("https://github.com/WaraGe/PadGuard/releases/download/v0.1.12/PadGuard-0.1.12.apk",
         fb12.apkUrl, "web fallback download URL points at the v0.1.12 tag");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.1.19"), "User-Agent is PadGuard/0.1.19");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.2.0"), "User-Agent is PadGuard/0.2.0");
   }
 
   /**
@@ -3337,9 +3338,9 @@ public final class AppUpdaterTest {
 
     // ---- 3. manifest + User-Agent + version pins
     String manifest = readText("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"29\"") && manifest.contains("android:versionName=\"0.1.19\""),
+    check(manifest.contains("android:versionCode=\"30\"") && manifest.contains("android:versionName=\"0.2.0\""),
         "manifest is versionCode 23 / versionName 0.1.13");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.1.19"), "User-Agent is PadGuard/0.1.19");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.2.0"), "User-Agent is PadGuard/0.2.0");
   }
 
   /**
@@ -3549,9 +3550,9 @@ public final class AppUpdaterTest {
     check(AppUpdater.isNewer("0.1.12", rel13.tagName) && !AppUpdater.isNewer("0.1.13", rel13.tagName),
         "v0.1.13 is newer than v0.1.12 and not newer than itself");
     String manifest = readText("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"29\"") && manifest.contains("android:versionName=\"0.1.19\""),
+    check(manifest.contains("android:versionCode=\"30\"") && manifest.contains("android:versionName=\"0.2.0\""),
         "manifest is versionCode 23 / versionName 0.1.13");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.1.19"), "User-Agent is PadGuard/0.1.19");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.2.0"), "User-Agent is PadGuard/0.2.0");
     eq(3, count(manifest, "uses-permission"), "the manifest still declares exactly three permissions");
   }
 
@@ -3895,17 +3896,17 @@ public final class AppUpdaterTest {
   }
 
   /**
-   * v0.1.19 cross-app audit: the release JSON parser must reject anything after the top-level
+   * v0.2.0 cross-app audit: the release JSON parser must reject anything after the top-level
    * object ("{...} x"), and SemVer pre-release numeric identifiers compare as numbers
    * (beta.2 &lt; beta.10). Both were bugs found in sibling apps; PadGuard already had the stricter
    * behaviour, so this locks it with regression tests (no behaviour change was needed).
    */
   private static void v0117Audit() throws Exception {
-    String obj = "{\"tag_name\":\"v0.1.19\",\"name\":\"PadGuard v0.1.19\",\"draft\":false,"
-        + "\"prerelease\":false,\"assets\":[{\"name\":\"PadGuard-0.1.19.apk\","
-        + "\"browser_download_url\":\"https://x/PadGuard-0.1.19.apk\",\"size\":10}]}";
+    String obj = "{\"tag_name\":\"v0.2.0\",\"name\":\"PadGuard v0.2.0\",\"draft\":false,"
+        + "\"prerelease\":false,\"assets\":[{\"name\":\"PadGuard-0.2.0.apk\","
+        + "\"browser_download_url\":\"https://x/PadGuard-0.2.0.apk\",\"size\":10}]}";
     AppUpdater.Release ok = AppUpdater.parseLatestRelease(obj);
-    check("v0.1.19".equals(ok.tagName) && "0.1.19".equals(ok.version) && "PadGuard-0.1.19.apk".equals(ok.apkName),
+    check("v0.2.0".equals(ok.tagName) && "0.2.0".equals(ok.version) && "PadGuard-0.2.0.apk".equals(ok.apkName),
         "the clean release JSON still parses");
     // trailing garbage after the closed object is rejected (never silently ignored)
     for (String tail : new String[] {" x", "x", " {}", "{}", ",", "]", "\u0000", "\uFEFF", " \u00A0", " // c", "\"", "1"}) {
@@ -3920,7 +3921,7 @@ public final class AppUpdaterTest {
     // trailing JSON whitespace is still fine (the API response ends with a newline)
     for (String ws : new String[] {" ", "\n", "\r\n", "\t", " \r\n\t "}) {
       AppUpdater.Release r = AppUpdater.parseLatestRelease(obj + ws);
-      check("v0.1.19".equals(r.tagName), "trailing JSON whitespace stays allowed: [" + ws + "]");
+      check("v0.2.0".equals(r.tagName), "trailing JSON whitespace stays allowed: [" + ws + "]");
     }
     // two concatenated objects are trailing data too
     boolean doubled = false;
@@ -3954,31 +3955,31 @@ public final class AppUpdaterTest {
     check(AppUpdater.compareVersions("1.0.0-beta.2", "1.0.0-beta.alpha") < 0, "numeric identifier < alphanumeric");
     check(AppUpdater.compareVersions("1.0.0-beta.2+build.9", "1.0.0-beta.10+other") < 0, "build metadata is ignored");
     check(AppUpdater.compareVersions("1.0.0-beta.10", "1.0.0") < 0, "any pre-release is older than the release");
-    check(AppUpdater.isNewer("0.1.16", "v0.1.19") && !AppUpdater.isNewer("0.1.19", "v0.1.19")
-            && AppUpdater.isNewer("0.1.16", "v0.1.19-beta.2") && AppUpdater.isNewer("0.1.16-beta.2", "v0.1.16-beta.10"),
+    check(AppUpdater.isNewer("0.1.16", "v0.2.0") && !AppUpdater.isNewer("0.2.0", "v0.2.0")
+            && AppUpdater.isNewer("0.1.16", "v0.2.0-beta.2") && AppUpdater.isNewer("0.1.16-beta.2", "v0.1.16-beta.10"),
         "isNewer follows the same numeric pre-release ordering");
   }
 
   /**
-   * v0.1.19 cross-app audit: the release JSON keeps strict JSON types — non-string tag_name /
+   * v0.2.0 cross-app audit: the release JSON keeps strict JSON types — non-string tag_name /
    * name / body / html_url, non-boolean prerelease / draft, a non-array assets field, non-string
    * or non-number asset fields, and non-finite numbers such as 1e999 are rejected instead of being
    * coerced with String.valueOf / Boolean.parseBoolean / Double.valueOf.
    */
   private static void v0118Audit() throws Exception {
-    String ok = "{\"tag_name\":\"v0.1.19\",\"name\":\"PadGuard v0.1.19\",\"draft\":false,"
-        + "\"prerelease\":false,\"assets\":[{\"name\":\"PadGuard-0.1.19.apk\","
-        + "\"browser_download_url\":\"https://x/PadGuard-0.1.19.apk\",\"size\":10,"
+    String ok = "{\"tag_name\":\"v0.2.0\",\"name\":\"PadGuard v0.2.0\",\"draft\":false,"
+        + "\"prerelease\":false,\"assets\":[{\"name\":\"PadGuard-0.2.0.apk\","
+        + "\"browser_download_url\":\"https://x/PadGuard-0.2.0.apk\",\"size\":10,"
         + "\"digest\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}";
     AppUpdater.Release r = AppUpdater.parseLatestRelease(ok);
-    check("v0.1.19".equals(r.tagName) && "0.1.19".equals(r.version) && "PadGuard-0.1.19.apk".equals(r.apkName)
+    check("v0.2.0".equals(r.tagName) && "0.2.0".equals(r.version) && "PadGuard-0.2.0.apk".equals(r.apkName)
             && r.apkSize == 10L && !r.prerelease && !r.draft,
         "the clean strict release JSON still parses");
 
     // ---- 1. tag_name must be a JSON string (the old str() ran String.valueOf on anything)
     for (String bad : new String[] {
         "{\"tag_name\":1}", "{\"tag_name\":1.5}", "{\"tag_name\":true}", "{\"tag_name\":false}",
-        "{\"tag_name\":[\"v0.1.19\"]}", "{\"tag_name\":{\"v\":\"0.1.19\"}}", "{\"tag_name\":null}",
+        "{\"tag_name\":[\"v0.2.0\"]}", "{\"tag_name\":{\"v\":\"0.2.0\"}}", "{\"tag_name\":null}",
         "{\"tag_name\":\"\"}", "{\"tag_name\":\"   \"}", "{}"}) {
       boolean threw = false;
       try {
@@ -3993,18 +3994,18 @@ public final class AppUpdaterTest {
       for (String val : new String[] {"1", "true", "[]", "{}"}) {
         boolean threw = false;
         try {
-          AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.1.19\",\"" + field + "\":" + val + "}");
+          AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.2.0\",\"" + field + "\":" + val + "}");
         } catch (IOException e) {
           threw = true;
         }
         check(threw, field + " must be a string, rejected: " + val);
       }
       AppUpdater.Release n = AppUpdater.parseLatestRelease(
-          "{\"tag_name\":\"v0.1.19\",\"" + field + "\":null}");
-      check("v0.1.19".equals(n.tagName), field + " null is treated as absent");
+          "{\"tag_name\":\"v0.2.0\",\"" + field + "\":null}");
+      check("v0.2.0".equals(n.tagName), field + " null is treated as absent");
     }
-    AppUpdater.Release bare = AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.1.19\"}");
-    check("v0.1.19".equals(bare.name) && "".equals(bare.body) && "".equals(bare.htmlUrl)
+    AppUpdater.Release bare = AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.2.0\"}");
+    check("v0.2.0".equals(bare.name) && "".equals(bare.body) && "".equals(bare.htmlUrl)
             && !bare.prerelease && !bare.draft && bare.apkName == null,
         "absent optional fields keep their defaults (name=tag, body/html empty, flags false)");
 
@@ -4013,16 +4014,16 @@ public final class AppUpdaterTest {
       for (String val : new String[] {"\"true\"", "\"false\"", "1", "0", "null", "[]", "{}"}) {
         boolean threw = false;
         try {
-          AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.1.19\",\"" + field + "\":" + val + "}");
+          AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.2.0\",\"" + field + "\":" + val + "}");
         } catch (IOException e) {
           threw = true;
         }
         check(threw, field + " must be a boolean, rejected: " + val);
       }
       AppUpdater.Release t = AppUpdater.parseLatestRelease(
-          "{\"tag_name\":\"v0.1.19\",\"" + field + "\":true}");
+          "{\"tag_name\":\"v0.2.0\",\"" + field + "\":true}");
       AppUpdater.Release f = AppUpdater.parseLatestRelease(
-          "{\"tag_name\":\"v0.1.19\",\"" + field + "\":false}");
+          "{\"tag_name\":\"v0.2.0\",\"" + field + "\":false}");
       boolean tv = "prerelease".equals(field) ? t.prerelease : t.draft;
       boolean fv = "prerelease".equals(field) ? f.prerelease : f.draft;
       check(tv && !fv, field + " true / false booleans still parse");
@@ -4031,14 +4032,14 @@ public final class AppUpdaterTest {
     // a draft/prerelease and a number 1 was read as false (a draft release looked publishable).
     boolean strTrueRejected = false;
     try {
-      AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.1.19\",\"prerelease\":\"true\"}");
+      AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.2.0\",\"prerelease\":\"true\"}");
     } catch (IOException e) {
       strTrueRejected = e.getMessage() != null && e.getMessage().contains("prerelease");
     }
     check(strTrueRejected, "prerelease:\"true\" is rejected with the field name");
     boolean draftOneRejected = false;
     try {
-      AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.1.19\",\"draft\":1}");
+      AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.2.0\",\"draft\":1}");
     } catch (IOException e) {
       draftOneRejected = e.getMessage() != null && e.getMessage().contains("draft");
     }
@@ -4048,39 +4049,39 @@ public final class AppUpdaterTest {
     for (String bad : new String[] {"\"assets\":{}", "\"assets\":\"x\"", "\"assets\":1", "\"assets\":true"}) {
       boolean threw = false;
       try {
-        AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.1.19\"," + bad + "}");
+        AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.2.0\"," + bad + "}");
       } catch (IOException e) {
         threw = true;
       }
       check(threw, "a non-array assets field is rejected: " + bad);
     }
-    AppUpdater.Release noAssets = AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.1.19\",\"assets\":null}");
+    AppUpdater.Release noAssets = AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.2.0\",\"assets\":null}");
     check(noAssets.apkName == null, "assets:null is treated as absent");
 
     // ---- 5. asset fields keep their JSON types; a wrong type discards the whole asset
     String apkTail = ",\"browser_download_url\":\"https://x/a.apk\"}]}";
-    String okAsset = "{\"name\":\"PadGuard-0.1.19.apk\",\"browser_download_url\":\"https://x/a.apk\",\"size\":123}";
+    String okAsset = "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://x/a.apk\",\"size\":123}";
     AppUpdater.Release base = AppUpdater.parseLatestRelease(
-        "{\"tag_name\":\"v0.1.19\",\"assets\":[" + okAsset + "]}");
-    check("PadGuard-0.1.19.apk".equals(base.apkName) && base.apkSize == 123L, "a clean asset still parses");
+        "{\"tag_name\":\"v0.2.0\",\"assets\":[" + okAsset + "]}");
+    check("PadGuard-0.2.0.apk".equals(base.apkName) && base.apkSize == 123L, "a clean asset still parses");
     String[] badAssets = {
-      "{\"name\":1" + apkTail, "{\"name\":[\"PadGuard-0.1.19.apk\"]" + apkTail,
+      "{\"name\":1" + apkTail, "{\"name\":[\"PadGuard-0.2.0.apk\"]" + apkTail,
       "{\"name\":true" + apkTail, "{\"name\":null" + apkTail,
-      "{\"name\":\"PadGuard-0.1.19.apk\",\"browser_download_url\":1}",
-      "{\"name\":\"PadGuard-0.1.19.apk\",\"browser_download_url\":[\"https://x/a.apk\"]}",
-      "{\"name\":\"PadGuard-0.1.19.apk\",\"browser_download_url\":null}",
-      "{\"name\":\"PadGuard-0.1.19.apk\",\"browser_download_url\":\"https://x/a.apk\",\"digest\":123}",
-      "{\"name\":\"PadGuard-0.1.19.apk\",\"browser_download_url\":\"https://x/a.apk\",\"digest\":[\"sha256:x\"]}",
-      "{\"name\":\"PadGuard-0.1.19.apk\",\"browser_download_url\":\"https://x/a.apk\",\"size\":\"123\"}",
-      "{\"name\":\"PadGuard-0.1.19.apk\",\"browser_download_url\":\"https://x/a.apk\",\"size\":true}",
-      "{\"name\":\"PadGuard-0.1.19.apk\",\"browser_download_url\":\"https://x/a.apk\",\"size\":-1}",
-      "{\"name\":\"PadGuard-0.1.19.apk\",\"browser_download_url\":\"https://x/a.apk\",\"size\":1e308}",
-      "{\"name\":\"PadGuard-0.1.19.apk\",\"browser_download_url\":\"https://x/a.apk\",\"size\":1e999}"}; 
+      "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":1}",
+      "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":[\"https://x/a.apk\"]}",
+      "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":null}",
+      "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://x/a.apk\",\"digest\":123}",
+      "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://x/a.apk\",\"digest\":[\"sha256:x\"]}",
+      "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://x/a.apk\",\"size\":\"123\"}",
+      "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://x/a.apk\",\"size\":true}",
+      "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://x/a.apk\",\"size\":-1}",
+      "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://x/a.apk\",\"size\":1e308}",
+      "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://x/a.apk\",\"size\":1e999}"}; 
     for (String asset : badAssets) {
       boolean threw = false;
       AppUpdater.Release rr = null;
       try {
-        rr = AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.1.19\",\"assets\":[" + asset + "]}");
+        rr = AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.2.0\",\"assets\":[" + asset + "]}");
       } catch (IOException e) {
         threw = true;
       }
@@ -4090,35 +4091,35 @@ public final class AppUpdaterTest {
     // 1e999 is not JSON-representable as a finite double -> the document itself is rejected
     boolean infThrew = false;
     try {
-      AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.1.19\",\"assets\":[{\"name\":\"PadGuard-0.1.19.apk\",\"browser_download_url\":\"https://x/a.apk\",\"size\":1e999}]}");
+      AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.2.0\",\"assets\":[{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://x/a.apk\",\"size\":1e999}]}");
     } catch (IOException e) {
       infThrew = true;
     }
     check(infThrew, "size 1e999 (Infinity) rejects the document instead of casting to Long.MAX_VALUE");
     // a wrong-typed extra asset does not take the good asset down with it
     AppUpdater.Release mixed = AppUpdater.parseLatestRelease(
-        "{\"tag_name\":\"v0.1.19\",\"assets\":[{\"name\":7,\"browser_download_url\":\"https://x/bad.apk\"}," + okAsset + "]}");
-    check("PadGuard-0.1.19.apk".equals(mixed.apkName), "a bad sibling asset is discarded while the good asset stays");
+        "{\"tag_name\":\"v0.2.0\",\"assets\":[{\"name\":7,\"browser_download_url\":\"https://x/bad.apk\"}," + okAsset + "]}");
+    check("PadGuard-0.2.0.apk".equals(mixed.apkName), "a bad sibling asset is discarded while the good asset stays");
     // digest null / size null are allowed (GitHub can omit them)
     AppUpdater.Release nulls = AppUpdater.parseLatestRelease(
-        "{\"tag_name\":\"v0.1.19\",\"assets\":[{\"name\":\"PadGuard-0.1.19.apk\",\"browser_download_url\":\"https://x/a.apk\",\"digest\":null,\"size\":null}]}");
-    check("PadGuard-0.1.19.apk".equals(nulls.apkName) && nulls.apkSize == 0L && nulls.digestSha256 == null,
+        "{\"tag_name\":\"v0.2.0\",\"assets\":[{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://x/a.apk\",\"digest\":null,\"size\":null}]}");
+    check("PadGuard-0.2.0.apk".equals(nulls.apkName) && nulls.apkSize == 0L && nulls.digestSha256 == null,
         "nullable digest / size stay allowed");
 
     // ---- 6. RFC 8259 number grammar is finite: 1e999 / -1e999 / 1e999999 are rejected anywhere
     for (String n : new String[] {"1e999", "-1e999", "1E999", "1e999999999", "-1E400"}) {
       boolean threw = false;
       try {
-        AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.1.19\",\"id\":" + n + "}");
+        AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.2.0\",\"id\":" + n + "}");
       } catch (IOException e) {
         threw = true;
       }
       check(threw, "non-finite JSON number is rejected anywhere in the document: " + n);
     }
-    AppUpdater.Release big = AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.1.19\",\"id\":1e308}");
-    check("v0.1.19".equals(big.tagName), "a large but finite number (1e308) is still valid JSON");
+    AppUpdater.Release big = AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.2.0\",\"id\":1e308}");
+    check("v0.2.0".equals(big.tagName), "a large but finite number (1e308) is still valid JSON");
     AppUpdater.Release frac = AppUpdater.parseLatestRelease(
-        "{\"tag_name\":\"v0.1.19\",\"assets\":[{\"name\":\"PadGuard-0.1.19.apk\",\"browser_download_url\":\"https://x/a.apk\",\"size\":1.5e2}]}");
+        "{\"tag_name\":\"v0.2.0\",\"assets\":[{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://x/a.apk\",\"size\":1.5e2}]}");
     check(frac.apkSize == 150L, "finite exponent size parses (1.5e2 -> 150)");
 
     // ---- 7. source contract: no String.valueOf / Boolean.parseBoolean coercion left
@@ -4140,7 +4141,7 @@ public final class AppUpdaterTest {
   }
 
   /**
-   * v0.1.19 audit: empty normalized versions ("v", "V") are rejected — normalizeVersion returns
+   * v0.2.0 audit: empty normalized versions ("v", "V") are rejected — normalizeVersion returns
    * "" for a lone prefix, parseLatestRelease / fallbackRelease throw "bad release tag" for a tag
    * with no numeric version, and ServiceDoctor.summaryVersion never prints a doubled v.
    */
@@ -4148,22 +4149,22 @@ public final class AppUpdaterTest {
     eq("", AppUpdater.normalizeVersion("v"), "a lone v normalizes to the empty version");
     eq("", AppUpdater.normalizeVersion("V"), "a lone V normalizes to the empty version");
     eq("", AppUpdater.normalizeVersion(" v "), "blank-padded lone v normalizes to empty too");
-    eq("0.1.19", AppUpdater.normalizeVersion("v0.1.19"), "a real v-prefixed version still strips one v");
+    eq("0.2.0", AppUpdater.normalizeVersion("v0.2.0"), "a real v-prefixed version still strips one v");
     eq("1.0.0", AppUpdater.normalizeVersion("V1.0.0"), "upper-case V before a digit still strips");
     eq("0", AppUpdater.normalizeVersion("v0"), "v + digits is still a real version");
     for (String bad : new String[] {"v", "V", " v ", "vv", "v-", "v.", "V.", "release-1.0", "nightly"}) {
       boolean threw = false;
       try {
-        AppUpdater.parseLatestRelease("{\"tag_name\":\"" + bad + "\",\"assets\":[{\"name\":\"PadGuard-0.1.19.apk\",\"browser_download_url\":\"https://x/a.apk\",\"size\":1}]}");
+        AppUpdater.parseLatestRelease("{\"tag_name\":\"" + bad + "\",\"assets\":[{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://x/a.apk\",\"size\":1}]}");
       } catch (IOException e) {
         threw = e.getMessage() != null && e.getMessage().contains("bad release tag");
       }
       check(threw, "parseLatestRelease rejects a tag with no version: " + bad);
     }
-    check("0.1.19".equals(AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.1.19\"}").version)
+    check("0.2.0".equals(AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.2.0\"}").version)
             && "1.0.0".equals(AppUpdater.parseLatestRelease("{\"tag_name\":\"V1.0.0\"}").version)
-            && "0.1.19-beta.1".equals(AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.1.19-beta.1\"}").version)
-            && "0.1.19".equals(AppUpdater.parseLatestRelease("{\"tag_name\":\"0.1.19\"}").version),
+            && "0.2.0-beta.1".equals(AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.2.0-beta.1\"}").version)
+            && "0.2.0".equals(AppUpdater.parseLatestRelease("{\"tag_name\":\"0.2.0\"}").version),
         "valid tags still parse (lower/upper v, pre-release, plain)");
     for (String bad : new String[] {"v", "V"}) {
       boolean threw = false;
@@ -4174,9 +4175,9 @@ public final class AppUpdaterTest {
       }
       check(threw, "fallbackRelease rejects " + bad);
     }
-    check(!AppUpdater.isNewer("0.1.19", "v") && !AppUpdater.isNewer("0.1.19", "V"),
+    check(!AppUpdater.isNewer("0.2.0", "v") && !AppUpdater.isNewer("0.2.0", "V"),
         "a lone-v latest tag is never newer than the installed version");
-    eq("0.1.19", AppUpdater.upToDateVersion("0.1.19", "v"), "upToDateVersion ignores the empty v version");
+    eq("0.2.0", AppUpdater.upToDateVersion("0.2.0", "v"), "upToDateVersion ignores the empty v version");
     eq("", ServiceDoctor.summaryVersion("v"), "summaryVersion('v') is empty");
     eq("", ServiceDoctor.summaryVersion("V"), "summaryVersion('V') is empty");
     ServiceDoctor.Inputs in = new ServiceDoctor.Inputs();
@@ -4184,9 +4185,68 @@ public final class AppUpdaterTest {
     check(!ServiceDoctor.summaryReport(in).contains("vv"), "a lone-v version never prints 'vv' in the summary");
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
     check(updater.contains("if (version.isEmpty() || !isVersionLike(version)) {")
-            && updater.contains("throw new IOException(\"bad release tag \" + tag);")
+            && updater.contains("throw new IOException(\"bad release tag \" + PhantomProcess.oneLine(tag, 80));")
             && updater.contains("if (t.equals(\"v\") || t.equals(\"V\")) return \"\";"),
-        "parseLatestRelease validates the normalized version with isVersionLike and normalizeVersion empties a lone v");
+        "parseLatestRelease validates the normalized version with isVersionLike (one-lined tag in the error) and normalizeVersion empties a lone v");
+  }
+
+  /**
+   * v0.2.0 audit: numeric version parts are compared as arbitrary-size digit runs (no
+   * Long.MAX_VALUE saturation), and a bad-tag error text is folded to one bounded line.
+   */
+  private static void v020Audit() throws Exception {
+    check(AppUpdater.compareVersions("1.99999999999999999999", "1.99999999999999999998") > 0,
+        "huge numeric part: …999 > …998 (no saturation)");
+    check(AppUpdater.compareVersions("1.99999999999999999998", "1.99999999999999999999") < 0,
+        "huge numeric part: …998 < …999");
+    check(AppUpdater.compareVersions("1.9223372036854775808", "1.9223372036854775807") > 0,
+        "Long.MAX_VALUE + 1 > Long.MAX_VALUE");
+    check(AppUpdater.compareVersions("1.18446744073709551616", "1.18446744073709551615") > 0,
+        "arbitrary-size numeric parts still order");
+    check(AppUpdater.isNewer("1.99999999999999999998", "v1.99999999999999999999"),
+        "isNewer sees an update between two huge version parts");
+    check(AppUpdater.isNewer("0.1.19", "v0.2.0"), "normal versions still compare (0.2.0 > 0.1.19)");
+    check(AppUpdater.compareVersions("0.2.10", "0.2.9") > 0
+            && AppUpdater.compareVersions("1.00000000000000000000002", "1.2") == 0,
+        "leading zeros are ignored (…002 == 2) and small numeric parts still compare");
+    check(AppUpdater.compareVersions("0.1.１５", "0.1.15") < 0 && AppUpdater.compareVersions("０.1.15", "0.1.15") <= 0,
+        "non-ASCII digits still do not count as digits");
+    check(AppUpdater.compareVersions("1.0.0-beta.10", "1.0.0-beta.2") > 0
+            && AppUpdater.compareVersions("0.2.0", "0.2.0") == 0, "pre-release ordering is unchanged");
+    check(AppUpdater.compareVersions("1.99999999999999999999", "1.99999999999999999999") == 0,
+        "equal huge numeric parts compare 0");
+
+    // bad-tag error message is folded to one bounded line
+    boolean threw = false;
+    try {
+      AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.2.0\\nfake line\"}");
+    } catch (IOException e) {
+      threw = e.getMessage() != null && e.getMessage().startsWith("bad release tag") && !e.getMessage().contains("\n");
+    }
+    check(threw, "parseLatestRelease folds a newline in a bad tag into one error line");
+    threw = false;
+    try {
+      AppUpdater.fallbackRelease("v0.2.0\r\nfake");
+    } catch (IOException e) {
+      threw = e.getMessage() != null && !e.getMessage().contains("\n") && !e.getMessage().contains("\r");
+    }
+    check(threw, "fallbackRelease folds control characters in a bad tag into one error line");
+    boolean longTagThrew = false;
+    StringBuilder big = new StringBuilder("v0.2.0!");
+    for (int i = 0; i < 200; i++) big.append('a');
+    try {
+      AppUpdater.parseLatestRelease("{\"tag_name\":\"" + big + "\"}");
+    } catch (IOException e) {
+      longTagThrew = e.getMessage() != null && e.getMessage().length() <= "bad release tag ".length() + 80;
+    }
+    check(longTagThrew, "a very long bad tag is cut to the 80-char one-line bound in the error");
+    String updater = read("src/dev/warage/padguard/AppUpdater.java");
+    check(updater.contains("private static String leadingDigits(String s)")
+            && updater.contains("private static int compareDigitRuns(String a, String b)")
+            && !updater.contains("private static long parseLongOrZero("),
+        "AppUpdater compares numeric parts as digit runs (parseLongOrZero saturation removed)");
+    check(updater.contains("PhantomProcess.oneLine(tag, 80)") && updater.contains("PhantomProcess.oneLine(t, 80)"),
+        "both bad-tag errors one-line the tag with an 80-char bound");
   }
 
   private static void eq(Object want, Object got, String label) {

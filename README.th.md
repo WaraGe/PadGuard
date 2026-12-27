@@ -2,9 +2,17 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | ไทย
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[APK ล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) · [ประวัติการเปลี่ยนแปลง](CHANGELOG.md) · [บันทึกรีลีส v0.1.18](docs/releases/v0.1.19.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[APK ล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) · [ประวัติการเปลี่ยนแปลง](CHANGELOG.md) · [บันทึกรีลีส v0.2.0](docs/releases/v0.2.0.md)
 
-> **`v0.1.19` Service Doctor 'ขั้นต่อไป' คำแนะนำวิธีแก้ในแตะเดียวและคัดลอกเร็วรายรายการ · สรุปมีการตรวจล่าสุดและขั้นต่อไป · คำสั่งคงการทำงานของแอปที่ติดตาม · ตรวจข้ามแอป** — แตะบรรทัด 'ขั้นต่อไป' หรือแถวการตรวจเพื่อดูและคัดลอกคำสั่ง ADB/วิธีสำหรับระบบที่ถูกต้องของรายการนั้น (`ServiceDoctor.actionHint` · `hintActionable` · `doctor_hint_title` · `doctor_row_copy_btn`) สรุปที่คัดลอกมีสภาพอุปกรณ์ การตรวจล่าสุด และขั้นต่อไป หน้าต่างยืนยันล้างบันทึกแสดงจำนวนรายการ (`hist_clear_body_count`) และแท็บการแจ้งเตือนมีคำสั่งคงการทำงานของแอปที่ติดตาม (`BatteryWhitelist.keepAliveScript` · `buildKeepAliveSection`)
+> **`v0.2.0` สคริปต์ ADB ทั้งหมดในหน้าเดียว · ตัวกรอง Service Doctor ทั้งหมด/ต้องจัดการ · ทดสอบการแจ้งเตือน Doze · ตรวจความปลอดภัยข้ามแอป** — ใต้ Service Doctor ปุ่ม [ดูและคัดลอกสคริปต์ ADB] รวมคำสั่ง ADB บน PC สำหรับรายการ `! ต้องตั้งเอง` คำสั่งคงการทำงานของแอปที่ติดตามที่ติดตั้งอยู่ และคำสั่งตรวจแบบอ่านค่าไว้ในหน้าเดียว (`AdbDoctor.fullScript` · `FullScript` · `showFullAdbScriptDialog` · `adb_full_btn`, ชิป CMD/PowerShell/Shell) รายการตรวจ 7 แถวมีชิป `ทั้งหมด 7` / `ต้องจัดการ N` (`ServiceDoctor.filterRows` · `attentionCount` · `doctor_filter_attention`) และการ์ด ADB มีการทดสอบการแจ้งเตือนใน Doze ลึก (`dozeTestScript` · `dozeForceIdle`) การตรวจแก้คีย์ลับที่ขึ้นต้นด้วยตัวพิมพ์ใหญ่ (`CAMEL_SECRET_PAIR`) คำค้นที่มีช่องว่างเต็มความกว้าง (`searchQuery`) คำแนะนำซิงก์ที่ไม่มี su (`syncConfirmed`) และการเทียบเวอร์ชันเลขมาก (`compareDigitRuns`)
+
+## สิ่งที่เปลี่ยนแปลงใน v0.2.0
+
+- **สคริปต์ ADB ทั้งหมดในหน้าเดียว (`AdbDoctor.fullScript` · `FullScript` · `showFullAdbScriptDialog` · `adb_full_btn`)**: ใต้รายการตรวจ Service Doctor ปุ่ม [ดูและคัดลอกสคริปต์ ADB] เปิดกล่องแบบทึบที่รวมคำสั่ง ADB บน PC สำหรับรายการ `! ต้องตั้งเอง` (ให้สิทธิ์, แบตเตอรี่ `dumpsys deviceidle whitelist +…`, `cmd appops set … RUN_ANY_IN_BACKGROUND allow`, `am set-standby-bucket … active`), คำสั่งคงการทำงานสามบรรทัดต่อแอปที่ติดตามที่ติดตั้ง (`BatteryWhitelist.keepAliveScript`) และสี่บรรทัดสุดท้ายเป็นคำสั่งตรวจแบบอ่านค่า (`AdbDoctor.checkScript`) พร้อม [คัดลอกทั้งหมด] แถวที่ยืนยันแล้ว (รวมสวิตช์เฝ้าดู = 1) ไม่เพิ่มคำสั่งสลับ จึงวางแล้วไม่ปลดการจำกัดโดยไม่ตั้งใจ รายการที่ ADB เปลี่ยนไม่ได้ (ผู้ผลิต) แสดงเพียงจำนวน ชิป CMD/PowerShell/Shell เปลี่ยนเฉพาะบรรทัดที่มีไปป์ (`findstr` / `Select-String` / `grep` บนอุปกรณ์) PadGuard ไม่รันคำสั่ง
+- **ชิปตัวกรอง Service Doctor `ทั้งหมด` / `ต้องจัดการ` (`ServiceDoctor.filterRows` · `attentionCount` · `doctor_filter_attention` · `setDoctorFilter`)**: ใต้คำอธิบายสัญลักษณ์ สองชิปกรองเหลือเฉพาะรายการที่ไม่ใช่ `✓ ยืนยันแล้ว` (`! ต้องตั้งเอง` + `? ไม่ทราบ`) ตามลำดับเดิม รักษาสถานะ TalkBack `, เลือกแล้ว` และคงค่าเมื่อหมุนจอ
+- **ค้นพบเอง — ทดสอบการแจ้งเตือน Doze (`dozeTestScript` · `dozeForceIdle` · `dozeDeepState` · `dozeUnforce`)**: การเรียก `web_search` หนึ่งครั้งไม่ถูกส่งเพราะเครดิตการใช้หมด จึงดัดแปลงจากขั้นตอนตรวจ Doze ลึกของ Brevent · App Ops · DKMA Monster ที่บันทึกไว้แล้ว การ์ด ADB / ROOT แสดงสามบรรทัด `force-idle` · `get deep` · `unforce` และปุ่ม [คัดลอกคำสั่งเข้าสู่ Doze]/[คัดลอกคำสั่งออกจาก Doze] (ไม่ใส่ในสคริปต์ทั้งหมด)
+- **ตรวจความปลอดภัยและตัวแยกวิเคราะห์ข้ามแอป (4)**: ① `Diagnostic.CAMEL_SECRET_PAIR` มาสก์คีย์ที่ขึ้นต้นด้วยตัวพิมพ์ใหญ่เช่น `AccessToken` / `ClientSecret` ② `TrackerApps.searchQuery` พับคำค้นผสมที่มีช่องว่างเต็มความกว้าง (`"kakao\u3000"`) ให้การจับคู่และข้อความอ้างอิงตรงกัน ③ `ServiceDoctor.actionHint` ไม่บอกว่า 'ยืนยันแล้ว' สำหรับค่า persistent sync ที่เหลืออยู่เมื่อไม่มี su (`syncConfirmed`) ④ `AppUpdater.compareVersions` เทียบส่วนตัวเลขความยาวใดก็ได้ด้วย `compareDigitRuns` (ไม่อิ่มตัว) และพับข้อความผิดพลาด `bad release tag` เป็นบรรทัดเดียว
+- **ตรวจสอบ**: `sh tests/run-tests.sh` ALL TESTS PASSED — 51,010 การตรวจ (683 คีย์ · `v020Features` · `v020Audit`) บันทึกรีลีส: [docs/releases/v0.2.0.md](docs/releases/v0.2.0.md)
 
 ## สิ่งที่เปลี่ยนแปลงใน v0.1.19
 
@@ -13,14 +21,14 @@
 - **ยืนยันล้างบันทึก (`hist_clear_body_count`)**: หน้าต่างยืนยันการล้างบันทึกการเปลี่ยนแปลงแสดงจำนวนรายการที่จะลบ
 - **ค้นพบจากเบนช์มาร์กเอง — คำสั่งคงการทำงานของแอปที่ติดตาม (`BatteryWhitelist.keepAliveScript` · `buildKeepAliveSection`)**: ได้ไอเดียจากขั้นตอน 'Allow' ของ Monik / DKMA Monster แท็บการแจ้งเตือนสร้างคำสั่งสามบรรทัดสำหรับแอปที่ติดตามซึ่งติดตั้งอยู่แต่ละแอป: ออปแอป allow, ถังรอ active และไวต์ลิสต์ Doze (คัดลอกเท่านั้น)
 - **ตรวจความปลอดภัยและตัวแยกวิเคราะห์ข้ามแอป (5 จุด)**: ① มาสก์คีย์ลับที่มีส่วนต่อท้ายขีดล่าง/ขีดกลาง อาเรย์ และ camelCase (`CAMEL_SECRET_PAIR`) ② การมาสก์ไม่ข้ามบรรทัด (`\s*` / `\s+` จำกัดแค่ช่องว่าง/แท็บ) ③ ปฏิเสธแท็กเวอร์ชันว่าง (`"v"` / `"V"`) (`normalizeVersion` → `bad release tag`) ④ `OemGuide.cleanRelease` ตรวจทั้งโทเคนก่อนตัดเป็น 12 ตัว ⑤ ข้อความค้นหาที่มีแต่ช่องว่างยูนิโคดถือเป็นค่าว่าง (`TrackerApps.searchQuery`)
-- **ตรวจสอบ**: `sh tests/run-tests.sh` ALL TESTS PASSED — 49,516 การตรวจ (660 คีย์ · `v0119Features` · `v0119Audit`) บันทึกรีลีส: [docs/releases/v0.1.19.md](docs/releases/v0.1.19.md)
+- **ตรวจสอบ**: `sh tests/run-tests.sh` ALL TESTS PASSED — 51,010 การตรวจ (683 คีย์ · `v020Features` · `v020Audit`) บันทึกรีลีส: [docs/releases/v0.2.0.md](docs/releases/v0.2.0.md)
 ## สิ่งที่เปลี่ยนแปลงใน v0.1.18
 
 - **สภาพอุปกรณ์หนึ่งบรรทัด (`OemGuide.deviceLine` · `doctor_summary_device`)**: การ์ด Service Doctor / คู่มือผู้ผลิต และสรุปการวินิจฉัยแสดง `OPPO · ColorOS · Android 15 (API 35)` หนึ่งบรรทัด ใช้ชื่อ OEM, `Build.VERSION.RELEASE` และ `Build.VERSION.SDK_INT` เท่านั้น ไม่อ่านหมายเลขซีเรียล IMEI บัญชี หรือ Android ID ค่า release ถูกยุบเป็นบรรทัดเดียวและแสดงเฉพาะโทเคนเวอร์ชันสั้นที่มีตัวเลข (ไม่เกิน 12 ตัวอักษร) ส่วนที่ไม่มีจะถูกละไว้
 - **เวลากด [ตรวจสอบอีกครั้ง] ล่าสุด · แนะนำเมื่อเกิน 24 ชั่วโมง (`ServiceDoctor.lastCheckLine` · `recheckNotice` · `doctor_last_check` · `doctor_stale_after`)**: บันทึก `doctor_last_check_ms` เฉพาะเมื่อการอ่านโดย [ตรวจสอบอีกครั้ง] สำเร็จ แล้วแสดง `ตรวจสอบล่าสุด · 12-27 17:05` เวลาในอนาคตที่เสียหายจะถูกจำกัดไว้ที่ `BackupStamp.MAX_AT_MS` ถ้ายังไม่เคยตรวจหรือผ่านมา 24 ชั่วโมง จะเพิ่มเพียงข้อความสีเทาเบา ๆ ว่า 'แนะนำให้ตรวจสอบอีกครั้ง' (ไม่มีป๊อปอัปเตือน)
 - **ค้นพบจากเบนช์มาร์กเอง — 'ขั้นต่อไป' (`ServiceDoctor.nextStep` · `doctor_next_step`)**: ได้ไอเดียจากวิซาร์ดของ Shizuku+ / DKMA Monster แสดงหนึ่งบรรทัด `ขั้นต่อไป · <ชื่อ>` ชี้แถวแรกที่ `! ต้องตั้งเอง` (หรือแถวแรกที่ `? ไม่ทราบ`) ตามลำดับรายการ
 - **แก้จากการตรวจข้ามแอป (4 จุด)**: ① `AppUpdater` ตรวจประเภท JSON เข้มขึ้น — ปฏิเสธ `tag_name` · `name` · `body` · `html_url` · ฟิลด์แอสเซตที่ไม่ใช่สตริง, `prerelease` · `draft` ที่ไม่ใช่บูลีน (`"true"` · `1`) และ `assets` ที่ไม่ใช่อาร์เรย์ (`strictBoolean`) ② เลขอนันต์อย่าง `1e999` ถูกปฏิเสธด้วย `number out of range` ③ การขึ้นบรรทัดใหม่ / อักขระควบคุม / U+2028 / ตัวแทนเดี่ยวในคำค้นทำให้ข้อความผลลัพธ์ 0 รายการแตกบรรทัด → ยุบใน `TrackerApps.quoteQuery` ④ `boot_count` ที่เสียหาย (-5) กลายเป็น null เมื่อไปกลับ `GuardHistory.knownOf` → `decodeKnown` ทำให้การตรวจจับการเปลี่ยนแปลงรีเซ็ต
-- **ตรวจสอบ**: `sh tests/run-tests.sh` ALL TESTS PASSED — 49,516 การตรวจ (660 คีย์ · `v0119Features` · `v0119Audit`) บันทึกรีลีส: [docs/releases/v0.1.19.md](docs/releases/v0.1.19.md)
+- **ตรวจสอบ**: `sh tests/run-tests.sh` ALL TESTS PASSED — 51,010 การตรวจ (683 คีย์ · `v020Features` · `v020Audit`) บันทึกรีลีส: [docs/releases/v0.2.0.md](docs/releases/v0.2.0.md)
 
 ## ทำอะไรได้บ้าง
 
@@ -82,7 +90,7 @@
 
 ## ติดตั้งและใช้งาน
 
-1. ดาวน์โหลด `PadGuard-0.1.19.apk` จาก [รีลีสล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) แล้วติดตั้ง (ตรวจ `.sha256` ได้)
+1. ดาวน์โหลด `PadGuard-0.2.0.apk` จาก [รีลีสล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) แล้วติดตั้ง (ตรวจ `.sha256` ได้)
 2. เปิดแอป → แท็บ **[การ์ด · ไทล์]** แล้วเลือกวิธีใดวิธีหนึ่ง:
    - **สิทธิ์ ADB (ไม่ต้อง root ครั้งเดียว)**
      ```bash
@@ -128,6 +136,7 @@
 - v0.0.7 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: การกรองระหว่างพิมพ์ด้วย IME เกาหลี/ญี่ปุ่นและการคงแป้นพิมพ์, การเลื่อนและพิมพ์ในรายการ 200 แอป, การตัดบรรทัดของป้ายที่ 360dp, การแทนที่ `presentDialog` และการล้างใน `onDestroy`, คอลแบ็กไทล์ที่มาถึงช้าหลังปลด และการแข่งกันของ `setRootStateIfEpoch` กับโพรบ root เชิงลบ, การกู้คืนรายการที่คั่นด้วย Unicode (`U+3000`, `、` ฯลฯ) จากคลิปบอร์ด
 - v0.0.9 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: หน้าจอเลือกไฟล์ SAF บน ColorOS 17 และชื่อไฟล์ที่เสนอ, การเขียน/อ่าน Uri เอกสารที่เลือก, การหมุน/กลับมาระหว่างเปิดตัวเลือกไฟล์, การตัดบรรทัดของปุ่มไฟล์ใหม่สองปุ่มและคำบรรยาย "ตรวจสอบเมื่อสักครู่" ที่ 360dp, ความรู้สึกของไฟล์ 4 MB
 - v0.1.0 ยังไม่ได้ตรวจบนเครื่องจริงเช่นกัน: การ์ดข้อมูล PadGuard ในแท็บตั้งค่า (pill เวอร์ชัน, ชิปสิทธิ์สามรายการที่ตัดบรรทัดที่ 360dp, pill Athena แบบอ่านอย่างเดียว), snack และคำบรรยาย "บันทึกไฟล์สำรองแล้ว · แอปที่ติดตาม N รายการ" หลังส่งออก (คงอยู่หลังสร้างหน้าจอใหม่), การเปลี่ยนสีพื้นหลัง/ข้อความ/ปุ่มของไดอะล็อกที่เปิดอยู่ทันทีเมื่อสลับโหมดสว่าง/มืด และการจัดการคอมเมนต์และเครื่องหมายคำพูดในหน้า HTML รีลีส GitHub จริง
+- v0.2.0 ยังไม่ได้ตรวจบนอุปกรณ์จริง: บน OPD2515 · ColorOS 17 กล่องสคริปต์ ADB ทั้งหมด (เปิดใหม่เมื่อสลับชิป เลื่อนแนวนอน ปุ่มคัดลอก) การตัดบรรทัดและการกรองของชิป `ทั้งหมด` / `ต้องจัดการ` ที่ 360dp ค่า `get deep` จริงของการทดสอบ Doze และผลการวางสคริปต์ทั้งหมดยังต้องตรวจบนอุปกรณ์จริง
 - v0.1.19 ยังไม่ได้ตรวจบนอุปกรณ์จริง: บน OPD2515 · ColorOS 17 กล่องวิธีแก้ที่เปิดจากบรรทัด 'ขั้นต่อไป' / แถวการตรวจ (การตัดบรรทัด ปุ่มคัดลอก แนวนอน) ตำแหน่งลิงก์ 'คัดลอกคำสั่ง' ในแถว บรรทัดการตรวจล่าสุด/ขั้นต่อไปในสรุป ผล ADB จริงของบล็อกคำสั่งคงการทำงานในแท็บการแจ้งเตือน และจำนวนรายการในหน้าต่างยืนยันล้างบันทึก ต้องตรวจบนเครื่องจริง
 - v0.1.18 ยังไม่ได้ตรวจบนอุปกรณ์จริง: บน OPD2515 · ColorOS 17 การแสดงสภาพอุปกรณ์หนึ่งบรรทัด (ค่า `Build.VERSION.RELEASE` และการตัดบรรทัดที่ 360dp), การบันทึก `doctor_last_check_ms` หลังกด [ตรวจสอบอีกครั้ง] และคงอยู่หลังรีสตาร์ต, ข้อความ 'แนะนำให้ตรวจสอบอีกครั้ง' หลัง 24 ชั่วโมง, การอัปเดตบรรทัด 'ขั้นต่อไป', การจัดการการขึ้นบรรทัดใหม่ของคำค้นในข้อความผลลัพธ์ 0 รายการ และการจัดการคำตอบ GitHub จริงของตัวแยกวิเคราะห์ JSON การอัปเดตที่เข้มขึ้น ยังต้องตรวจบนอุปกรณ์จริง
 - v0.1.17 ยังไม่ได้ตรวจบนอุปกรณ์จริง: บน OPD2515 · ColorOS 17 การกด [รีเซ็ตตัวกรองและคำค้น] ในบล็อก 0 รายการและการตัดบรรทัด 360dp (รัสเซีย·ไทย) การตัดบรรทัดของ Diff ในหน้าต่างกู้คืนและความตรงกับการรวม/เขียนทับจริง ผลลัพธ์คำสั่งอ่าน ADB เทียบกับเกณฑ์ค่าปกติ และชื่อสรุป Service Doctor ที่มี v เดียวพร้อมข้อความ app-op ของแถวพื้นหลัง
@@ -157,13 +166,13 @@ export ANDROID_HOME=/path/to/android-sdk
 sh tests/run-tests.sh      # ALL TESTS PASSED
 ```
 
-- แพ็กเกจ `dev.warage.padguard` · `versionName 0.1.19` · `versionCode 29` · minSdk 28 · targetSdk 35 · Java ล้วน
-- ชุดทดสอบ: `PhantomProcessTest` (แกะค่า/ตัดสิน/สร้างคำสั่ง/จัดการหมดเวลาและปฏิเสธ/แมปไทล์/โหมดซิงก์/ตราประทับการบูต `boot_count`/คำสั่งตรวจตาม SDK/`partialLiftOnly`/เกตไทล์/แกะ Athena แบบอ่านอย่างเดียว/`cacheFresh`/ตรวจไทล์ใหม่/ข้ามรายการไม่ใช่ตัวเลขใน dumpsys/ผลตัดสินการสลับ/`CACHE_EPOCH`) · `TrackerTest` (CRUD แอปที่ติดตาม/การ serialize/ทางถอยอินเทนต์ ColorOS/ลำดับ `attentionFirst` และการแมปอินเด็กซ์ลบ/กฎต้องตรวจสอบ/`TrackerBackup` สำรอง-กู้คืน JSON (schema/exportedAt, BOM, เหตุผล), `BatteryWhitelist` คำสั่ง ADB แบบชุด) · `LangTest` (ความครบถ้วน 660 คีย์ × 6 ภาษา/พอยต์เพลซโฮลเดอร์ตรงกัน/คีย์ในซอร์สมีจริง) · `UiModelTest` (แท็บ/แยกส่วน/`DIALOG_PERCENT=0`/พื้นหลังกลาง/คอนทราสต์สว่าง-มืด/คอนทราสต์ `dock_glass_pct 0/35/100` และ `card_glass_pct 0/20/100`/ไอคอน 5 แบบสอดคล้อง/ปุ่มกะทัดรัด 38dp และแถว 48dp/กล่องทึบ 9 กล่อง/ลิงก์ README 7 ไฟล์ตรงกัน/งบเลย์เอาต์ 360/800dp/สถานะ `DeferredRecreate`) · `AppUpdaterTest` (403→302/SHA-256/สิทธิ์ 3 อย่างในแมนิเฟสต์/APK เสีย `InstallCheck.CORRUPT`/`upToDateVersion`/ลำดับ pending/HTML ฟอลแบ็ก 200 `tagFromHtml`/ตรวจสอบแท็ก) · `SliderTouchTest` (สถานะการแตะ/แทร็ก 6dp) · `RootRunnerTest` (หมดเวลา `sh` จริง/ไปป์หลาน/ปิด stdin/stderr 20 MB) — รวม **49,516 การตรวจสอบ**
+- แพ็กเกจ `dev.warage.padguard` · `versionName 0.2.0` · `versionCode 30` · minSdk 28 · targetSdk 35 · Java ล้วน
+- ชุดทดสอบ: `PhantomProcessTest` (แกะค่า/ตัดสิน/สร้างคำสั่ง/จัดการหมดเวลาและปฏิเสธ/แมปไทล์/โหมดซิงก์/ตราประทับการบูต `boot_count`/คำสั่งตรวจตาม SDK/`partialLiftOnly`/เกตไทล์/แกะ Athena แบบอ่านอย่างเดียว/`cacheFresh`/ตรวจไทล์ใหม่/ข้ามรายการไม่ใช่ตัวเลขใน dumpsys/ผลตัดสินการสลับ/`CACHE_EPOCH`) · `TrackerTest` (CRUD แอปที่ติดตาม/การ serialize/ทางถอยอินเทนต์ ColorOS/ลำดับ `attentionFirst` และการแมปอินเด็กซ์ลบ/กฎต้องตรวจสอบ/`TrackerBackup` สำรอง-กู้คืน JSON (schema/exportedAt, BOM, เหตุผล), `BatteryWhitelist` คำสั่ง ADB แบบชุด) · `LangTest` (ความครบถ้วน 683 คีย์ × 6 ภาษา/พอยต์เพลซโฮลเดอร์ตรงกัน/คีย์ในซอร์สมีจริง) · `UiModelTest` (แท็บ/แยกส่วน/`DIALOG_PERCENT=0`/พื้นหลังกลาง/คอนทราสต์สว่าง-มืด/คอนทราสต์ `dock_glass_pct 0/35/100` และ `card_glass_pct 0/20/100`/ไอคอน 5 แบบสอดคล้อง/ปุ่มกะทัดรัด 38dp และแถว 48dp/กล่องทึบ 9 กล่อง/ลิงก์ README 7 ไฟล์ตรงกัน/งบเลย์เอาต์ 360/800dp/สถานะ `DeferredRecreate`) · `AppUpdaterTest` (403→302/SHA-256/สิทธิ์ 3 อย่างในแมนิเฟสต์/APK เสีย `InstallCheck.CORRUPT`/`upToDateVersion`/ลำดับ pending/HTML ฟอลแบ็ก 200 `tagFromHtml`/ตรวจสอบแท็ก) · `SliderTouchTest` (สถานะการแตะ/แทร็ก 6dp) · `RootRunnerTest` (หมดเวลา `sh` จริง/ไปป์หลาน/ปิด stdin/stderr 20 MB) — รวม **51,010 การตรวจสอบ**
 - ลายเซ็น: APK Signature Scheme **v3-only** คีย์เฉพาะ (`/workspace/padguard-keystore`, ไม่เปิดเผย)
 
 ## ไฟล์
 
-- `docs/releases/v0.1.19.md` — บันทึกรีลีส (ขนาด, แฮช, ลายนิ้วมือใบรับรอง, การตรวจสอบ)
+- `docs/releases/v0.2.0.md` — บันทึกรีลีส (ขนาด, แฮช, ลายนิ้วมือใบรับรอง, การตรวจสอบ)
 - `CHANGELOG.md` — ประวัติเวอร์ชัน
 - `docs/icon.png` — ตัวอย่างไอคอนเริ่มต้น
 

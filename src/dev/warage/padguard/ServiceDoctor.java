@@ -205,11 +205,68 @@ public final class ServiceDoctor {
     return Lang.f("doctor_next_step", Lang.t(c.titleKey));
   }
 
+  // ------------------------------------- v0.2.0 checklist filter (전체 / 조치 필요)
+
+  /**
+   * v0.2.0: the compact 전체 / 조치 필요 filter chips are offered once the checklist has at
+   * least this many rows (the seven core checks), so a long list can be narrowed to the items
+   * that still need the user.
+   */
+  public static final int FILTER_MIN_ROWS = 7;
+
+  /**
+   * v0.2.0: true when the row still needs attention — anything that is not confirmed, i.e.
+   * `! 수동 필요` ({@link #STATE_MANUAL}) or `? 미지원·미확인` ({@link #STATE_UNKNOWN}).
+   */
+  public static boolean needsAttention(Check c) {
+    return c != null && c.state != STATE_OK;
+  }
+
+  /** v0.2.0: number of rows that still need attention (the "조치 필요 N" chip count). */
+  public static int attentionCount(List<Check> rows) {
+    if (rows == null) return 0;
+    int n = 0;
+    for (Check c : rows) {
+      if (needsAttention(c)) n++;
+    }
+    return n;
+  }
+
+  /**
+   * v0.2.0: the rows the checklist draws for the chosen filter — 전체 ({@code onlyAttention ==
+   * false}) keeps every row in order, 조치 필요 keeps only {@link #needsAttention(Check)} rows in
+   * the same order. Null rows are skipped; the result is never null.
+   */
+  public static List<Check> filterRows(List<Check> rows, boolean onlyAttention) {
+    List<Check> out = new ArrayList<>();
+    if (rows == null) return out;
+    for (Check c : rows) {
+      if (c == null) continue;
+      if (!onlyAttention || c.state != STATE_OK) out.add(c);
+    }
+    return out;
+  }
+
+  /** v0.2.0: localized 전체 chip label ({@code 전체 7}). */
+  public static String filterAllLabel(int total) {
+    return Lang.f("doctor_filter_all", total);
+  }
+
+  /** v0.2.0: localized 조치 필요 chip label ({@code 조치 필요 3}). */
+  public static String filterAttentionLabel(int attention) {
+    return Lang.f("doctor_filter_attention", attention);
+  }
+
   /**
    * v0.1.19: the exact ADB / OS action hint for one checklist row — what to run on a PC over USB
    * or which setting screen to open. PadGuard only shows and copies these lines; it never runs
    * them. A row that is already confirmed reports {@link Lang#t(String) doctor_hint_ok} (or the
    * specific "nothing to change" text such as the monitoring switch already off).
+   *
+   * <p>v0.2.0 audit: the sync row is called "already confirmed" only when the row itself can be
+   * confirmed — {@code rootCached} is required, exactly like {@link #checks(Inputs)}. A stale
+   * {@code sync == SYNC_PERSISTENT} carried without su used to print "already confirmed — nothing
+   * to change" (and hide the copy link) under a `? 미지원·미확인` row.
    */
   public static String actionHint(Check c, Inputs in) {
     if (c == null) return "";
@@ -232,7 +289,7 @@ public final class ServiceDoctor {
       return Lang.f("doctor_hint_monitor_unknown", PhantomProcess.adbSettingsReadCommand());
     }
     if (CHECK_SYNC.equals(id)) {
-      if (x.sync == PhantomProcess.SYNC_PERSISTENT) return Lang.t("doctor_hint_ok");
+      if (syncConfirmed(x)) return Lang.t("doctor_hint_ok");
       return Lang.f("doctor_hint_sync", syncReadAdb(x), AdbDoctor.syncPersist());
     }
     if (CHECK_ROOT.equals(id)) {
@@ -285,7 +342,7 @@ public final class ServiceDoctor {
     String id = checkId == null ? "" : checkId;
     if (CHECK_PERMISSION.equals(id)) return !x.adbGranted;
     if (CHECK_MONITOR.equals(id)) return x.monitor != 0;
-    if (CHECK_SYNC.equals(id)) return x.sync != PhantomProcess.SYNC_PERSISTENT;
+    if (CHECK_SYNC.equals(id)) return !syncConfirmed(x);
     if (CHECK_ROOT.equals(id)) return !x.rootCached;
     if (CHECK_BATTERY.equals(id)) return !x.batteryIgnoring;
     if (CHECK_OEM.equals(id)) return true;
@@ -294,6 +351,14 @@ public final class ServiceDoctor {
     boolean opBlocks = opKnown && !appOpGood(x.bgAppOp);
     boolean bucketBlocks = bucketKnown && !bucketGood(x.standbyBucket);
     return !(opKnown && bucketKnown && !opBlocks && !bucketBlocks);
+  }
+
+  /**
+   * v0.2.0: the sync row is confirmed only when su is available to read it AND the reading is
+   * {@code persistent} — the same rule {@link #checks(Inputs)} uses for the row's state.
+   */
+  private static boolean syncConfirmed(Inputs x) {
+    return x != null && x.rootCached && x.sync == PhantomProcess.SYNC_PERSISTENT;
   }
 
   /** v0.1.19: the PC ADB sync-mode read for the device's Android version (13+ default). */

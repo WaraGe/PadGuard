@@ -202,7 +202,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v0119_1", "whatsnew_v0119_2", "whatsnew_v0119_3", "whatsnew_v0119_4", "whatsnew_v0119_5"
+    "whatsnew_v020_1", "whatsnew_v020_2", "whatsnew_v020_3", "whatsnew_v020_4", "whatsnew_v020_5"
   };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
@@ -242,6 +242,11 @@ public final class MainActivity extends Activity {
    */
   private long doctorLastCheckMs;
   private static final String P_DOCTOR_LAST_MS = "doctor_last_check_ms";
+  /**
+   * v0.2.0: Service Doctor checklist filter — false = 전체 (all seven rows), true = 조치 필요
+   * (only rows that are not confirmed). Kept across rotation via the saved state.
+   */
+  private boolean doctorOnlyAttention;
   /** v0.0.7: one live snapshot of the tracked apps per render (search/filters reuse it). */
   private Map<String, TrackedRow> trackedRows;
   /** v0.0.7: the one custom dialog on screen — duplicates are replaced, dismissed in onDestroy. */
@@ -427,6 +432,7 @@ public final class MainActivity extends Activity {
     out.putString("settingsExpanded", settingsExpanded);
     out.putLong("guardCheckMs", lastGuardCheckMs);
     out.putLong("doctorCheckMs", doctorLastCheckMs);
+    out.putBoolean("doctorOnlyAttention", doctorOnlyAttention);
     // v0.1.4: keep the last successful Guard state across rotation, so the status card does not
     // fall back to "확인 필요" while the fresh post-rotation read (su, up to 8 s) is still running.
     if (guardState != null) {
@@ -459,6 +465,7 @@ public final class MainActivity extends Activity {
     settingsExpanded = SettingsGroups.normalize(state.getString("settingsExpanded"));
     lastGuardCheckMs = state.getLong("guardCheckMs", 0L);
     doctorLastCheckMs = ServiceDoctor.clampCheckedAt(state.getLong("doctorCheckMs", doctorLastCheckMs));
+    doctorOnlyAttention = state.getBoolean("doctorOnlyAttention", false);
     if (state.getBoolean("guardStateSaved", false)) {
       guardState =
           new PhantomProcess.State(
@@ -1456,10 +1463,54 @@ public final class MainActivity extends Activity {
       card.addView(nextRow, new LinearLayout.LayoutParams(-1, -2));
     }
     Views.caption(card, Lang.t("doctor_legend"));
-    for (int i = 0; i < rows.size(); i++) {
-      if (i > 0) Views.divider(card);
-      doctorRow(card, rows.get(i));
+    // v0.2.0: compact 전체 / 조치 필요 chips so a long seven-row checklist can be narrowed to the
+    // rows that still need the user. Shown once the list reaches ServiceDoctor.FILTER_MIN_ROWS.
+    final int doctorAttention = ServiceDoctor.attentionCount(rows);
+    if (rows.size() >= ServiceDoctor.FILTER_MIN_ROWS) {
+      LinearLayout filterRow = pairRow(card);
+      Button allChip =
+          doctorOnlyAttention
+              ? Views.button(
+                  filterRow, ServiceDoctor.filterAllLabel(rows.size()), () -> setDoctorFilter(false))
+              : Views.primaryButton(
+                  filterRow,
+                  "✓ " + ServiceDoctor.filterAllLabel(rows.size()),
+                  () -> setDoctorFilter(false));
+      Views.chipState(allChip, Lang.t("doctor_filter_all_desc"), !doctorOnlyAttention);
+      Button attnChip =
+          doctorOnlyAttention
+              ? Views.primaryButton(
+                  filterRow,
+                  "✓ " + ServiceDoctor.filterAttentionLabel(doctorAttention),
+                  () -> setDoctorFilter(true))
+              : Views.button(
+                  filterRow,
+                  ServiceDoctor.filterAttentionLabel(doctorAttention),
+                  () -> setDoctorFilter(true));
+      Views.chipState(attnChip, Lang.t("doctor_filter_attention_desc"), doctorOnlyAttention);
     }
+    List<ServiceDoctor.Check> doctorVisible = ServiceDoctor.filterRows(rows, doctorOnlyAttention);
+    if (doctorVisible.isEmpty()) {
+      Views.callout(
+          card, Views.Tone.SUCCESS, Lang.t("doctor_state_ok"), Lang.t("doctor_filter_empty"));
+    }
+    for (int i = 0; i < doctorVisible.size(); i++) {
+      if (i > 0) Views.divider(card);
+      doctorRow(card, doctorVisible.get(i));
+    }
+    // v0.2.0: one-sheet ADB script — detected manual items + tracked-app keep-alive + read
+    // checks, in the chosen CMD / PowerShell / Shell syntax. Copy only; never runs a command.
+    Views.divider(card);
+    final AdbDoctor.FullScript doctorFull =
+        AdbDoctor.fullScript(doctorInputs(), trackedInstalledPackages(), adbShellKind);
+    Views.subheading(card, Lang.t("adb_full_title"));
+    Views.caption(
+        card,
+        doctorFull.onlyChecks()
+            ? Lang.t("adb_full_empty")
+            : Lang.f("adb_full_caption", doctorFull.manualAdbItems, doctorFull.trackedApps));
+    LinearLayout fullRow = Views.actions(card);
+    Views.button(fullRow, Lang.t("adb_full_btn"), () -> showFullAdbScriptDialog());
     LinearLayout row = Views.actions(card);
     View recheck =
         Views.tonalTextButton(
@@ -1573,6 +1624,103 @@ public final class MainActivity extends Activity {
     in.lastCheckMs = doctorLastCheckMs;
     in.adbShellKind = adbShellKind;
     return in;
+  }
+
+  /** v0.2.0: switches the Service Doctor checklist between 전체 and 조치 필요. */
+  private void setDoctorFilter(boolean onlyAttention) {
+    if (doctorOnlyAttention == onlyAttention) return;
+    doctorOnlyAttention = onlyAttention;
+    render();
+  }
+
+  /**
+   * v0.2.0: tracked apps that are installed on this device right now, validated and de-duplicated
+   * ({@link BatteryWhitelist#validPackages(List)}). Reuses the Notify tab's live snapshot when it
+   * exists and falls back to a PackageManager check, so the Guard tab's full ADB script lists the
+   * same apps as the Notify keep-alive block.
+   */
+  private List<String> trackedInstalledPackages() {
+    List<String> installed = new ArrayList<>();
+    for (String pkg : tracked) {
+      TrackedRow snap = trackedRows == null ? null : trackedRows.get(pkg);
+      if (snap != null) {
+        if (snap.installed) installed.add(pkg);
+        continue;
+      }
+      if (AppCatalog.isInstalled(this, pkg)) installed.add(pkg);
+    }
+    return BatteryWhitelist.validPackages(installed);
+  }
+
+  /**
+   * v0.2.0: the one-sheet full ADB script — the Service Doctor {@code ! 수동 필요} fixes, the
+   * installed tracked apps' keep-alive lines and the read-only check lines, in the chosen
+   * CMD / PowerShell / Shell chip syntax. Opaque, capped at 85% height, with pinned [전체 복사]
+   * and [닫기] buttons; choosing another terminal chip re-renders the page and reopens this
+   * dialog with the new syntax. PadGuard only shows and copies the text — it never runs it.
+   */
+  private void showFullAdbScriptDialog() {
+    if (isDestroyed() || isFinishing()) return;
+    final ServiceDoctor.Inputs in = doctorInputs();
+    final AdbDoctor.FullScript full =
+        AdbDoctor.fullScript(in, trackedInstalledPackages(), adbShellKind);
+    LinearLayout box = dialogBox();
+    dialogText(Views.overline(box, Lang.t("adb_full_overline")), R.color.op_primary);
+    dialogText(Views.title(box, Lang.t("adb_full_title")), R.color.op_text);
+    Views.caption(box, Lang.t("adb_shell_label"));
+    final AlertDialog[] holder = new AlertDialog[1];
+    final int[] shellKinds = {
+      PhantomProcess.SHELL_CMD, PhantomProcess.SHELL_POWERSHELL, PhantomProcess.SHELL_POSIX
+    };
+    final String[] shellLabels = {
+      Lang.t("adb_shell_cmd"), Lang.t("adb_shell_powershell"), Lang.t("adb_shell_posix")
+    };
+    LinearLayout chipRow = Views.actions(box);
+    for (int i = 0; i < shellKinds.length; i++) {
+      final int kind = shellKinds[i];
+      boolean selected = adbShellKind == kind;
+      Runnable pick =
+          () -> {
+            if (holder[0] != null) holder[0].dismiss();
+            chooseAdbShellKind(kind);
+            showFullAdbScriptDialog();
+          };
+      Button chip =
+          selected
+              ? Views.primaryButton(chipRow, shellLabels[i], pick)
+              : Views.button(chipRow, shellLabels[i], pick);
+      Views.chipState(chip, shellLabels[i] + " · " + Lang.t("adb_shell_label"), selected);
+    }
+    Views.caption(
+        box,
+        full.onlyChecks()
+            ? Lang.t("adb_full_empty")
+            : Lang.f("adb_full_caption", full.manualAdbItems, full.trackedApps));
+    TextView out = Views.output(box, full.text);
+    dialogOutput(out);
+    dialogText(Views.caption(box, Lang.t("adb_full_note")), R.color.op_text_muted);
+    if (full.manualOtherItems > 0) {
+      dialogText(
+          Views.caption(box, Lang.f("adb_full_manual_note", full.manualOtherItems)),
+          R.color.op_text_muted);
+    }
+    LinearLayout buttons = dialogButtons();
+    dialogButton(
+        buttons,
+        Lang.t("adb_full_copy_btn"),
+        true,
+        () -> copyText(full.text, Lang.t("adb_full_copied")));
+    dialogButton(
+        buttons,
+        Lang.t("update_close"),
+        false,
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+        });
+    AlertDialog dialog = buildDialog(box, buttons);
+    holder[0] = dialog;
+    if (!presentDialog(dialog)) return;
+    applyDialogWindow(dialog);
   }
 
   // ---------------------------------------------------------------- v0.1.19 Service Doctor hint dialog
@@ -2525,6 +2673,15 @@ public final class MainActivity extends Activity {
     LinearLayout recoverRow = Views.actions(card);
     copyButton(recoverRow, Lang.t("adb_recover_copy"), recoverScript, Lang.t("guard_cmd_copied"));
     Views.caption(card, Lang.t("adb_recover_caption"));
+
+    // v0.2.0 self-found (Brevent · App Ops · DKMA Monster deep-Doze test): enter deep Doze, read
+    // the state, leave again — three lines shown and copied only. PadGuard never runs them.
+    Views.subheading(card, Lang.t("adb_doze_label"));
+    Views.output(card, AdbDoctor.dozeTestScript());
+    LinearLayout dozeRow = Views.actions(card);
+    copyButton(dozeRow, Lang.t("adb_doze_enter_copy"), AdbDoctor.dozeForceIdle(), Lang.t("guard_cmd_copied"));
+    copyButton(dozeRow, Lang.t("adb_doze_exit_copy"), AdbDoctor.dozeUnforce(), Lang.t("guard_cmd_copied"));
+    Views.caption(card, Lang.t("adb_doze_caption"));
   }
 
   private void buildGuardTileCard(LinearLayout page) {
@@ -4159,19 +4316,7 @@ public final class MainActivity extends Activity {
    * PadGuard only shows and copies the text; it never runs it.
    */
   private void buildKeepAliveSection(LinearLayout card) {
-    List<String> installed = new ArrayList<>();
-    for (String pkg : tracked) {
-      TrackedRow snap = trackedRows == null ? null : trackedRows.get(pkg);
-      if (snap != null) {
-        if (snap.installed) installed.add(pkg);
-        continue;
-      }
-      if (AppCatalog.isInstalled(this, pkg)) installed.add(pkg);
-    }
-    List<String> valid = new ArrayList<>();
-    for (String pkg : installed) {
-      if (TrackerApps.isValidPackage(pkg) && !valid.contains(pkg)) valid.add(pkg);
-    }
+    List<String> valid = trackedInstalledPackages();
     Views.divider(card);
     Views.subheading(card, Lang.t("notify_keepalive_title"));
     if (valid.isEmpty()) {

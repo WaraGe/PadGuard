@@ -337,11 +337,21 @@ public final class Diagnostic {
    * {@link #SECRET_PAIR} cannot tell them apart from ordinary lowercase words ("mytoken=5" must
    * stay untouched), so this case-sensitive rule only masks a camel-case secret word inside a
    * name and keeps the key name itself.
+   *
+   * <p>v0.2.0 audit: the prefix had to start with a lowercase letter, so PascalCase-prefixed keys
+   * ({@code AccessToken}, {@code RefreshToken}, {@code ClientSecret}, {@code NewPassword},
+   * {@code MySessionId}, {@code XApiKey}, {@code IdToken}, {@code AuthToken}) slipped through
+   * unmasked — Android/Java-style field names are commonly capitalized. The prefix may now start
+   * with any letter, and {@code SessionID}/{@code apiKey} are accepted inside the prefixed group
+   * too ({@code mySessionID}, {@code MyapiKey}). Ordinary words such as {@code Secretary} /
+   * {@code PasswordManager} / {@code tokenize} still have no boundary after the secret word and
+   * stay untouched; lowercase {@code mytoken=5} still does not match.
    */
   private static final java.util.regex.Pattern CAMEL_SECRET_PAIR =
       java.util.regex.Pattern.compile(
-          "(?<![A-Za-z0-9])((?:(?:[a-z][a-zA-Z0-9]*)?(?:Token|Secret|Password|Passwd|ApiKey|PrivateKey"
-              + "|Credential|Signature|SessionId)|sessionId|sessionID|SessionId|apiKey))"
+          "(?<![A-Za-z0-9])((?:(?:[A-Za-z][a-zA-Z0-9]*)?(?:Token|Secret|Password|Passwd|ApiKey|apiKey"
+              + "|PrivateKey|Credential|Signature|SessionId|SessionID)|sessionId|sessionID|SessionId"
+              + "|apiKey))"
               + "\\b[\"']?[ \\t]*[:=][ \\t]*"
               + "(\"[^\"]*\"|'[^']*'|[^\\s,;]+)");
   private static final java.util.regex.Pattern PIPE_SU =
