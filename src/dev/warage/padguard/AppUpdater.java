@@ -28,7 +28,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.2.2}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.2.3}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -49,7 +49,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.2.2";
+  public static final String USER_AGENT = "PadGuard/0.2.3";
   public static final int TIMEOUT_MS = 8000;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
   public static final long MAX_APK_BYTES = 64L * 1024L * 1024L;
@@ -2095,6 +2095,29 @@ public final class AppUpdater {
     return line.substring(0, 64).toLowerCase(Locale.ROOT);
   }
 
+  /**
+   * v0.2.3 audit: update assets must come from this repository's own HTTPS release download
+   * origin. The GitHub API JSON supplies {@code browser_download_url} / {@code sha256} asset
+   * URLs verbatim; nothing used to stop a tampered or malformed document from pointing
+   * {@code startUpdate()} at a plain HTTP host or another repository (both the APK
+   * and its .sha256 digest would then come from the same untrusted place). Only
+   * {@code https://github.com/WaraGe/PadGuard/releases/download/…} URLs with no whitespace or
+   * control characters are accepted; the web fallback builds exactly this prefix.
+   */
+  public static final String TRUSTED_DOWNLOAD_PREFIX =
+      "https://github.com/" + REPO + "/releases/download/";
+
+  public static boolean trustedReleaseAssetUrl(String url) {
+    if (url == null) return false;
+    if (!url.startsWith(TRUSTED_DOWNLOAD_PREFIX)) return false;
+    if (url.length() > 512) return false;
+    for (int i = 0; i < url.length(); i++) {
+      char c = url.charAt(i);
+      if (c <= 0x20 || c == 0x7F || c == '\\' || c == '?' || c == '#') return false;
+    }
+    return true;
+  }
+
   /** v0.1.4: line separators accepted in a .sha256 text (LF, CR, U+2028, U+2029). */
   private static boolean isShaLineBreak(char c) {
     return c == '\n' || c == '\r' || c == '\u2028' || c == '\u2029';
@@ -2178,7 +2201,9 @@ public final class AppUpdater {
       if (used >= maxLines) break;
     }
     String out = stripLoneSurrogates(sb.toString());
-    if (maxChars > 0 && out.length() >= maxChars) {
+    // v0.2.3 audit: a summary whose length is exactly maxChars fits the cap and must not be
+    // cut to maxChars-1 + "…" (the old ">=" dropped the last character of an exact fit).
+    if (maxChars > 0 && out.length() > maxChars) {
       String cut = cutWithEllipsis(out, maxChars);
       // a trailing newline / blank before the ellipsis would look like a broken line
       int e = cut.length() - 1;

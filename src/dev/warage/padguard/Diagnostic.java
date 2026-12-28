@@ -294,8 +294,13 @@ public final class Diagnostic {
    * nor split a secret key away from its '='.
    */
   private static boolean isBreakOrControl(char c) {
+    // v0.2.3 audit: the invisible format characters U+00AD (soft hyphen), U+200C (ZWNJ),
+    // U+200D (ZWJ) and U+2060 (word joiner) were missing while AppUpdater.isBlankColumn already
+    // knew them — "token\u200D=abc" or "Bearer\u200Dtoken" slipped through unmasked. They now
+    // fold into a space in oneLine() and are accepted as blanks around a secret separator.
     return c < 0x20 || c == 0x7F || c == '\u0085' || c == '\u2028' || c == '\u2029'
-        || c == '\uFEFF' || c == '\u180E' || c == '\u200B'
+        || c == '\uFEFF' || c == '\u180E' || c == '\u200B' || c == '\u00AD'
+        || c == '\u200C' || c == '\u200D' || c == '\u2060'
         || Character.isWhitespace(c) || Character.isSpaceChar(c);
   }
 
@@ -310,7 +315,7 @@ public final class Diagnostic {
    * then masks, so a folded single line still gets masked.
    */
   private static final String BLANKS =
-      " \\t\\u00A0\\u1680\\u180E\\u2000-\\u200B\\u202F\\u205F\\u3000\\uFEFF";
+      " \\t\\u00A0\\u00AD\\u1680\\u180E\\u2000-\\u200D\\u202F\\u205F\\u2060\\u3000\\uFEFF";
 
   private static final java.util.regex.Pattern URL_CREDS =
       java.util.regex.Pattern.compile("(?i)([a-z][a-z0-9+.-]*://)[^/\\s@]+@");

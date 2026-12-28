@@ -203,7 +203,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v022_1", "whatsnew_v022_2", "whatsnew_v022_3", "whatsnew_v022_4", "whatsnew_v022_5"
+    "whatsnew_v023_1", "whatsnew_v023_2", "whatsnew_v023_3", "whatsnew_v023_4", "whatsnew_v023_5"
   };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
@@ -311,10 +311,8 @@ public final class MainActivity extends Activity {
   private String settingsExpanded = "";
   /** v0.1.11: live right-subtitle views of the SETTINGS group headers (keyed by group id). */
   private final Map<String, TextView> settingsStatusViews = new HashMap<>();
-  private FrameLayout navBar;
-  private View navIndicator;
-  private final List<ImageView> navIcons = new ArrayList<>();
-  private final List<TextView> navLabels = new ArrayList<>();
+  /** v0.2.3: native Liquid Glass floating tab bar (drag · 1.07× grab · spring snap · crystal). */
+  private LiquidGlassTabBar navBar;
 
   // ---- In-app update ----
   private boolean autoUpdate = true;
@@ -1090,125 +1088,46 @@ public final class MainActivity extends Activity {
   }
 
   private FrameLayout.LayoutParams navLayoutParams() {
-    int width = getResources().getDisplayMetrics().widthPixels - dp(32);
+    // v0.2.3 reels: floating capsule 18dp side margin, 56dp tall, 14dp bottom margin.
+    int width = getResources().getDisplayMetrics().widthPixels - dp(UiTokens.TAB_MARGIN_H_DP * 2);
     width = Math.min(width, dp(440));
     FrameLayout.LayoutParams lp =
-        new FrameLayout.LayoutParams(Math.max(width, dp(240)), dp(66), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-    lp.setMargins(0, 0, 0, dp(12));
+        new FrameLayout.LayoutParams(
+            Math.max(width, dp(240)),
+            dp(UiTokens.TAB_HEIGHT_DP),
+            Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+    lp.setMargins(0, 0, 0, dp(UiTokens.TAB_MARGIN_BOTTOM_DP));
     return lp;
   }
 
   private View buildNavBar() {
-    navIcons.clear();
-    navLabels.clear();
-    FrameLayout bar = new FrameLayout(this);
-    bar.setBackground(LiquidGlassDrawable.capsule(this));
-
-    navIndicator = new View(this);
-    navIndicator.setBackground(LiquidGlassDrawable.indicator(this));
-    bar.addView(navIndicator, new FrameLayout.LayoutParams(0, 0));
-
-    LinearLayout row = new LinearLayout(this);
-    row.setOrientation(LinearLayout.HORIZONTAL);
-    int pad = dp(5);
-    row.setPadding(pad, pad, pad, pad);
+    String[] ids = new String[Tabs.TABS.length];
+    String[] labels = new String[Tabs.TABS.length];
+    int[] icons = new int[Tabs.TABS.length];
     for (int i = 0; i < Tabs.TABS.length; i++) {
-      final Tabs.Tab t = Tabs.TABS[i];
-      final String label = Lang.t(t.labelKey);
-      LinearLayout cell = new LinearLayout(this);
-      cell.setOrientation(LinearLayout.VERTICAL);
-      cell.setGravity(Gravity.CENTER);
-      cell.setClickable(true);
-      cell.setFocusable(true);
-      cell.setContentDescription(label);
-      cell.setBackground(
-          new RippleDrawable(
-              ColorStateList.valueOf(0x33FFFFFF), null, Views.rounded(this, 0xFFFFFFFF, 999)));
-      cell.setOnClickListener(v -> selectTab(t.id));
-      ImageView icon = new ImageView(this);
-      icon.setImageResource(tabIconRes(t.id));
-      icon.setLayoutParams(new LinearLayout.LayoutParams(dp(20), dp(20)));
-      cell.addView(icon);
-      TextView text = new TextView(this);
-      text.setText(label);
-      Views.textSize(text, Views.LABEL);
-      text.setGravity(Gravity.CENTER);
-      text.setSingleLine(true);
-      text.setEllipsize(TextUtils.TruncateAt.END);
-      text.setPadding(dp(2), dp(2), dp(2), 0);
-      cell.addView(text);
-      row.addView(cell, new LinearLayout.LayoutParams(0, -1, 1f));
-      navIcons.add(icon);
-      navLabels.add(text);
+      ids[i] = Tabs.TABS[i].id;
+      labels[i] = Lang.t(Tabs.TABS[i].labelKey);
+      icons[i] = tabIconRes(Tabs.TABS[i].id);
     }
-    bar.addView(row, new FrameLayout.LayoutParams(-1, -1));
-    bar.addOnLayoutChangeListener(
-        new View.OnLayoutChangeListener() {
-          @Override
-          public void onLayoutChange(
-              View v,
-              int left,
-              int top,
-              int right,
-              int bottom,
-              int oldLeft,
-              int oldTop,
-              int oldRight,
-              int oldBottom) {
-            if (oldRight - oldLeft != right - left || oldBottom - oldTop != bottom - top) {
-              positionNavIndicator(false);
-            }
-          }
-        });
+    int dockPercent = GlassLevel.dockFromStore(langStore());
+    LiquidGlassTabBar bar =
+        new LiquidGlassTabBar(
+            this,
+            ids,
+            labels,
+            icons,
+            Tabs.indexOf(tab),
+            dockPercent,
+            index -> selectTab(Tabs.TABS[Math.max(0, Math.min(Tabs.TABS.length - 1, index))].id));
     navBar = bar;
-    tintNavItems();
     return bar;
-  }
-
-  private void positionNavIndicator(boolean animate) {
-    if (navBar == null || navIndicator == null) return;
-    int pad = dp(5);
-    int w = navBar.getWidth() - pad * 2;
-    int h = navBar.getHeight() - pad * 2;
-    if (w <= 0 || h <= 0) return;
-    int cellWidth = w / Tabs.TABS.length;
-    FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) navIndicator.getLayoutParams();
-    lp.width = cellWidth;
-    lp.height = h;
-    lp.leftMargin = pad;
-    lp.topMargin = pad;
-    navIndicator.setLayoutParams(lp);
-    float targetX = Tabs.indexOf(tab) * (float) cellWidth;
-    if (animate) {
-      // v0.1.11: the tab indicator follows the bottom bar's animation speed setting.
-      navIndicator.animate()
-          .translationX(targetX)
-          .setDuration(DockMotion.indicatorDurationMs(DockMotion.speedFromStore(langStore())))
-          .start();
-    } else {
-      navIndicator.animate().cancel();
-      navIndicator.setTranslationX(targetX);
-    }
-  }
-
-  private void tintNavItems() {
-    int selectedIndex = Tabs.indexOf(tab);
-    for (int i = 0; i < navIcons.size() && i < navLabels.size(); i++) {
-      boolean selected = i == selectedIndex;
-      int color = ink(selected ? R.color.op_on_primary_container : R.color.op_text_secondary);
-      navIcons.get(i).setImageTintList(ColorStateList.valueOf(color));
-      TextView label = navLabels.get(i);
-      label.setTextColor(color);
-      label.setTypeface(selected ? Views.medium() : Typeface.create("sans-serif", Typeface.NORMAL));
-    }
   }
 
   private void selectTab(String id) {
     String next = Tabs.normalize(id);
     if (next.equals(tab)) return;
     tab = next;
-    positionNavIndicator(true);
-    tintNavItems();
+    if (navBar != null) navBar.setSelectedIndex(Tabs.indexOf(tab), true);
     renderPageContent();
     if (Tabs.GUARD.equals(tab) && !guardBusy && !guardLoading) {
       if (guardState == null) {
@@ -1442,7 +1361,13 @@ public final class MainActivity extends Activity {
             this, Lang.t("refresh"), R.drawable.op_ic_refresh, Lang.t("refresh_desc"), this::onRefreshClick);
     refresh.setEnabled(!running);
     refresh.setAlpha(running ? 0.5f : 1f);
-    Views.header(page, Lang.t("page_guard_title"), Lang.t("page_guard_summary"), refresh);
+    // v0.2.3 minimalist redesign: big status hero (34 sp bold) + one-line summary + one action.
+    int heroVerdict = guardState == null ? PhantomProcess.VERDICT_UNKNOWN : guardState.verdict;
+    String heroTitle =
+        guardLoading && guardState == null
+            ? Lang.t("status_loading")
+            : Lang.t(PhantomProcess.stateLabelKey(heroVerdict));
+    Views.hero(page, Lang.t("page_guard_title"), heroTitle, Lang.t("page_guard_summary"), refresh);
 
     buildWhatsNewBadge(page);
     buildServiceDoctorCard(page);
@@ -1907,6 +1832,8 @@ public final class MainActivity extends Activity {
     Views.caption(card, Lang.f("oem_rank", Lang.t(OemGuide.aggressionKey(oem))));
     // v0.1.18: the same one-line device environment as the Service Doctor card.
     Views.caption(card, OemGuide.deviceLine(oem, Build.VERSION.RELEASE, Build.VERSION.SDK_INT));
+    // v0.2.3: the three OEM steps fold under "Show details".
+    card = Views.disclosure(card, Lang.t("more_details"), "oem_guide_details", false);
     for (String step : OemGuide.STEPS) {
       Views.subheading(card, Lang.t(OemGuide.stepTitleKey(step)));
       Views.body(card, Lang.t(OemGuide.bodyKey(oem, step)));
@@ -2202,6 +2129,7 @@ public final class MainActivity extends Activity {
   private void buildGuardHistoryCard(LinearLayout page) {
     LinearLayout card = Views.card(page);
     Views.cardHeader(card, Lang.t("hist_overline"), Lang.t("hist_title"), Lang.t("hist_summary"));
+    card = Views.disclosure(card, Lang.t("more_details"), "guard_hist_details", false);
     List<GuardHistory.Entry> log = PhantomGuard.history(this);
     if (log.isEmpty()) {
       Views.caption(card, Lang.t("hist_empty"));
@@ -2604,7 +2532,9 @@ public final class MainActivity extends Activity {
         Lang.t("guard_perm_root"),
         Lang.t(guardLoading ? "pill_unknown" : rootOk ? "pill_root_ok" : "pill_root_no"),
         guardLoading ? Readiness.Level.INFO : rootOk ? Readiness.Level.OK : Readiness.Level.INFO);
-    Views.divider(card);
+    // v0.2.3: developer-style ADB commands live under one collapsible "Show details" accordion so
+    // the screen stays a clean status list; every command/button below is unchanged inside it.
+    card = Views.disclosure(card, Lang.t("more_details"), "guard_perm_details", false);
 
     Views.subheading(card, Lang.t("guard_cmd_grant_label"));
     Views.output(card, PhantomProcess.adbGrantCommand());
@@ -2758,16 +2688,26 @@ public final class MainActivity extends Activity {
       Views.button(dozeConfirmRow, Lang.t("doze_end_confirm_btn"), this::confirmDozeEnded);
     }
 
-    // v0.2.2 self-found (kabukabu-a11y/coloros-fcm · Sleep standby optimization · stopped state):
-    // the two ColorOS push blockers the lines above do not read — Settings.Secure
-    // deepsleep_switch_state and the per-app "stopped" state cleared by cmd package unstop
-    // (Android 13+). Copy-only like every other ADB helper; PadGuard never runs these lines.
+    // v0.2.2 self-found (kabukabu-a11y/coloros-fcm · Sleep standby optimization · stopped state).
+    // v0.2.3 audit fix: the v0.2.2 "점검 명령 복사" block bundled the state-changing
+    // `settings put secure deepsleep_switch_state 0` line together with the read line, so a user
+    // who only wanted to check the value already changed it — and when the original value was
+    // null/0, the "restore to 1" caption was wrong. Now the inspection block is strictly
+    // READ-ONLY (the `settings get` line), and the writing lines (Sleep standby off + per-app
+    // cmd package unstop) sit in their own clearly labelled block the user copies only on purpose.
     Views.subheading(card, Lang.t("adb_coloros_label"));
-    final String colorosScript = AdbDoctor.colorosScript(trackedInstalledPackages());
-    Views.output(card, colorosScript);
+    final String colorosRead = AdbDoctor.colorosReadScript();
+    Views.output(card, colorosRead);
     LinearLayout colorosRow = Views.actions(card);
-    copyButton(colorosRow, Lang.t("adb_coloros_copy"), colorosScript, Lang.t("guard_cmd_copied"));
+    copyButton(colorosRow, Lang.t("adb_coloros_copy"), colorosRead, Lang.t("guard_cmd_copied"));
     Views.caption(card, Lang.t("adb_coloros_caption"));
+    Views.subheading(card, Lang.t("adb_coloros_fix_label"));
+    final String colorosFix = AdbDoctor.colorosFixScript(trackedInstalledPackages());
+    Views.output(card, colorosFix);
+    LinearLayout colorosFixRow = Views.actions(card);
+    copyButton(
+        colorosFixRow, Lang.t("adb_coloros_fix_copy"), colorosFix, Lang.t("guard_cmd_copied"));
+    Views.caption(card, Lang.t("adb_coloros_fix_caption"));
   }
 
   // ---------------------------------------------------------------- v0.2.1 Doze end confirmation
@@ -3291,7 +3231,27 @@ public final class MainActivity extends Activity {
             this::onNotifyRefreshClick);
     refresh.setEnabled(!notifyLoading);
     refresh.setAlpha(notifyLoading ? 0.5f : 1f);
-    Views.header(page, Lang.t("page_notify_title"), Lang.t("page_notify_summary"), refresh);
+    // v0.2.3 hero: the live attention count from the last tracked snapshot (34 sp bold).
+    int heroAttention = 0;
+    if (trackedRows != null) {
+      for (String pkg : tracked) {
+        TrackedRow snap = trackedRows.get(pkg);
+        if (snap != null && snap.installed && TrackerApps.needsAttention(snap.exempt, snap.notifState)) {
+          heroAttention++;
+        }
+      }
+    }
+    String heroTitle;
+    if (tracked.isEmpty()) {
+      heroTitle = Lang.t("notify_empty_title");
+    } else if (notifyLoading) {
+      heroTitle = Lang.t("notify_rechecking");
+    } else if (trackedRows == null) {
+      heroTitle = Lang.t("page_notify_title");
+    } else {
+      heroTitle = Lang.t(heroAttention > 0 ? "notify_summary_attention_label" : "notify_summary_ok_label");
+    }
+    Views.hero(page, Lang.t("page_notify_title"), heroTitle, Lang.t("page_notify_summary"), refresh);
     buildTrackedListCard(page);
     // v0.2.1 (issue #1): before/after alert-arrival comparison per tracked app, apart from the
     // Service Doctor settings verdict.
@@ -3528,6 +3488,8 @@ public final class MainActivity extends Activity {
       if (tracked.size() > 1) Views.caption(card, Lang.t("notify_sort_caption"));
       Views.divider(card);
       Views.caption(card, Lang.t("notify_tracked_caption"));
+      // v0.2.3: the batch PC-ADB / backup developer tools fold under one "Show details" accordion.
+      card = Views.disclosure(card, Lang.t("more_details"), "notify_tools_details", false);
       // v0.0.5: batch PC-ADB battery-exemption commands for the tracked apps still optimized.
       buildWhitelistSection(card);
       // v0.1.19 self-found (Monik / DKMA Monster "Allow" procedure): app-op allow + standby
@@ -4016,7 +3978,12 @@ public final class MainActivity extends Activity {
                 .show();
             return;
           }
-          if (!saveAlertCompare(AlertCompare.withRecord(alertCompareRaw, pkg, phase, rec))) {
+          // v0.2.3 audit: verify the record really reads back from the stored text before
+          // claiming it was saved (the 64-app / 32KB capacity limit used to drop a new app's
+          // record silently while the toast still said saved).
+          String nextEncoded = AlertCompare.withRecord(alertCompareRaw, pkg, phase, rec);
+          if (!AlertCompare.stored(nextEncoded, pkg, phase, rec)
+              || !saveAlertCompare(nextEncoded)) {
             Toast.makeText(MainActivity.this, Lang.t("alert_record_failed"), Toast.LENGTH_LONG)
                 .show();
             return;
@@ -4254,6 +4221,7 @@ public final class MainActivity extends Activity {
     LinearLayout card = Views.card(page);
     Views.cardHeader(
         card, Lang.t("notify_tips_overline"), Lang.t("notify_tips_title"), Lang.t("notify_tips_summary"));
+    card = Views.disclosure(card, Lang.t("more_details"), "coloros_tips_details", false);
 
     Views.subheading(card, Lang.t("tip_lock_title"));
     Views.body(card, Lang.t("tip_lock_body"));
@@ -4862,7 +4830,8 @@ public final class MainActivity extends Activity {
   // ---------------------------------------------------------------- SETTINGS tab
 
   private void buildSettingsPage(LinearLayout page) {
-    Views.header(page, Lang.t("page_settings_title"), Lang.t("page_settings_summary"), null);
+    // v0.2.3 minimalist hero: 34 sp bold title on the pure canvas, no box.
+    Views.hero(page, "PadGuard", Lang.t("page_settings_title"), Lang.t("page_settings_summary"), null);
 
     // v0.1.11: compact collapsible groups — every group starts collapsed with a live status on
     // the right, tapping expands exactly one group at a time, and every original card builder
@@ -4907,11 +4876,16 @@ public final class MainActivity extends Activity {
     final boolean stacked =
         NarrowLayout.stackSettingsStatus(getResources().getConfiguration().screenWidthDp);
     LinearLayout card = Views.card(page);
-    card.setPadding(dp(18), dp(12), dp(18), dp(12));
+    // v0.2.3 reels 2: 16 dp side / 8 dp vertical padding (8·16·24 only) and a 48 dp touch row.
+    card.setPadding(
+        dp(UiTokens.CARD_PAD_DP),
+        dp(UiTokens.ITEM_GAP_DP),
+        dp(UiTokens.CARD_PAD_DP),
+        dp(UiTokens.ITEM_GAP_DP));
     LinearLayout row = new LinearLayout(this);
     row.setOrientation(LinearLayout.HORIZONTAL);
     row.setGravity(Gravity.CENTER_VERTICAL);
-    row.setMinimumHeight(dp(44));
+    row.setMinimumHeight(dp(UiTokens.MIN_TOUCH_DP));
     row.setClickable(true);
     row.setFocusable(true);
     row.setContentDescription(
@@ -6084,6 +6058,16 @@ public final class MainActivity extends Activity {
     if (updateChecking || updateDownloading) return;
     if (rel == null || rel.apkUrl == null || rel.apkName == null
         || !UpdateFileProvider.safeApkName(rel.apkName)) {
+      updateFailed = true;
+      updateMessage = Lang.t("update_no_asset");
+      saveUpdateState();
+      if (Tabs.SETTINGS.equals(tab)) render();
+      return;
+    }
+    // v0.2.3 audit: both asset URLs must stay on this repo's own HTTPS release origin — the
+    // API JSON supplies them verbatim and nothing used to reject a plain http:// or other host.
+    if (!AppUpdater.trustedReleaseAssetUrl(rel.apkUrl)
+        || (rel.shaUrl != null && !AppUpdater.trustedReleaseAssetUrl(rel.shaUrl))) {
       updateFailed = true;
       updateMessage = Lang.t("update_no_asset");
       saveUpdateState();

@@ -29,27 +29,27 @@ public final class UiMetrics {
 
   // ---------------------------------------------------------------- compact buttons (dp/sp)
 
-  /** Visual height of an action button (pill). Kept inside the 34..40 dp compact range. */
-  public static final int BUTTON_HEIGHT_DP = 38;
+  /** v0.2.3: action button height = minimum 48dp touch target (reels 2 ④). */
+  public static final int BUTTON_HEIGHT_DP = UiTokens.MIN_TOUCH_DP;
   /** Smallest button width so a tiny label ("확인") still reads as a pill. */
   public static final int BUTTON_MIN_WIDTH_DP = 64;
-  public static final int BUTTON_PAD_H_DP = 14;
+  public static final int BUTTON_PAD_H_DP = 16;
   public static final int BUTTON_PAD_V_DP = 8;
   /** Gap between two neighbouring buttons (half goes on each side as a margin). */
-  public static final int BUTTON_GAP_DP = 8;
+  public static final int BUTTON_GAP_DP = UiTokens.MIN_BUTTON_GAP_DP;
   public static final int BUTTON_HALF_GAP_DP = BUTTON_GAP_DP / 2;
   /** Button label size — 13 sp, never the old 15 sp BODY. */
   public static final int BUTTON_TEXT_SP = 13;
 
   /** Header / inline tonal pill (icon + label): same 38 dp height as an action button. */
-  public static final int TONAL_BUTTON_HEIGHT_DP = 38;
+  public static final int TONAL_BUTTON_HEIGHT_DP = UiTokens.MIN_TOUCH_DP;
   public static final int TONAL_ICON_DP = 16;
 
   /** Top-bar refresh / theme square buttons and the tracked-app remove button. */
-  public static final int ICON_BUTTON_DP = 40;
+  public static final int ICON_BUTTON_DP = UiTokens.MIN_TOUCH_DP;
 
   /** Search fields (Notify list / add-app) and app search result row heights. */
-  public static final int SEARCH_FIELD_HEIGHT_DP = 44;
+  public static final int SEARCH_FIELD_HEIGHT_DP = UiTokens.MIN_TOUCH_DP;
   public static final int SEARCH_ROW_HEIGHT_DP = 52;
   /** Tappable readiness check row minimum height. */
   public static final int CHECK_ROW_HEIGHT_DP = 52;

@@ -341,18 +341,38 @@ public final class AdbDoctor {
   }
 
   /**
-   * v0.2.2: the copy-only ColorOS hidden blocker block — the Sleep standby read line, the line
-   * that turns it off, and one {@code cmd package unstop <pkg>} line for every valid tracked app
-   * (validated, de-duplicated, in order). Never empty; never executed by PadGuard.
+   * v0.2.3 audit fix: the strictly READ-ONLY inspection line (just
+   * {@code settings get secure deepsleep_switch_state}). "점검 명령 복사" must not change the
+   * setting — the v0.2.2 block bundled the {@code put … 0} write with the read.
    */
-  public static String colorosScript(List<String> trackedPackages) {
+  public static String colorosReadScript() {
+    return colorosSleepRead();
+  }
+
+  /**
+   * v0.2.3 audit fix: the separate CHANGE block — the line that turns ColorOS Sleep standby
+   * optimization off, then one {@code cmd package unstop <pkg>} line per valid tracked app
+   * (validated, de-duplicated, in order). Never empty (at least the Sleep standby line) and
+   * never executed by PadGuard — a user copies it only on purpose after reading the value.
+   */
+  public static String colorosFixScript(List<String> trackedPackages) {
     List<String> pkgs = BatteryWhitelist.validPackages(trackedPackages);
     StringBuilder sb = new StringBuilder();
-    sb.append(colorosSleepRead()).append('\n').append(colorosSleepOff());
+    sb.append(colorosSleepOff());
     for (String pkg : pkgs) {
       String line = colorosUnstop(pkg);
       if (!line.isEmpty()) sb.append('\n').append(line);
     }
     return sb.toString();
+  }
+
+  /**
+   * v0.2.2: the aggregate copy-only ColorOS hidden blocker block — the Sleep standby read line,
+   * the line that turns it off, and one {@code cmd package unstop <pkg>} line for every valid
+   * tracked app. Kept as {@code colorosReadScript() + "\n" + colorosFixScript(pkgs)}; the
+   * v0.2.3 UI shows the read-only and change blocks separately.
+   */
+  public static String colorosScript(List<String> trackedPackages) {
+    return colorosReadScript() + "\n" + colorosFixScript(trackedPackages);
   }
 }

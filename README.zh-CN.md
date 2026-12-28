@@ -4,9 +4,11 @@
 
 [한국어](README.md) | [English](README.en.md) | 简体中文 | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [更新日志](CHANGELOG.md) · [v0.2.2 发布说明](docs/releases/v0.2.2.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [更新日志](CHANGELOG.md) · [v0.2.3 发布说明](docs/releases/v0.2.3.md)
 
 用快捷设置磁贴切换子进程限制，排查通知延迟。添加要检查的应用，查看电池和通知设置，并手动确认自启动和最近任务锁定状态。在 Service Doctor 中筛选待处理项，执行前请核对 ADB 命令。
+
+**v0.2.3** · 原生 Liquid Glass 底部标签栏（`LiquidGlassTabBar` · `TabBarMath`）—— 0% 磨砂模糊，外胶囊与选中胶囊均为清晰半透明水晶玻璃（无不透明反色胶囊，1.35dp 高光边缘 + 镜头高光），支持拖动、1.07× 放大、弹簧吸附、振动。短视频 1·2 九大公式极简改版（`UiTokens` · `Views.hero` 34sp 状态主标题 · `BottomHairline` 无边框平面分区 · 折叠“查看详情” · 48dp 触控）。深度审计（`AlertCompare.stored` · `trustedReleaseAssetUrl` · `AdbDoctor.colorosReadScript` 只读拆分）。测试：`v023UiOverhaul` · `v023Audit`（`sh tests/run-tests.sh`）。
 
 **v0.2.2** · 对通知对比与 Doze 结束确认的深入审计修复了 32 KB 偏好项边界（`MAX_ENCODED_CHARS`）、损坏状态解码和时钟回退；分享摘要（`AlertCompare.shareSummary`）现在也会遮蔽换行、Unicode 空格、大小写和带前缀的密钥。ADB 卡片新增只复制的 **ColorOS 隐藏推送拦截检查** 区块（`AdbDoctor.colorosScript` · `adb_coloros_label` · `adb_coloros_copy`）：ColorOS 睡眠待机优化（`deepsleep_switch_state`）与解除已停止应用的 `cmd package unstop`。Doze 测试（`DozeTest`）的结束确认保留。测试：`AlertCompareTest`（`v022Audit` · `v022Features`），通过 `run-tests.sh` 运行。
 
@@ -16,7 +18,7 @@
 
 <div align="left">
 
-1. 从 [最新发布](https://github.com/WaraGe/PadGuard/releases/latest) 下载 `PadGuard-0.2.2.apk` 并安装（可用 `.sha256` 校验）。
+1. 从 [最新发布](https://github.com/WaraGe/PadGuard/releases/latest) 下载 `PadGuard-0.2.3.apk` 并安装（可用 `.sha256` 校验）。
 2. 打开应用 → **[守护 · 磁贴]**，选择一种方式：
    - **ADB 授权（无需 root，一次）**
      ```bash
@@ -77,7 +79,7 @@ sh tests/run-tests.sh      # ALL TESTS PASSED
 
 <div align="left">
 
-- 包名 `dev.warage.padguard` · `versionName 0.2.2` · `versionCode 32` · minSdk 28 · targetSdk 35 · 纯 Java。
+- 包名 `dev.warage.padguard` · `versionName 0.2.3` · `versionCode 33` · minSdk 28 · targetSdk 35 · 纯 Java。
 - 测试还覆盖 v0.2.2 的 ColorOS 推送拦截检查区块、审计回归和 Doze 结束确认（`AlertCompareTest` · `v022Features` · `v022Audit`）。
 
 </div>

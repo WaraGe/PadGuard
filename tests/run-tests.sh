@@ -33,6 +33,8 @@ mkdir -p build/test-classes
   src/dev/warage/padguard/GlassSliderGesture.java \
   src/dev/warage/padguard/NarrowLayout.java \
   src/dev/warage/padguard/UiMetrics.java \
+  src/dev/warage/padguard/UiTokens.java \
+  src/dev/warage/padguard/TabBarMath.java \
   src/dev/warage/padguard/SingleFlight.java \
   src/dev/warage/padguard/DeferredRecreate.java \
   src/dev/warage/padguard/Diagnostic.java \

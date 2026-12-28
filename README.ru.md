@@ -4,9 +4,11 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | Русский | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[Последний APK](https://github.com/WaraGe/PadGuard/releases/latest) · [История изменений](CHANGELOG.md) · [Заметки к v0.2.2](docs/releases/v0.2.2.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[Последний APK](https://github.com/WaraGe/PadGuard/releases/latest) · [История изменений](CHANGELOG.md) · [Заметки к v0.2.3](docs/releases/v0.2.3.md)
 
 Переключайте ограничение дочерних процессов в быстрых настройках и проверяйте причины задержки уведомлений. Добавьте приложения, проверьте настройки батареи и уведомлений. Автозапуск и закрепление в недавних приложениях проверяются вручную. В Service Doctor выберите пункты, требующие внимания, и проверьте команды ADB перед запуском.
+
+**v0.2.3** · Нативная нижняя панель Liquid Glass (`LiquidGlassTabBar` · `TabBarMath`) — 0% матового размытия, и капсула, и выбранная пилюля — прозрачное кристальное стекло (без непрозрачной инверсной пилюли, блик-ободок 1.35dp + блик линзы), перетаскивание, увеличение 1.07×, пружинный снап, вибрация. Минималистичный редизайн по 9 формулам рилсов (`UiTokens` · `Views.hero` герой статуса 34sp · `BottomHairline` плоские секции без рамок · сворачиваемое «Подробнее» · касание 48dp). Глубокий аудит (`AlertCompare.stored` · `trustedReleaseAssetUrl` · `AdbDoctor.colorosReadScript` только чтение). Тесты: `v023UiOverhaul` · `v023Audit` (`sh tests/run-tests.sh`).
 
 **v0.2.2** · Глубокая проверка сравнения уведомлений и подтверждения завершения Doze: исправлены граница 32 КБ (`MAX_ENCODED_CHARS`), декодирование повреждённого состояния и перевод часов назад; сводка (`AlertCompare.shareSummary`) теперь скрывает и переносы, пробелы Unicode, регистр и ключи с префиксом. В карточке ADB появился блок «скрытые блокировки пушей ColorOS» только для копирования (`AdbDoctor.colorosScript` · `adb_coloros_label` · `adb_coloros_copy`): оптимизация спящего режима ColorOS (`deepsleep_switch_state`) и `cmd package unstop` для остановленных приложений. Подтверждение завершения теста Doze (`DozeTest`) сохранено. Тесты: `AlertCompareTest` (`v022Audit` · `v022Features`) через `run-tests.sh`.
 
@@ -16,7 +18,7 @@
 
 <div align="left">
 
-1. Скачайте `PadGuard-0.2.2.apk` со страницы [Последний релиз](https://github.com/WaraGe/PadGuard/releases/latest) и установите (можно сверить `.sha256`).
+1. Скачайте `PadGuard-0.2.3.apk` со страницы [Последний релиз](https://github.com/WaraGe/PadGuard/releases/latest) и установите (можно сверить `.sha256`).
 2. Откройте приложение → вкладка **[Защита]** и выберите путь:
    - **Разрешение ADB (без root, один раз)**
      ```bash
@@ -77,7 +79,7 @@ sh tests/run-tests.sh      # ALL TESTS PASSED
 
 <div align="left">
 
-- Пакет `dev.warage.padguard` · `versionName 0.2.2` · `versionCode 32` · minSdk 28 · targetSdk 35 · чистый Java.
+- Пакет `dev.warage.padguard` · `versionName 0.2.3` · `versionCode 33` · minSdk 28 · targetSdk 35 · чистый Java.
 - Тесты также покрывают проверку блокировок пушей ColorOS, регрессии аудита и подтверждение завершения Doze из v0.2.2 (`AlertCompareTest` · `v022Features` · `v022Audit`).
 
 </div>

@@ -195,7 +195,13 @@ public final class DozeTest {
   public static State onEndConfirmed(State cur, long nowMs) {
     State c = cur == null ? initial() : cur;
     long at = clampAt(nowMs);
-    if (at <= 0) return new State(STATUS_OPEN, c.step, c.enterCopiedAtMs, c.unforceCopiedAtMs, 0L);
+    if (at <= 0) {
+      // v0.2.3 audit: pressing [종료 확인] again on an already-confirmed state while the device
+      // clock is unreadable (0 / negative) used to wipe the recorded confirmation and reset the
+      // state to 종료 확인 필요. Keep the existing confirmation untouched instead.
+      if (c.status == STATUS_CONFIRMED) return c;
+      return new State(STATUS_OPEN, c.step, c.enterCopiedAtMs, c.unforceCopiedAtMs, 0L);
+    }
     long ended = Math.max(at, Math.max(c.enterCopiedAtMs, c.unforceCopiedAtMs));
     return new State(STATUS_CONFIRMED, c.step, c.enterCopiedAtMs, c.unforceCopiedAtMs, ended);
   }

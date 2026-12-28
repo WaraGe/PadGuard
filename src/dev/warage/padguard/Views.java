@@ -5,6 +5,9 @@ package dev.warage.padguard;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -85,8 +88,10 @@ final class Views {
   static LinearLayout page(Context c, int bottomDp) {
     LinearLayout l = new Clamped(c, dp(c, READABLE_WIDTH));
     l.setOrientation(LinearLayout.VERTICAL);
-    int side = wide(c) ? 28 : 16;
-    l.setPadding(dp(c, side), dp(c, 8), dp(c, side), dp(c, bottomDp));
+    // v0.2.3 minimalist redesign (Apple Settings / 1Password / Nothing OS): one 16 dp page
+    // gutter is the single left start line; borderless flat sections live directly on it.
+    int side = wide(c) ? UiTokens.SPACE_LARGE_DP : UiTokens.SPACE_MEDIUM_DP;
+    l.setPadding(dp(c, side), dp(c, UiTokens.SPACE_MEDIUM_DP), dp(c, side), dp(c, bottomDp));
     return l;
   }
 
@@ -139,21 +144,56 @@ final class Views {
     return col;
   }
 
+  /**
+   * v0.2.3 minimalist redesign: a <b>borderless flat list section</b> instead of a boxed card.
+   * No fill, no rounded box, no nested box: the content sits directly on the pure #FFFFFF /
+   * #000000 canvas, starts on the page's single left line, and ends with a 1dp bottom hairline.
+   * Sections are separated by 24 dp ({@link UiTokens#SECTION_GAP_DP}).
+   */
   static LinearLayout card(LinearLayout parent) {
     Context c = parent.getContext();
     LinearLayout card = new LinearLayout(c);
     card.setOrientation(LinearLayout.VERTICAL);
-    // v1.2.1 Liquid Glass card surface: follows the card transparency slider only (cards and
-    // the dock are independent), with a clear 100% state (no tint, rim + outside shadow only).
-    // Side padding stays 18 dp so the narrow-window (360–480 dp) width budgets do not shrink.
-    card.setBackground(LiquidGlassDrawable.card(c));
-    // v0.1.12: compact card chrome — 18 dp sides kept (narrow-width budgets), 14/16 dp top/bottom
-    // and a 14 dp section gap instead of the old 18/20/18 dp.
-    card.setPadding(dp(c, 18), dp(c, 14), dp(c, 18), dp(c, 16));
+    card.setBackground(new BottomHairline(color(c, R.color.op_outline), c));
+    card.setPadding(0, 0, 0, dp(c, UiTokens.SPACE_MEDIUM_DP));
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-    p.setMargins(0, 0, 0, dp(c, 14));
+    p.setMargins(0, 0, 0, dp(c, UiTokens.SECTION_GAP_DP));
     parent.addView(card, p);
     return card;
+  }
+
+  /** 1dp bottom-only hairline for the borderless flat section (no box fill, no radius). */
+  private static final class BottomHairline extends android.graphics.drawable.Drawable {
+    private final Paint paint = new Paint();
+    private final int weight;
+
+    BottomHairline(int lineColor, Context c) {
+      paint.setColor(lineColor);
+      paint.setStyle(Paint.Style.FILL);
+      weight = Math.max(1, dp(c, 1));
+    }
+
+    @Override
+    public void draw(Canvas canvas) {
+      Rect b = getBounds();
+      if (b.width() <= 0 || b.height() <= 0) return;
+      canvas.drawRect(b.left, b.bottom - weight, b.right, b.bottom, paint);
+    }
+
+    @Override
+    public void setAlpha(int alpha) {
+      paint.setAlpha(alpha);
+    }
+
+    @Override
+    public void setColorFilter(android.graphics.ColorFilter cf) {
+      paint.setColorFilter(cf);
+    }
+
+    @Override
+    public int getOpacity() {
+      return android.graphics.PixelFormat.TRANSLUCENT;
+    }
   }
 
   static void divider(LinearLayout parent) {
@@ -161,7 +201,7 @@ final class Views {
     View line = new View(c);
     line.setBackgroundColor(color(c, R.color.op_outline));
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, Math.max(1, dp(c, 1)));
-    p.setMargins(0, dp(c, 12), 0, dp(c, 8));
+    p.setMargins(0, dp(c, UiTokens.ITEM_GAP_DP), 0, dp(c, UiTokens.ITEM_GAP_DP));
     parent.addView(line, p);
   }
 
@@ -273,7 +313,9 @@ final class Views {
 
   /** Small all-caps label above a heading. */
   static TextView overline(LinearLayout parent, String value) {
-    TextView t = styled(parent, value, LABEL, R.color.op_primary, true);
+    // v0.2.3 reel 1 ③: the accent colour is kept for the tab pill and the single primary CTA;
+    // the small section overline is neutral muted text instead of accent blue.
+    TextView t = styled(parent, value, LABEL, R.color.op_text_muted, true);
     t.setLetterSpacing(0.10f);
     t.setPadding(0, 0, 0, dp(parent.getContext(), 4));
     return t;
@@ -289,13 +331,70 @@ final class Views {
     t.setTextColor(color(c, R.color.op_text_secondary));
     t.setTextIsSelectable(true);
     t.setBackground(rounded(c, color(c, R.color.op_surface_high), 12));
-    t.setPadding(dp(c, 12), dp(c, 10), dp(c, 12), dp(c, 10));
+    t.setPadding(dp(c, UiTokens.SPACE_MEDIUM_DP), dp(c, UiTokens.SPACE_SMALL_DP), dp(c, UiTokens.SPACE_MEDIUM_DP), dp(c, UiTokens.SPACE_SMALL_DP));
     t.setLineSpacing(0, 1.15f);
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
     p.setMargins(0, dp(c, 6), 0, dp(c, 4));
     parent.addView(t, p);
     return t;
   }
+
+  /**
+   * v0.2.3 minimalist hero header (Apple Settings · 1Password · Nothing OS feel): small neutral
+   * eyebrow, a big 34 sp bold status headline (32~36 sp window, −0.02em tracking), a one-line
+   * summary and one primary action. Drawn directly on the pure #FFFFFF / #000000 canvas — no
+   * card, no box, no gradient.
+   */
+  static void hero(LinearLayout page, String eyebrow, String title, String summary, View action) {
+    Context c = page.getContext();
+    if (eyebrow != null && !eyebrow.isEmpty()) {
+      TextView e = new TextView(c);
+      e.setText(eyebrow);
+      textSize(e, LABEL);
+      e.setTypeface(medium());
+      e.setLetterSpacing(0.10f);
+      e.setTextColor(color(c, R.color.op_text_muted));
+      e.setSingleLine(true);
+      e.setEllipsize(TextUtils.TruncateAt.END);
+      page.addView(e, new LinearLayout.LayoutParams(-1, -2));
+    }
+    TextView t = new TextView(c);
+    t.setText(title == null ? "" : title);
+    textSize(t, HERO);
+    t.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+    t.setTextColor(color(c, R.color.op_text));
+    t.setLetterSpacing(-0.02f);
+    t.setLineSpacing(0, 1.04f);
+    t.setMaxLines(2);
+    t.setEllipsize(TextUtils.TruncateAt.END);
+    LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, -2);
+    tp.setMargins(0, dp(c, UiTokens.ITEM_GAP_DP), 0, 0);
+    page.addView(t, tp);
+    if (summary != null && !summary.isEmpty()) {
+      TextView s = new TextView(c);
+      s.setText(summary);
+      textSize(s, BODY);
+      s.setTextColor(color(c, R.color.op_text_secondary));
+      s.setLineSpacing(0, 1.22f);
+      LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
+      sp.setMargins(0, dp(c, UiTokens.ITEM_GAP_DP), 0, 0);
+      page.addView(s, sp);
+    }
+    if (action != null) {
+      LinearLayout row = new LinearLayout(c);
+      row.setOrientation(LinearLayout.HORIZONTAL);
+      row.setGravity(Gravity.CENTER_VERTICAL);
+      row.addView(action, new LinearLayout.LayoutParams(-2, -2));
+      LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+      rp.setMargins(0, dp(c, UiTokens.SPACE_MEDIUM_DP), 0, dp(c, UiTokens.SECTION_GAP_DP));
+      page.addView(row, rp);
+    } else {
+      page.addView(new View(c), new LinearLayout.LayoutParams(-1, dp(c, UiTokens.SECTION_GAP_DP)));
+    }
+  }
+
+  /** Hero headline size (32~36 sp window). */
+  static final int HERO = 34;
 
   /** Page title with a one-line summary and an optional trailing action (e.g. "다시 확인"). */
   static void header(LinearLayout page, String title, String summary, View trailing) {
@@ -314,7 +413,7 @@ final class Views {
     row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
     if (trailing != null) {
       LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
-      tp.setMargins(dp(c, 10), 0, 0, 0);
+      tp.setMargins(dp(c, UiTokens.ITEM_GAP_DP), 0, 0, 0);
       row.addView(trailing, tp);
     }
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
@@ -338,9 +437,9 @@ final class Views {
     b.setBackground(
         new RippleDrawable(
             ColorStateList.valueOf((fg & 0x00ffffff) | 0x33000000),
-            rounded(c, color(c, R.color.op_primary_container), 999),
+            rounded(c, color(c, R.color.op_primary_container), UiTokens.BUTTON_RADIUS_DP),
             null));
-    b.setPadding(dp(c, 12), dp(c, 8), dp(c, 14), dp(c, 8));
+    b.setPadding(dp(c, UiTokens.SPACE_MEDIUM_DP), dp(c, UiTokens.SPACE_SMALL_DP), dp(c, UiTokens.SPACE_MEDIUM_DP), dp(c, UiTokens.SPACE_SMALL_DP));
     b.setMinimumHeight(dp(c, UiMetrics.TONAL_BUTTON_HEIGHT_DP));
     ImageView i = icon(c, iconRes, fg, UiMetrics.TONAL_ICON_DP);
     b.addView(i);
@@ -560,7 +659,7 @@ final class Views {
         new RippleDrawable(
             ColorStateList.valueOf(color(c, R.color.op_outline)),
             null,
-            rounded(c, 0xffffffff, 14)));
+            rounded(c, 0xffffffff, UiTokens.FIELD_RADIUS_DP)));
     row.setContentDescription(
         check.label
             + ", "
@@ -778,9 +877,11 @@ final class Views {
         bg = R.color.op_primary_container;
         glyph = R.drawable.op_ic_info;
     }
+    // v0.2.3: flat note — no rounded box inside the borderless section (no box-in-box). Only a
+    // small coloured icon + text on the canvas.
     LinearLayout box = new LinearLayout(c);
-    box.setBackground(rounded(c, color(c, bg), 16));
-    box.setPadding(dp(c, 12), dp(c, 10), dp(c, 12), dp(c, 10));
+    box.setBackground(null);
+    box.setPadding(0, dp(c, UiTokens.ITEM_GAP_DP), 0, dp(c, UiTokens.ITEM_GAP_DP));
     ImageView i = icon(c, glyph, color(c, fg), 18);
     ((LinearLayout.LayoutParams) i.getLayoutParams()).setMargins(0, dp(c, 1), dp(c, 12), 0);
     box.addView(i);
@@ -793,7 +894,7 @@ final class Views {
     styled(words, text, CAPTION + 1, R.color.op_text, false);
     box.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-    p.setMargins(0, dp(c, 8), 0, dp(c, 8));
+    p.setMargins(0, 0, 0, 0);
     parent.addView(box, p);
     return box;
   }
@@ -807,19 +908,19 @@ final class Views {
     String pref = "open." + key;
     LinearLayout row = new LinearLayout(c);
     row.setGravity(Gravity.CENTER_VERTICAL);
-    row.setMinimumHeight(dp(c, 44));
+    row.setMinimumHeight(dp(c, UiTokens.MIN_TOUCH_DP));
     row.setBackground(
         new RippleDrawable(
             ColorStateList.valueOf(color(c, R.color.op_outline)),
             null,
-            rounded(c, 0xffffffff, 14)));
+            rounded(c, 0xffffffff, UiTokens.FIELD_RADIUS_DP)));
     TextView label = new TextView(c);
     label.setText(title);
     textSize(label, BODY);
     label.setTypeface(medium());
-    label.setTextColor(color(c, R.color.op_primary));
+    label.setTextColor(color(c, R.color.op_text));
     row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
-    ImageView chevron = icon(c, R.drawable.op_ic_expand_more, color(c, R.color.op_primary), 24);
+    ImageView chevron = icon(c, R.drawable.op_ic_expand_more, color(c, R.color.op_text_secondary), 24);
     row.addView(chevron);
     LinearLayout content = new LinearLayout(c);
     content.setOrientation(LinearLayout.VERTICAL);

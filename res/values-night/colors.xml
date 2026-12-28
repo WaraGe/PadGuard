@@ -2,10 +2,10 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 <!-- Dark palette: pure neutral dark page (#0E1014) and Ember's op_* semantic names. -->
 <resources>
-  <color name="op_background">#FF0E1014</color>
-  <color name="op_surface">#FF101216</color>
+  <color name="op_background">#FF000000</color>
+  <color name="op_surface">#FF141414</color>
   <color name="op_surface_high">#FF1C1C1C</color>
-  <color name="op_outline">#FF303030</color>
+  <color name="op_outline">#FF262626</color>
   <color name="op_track">#FF607089</color>
   <color name="op_text">#FFE7EBF0</color>
   <color name="op_text_secondary">#FFB0BAC6</color>

@@ -74,14 +74,14 @@ public final class NarrowLayout {
     return screenWidthDp < STACK_PILL_BELOW_DP;
   }
 
-  /** Horizontal padding of the page body for the given screen width (Views.page: 16 / 28 dp). */
+  /** Horizontal padding of the page body for the given screen width (Views.page: 16 / 24 dp). */
   public static int pageSideDp(int screenWidthDp) {
-    return screenWidthDp >= WIDE_MIN_DP ? 28 : 16;
+    return screenWidthDp >= WIDE_MIN_DP ? UiTokens.SPACE_LARGE_DP : UiTokens.SPACE_MEDIUM_DP;
   }
 
-  /** Width of a card's inner content area (page side padding + card 18 dp padding on both sides). */
+  /** Width of a borderless section's content area (page side padding only — v0.2.3 no card box). */
   public static float cardContentWidthDp(int screenWidthDp) {
-    return screenWidthDp - 2f * pageSideDp(screenWidthDp) - 2f * 18f;
+    return screenWidthDp - 2f * pageSideDp(screenWidthDp); // v0.2.3 borderless section: page gutter only
   }
 
   /** Width of one icon cell in an N-column icon row at the given screen width. */

@@ -45,6 +45,7 @@ public final class AlertCompareTest {
     v022Masking();
     v022DozeAudit();
     v022ColorosHelpers();
+    v023Audit();
     System.out.println("PASS: AlertCompare + DozeTest JVM tests (" + checks + " checks)");
   }
 
@@ -1046,6 +1047,199 @@ public final class AlertCompareTest {
     check(!inj.contains(";") && !inj.contains("&") && !inj.contains("$(") && inj.contains("com.ok.app"),
         "metacharacter packages never reach the ColorOS block");
     Lang.setActive("ko");
+  }
+
+  // ---------------------------------------------------------------- v0.2.3 audit
+
+  /**
+   * v0.2.3 deep audit regressions: AlertCompare CRLF boundary cut, deviceLabel 64-char bound,
+   * encode continue-on-overflow, withRecord capacity no-op + stored() verification, DozeTest
+   * re-confirm with an unreadable clock, Diagnostic invisible-character masking, AppUpdater exact
+   * fit + trusted HTTPS asset URLs, and the read-only / change split of the ColorOS block.
+   */
+  private static void v023Audit() {
+    // ---- 1. AlertCompare: CRLF boundary cut keeps the last complete line readable
+    String dev = rep('D', 64);
+    String os = rep('O', 64);
+    String targetPkg = "com.ok.app";
+    // target line: measured BEFORE + unmeasured AFTER -> the after slot fields are empty, so a
+    // stray '\r' left on the line by the old cut made decodeRecord reject the whole entry.
+    String targetLine = targetPkg + "|1|1000|5|" + dev + "|" + os + "|0|0|0||";
+    StringBuilder crlf = new StringBuilder();
+    int targetLineNum = -1;
+    for (int i = 0; i < 200; i++) {
+      String pkg = "p" + i + "." + rep((char) ('a' + (i % 26)), 247); // valid <=255-char package
+      String line = pkg + "|1|1000|5|" + dev + "|" + os + "|1|2000|10|" + dev + "|" + os;
+      if (targetLineNum < 0
+          && crlf.length() + targetLine.length() + 2 <= AlertCompare.MAX_ENCODED_CHARS
+          && crlf.length() + targetLine.length() + 2 > AlertCompare.MAX_ENCODED_CHARS - 700) {
+        targetLineNum = i;
+        crlf.append(targetLine).append("\r\n");
+        continue;
+      }
+      crlf.append(line).append("\r\n");
+      if (targetLineNum >= 0 && crlf.length() > AlertCompare.MAX_ENCODED_CHARS + 1000) break;
+    }
+    check(targetLineNum >= 0, "v0.2.3 CRLF target placed right before the 32KB boundary");
+    check(crlf.length() > AlertCompare.MAX_ENCODED_CHARS, "v0.2.3 CRLF text exceeds 32KB (" + crlf.length() + ")");
+    List<AlertCompare.Entry> entries = AlertCompare.entries(crlf.toString());
+    check(AlertCompare.find(entries, targetPkg) != null,
+        "v0.2.3 entries() keeps the last complete CRLF line instead of dropping it on the stray CR");
+    check(entries.size() <= AlertCompare.MAX_APPS && entries.size() >= 50,
+        "v0.2.3 CRLF boundary read stays inside MAX_APPS (" + entries.size() + ")");
+
+    // ---- 2. deviceLabel stays within MAX_META_CHARS (64)
+    String m24 = rep('M', 24);
+    String d40 = rep('N', 40);
+    String label = AlertCompare.deviceLabel(m24, d40);
+    check(label.length() <= AlertCompare.MAX_META_CHARS,
+        "v0.2.3 deviceLabel is bounded to 64 chars (" + label.length() + ")");
+    eq(AlertCompare.cleanMeta(m24 + " " + d40, AlertCompare.MAX_META_CHARS), label,
+        "v0.2.3 deviceLabel folds through cleanMeta(64)");
+    check(AlertCompare.deviceLabel("OPPO", "OPPO Pad Mini").equals("OPPO Pad Mini"),
+        "v0.2.3 deviceLabel still drops a duplicated manufacturer prefix");
+
+    // ---- 3. encode() continue-on-overflow keeps a later short entry in the remaining budget
+    List<AlertCompare.Entry> mixed = new ArrayList<>();
+    String bigPkg = "big." + rep('z', 250);
+    String bigDev = rep('D', 64);
+    String bigOs = rep('O', 64);
+    for (int i = 0; i < 45; i++) {
+      String p = "g" + i + "." + rep((char) ('a' + (i % 20)), 200);
+      mixed.add(new AlertCompare.Entry(p,
+          AlertCompare.measured(AlertCompare.STATE_ARRIVED, 1000L + i, 5, bigDev, bigOs),
+          AlertCompare.measured(AlertCompare.STATE_DELAYED, 2000L + i, 10, bigDev, bigOs)));
+    }
+    String shortPkg = "com.short.last";
+    mixed.add(new AlertCompare.Entry(shortPkg,
+        AlertCompare.measured(AlertCompare.STATE_ARRIVED, 1000L, 5, "dev", "os"),
+        AlertCompare.unmeasured()));
+    String enc = AlertCompare.encode(mixed);
+    check(enc.length() <= AlertCompare.MAX_ENCODED_CHARS, "v0.2.3 encoded text stays inside 32KB");
+    // If one oversized entry was skipped, the short entry after it must still be stored.
+    boolean storedShort = AlertCompare.find(AlertCompare.entries(enc), shortPkg) != null;
+    check(storedShort, "v0.2.3 encode() continues after an entry that does not fit (short entry kept)");
+
+    // ---- 4. withRecord capacity no-op + stored()
+    StringBuilder full = new StringBuilder();
+    for (int i = 0; i < AlertCompare.MAX_APPS; i++) {
+      String p = "cap" + i + ".app";
+      AlertCompare.Record r = AlertCompare.measured(AlertCompare.STATE_ARRIVED, 5000L + i, 5, "dev", "os");
+      String next = AlertCompare.withRecord(full.toString(), p, AlertCompare.PHASE_BEFORE, r);
+      check(AlertCompare.stored(next, p, AlertCompare.PHASE_BEFORE, r), "v0.2.3 stored() after record " + i);
+      full.setLength(0);
+      full.append(next);
+    }
+    eq(AlertCompare.MAX_APPS, AlertCompare.entries(full.toString()).size(), "v0.2.3 capacity reaches MAX_APPS");
+    AlertCompare.Record extra = AlertCompare.measured(AlertCompare.STATE_ARRIVED, 9999L, 5, "dev", "os");
+    String overflow = AlertCompare.withRecord(full.toString(), "cap.extra.app", AlertCompare.PHASE_BEFORE, extra);
+    eq(full.toString(), overflow, "v0.2.3 withRecord returns the original text when the 64-app list is full");
+    check(!AlertCompare.stored(overflow, "cap.extra.app", AlertCompare.PHASE_BEFORE, extra),
+        "v0.2.3 stored() reports the rejected 65th app as NOT saved");
+    String cleared = AlertCompare.withRecord(full.toString(), "cap0.app", AlertCompare.PHASE_AFTER, AlertCompare.unmeasured());
+    check(AlertCompare.stored(cleared, "cap0.app", AlertCompare.PHASE_AFTER, AlertCompare.unmeasured()),
+        "v0.2.3 clearing an existing phase still reads back as unmeasured");
+    check(AlertCompare.withRecord("bad", "x", AlertCompare.PHASE_BEFORE, extra).equals("bad"),
+        "v0.2.3 invalid package keeps withRecord a no-op");
+    check(AlertCompare.stored("", "com.ok.app", AlertCompare.PHASE_BEFORE, AlertCompare.unmeasured()),
+        "v0.2.3 stored() treats an absent slot as unmeasured");
+    check(!AlertCompare.stored("", "com.ok.app", AlertCompare.PHASE_BEFORE, extra),
+        "v0.2.3 stored() rejects a measured record when the slot is absent");
+
+    // ---- 5. DozeTest: re-confirm with an unreadable clock must not erase a confirmation
+    AlertCompareDoze:
+    {
+      DozeTest.State open = DozeTest.initial();
+      DozeTest.State enter = DozeTest.onEnterCopied(open, 10000L);
+      DozeTest.State confirmed = DozeTest.onEndConfirmed(enter, 20000L);
+      check(confirmed.confirmed() && confirmed.endedAtMs == 20000L, "v0.2.3 confirmed baseline");
+      DozeTest.State againZero = DozeTest.onEndConfirmed(confirmed, 0L);
+      check(againZero.confirmed() && againZero.endedAtMs == 20000L,
+          "v0.2.3 onEndConfirmed(confirmed, 0) keeps the valid confirmation");
+      DozeTest.State againNeg = DozeTest.onEndConfirmed(confirmed, -500L);
+      check(againNeg.confirmed() && againNeg.endedAtMs == 20000L,
+          "v0.2.3 onEndConfirmed(confirmed, negative) keeps the valid confirmation");
+      DozeTest.State openZero = DozeTest.onEndConfirmed(enter, 0L);
+      check(!openZero.confirmed(), "v0.2.3 onEndConfirmed(open, 0) stays open");
+      DozeTest.State later = DozeTest.onEndConfirmed(confirmed, 30000L);
+      check(later.confirmed() && later.endedAtMs == 30000L,
+          "v0.2.3 onEndConfirmed(confirmed, later time) updates the confirmation time");
+      check(DozeTest.decode(DozeTest.encode(againZero)).confirmed(),
+          "v0.2.3 preserved confirmation round-trips through the codec");
+    }
+
+    // ---- 6. Diagnostic: invisible format characters no longer split a secret key
+    String[] invis = {"\u00AD", "\u200C", "\u200D", "\u2060"};
+    for (String ch : invis) {
+      String keyed = "token" + ch + "=abc123";
+      String masked = Diagnostic.redactSensitive(keyed);
+      check(!masked.contains("abc123") && masked.contains("[redacted]"),
+          "v0.2.3 redactSensitive masks token" + escInvis(ch) + "=value: " + escInvis(masked));
+      String folded = Diagnostic.oneLine(keyed, 80);
+      check(!folded.contains("abc123") && folded.contains("[redacted]"),
+          "v0.2.3 oneLine masks token" + escInvis(ch) + "=value: " + escInvis(folded));
+      String bearer = "Bearer" + ch + "abcd1234";
+      check(Diagnostic.redactSensitive(bearer).contains("[redacted]") && !Diagnostic.redactSensitive(bearer).contains("abcd1234"),
+          "v0.2.3 redactSensitive masks Bearer" + escInvis(ch) + "token");
+      String named = "myAccessToken" + ch + "=xyz";
+      check(Diagnostic.redactSensitive(named).contains("[redacted]"),
+          "v0.2.3 camelCase secret + invisible char masked");
+      check(Diagnostic.oneLine("ok" + ch + "value", 80).equals("ok value"),
+          "v0.2.3 oneLine folds " + escInvis(ch) + " into one space");
+    }
+    check(Diagnostic.redactSensitive("mytoken=5").equals("mytoken=5"),
+        "v0.2.3 ordinary mytoken=5 stays untouched");
+
+    // ---- 7. AppUpdater: exact-fit summary + trusted HTTPS asset URLs
+    eq("abcdefghij", AppUpdater.summarizeNotes("abcdefghij", 6, 10),
+        "v0.2.3 a summary that exactly equals maxChars is not truncated");
+    String over = AppUpdater.summarizeNotes("abcdefghijk", 6, 10);
+    check(over.length() <= 10 && over.endsWith("…"), "v0.2.3 a summary over maxChars is cut with an ellipsis: " + over);
+    eq("abc", AppUpdater.summarizeNotes("abc", 6, 3), "v0.2.3 exact fit at 3 chars");
+    check(AppUpdater.trustedReleaseAssetUrl("https://github.com/WaraGe/PadGuard/releases/download/v0.2.3/PadGuard-0.2.3.apk"),
+        "v0.2.3 trusted asset URL accepts this repo's HTTPS release URL");
+    check(AppUpdater.trustedReleaseAssetUrl("https://github.com/WaraGe/PadGuard/releases/download/v0.2.3/PadGuard-0.2.3.apk.sha256"),
+        "v0.2.3 trusted asset URL accepts the .sha256 asset URL");
+    for (String bad : new String[] {
+        null, "", "http://github.com/WaraGe/PadGuard/releases/download/v1/a.apk",
+        "https://github.com/Evil/PadGuard/releases/download/v1/a.apk",
+        "https://github.com/WaraGe/PadGuard/releases/download.evil/v1/a.apk",
+        "https://evil.com/WaraGe/PadGuard/releases/download/v1/a.apk",
+        "https://github.com/WaraGe/PadGuard/releases/download/v1/a.apk?x=1",
+        "https://github.com/WaraGe/PadGuard/releases/download/v1/a.apk#frag",
+        "https://github.com/WaraGe/PadGuard/releases/download/v1/a\\b.apk",
+        "https://github.com/WaraGe/PadGuard/releases/download/v1/a b.apk",
+        "https://github.com/WaraGe/PadGuard/releases/download/v1/a\nb.apk"}) {
+      check(!AppUpdater.trustedReleaseAssetUrl(bad), "v0.2.3 trusted asset URL rejects: " + bad);
+    }
+    try {
+      AppUpdater.Release fb = AppUpdater.fallbackRelease("v0.2.3");
+      check(AppUpdater.trustedReleaseAssetUrl(fb.apkUrl) && AppUpdater.trustedReleaseAssetUrl(fb.shaUrl),
+          "v0.2.3 fallbackRelease URLs pass the trust check");
+    } catch (IOException e) {
+      check(false, "fallbackRelease(v0.2.3) threw: " + e.getMessage());
+    }
+
+    // ---- 8. ColorOS: read-only inspection separated from the change block
+    eq(AdbDoctor.colorosSleepRead(), AdbDoctor.colorosReadScript(), "v0.2.3 colorosReadScript is the read line only");
+    check(!AdbDoctor.colorosReadScript().contains("put") && !AdbDoctor.colorosReadScript().contains("unstop"),
+        "v0.2.3 inspection script contains no state-changing command");
+    eq(AdbDoctor.colorosSleepOff(), AdbDoctor.colorosFixScript(null), "v0.2.3 fix script (null) is the Sleep off line only");
+    String fix = AdbDoctor.colorosFixScript(Arrays.asList(PKG_A, "bad;pkg", PKG_B, PKG_A, null));
+    String[] fixLines = fix.split("\n");
+    eq(3, fixLines.length, "v0.2.3 fix script = Sleep off + one unstop per unique valid package");
+    eq(AdbDoctor.colorosSleepOff(), fixLines[0], "v0.2.3 fix line 1 turns Sleep standby off");
+    eq(AdbDoctor.colorosUnstop(PKG_A), fixLines[1], "v0.2.3 fix line 2 unstops first app");
+    eq(AdbDoctor.colorosUnstop(PKG_B), fixLines[2], "v0.2.3 fix line 3 unstops second app");
+    check(!fix.contains("deepsleep_switch_state 0" + "\n" + "adb shell settings get"), "v0.2.3 fix does not include the read line");
+    eq(AdbDoctor.colorosReadScript() + "\n" + AdbDoctor.colorosFixScript(Arrays.asList(PKG_A)),
+        AdbDoctor.colorosScript(Arrays.asList(PKG_A)),
+        "v0.2.3 aggregate colorosScript still equals read + fix");
+  }
+
+  private static String escInvis(String s) {
+    return s.replace("\u00AD", "<SHY>").replace("\u200C", "<ZWNJ>").replace("\u200D", "<ZWJ>")
+        .replace("\u2060", "<WJ>");
   }
 
   // ---------------------------------------------------------------- helpers

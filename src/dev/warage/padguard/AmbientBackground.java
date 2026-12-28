@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadGuard — v1.2.2 flat neutral page backdrop: a single clean solid fill behind the transparent
-// cards and the dock. It replaces v1.2.1's gradient + coloured light orbs, which looked loud and
-// garish in light mode. Light = soft off-white (#F5F6F8), dark = deep neutral dark (#0E1014):
-// no colour gradient, no coloured orbs. onDraw() allocates nothing.
+// PadGuard — v0.2.3 pure white/black flat page backdrop: a single clean solid fill behind the
+// flat cards and the floating tab bar. Light = pure #FFFFFF, dark = pure #000000 (reels 1·2:
+// 순수 화이트/블랙 단색 배경, 0% 그라데이션, 장식 오브 없음). onDraw() allocates nothing.
 package dev.warage.padguard;
 
 import android.content.Context;
@@ -11,9 +10,9 @@ import android.graphics.Paint;
 import android.view.View;
 
 final class AmbientBackground extends View {
-  /** Clean neutral page backgrounds — kept in sync with op_background in values/values-night. */
-  static final int LIGHT_BG = 0xFFF5F6F8;
-  static final int DARK_BG = 0xFF0E1014;
+  /** Pure neutral page backgrounds — kept in sync with op_background in values/values-night. */
+  static final int LIGHT_BG = 0xFFFFFFFF;
+  static final int DARK_BG = 0xFF000000;
 
   private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 

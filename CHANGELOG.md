@@ -2,6 +2,30 @@
 
 PadGuard의 버전별 전체 변경점입니다. 최신 릴리스 요약과 다운로드는 [README.md](README.md) · [GitHub Releases](https://github.com/WaraGe/PadGuard/releases)를 참고하세요.
 
+## v0.2.3 (2026-12-28) — 네이티브 리퀴드 글래스 하단 탭 바(`LiquidGlassTabBar` · `TabBarMath` · 0% 서리 블러 · 전체 반투명 크리스탈 캡슐/알약 · 스페큘러 림 + 렌즈 · 드래그 · 1.07× · 스프링 스냅 · 햅틱) · 릴스 1·2탄 9대 공식 미니멀 전면 개편(`UiTokens` · `Views.hero` · `BottomHairline` · 박스 없는 플랫 섹션 · 접이식 자세히 보기) · 심층 감사(`AlertCompare.stored` · `DozeTest` 재확인 · `Diagnostic` 보이지 않는 문자 · `trustedReleaseAssetUrl` · `AdbDoctor.colorosReadScript` 읽기 전용 분리)
+
+- **① 리퀴드 글래스 하단 탭 바 — `LiquidGlassTabBar` · `TabBarMath` (실기기 피드백 반영)**:
+  - 플로팅 캡슐 56dp · 좌우 18dp · 아래 14dp · 바깥 28dp · 패딩 4dp · 선택 알약 24dp(28−4 동심원) · 플로팅 바만 4dp 그림자.
+  - 누르면 알약 1.07배(1.06~1.08), 좌우 드래그 추적, 지나가는 탭 탄성 반응(+8%), 놓으면 스프링 스냅(260ms), 탭 전환·누름·드래그 햅틱. 설정의 독 애니메이션 속도(50~200%) 연동.
+  - **서리 블러(`RenderEffect`) 완전 제거** — 바깥 캡슐과 선택 알약 **모두** 선명한 반투명 크리스탈 유리(불투명 흰/검 반전 알약 0%). 라이트 0x1A~0x24 검정 · 다크 0x30~0x42 흰색(기본 35%에서 0x1A/0x34), 1.35dp 스페큘러 림 + 1dp 헤어라인 + 렌즈 글린트(유리 조각 `clipPath` 안쪽에만), 선택 글자 #111111/#FFFFFF · 비선택 55% 알파, 소프트웨어 렌더링은 불투명 폴백.
+  - `GlassDock`은 자동 숨김과 투명도 전달만 담당(Backdrop/RenderNode/RenderEffect 제거).
+- **② 릴스 1·2탄 9대 공식 + 미니멀 전면 개편 — `UiTokens` · `Views.hero` · `BottomHairline`**:
+  - 순수 `#FFFFFF`/`#000000` 캔버스(AmbientBackground · op_background), 표면 `#F5F6F8`/`#141414`, 헤어라인 `#E8EAED`/`#262626`, 0% 그라데이션.
+  - 세 탭 상단에 34sp Bold 상태 히어로 + 1줄 요약 + 핵심 액션 버튼 1개(`Views.hero`), `Views.card`는 채움 없는 1dp 하단 헤어라인 플랫 섹션(`BottomHairline`), `Views.callout`도 배경 없는 플랫 메모(박스 안의 박스 제거).
+  - ADB 명령 · OEM 가이드 · 변경 이력 · ColorOS 팁 · PC-ADB/백업 도구를 `자세히 보기`(`more_details`) 아코디언으로 수납. 설정 5묶음 아코디언 · 다이얼로그 11개 · 섹션 20개 · 기능 100% 유지.
+  - 여백 8·16·24dp만(같은 묶음 8 · 묶음 사이 24), 동심원 28−4=24 · 24−12=12 · 16−4=12, 그림자 0/4dp, 강조색은 핵심 CTA 1곳만, 버튼/아이콘/검색칸 터치 영역 48×48dp, 인접 버튼 최소 8dp, 왼쪽 시작선 통일.
+- **③ 심층 감사 수정 (`v023Audit`)**:
+  - `AlertCompare`: CRLF 32KB 경계 잘림(마지막 완전 줄 유지) · `deviceLabel()` 64자 상한 · `encode()` 넘치는 줄만 건너뛰고 뒤 항목 유지 · 64앱/32KB 용량에서 조용한 저장 실패를 `withRecord()` no-op + `AlertCompare.stored()` 검증으로 정직하게 처리.
+  - `DozeTest`: 확정 상태에서 시계를 못 읽는 재클릭이 확인을 지우던 문제 수정.
+  - `Diagnostic`: 보이지 않는 문자 U+00AD · U+200C · U+200D · U+2060 마스킹 우회 차단(`token\u200D=abc` · `Bearer\u200Dtoken`).
+  - `AppUpdater`: 정확히 `maxChars`인 요약 끝 글자 잘림 수정 · `trustedReleaseAssetUrl()`로 이 저장소 HTTPS 릴리스 주소만 허용.
+  - ColorOS: `AdbDoctor.colorosReadScript()` 읽기 전용 점검과 `colorosFixScript()` 변경 블록 분리(점검 복사가 설정을 바꾸던 문제 수정), `colorosScript` 호환 유지.
+- **④ 다음 버전(v0.2.4) 후보**: GMS wakelock 제한(`google_restric_info`) 점검 · 원래 값 저장/복원 + 알림 하트비트 기록 · DontKillMyApp/Shizuku+식 앱별 종합 점수.
+- 버전: `v0.2.3` (`versionName="0.2.3"`, `versionCode="33"`) · UA `PadGuard/0.2.3` · 같은 키 `612dfbf9…f32948c` v3-only · 권한 정확히 3개 유지 · 문자열 **763키**(+10, 6개 언어) · 카드/섹션 20 · 다이얼로그 11.
+- 파일: `PadGuard-0.2.3.apk` **589,796 bytes (589.8 KB · 0.59 MB)** · SHA-256 `c1b01306eb2edb81dde39144bdf946b0abefe39ac8c2c4383a358cbe9c2fabb6`.
+- **테스트**: `sh tests/run-tests.sh` ALL TESTS PASSED — **56,226체크** (`v023UiOverhaul` · `v023Audit` 포함).
+- 릴리스 노트: [docs/releases/v0.2.3.md](docs/releases/v0.2.3.md)
+
 ## v0.2.2 (2026-12-28) — `v0.2.1` 심층 감사(`AlertCompare` 32KB 경계 · `DozeTest` 시계 역행/미상 · 공유 요약 마스킹) · ColorOS 숨은 푸시 차단 점검(`AdbDoctor.colorosScript` · `deepsleep_switch_state` · `cmd package unstop` · `adb_coloros_label` · `adb_coloros_copy`)
 
 - **① `AlertCompare` · `DozeTest` 심층 감사 (실제 결함 수정 + 회귀 테스트)**:

@@ -250,9 +250,12 @@ public final class AlertCompare {
     if (m.isEmpty()) return d;
     if (d.isEmpty()) return m;
     if (d.toLowerCase(java.util.Locale.ROOT).startsWith(m.toLowerCase(java.util.Locale.ROOT) + " ")) {
-      return d;
+      return cleanMeta(d, MAX_META_CHARS);
     }
-    return m + " " + d;
+    // v0.2.3 audit: 24 + 1 + 40 could reach 65 chars and step past MAX_META_CHARS (64) that
+    // measured() enforces; fold the joined label through the same bound so the dialog caption
+    // and the stored record always agree.
+    return cleanMeta(m + " " + d, MAX_META_CHARS);
   }
 
   /** A one-line OS label: {@code Android 15 (API 35) · ColorOS} (locale-free, bounded). */
@@ -382,7 +385,12 @@ public final class AlertCompare {
     if (text.length() > MAX_ENCODED_CHARS) {
       int nl = text.lastIndexOf('\n', MAX_ENCODED_CHARS - 1);
       if (nl < 0) return out;
-      text = text.substring(0, nl);
+      // v0.2.3 audit: with CRLF line endings the cut right after '\n' left the '\r' attached to
+      // the last kept line. decodeRecord then saw a non-empty device field on an unmeasured
+      // slot (or a stray '\r' on the last field) and dropped that whole app. Trim the '\r'
+      // that belonged to that newline so the last complete CRLF line stays readable.
+      int end = nl > 0 && text.charAt(nl - 1) == '\r' ? nl - 1 : nl;
+      text = text.substring(0, end);
     }
     LinkedHashMap<String, Entry> seen = new LinkedHashMap<>();
     String[] lines = text.split("\\r?\\n", -1);
@@ -415,7 +423,10 @@ public final class AlertCompare {
     for (Entry e : seen.values()) {
       String line = encodeEntry(e);
       int extra = line.length() + (sb.length() == 0 ? 0 : 1);
-      if (sb.length() + extra > MAX_ENCODED_CHARS) break;
+      // v0.2.3 audit: skipping only the line that does not fit (continue) lets later shorter
+      // apps still use the remaining budget instead of discarding every entry after the first
+      // oversized one.
+      if (sb.length() + extra > MAX_ENCODED_CHARS) continue;
       if (sb.length() > 0) sb.append('\n');
       sb.append(line);
     }
@@ -477,7 +488,33 @@ public final class AlertCompare {
       }
     }
     if (!placed && next.hasAny()) out.add(next);
-    return encode(out);
+    String nextText = encode(out);
+    // v0.2.3 audit: when the record is already full (MAX_APPS = 64 apps) or the 32KB text cap
+    // leaves no room, a brand-new package's record used to be dropped by encode() while the
+    // caller still received a string and showed a "saved" toast. Return the original text
+    // unchanged in that case so the UI can tell the user the record could not be stored.
+    if (!stored(nextText, pkg, phase, clean)) return base;
+    return nextText;
+  }
+
+  /**
+   * v0.2.3: true when {@code encoded} really holds {@code rec} in the package / phase slot.
+   * An unmeasured record counts as stored when the slot is absent or unmeasured; a measured
+   * record must read back with the same six facts. MainActivity checks this after saving so a
+   * capacity rejection (64 apps / 32KB) is reported honestly as a failure, never as saved.
+   */
+  public static boolean stored(String encoded, String pkg, int phase, Record rec) {
+    if (!TrackerApps.isValidPackage(pkg) || !validPhase(phase) || rec == null) return false;
+    Record want;
+    if (!rec.measured()) {
+      want = unmeasured();
+    } else {
+      want = measured(rec.state, rec.measuredAtMs, rec.screenOffMin, rec.device, rec.os);
+      if (want == null) return false;
+    }
+    Record got = phaseRecord(encoded, pkg, phase);
+    if (!want.measured()) return !got.measured();
+    return want.equals(got);
   }
 
   /** Clears one phase slot back to 미측정. */
