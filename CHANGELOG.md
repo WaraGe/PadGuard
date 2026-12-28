@@ -2,6 +2,21 @@
 
 PadGuard의 버전별 전체 변경점입니다. 최신 릴리스 요약과 다운로드는 [README.md](README.md) · [GitHub Releases](https://github.com/WaraGe/PadGuard/releases)를 참고하세요.
 
+## v0.2.4 (2026-12-29) — GMS wakelock 점검(`google_restric_info`) · 원래 `deepsleep_switch_state` 저장·복원(`ColorOsState`) · 알림 하트비트(`AlertCompare.withHeartbeat`) · 앱별 종합 보호 점수(`ProtectionScore`) · 히어로 3칸 요약(`Views.hero` · `heroStats`) · 크리스탈 유리(`LiquidGlassTabBar`) 티어/폴백 수정 + 하단 림 다듬기
+
+- **① GMS wakelock 제한 점검 — `AdbDoctor.gmsRestrictRead` · `gmsRestrictOff` (복사 전용)**: ColorOS 중국롬의 secure 설정 `google_restric_info`를 읽기만 하는 `adb shell settings get secure google_restric_info` 줄과, 원할 때만 0으로 되돌리는 `adb shell settings put secure google_restric_info 0` 블록을 분리해 ADB / ROOT 카드에 추가. 실행·새 권한 없음.
+- **② 원래 `deepsleep_switch_state` 값 저장·복원 — `ColorOsState`**: 읽은 원래 값 1 · 0 · null 칩을 저장하고 그 값 그대로의 복원 명령(`put 1` · `put 0` · `settings delete`)을 보여 줌. 저장은 기록만 하며 기기 값은 바꾸지 않음. 코덱 `v1|original|savedAtMs`는 손상·범위 밖 입력을 저장 안 됨으로 읽음.
+- **③ 알림 하트비트 — `AlertCompare.withHeartbeat`**: 알림 도착 순간 한 번 누르면 마지막 확인 시각과 횟수(`1..99999` 포화, 시각 `MAX_AT_MS` 클램프)를 저장. 시계를 못 읽으면 no-op과 실패 토스트. 알림 비교 카드와 공유 요약(7인자 `AlertCompare.shareSummary`)에 함께 표시.
+- **④ 앱별 종합 보호 점수 — `ProtectionScore`**: 배터리 최적화 예외 · 백그라운드 app-op · 대기 버킷 · 알림(권한 + `AlertCompare` 최신 측정)을 25점씩 합산한 0~100점. 읽지 못한 값은 `?`로 표시하고 0점(초록으로 치지 않음). 75점 이상에서 배터리·알림이 통과하고 실제 실패가 없으면 정상. 추적 앱 행에 한 줄 배지 + 요소별 ✓/✕/? 한 줄. Android 공개 API는 다른 앱의 대기 버킷을 읽을 수 없어 정직하게 `?`.
+- **⑤ 히어로 3칸 요약 — `Views.hero` · `heroStats`**: 첫 화면 히어로에 표면 단차 타일 3칸(8dp 간격 · 12dp 모서리 · 56dp 최소 높이). 보호 탭은 ADB 권한 · 배터리 예외 · 추적 앱, 알림 점검 탭은 평균 보호 · 정상 · 점검 필요. 제목 · 소제목에 접근성 heading.
+- **⑥ 크리스탈 유리 다듬기 + 감사 수정 — `LiquidGlassTabBar`**: 부착 전 `isHardwareAccelerated()`가 false여서 불투명 폴백으로 시작하던 문제를 `onAttachedToWindow` · `refreshGlassTier()`로 수정(첫 프레임부터 크리스탈 유리). 폴백 알약에 검은 호가 그려지던 문제 수정(스펙큘러/렌즈는 crystal 전용). 하단 림 반사 호 + 알약 오른쪽 아래 반사 조각 추가. 블러 0% · 불투명 반전 알약 0% · 1.07× · 스프링 · 햅틱 유지.
+- **⑦ reference-skills 5종 점검**: `ponytail`(공유 지점 근본 수정 · 비자명 로직 테스트) · `security-audit-skill`(복사 전용 · 입력 미포함 명령 · 변형 경로 감사) · `impeccable`(단색 표면 타일 · 그라데이션 0%) · `taste-skill`(읽기값 옆 배지 · 저장값 아래 복원) · `ECC`(plan→test→implement→verify, 회귀 테스트 고정).
+- **⑧ 다음 버전(v0.2.5) 후보**: ① 추적 앱별 대기 버킷 · app-op 보조 점검(복사 묶음/입력) ② 하트비트 자동 연동 + 오래된 하트비트 안내 ③ 보호 점수 정렬 · 필터 · 요소별 조치 동선.
+- 버전: `v0.2.4` (`versionName="0.2.4"`, `versionCode="34"`) · UA `PadGuard/0.2.4` · 같은 키 `612dfbf9…f32948c` v3-only · 권한 정확히 3개 유지 · 문자열 **816키**(+53, 6개 언어) · 카드/섹션 20 · 다이얼로그 11.
+- 파일: `PadGuard-0.2.4.apk` **602,084 bytes (602.1 KB · 0.60 MB)** · SHA-256 `fa7edc6d4aea2a6838f1dccdceaf061eee9ff7570c2e1c473f59c0cb6b310162`.
+- **테스트**: `sh tests/run-tests.sh` ALL TESTS PASSED — **59,384체크** (`v024Features` · `v024Heartbeat` · `ProtectionScoreTest` 포함).
+- 릴리스 노트: [docs/releases/v0.2.4.md](docs/releases/v0.2.4.md)
+
 ## v0.2.3 (2026-12-28) — 네이티브 리퀴드 글래스 하단 탭 바(`LiquidGlassTabBar` · `TabBarMath` · 0% 서리 블러 · 전체 반투명 크리스탈 캡슐/알약 · 스페큘러 림 + 렌즈 · 드래그 · 1.07× · 스프링 스냅 · 햅틱) · 릴스 1·2탄 9대 공식 미니멀 전면 개편(`UiTokens` · `Views.hero` · `BottomHairline` · 박스 없는 플랫 섹션 · 접이식 자세히 보기) · 심층 감사(`AlertCompare.stored` · `DozeTest` 재확인 · `Diagnostic` 보이지 않는 문자 · `trustedReleaseAssetUrl` · `AdbDoctor.colorosReadScript` 읽기 전용 분리)
 
 - **① 리퀴드 글래스 하단 탭 바 — `LiquidGlassTabBar` · `TabBarMath` (실기기 피드백 반영)**:

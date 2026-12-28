@@ -147,13 +147,22 @@ public final class MainActivity extends Activity {
     final boolean exempt;
     final int notifState;
     final Drawable icon;
+    /** v0.2.4: composite protection score (battery · app-op · bucket · alert); null if not installed. */
+    final ProtectionScore.Score protect;
 
-    TrackedRow(String label, boolean installed, boolean exempt, int notifState, Drawable icon) {
+    TrackedRow(
+        String label,
+        boolean installed,
+        boolean exempt,
+        int notifState,
+        Drawable icon,
+        ProtectionScore.Score protect) {
       this.label = label;
       this.installed = installed;
       this.exempt = exempt;
       this.notifState = notifState;
       this.icon = icon;
+      this.protect = protect;
     }
   }
 
@@ -203,7 +212,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v023_1", "whatsnew_v023_2", "whatsnew_v023_3", "whatsnew_v023_4", "whatsnew_v023_5"
+    "whatsnew_v024_1", "whatsnew_v024_2", "whatsnew_v024_3", "whatsnew_v024_4", "whatsnew_v024_5"
   };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
@@ -255,6 +264,12 @@ public final class MainActivity extends Activity {
    */
   private String alertCompareRaw = "";
   private static final String P_ALERT_COMPARE = "alert_compare_v1";
+  /** v0.2.4: saved original deepsleep_switch_state value ({@link ColorOsState} codec) in "ui" prefs. */
+  private String colorOsStateRaw = "";
+  private static final String P_COLOROS_STATE = "coloros_state_v1";
+  /** v0.2.4: alert heartbeat record ({@link AlertCompare.Heartbeat} codec) in "ui" prefs. */
+  private String alertHeartbeatRaw = "";
+  private static final String P_ALERT_HEARTBEAT = "alert_heartbeat_v1";
   /**
    * v0.2.1 (issue #1 follow-up): Doze test end-confirmation state ({@link DozeTest} codec) in
    * "ui" prefs. Survives an app restart so an interrupted test still reads 종료 확인 필요.
@@ -369,6 +384,9 @@ public final class MainActivity extends Activity {
     // v0.2.1: the local alert-arrival comparison record and the Doze end-confirmation state.
     alertCompareRaw = prefStr(uiPrefs, P_ALERT_COMPARE, "");
     dozeTestRaw = prefStr(uiPrefs, P_DOZE_TEST, "");
+    // v0.2.4: saved ColorOS original value and alert heartbeat record.
+    colorOsStateRaw = prefStr(uiPrefs, P_COLOROS_STATE, "");
+    alertHeartbeatRaw = prefStr(uiPrefs, P_ALERT_HEARTBEAT, "");
     reloadGuardHistory();
     adoptUpdateDownload();
     adoptUpdateCheck();
@@ -1367,7 +1385,16 @@ public final class MainActivity extends Activity {
         guardLoading && guardState == null
             ? Lang.t("status_loading")
             : Lang.t(PhantomProcess.stateLabelKey(heroVerdict));
-    Views.hero(page, Lang.t("page_guard_title"), heroTitle, Lang.t("page_guard_summary"), refresh);
+    // v0.2.4: the hero carries a three-tile live strip (ADB grant · battery exemption · tracked
+    // apps) so the first screen has real numbers instead of an empty area under the headline.
+    boolean heroAdbOk = PhantomGuard.hasWritePermission(this);
+    String[][] guardStats = {
+      {Lang.t("hero_stat_adb"), Lang.t(heroAdbOk ? "hero_stat_adb_ok" : "hero_stat_adb_need")},
+      {Lang.t("hero_stat_battery"), Lang.t(batteryIgnoring() ? "hero_stat_yes" : "hero_stat_no")},
+      {Lang.t("hero_stat_tracked"), Lang.f("hero_stat_count", tracked.size())}
+    };
+    Views.hero(
+        page, Lang.t("page_guard_title"), heroTitle, Lang.t("page_guard_summary"), refresh, guardStats);
 
     buildWhatsNewBadge(page);
     buildServiceDoctorCard(page);
@@ -1784,6 +1811,50 @@ public final class MainActivity extends Activity {
     } catch (Throwable t) {
       return ServiceDoctor.BUCKET_UNKNOWN;
     }
+  }
+
+  /**
+   * v0.2.4: RUN_ANY_IN_BACKGROUND app-op of another package for the protection score. Any
+   * refusal (no uid, SecurityException, unsupported mode) returns {@link
+   * ServiceDoctor#APPOP_UNKNOWN} — the score treats it as unreadable, never as a pass.
+   */
+  private int appOpFor(String pkg) {
+    try {
+      android.app.AppOpsManager ops = getSystemService(android.app.AppOpsManager.class);
+      if (ops == null) return ServiceDoctor.APPOP_UNKNOWN;
+      int uid = AppCatalog.uidOf(this, pkg);
+      if (uid <= 0) return ServiceDoctor.APPOP_UNKNOWN;
+      String op = ServiceDoctor.OP_RUN_ANY_IN_BACKGROUND;
+      int mode;
+      if (Build.VERSION.SDK_INT >= 29) {
+        mode = ops.unsafeCheckOpNoThrow(op, uid, pkg);
+      } else {
+        @SuppressWarnings("deprecation")
+        int legacy = ops.checkOpNoThrow(op, uid, pkg);
+        mode = legacy;
+      }
+      if (mode == android.app.AppOpsManager.MODE_ERRORED) return ServiceDoctor.APPOP_UNKNOWN;
+      return mode;
+    } catch (Throwable t) {
+      return ServiceDoctor.APPOP_UNKNOWN;
+    }
+  }
+
+  /**
+   * v0.2.4: App Standby buckets for the protection score. Android's public
+   * UsageStatsManager exposes only the calling app's own bucket ({@code getAppStandbyBucket}) —
+   * there is no permission-free multi-app list (and no new permission is added), so every other
+   * package stays honestly {@link ServiceDoctor#BUCKET_UNKNOWN} and shows as {@code ?} in the
+   * factor line, never as a pass. PadGuard's own bucket (if someone tracks PadGuard) is included.
+   */
+  private Map<String, Integer> readStandbyBuckets() {
+    Map<String, Integer> out = new HashMap<>();
+    try {
+      int own = appStandbyBucket();
+      if (ServiceDoctor.knownBucket(own)) out.put(getPackageName(), own);
+    } catch (Throwable ignored) {
+    }
+    return out;
   }
 
   /**
@@ -2708,6 +2779,122 @@ public final class MainActivity extends Activity {
     copyButton(
         colorosFixRow, Lang.t("adb_coloros_fix_copy"), colorosFix, Lang.t("guard_cmd_copied"));
     Views.caption(card, Lang.t("adb_coloros_fix_caption"));
+
+    // v0.2.4 self-found (coloros-fcm · fcmfix-coloros): GMS wakelock restriction
+    // (google_restric_info) — a read-only check line plus a separate copy-only change line (set 0).
+    Views.subheading(card, Lang.t("adb_gms_label"));
+    final String gmsRead = AdbDoctor.colorosGmsReadScript();
+    Views.output(card, gmsRead);
+    LinearLayout gmsRow = Views.actions(card);
+    copyButton(gmsRow, Lang.t("adb_gms_copy"), gmsRead, Lang.t("guard_cmd_copied"));
+    Views.caption(card, Lang.t("adb_gms_read_caption"));
+    Views.subheading(card, Lang.t("adb_gms_fix_label"));
+    final String gmsFix = AdbDoctor.colorosGmsFixScript();
+    Views.output(card, gmsFix);
+    LinearLayout gmsFixRow = Views.actions(card);
+    copyButton(gmsFixRow, Lang.t("adb_gms_fix_copy"), gmsFix, Lang.t("guard_cmd_copied"));
+    Views.caption(card, Lang.t("adb_gms_fix_caption"));
+
+    // v0.2.4: remember the ORIGINAL deepsleep_switch_state value (1 / 0 / null) the user read
+    // above and show the copy-only restore command for exactly that value. Saving only stores
+    // the choice — the device setting changes only when the user copies and runs the command.
+    Views.subheading(card, Lang.t("coloros_save_label"));
+    final ColorOsState.State origState = ColorOsState.decode(colorOsStateRaw);
+    TextView savedLineView =
+        Views.body(card, ColorOsState.savedLine(origState, TimeZone.getDefault()));
+    savedLineView.setTypeface(Views.medium());
+    savedLineView.setTextColor(ink(R.color.op_text));
+    Views.caption(card, Lang.t("coloros_save_caption"));
+    LinearLayout origRow = new LinearLayout(this);
+    origRow.setOrientation(LinearLayout.HORIZONTAL);
+    LinearLayout.LayoutParams origLp = new LinearLayout.LayoutParams(-1, -2);
+    origLp.setMargins(0, dp(4), 0, 0);
+    card.addView(origRow, origLp);
+    final int[] origValues = {
+      ColorOsState.ORIG_ONE, ColorOsState.ORIG_ZERO, ColorOsState.ORIG_UNSET
+    };
+    final String[] origLabels = {"1", "0", "null"};
+    for (int i = 0; i < origValues.length; i++) {
+      final int ov = origValues[i];
+      final String ol = origLabels[i];
+      boolean selected = origState.original == ov;
+      Button origBtn =
+          selected
+              ? Views.primaryButton(origRow, "✓ " + ol, () -> saveColorOsOriginal(ov))
+              : Views.button(origRow, ol, () -> saveColorOsOriginal(ov));
+      Views.chipState(origBtn, ol + " · " + ColorOsState.originalLabel(ov), selected);
+    }
+    Views.subheading(card, Lang.t("coloros_restore_label"));
+    TextView restoreLineView = Views.body(card, ColorOsState.restoreLine(origState));
+    restoreLineView.setTypeface(Views.medium());
+    final String restoreCmd = ColorOsState.restoreCommand(origState);
+    if (!restoreCmd.isEmpty()) {
+      Views.output(card, restoreCmd);
+      LinearLayout restoreRow = Views.actions(card);
+      copyButton(restoreRow, Lang.t("coloros_restore_copy"), restoreCmd, Lang.t("guard_cmd_copied"));
+    }
+    Views.caption(card, Lang.t("coloros_restore_caption"));
+
+    // v0.2.4: alert heartbeat — one tap when an alert really arrived stamps the last confirmed
+    // time and count (AlertCompare heartbeat codec), separate from the before/after measurements.
+    Views.subheading(card, Lang.t("heartbeat_label"));
+    final AlertCompare.Heartbeat heartbeat = AlertCompare.decodeHeartbeat(alertHeartbeatRaw);
+    TextView heartbeatView =
+        Views.body(card, AlertCompare.heartbeatLine(heartbeat, TimeZone.getDefault()));
+    heartbeatView.setTypeface(Views.medium());
+    heartbeatView.setTextColor(ink(R.color.op_text));
+    Views.caption(card, Lang.t("heartbeat_caption"));
+    LinearLayout heartbeatRow = Views.actions(card);
+    Views.button(heartbeatRow, Lang.t("heartbeat_btn"), this::recordHeartbeat);
+  }
+
+  /** v0.2.4: saves the original deepsleep_switch_state value the user read (1 / 0 / null). */
+  private void saveColorOsOriginal(int original) {
+    ColorOsState.State next =
+        ColorOsState.withSaved(
+            ColorOsState.decode(colorOsStateRaw), original, System.currentTimeMillis());
+    if (next.original != original) {
+      Toast.makeText(this, Lang.t("coloros_saved_failed"), Toast.LENGTH_LONG).show();
+      return;
+    }
+    String encoded = ColorOsState.encode(next);
+    try {
+      getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
+          .edit()
+          .putString(P_COLOROS_STATE, encoded)
+          .apply();
+    } catch (RuntimeException e) {
+      Toast.makeText(this, Lang.t("coloros_saved_failed"), Toast.LENGTH_LONG).show();
+      return;
+    }
+    colorOsStateRaw = encoded;
+    Toast.makeText(
+            this,
+            Lang.f("coloros_saved_toast", ColorOsState.originalLabel(original)),
+            Toast.LENGTH_SHORT)
+        .show();
+    render();
+  }
+
+  /** v0.2.4: records one alert heartbeat at the current time (an unreadable clock is a no-op). */
+  private void recordHeartbeat() {
+    String next = AlertCompare.withHeartbeat(alertHeartbeatRaw, System.currentTimeMillis());
+    if (next.isEmpty() || next.equals(alertHeartbeatRaw)) {
+      Toast.makeText(this, Lang.t("heartbeat_failed"), Toast.LENGTH_LONG).show();
+      return;
+    }
+    try {
+      getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
+          .edit()
+          .putString(P_ALERT_HEARTBEAT, next)
+          .apply();
+    } catch (RuntimeException e) {
+      Toast.makeText(this, Lang.t("heartbeat_failed"), Toast.LENGTH_LONG).show();
+      return;
+    }
+    alertHeartbeatRaw = next;
+    Toast.makeText(this, Lang.t("heartbeat_toast"), Toast.LENGTH_SHORT).show();
+    render();
   }
 
   // ---------------------------------------------------------------- v0.2.1 Doze end confirmation
@@ -3232,12 +3419,20 @@ public final class MainActivity extends Activity {
     refresh.setEnabled(!notifyLoading);
     refresh.setAlpha(notifyLoading ? 0.5f : 1f);
     // v0.2.3 hero: the live attention count from the last tracked snapshot (34 sp bold).
+    // v0.2.4: plus a three-tile strip — average protection score, all set, needs attention —
+    // built from the same snapshot (dashes until the first snapshot is read).
     int heroAttention = 0;
+    int heroOk = 0;
+    List<ProtectionScore.Score> heroScores = new ArrayList<>();
     if (trackedRows != null) {
       for (String pkg : tracked) {
         TrackedRow snap = trackedRows.get(pkg);
-        if (snap != null && snap.installed && TrackerApps.needsAttention(snap.exempt, snap.notifState)) {
+        if (snap == null || !snap.installed) continue;
+        if (snap.protect != null) heroScores.add(snap.protect);
+        if (TrackerApps.needsAttention(snap.exempt, snap.notifState)) {
           heroAttention++;
+        } else {
+          heroOk++;
         }
       }
     }
@@ -3251,7 +3446,25 @@ public final class MainActivity extends Activity {
     } else {
       heroTitle = Lang.t(heroAttention > 0 ? "notify_summary_attention_label" : "notify_summary_ok_label");
     }
-    Views.hero(page, Lang.t("page_notify_title"), heroTitle, Lang.t("page_notify_summary"), refresh);
+    String heroChecking = Lang.t("hero_stat_checking");
+    String[][] notifyStats = {
+      {
+        Lang.t("hero_stat_avg_score"),
+        trackedRows == null
+            ? heroChecking
+            : Lang.f("hero_stat_score_value", ProtectionScore.average(heroScores))
+      },
+      {
+        Lang.t("hero_stat_ok"),
+        trackedRows == null ? heroChecking : Lang.f("hero_stat_count", heroOk)
+      },
+      {
+        Lang.t("hero_stat_attention"),
+        trackedRows == null ? heroChecking : Lang.f("hero_stat_count", heroAttention)
+      }
+    };
+    Views.hero(
+        page, Lang.t("page_notify_title"), heroTitle, Lang.t("page_notify_summary"), refresh, notifyStats);
     buildTrackedListCard(page);
     // v0.2.1 (issue #1): before/after alert-arrival comparison per tracked app, apart from the
     // Service Doctor settings verdict.
@@ -3341,6 +3554,10 @@ public final class MainActivity extends Activity {
       Map<String, String> labels = new HashMap<>();
       Set<String> attention = new HashSet<>();
       TrackerApps.AttentionBreakdown breakdown = new TrackerApps.AttentionBreakdown();
+      // v0.2.4: per-app protection score inputs, read once per render. App Standby buckets are a
+      // single map call; the app-op query is guarded and unknown on any failure (never a guess).
+      Map<String, Integer> bucketMap = readStandbyBuckets();
+      List<AlertCompare.Entry> alertRecords = AlertCompare.entries(alertCompareRaw);
       int installedCount = 0;
       for (String pkg : tracked) {
         if (pkg == null || rows.containsKey(pkg)) continue;
@@ -3349,7 +3566,22 @@ public final class MainActivity extends Activity {
         int ns = isInstalled ? AppStatus.notificationState(this, pkg) : AppStatus.NOTIF_UNKNOWN;
         String label = isInstalled ? AppCatalog.labelOf(this, pkg) : pkg;
         Drawable icon = isInstalled ? AppCatalog.iconOf(this, pkg) : null;
-        rows.put(pkg, new TrackedRow(label, isInstalled, exempt, ns, icon));
+        ProtectionScore.Score protect = null;
+        if (isInstalled) {
+          AlertCompare.Entry ae = AlertCompare.find(alertRecords, pkg);
+          AlertCompare.Record latestAlert =
+              ae == null
+                  ? null
+                  : (ae.after.measured() ? ae.after : (ae.before.measured() ? ae.before : null));
+          protect =
+              ProtectionScore.evaluate(
+                  exempt,
+                  appOpFor(pkg),
+                  bucketMap.getOrDefault(pkg, ServiceDoctor.BUCKET_UNKNOWN),
+                  ns,
+                  latestAlert);
+        }
+        rows.put(pkg, new TrackedRow(label, isInstalled, exempt, ns, icon, protect));
         labels.put(pkg, label);
         if (!isInstalled) continue;
         installedCount++;
@@ -3380,6 +3612,8 @@ public final class MainActivity extends Activity {
                 breakdown.notifBlocked,
                 breakdown.notifUnknown));
       }
+      // v0.2.4: explain the per-app composite protection score shown on every row.
+      if (installedCount > 0) Views.caption(card, Lang.t("protect_score_caption"));
       LinearLayout filterRow = pairRow(card);
       Button allBtn =
           notifyOnlyAttention
@@ -3671,8 +3905,22 @@ public final class MainActivity extends Activity {
             Views.chip(
                 this, Lang.t("notify_notif_unknown"), R.color.op_warning, R.color.op_warning_container));
       }
+      // v0.2.4: one-line composite protection score badge (DontKillMyApp / Shizuku+ style).
+      ProtectionScore.Score protect = snap == null ? null : snap.protect;
+      if (protect != null) {
+        chips.addView(
+            Views.chip(
+                this,
+                ProtectionScore.badge(protect),
+                levelFgRes(protect.level),
+                levelBgRes(protect.level)));
+      }
     }
     block.addView(chips);
+    // v0.2.4: dense one-line factor breakdown (✓ pass / ✕ fail / ? unreadable).
+    if (installed && snap != null && snap.protect != null) {
+      Views.caption(block, ProtectionScore.factorLine(snap.protect));
+    }
 
     if (installed) {
       LinearLayout row1 = pairRow(block);
@@ -3773,6 +4021,11 @@ public final class MainActivity extends Activity {
     counts.setTypeface(Views.medium());
     counts.setTextColor(ink(R.color.op_text));
     Views.caption(card, AlertCompare.comparedLine(sum));
+    // v0.2.4: alert heartbeat linked into the comparison card (same codec as the ADB card block).
+    Views.caption(
+        card,
+        AlertCompare.heartbeatLine(
+            AlertCompare.decodeHeartbeat(alertHeartbeatRaw), TimeZone.getDefault()));
     Views.callout(
         card,
         Views.Tone.INFO,
@@ -4038,7 +4291,13 @@ public final class MainActivity extends Activity {
     Map<String, String> labels = new HashMap<>();
     for (String pkg : apps) labels.put(pkg, alertCompareLabel(pkg));
     return AlertCompare.shareSummary(
-        versionLabel(), alertCompareRaw, apps, labels, System.currentTimeMillis(), TimeZone.getDefault());
+        versionLabel(),
+        alertCompareRaw,
+        apps,
+        labels,
+        System.currentTimeMillis(),
+        TimeZone.getDefault(),
+        alertHeartbeatRaw);
   }
 
   /** v0.2.1: shares the masked comparison summary (falls back to copying when no handler). */
@@ -5478,6 +5737,22 @@ public final class MainActivity extends Activity {
     lp.setMargins(0, dp(4), 0, 0);
     parent.addView(row, lp);
     return row;
+  }
+
+  /** v0.2.4: chip foreground colour resource for a protection-score level. */
+  private int levelFgRes(Readiness.Level level) {
+    if (level == Readiness.Level.OK) return R.color.op_success;
+    if (level == Readiness.Level.WARN) return R.color.op_warning;
+    if (level == Readiness.Level.FAIL) return R.color.op_danger;
+    return R.color.op_text_secondary;
+  }
+
+  /** v0.2.4: chip background colour resource for a protection-score level. */
+  private int levelBgRes(Readiness.Level level) {
+    if (level == Readiness.Level.OK) return R.color.op_success_container;
+    if (level == Readiness.Level.WARN) return R.color.op_warning_container;
+    if (level == Readiness.Level.FAIL) return R.color.op_danger_container;
+    return R.color.op_surface_high;
   }
 
   // ---------------------------------------------------------------- launcher icon

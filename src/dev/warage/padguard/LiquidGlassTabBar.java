@@ -275,6 +275,34 @@ public final class LiquidGlassTabBar extends LinearLayout {
   }
 
   /**
+   * v0.2.4 audit fix: {@code isHardwareAccelerated()} is false before the view is attached to a
+   * window, so the constructor always picked the opaque fallback on a hardware-accelerated
+   * device and the crystal glass only appeared after moving the transparency slider. Recompute
+   * the tier when the bar is attached (and whenever visibility changes) so crystal glass is
+   * drawn from the first frame.
+   */
+  private void refreshGlassTier() {
+    int tier = UiTokens.glassTier(Build.VERSION.SDK_INT, isHardwareAccelerated(), false);
+    if (tier != glassTier) {
+      glassTier = tier;
+      barDrawable.invalidateSelf();
+    }
+    invalidate();
+  }
+
+  @Override
+  protected void onAttachedToWindow() {
+    super.onAttachedToWindow();
+    refreshGlassTier();
+  }
+
+  @Override
+  protected void onVisibilityChanged(View changedView, int visibility) {
+    super.onVisibilityChanged(changedView, visibility);
+    if (visibility == VISIBLE && isAttachedToWindow()) refreshGlassTier();
+  }
+
+  /**
    * Live dock transparency update from the Settings slider (0 = opaque, 100 = clear glass with
    * only the rim highlight). Recomputes the tier for the current rendering mode.
    */
@@ -578,6 +606,11 @@ public final class LiquidGlassTabBar extends LinearLayout {
         specularPaint.setColor((specAlpha << 24) | 0x00FFFFFF);
         rect.set(half * 2f, half * 2f, w - half * 2f, h - half * 2f);
         canvas.drawArc(rect, 196f, 148f, false, specularPaint);
+        // v0.2.4 glass polish: a fainter bottom rim arc so the glass edge reads all the way
+        // around (still one solid clipped stroke, no gradient).
+        int bottomSpecAlpha = dark ? 0x40 : 0x55;
+        specularPaint.setColor((bottomSpecAlpha << 24) | 0x00FFFFFF);
+        canvas.drawArc(rect, 20f, 140f, false, specularPaint);
         // Small lens glint: a solid translucent white rounded sliver near the top-left.
         lensPaint.setColor(((dark ? 0x2E : 0x80) << 24) | 0x00FFFFFF);
         float lw = Math.max(dp(18f), w * 0.10f);
@@ -626,32 +659,47 @@ public final class LiquidGlassTabBar extends LinearLayout {
             pillRect.bottom - rimHalf);
         float rimR = Math.max(0f, pr - rimHalf);
         canvas.drawRoundRect(rect, rimR, rimR, pillEdgePaint);
-        float rimH = pillRimPaint.getStrokeWidth() / 2f;
-        rect.set(
-            pillRect.left + rimH,
-            pillRect.top + rimH,
-            pillRect.right - rimH,
-            pillRect.bottom - rimH);
-        float rimR2 = Math.max(0f, pr - rimH);
-        canvas.drawRoundRect(rect, rimR2, rimR2, pillRimPaint);
-        // Top specular arc on the pill.
-        float arcIn = pillRimPaint.getStrokeWidth() * 1.5f;
-        rect.set(
-            pillRect.left + arcIn,
-            pillRect.top + arcIn,
-            pillRect.right - arcIn,
-            pillRect.bottom - arcIn);
-        canvas.drawArc(rect, 200f, 140f, false, specularPaint);
-        // Lens glint near the pill's top-left.
-        lensPaint.setColor(dark ? 0x66FFFFFF : 0x99FFFFFF);
-        float plw = Math.max(dp(14f), pillRect.width() * 0.30f);
-        float plh = Math.max(dp(2.5f), pillRect.height() * 0.09f);
-        lensRect.set(
-            pillRect.left + dp(8f),
-            pillRect.top + dp(3f),
-            pillRect.left + dp(8f) + plw,
-            pillRect.top + dp(3f) + plh);
-        canvas.drawRoundRect(lensRect, plh / 2f, plh / 2f, lensPaint);
+        // v0.2.4 audit: the software fallback pill stays a plain solid surface — its white
+        // rim/arc/lens highlights are crystal-only (previously an unset specularPaint drew an
+        // opaque black arc over the fallback pill).
+        if (crystal) {
+          float rimH = pillRimPaint.getStrokeWidth() / 2f;
+          rect.set(
+              pillRect.left + rimH,
+              pillRect.top + rimH,
+              pillRect.right - rimH,
+              pillRect.bottom - rimH);
+          float rimR2 = Math.max(0f, pr - rimH);
+          canvas.drawRoundRect(rect, rimR2, rimR2, pillRimPaint);
+          // Top specular arc on the pill.
+          float arcIn = pillRimPaint.getStrokeWidth() * 1.5f;
+          rect.set(
+              pillRect.left + arcIn,
+              pillRect.top + arcIn,
+              pillRect.right - arcIn,
+              pillRect.bottom - arcIn);
+          canvas.drawArc(rect, 200f, 140f, false, specularPaint);
+          // Lens glint near the pill's top-left.
+          lensPaint.setColor(dark ? 0x66FFFFFF : 0x99FFFFFF);
+          float plw = Math.max(dp(14f), pillRect.width() * 0.30f);
+          float plh = Math.max(dp(2.5f), pillRect.height() * 0.09f);
+          lensRect.set(
+              pillRect.left + dp(8f),
+              pillRect.top + dp(3f),
+              pillRect.left + dp(8f) + plw,
+              pillRect.top + dp(3f) + plh);
+          canvas.drawRoundRect(lensRect, plh / 2f, plh / 2f, lensPaint);
+          // v0.2.4 glass polish: a faint solid reflection sliver along the bottom-right edge.
+          lensPaint.setColor(dark ? 0x2EFFFFFF : 0x66FFFFFF);
+          float blw = Math.max(dp(12f), pillRect.width() * 0.24f);
+          float blh = Math.max(dp(2f), pillRect.height() * 0.07f);
+          lensRect.set(
+              pillRect.right - dp(8f) - blw,
+              pillRect.bottom - dp(3f) - blh,
+              pillRect.right - dp(8f),
+              pillRect.bottom - dp(3f));
+          canvas.drawRoundRect(lensRect, blh / 2f, blh / 2f, lensPaint);
+        }
         canvas.restore();
       }
     }

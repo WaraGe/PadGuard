@@ -51,10 +51,13 @@ mkdir -p build/test-classes
   src/dev/warage/padguard/Glossary.java \
   src/dev/warage/padguard/AlertCompare.java \
   src/dev/warage/padguard/DozeTest.java \
+  src/dev/warage/padguard/ColorOsState.java \
+  src/dev/warage/padguard/ProtectionScore.java \
   tests/dev/warage/padguard/PhantomProcessTest.java \
   tests/dev/warage/padguard/TrackerTest.java \
   tests/dev/warage/padguard/LangTest.java \
   tests/dev/warage/padguard/AlertCompareTest.java \
+  tests/dev/warage/padguard/ProtectionScoreTest.java \
   tests/dev/warage/padguard/UiModelTest.java \
   tests/dev/warage/padguard/AppUpdaterTest.java \
   tests/dev/warage/padguard/SliderTouchTest.java \
@@ -65,6 +68,7 @@ echo "== Running JVM unit tests =="
 "$JAVA" -cp build/test-classes dev.warage.padguard.TrackerTest
 "$JAVA" -cp build/test-classes dev.warage.padguard.LangTest
 "$JAVA" -cp build/test-classes dev.warage.padguard.AlertCompareTest
+"$JAVA" -cp build/test-classes dev.warage.padguard.ProtectionScoreTest
 "$JAVA" -cp build/test-classes dev.warage.padguard.UiModelTest
 "$JAVA" -cp build/test-classes dev.warage.padguard.AppUpdaterTest
 "$JAVA" -cp build/test-classes dev.warage.padguard.SliderTouchTest

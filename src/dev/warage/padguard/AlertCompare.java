@@ -605,6 +605,108 @@ public final class AlertCompare {
     return Lang.f("alert_compare_compared", x.compared, x.apps);
   }
 
+  // ---------------------------------------------------------------- v0.2.4 alert heartbeat
+
+  /**
+   * v0.2.4: an alert heartbeat — the user pressed "알림 도착 확인 기록" each time an alert really
+   * arrived (for example after changing deepsleep_switch_state / google_restric_info). Only the
+   * last confirmed time and the count are kept: no alert text, sender, account or device id. It
+   * is a separate record from the before/after entries, so it never changes a measurement.
+   */
+  public static final int MAX_HEARTBEATS = 99999;
+
+  /** Upper bound on the stored heartbeat text read back. */
+  public static final int MAX_HEARTBEAT_CHARS = 64;
+
+  private static final String HEARTBEAT_PREFIX = "v1";
+
+  /** Last confirmed alert arrival time and how many times it was confirmed. */
+  public static final class Heartbeat {
+    public final long lastAtMs;
+    public final int count;
+
+    Heartbeat(long lastAtMs, int count) {
+      this.count = Math.min(MAX_HEARTBEATS, Math.max(0, count));
+      this.lastAtMs = this.count == 0 ? 0L : clampAt(lastAtMs);
+    }
+
+    /** True when at least one heartbeat was recorded with a readable clock. */
+    public boolean recorded() {
+      return count > 0 && lastAtMs > 0;
+    }
+
+    @Override
+    public boolean equals(Object other) {
+      if (!(other instanceof Heartbeat)) return false;
+      Heartbeat h = (Heartbeat) other;
+      return lastAtMs == h.lastAtMs && count == h.count;
+    }
+
+    @Override
+    public int hashCode() {
+      int h = (int) (lastAtMs ^ (lastAtMs >>> 32));
+      return 31 * h + count;
+    }
+  }
+
+  /** No heartbeat recorded yet. */
+  public static Heartbeat heartbeat() {
+    return new Heartbeat(0L, 0);
+  }
+
+  /** Serializes a heartbeat to {@code v1|<lastAtMs>|<count>}; "" when nothing is recorded. */
+  public static String encodeHeartbeat(Heartbeat hb) {
+    if (hb == null || !hb.recorded()) return "";
+    return HEARTBEAT_PREFIX + "|" + hb.lastAtMs + "|" + hb.count;
+  }
+
+  /**
+   * Decodes the stored heartbeat. Malformed text, a wrong version, a time outside
+   * {@code 1..MAX_AT_MS} or a count outside {@code 1..MAX_HEARTBEATS} read back as
+   * {@link #heartbeat()} (never a guess). Never throws.
+   */
+  public static Heartbeat decodeHeartbeat(String encoded) {
+    if (encoded == null || encoded.isEmpty() || encoded.length() > MAX_HEARTBEAT_CHARS) {
+      return heartbeat();
+    }
+    String[] p = encoded.split("\\|", -1);
+    if (p.length != 3 || !HEARTBEAT_PREFIX.equals(p[0])) return heartbeat();
+    long at;
+    int count;
+    try {
+      at = Long.parseLong(p[1]);
+      count = Integer.parseInt(p[2]);
+    } catch (NumberFormatException e) {
+      return heartbeat();
+    }
+    if (at <= 0 || at > MAX_AT_MS || count <= 0 || count > MAX_HEARTBEATS) return heartbeat();
+    return new Heartbeat(at, count);
+  }
+
+  /**
+   * Records one heartbeat at {@code nowMs}: the count increments (saturated at
+   * {@link #MAX_HEARTBEATS}) and the last time becomes {@code clampAt(nowMs)}. An unreadable
+   * clock ({@code nowMs <= 0}) is an honest no-op: the stored text is returned unchanged so the
+   * caller can tell that nothing was recorded.
+   */
+  public static String withHeartbeat(String encoded, long nowMs) {
+    String base = encoded == null ? "" : encoded;
+    if (nowMs <= 0) return base;
+    Heartbeat cur = decodeHeartbeat(base);
+    int next = cur.count >= MAX_HEARTBEATS ? MAX_HEARTBEATS : cur.count + 1;
+    Heartbeat h = new Heartbeat(clampAt(nowMs), next);
+    if (!h.recorded()) return base;
+    return encodeHeartbeat(h);
+  }
+
+  /** "마지막 알림 도착 확인 · 12-28 23:40 · 총 3회" or the honest "no heartbeat yet" line. */
+  public static String heartbeatLine(Heartbeat hb, TimeZone tz) {
+    if (hb == null || !hb.recorded()) return Lang.t("heartbeat_none");
+    String clock = CheckStamp.dateClock(hb.lastAtMs, tz);
+    if (clock.isEmpty()) return Lang.t("heartbeat_none");
+    return Lang.f("heartbeat_line", clock, hb.count);
+  }
+
   // ---------------------------------------------------------------- masked share summary
 
   /**
@@ -642,6 +744,21 @@ public final class AlertCompare {
       Map<String, String> labels,
       long nowMs,
       TimeZone tz) {
+    return shareSummary(appVersion, encoded, trackedPkgs, labels, nowMs, tz, "");
+  }
+
+  /**
+   * v0.2.4: same shareable summary plus the optional alert heartbeat line (last confirmed time
+   * and count only — no alert content or identifier). {@code heartbeatEncoded} may be null / "".
+   */
+  public static String shareSummary(
+      String appVersion,
+      String encoded,
+      List<String> trackedPkgs,
+      Map<String, String> labels,
+      long nowMs,
+      TimeZone tz,
+      String heartbeatEncoded) {
     List<String> apps = BatteryWhitelist.validPackages(trackedPkgs);
     List<Entry> list = entries(encoded);
     Summary s = summarize(trackedPkgs, list);
@@ -653,6 +770,13 @@ public final class AlertCompare {
     long at = clampAt(nowMs);
     if (at > 0) {
       sb.append(Lang.f("alert_share_time", CheckStamp.dateClock(at, tz))).append('\n');
+    }
+    Heartbeat hb = decodeHeartbeat(heartbeatEncoded);
+    if (hb.recorded()) {
+      String hbClock = CheckStamp.dateClock(hb.lastAtMs, tz);
+      if (!hbClock.isEmpty()) {
+        sb.append(Lang.f("alert_share_heartbeat", hbClock, hb.count)).append('\n');
+      }
     }
     Map<String, Entry> map = byPackage(list);
     for (String pkg : apps) {

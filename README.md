@@ -4,7 +4,7 @@
 
 한국어 | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[최신 배포 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [변경 이력](CHANGELOG.md) · [v0.2.3 릴리스 노트](docs/releases/v0.2.3.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[최신 배포 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [변경 이력](CHANGELOG.md) · [v0.2.4 릴리스 노트](docs/releases/v0.2.4.md)
 
 PadGuard는 OPPO Pad Mini에서 자식 프로세스 제한을 전환하고, 알림이 늦게 오는 앱의 배터리·자동 시작 설정을 점검합니다.
 
@@ -18,7 +18,7 @@ PadGuard는 OPPO Pad Mini에서 자식 프로세스 제한을 전환하고, 알�
 
 </div>
 
-**v0.2.3** · 네이티브 리퀴드 글래스 하단 탭 바(`LiquidGlassTabBar` · `TabBarMath`) — 서리 블러 0% · 바깥 캡슐과 선택 알약 모두 선명한 반투명 크리스탈 유리(불투명 반전 알약 0%, 1.35dp 스페큘러 림 + 렌즈 하이라이트) · 드래그 · 1.07× 확대 · 스프링 스냅 · 햅틱. 릴스 1·2탄 9대 공식 미니멀 개편(`UiTokens` · `Views.hero` 34sp 상태 히어로 · `BottomHairline` 테두리 없는 플랫 섹션 · 접이식 자세히 보기 · 48dp 터치). 심층 감사(`AlertCompare.stored` · `trustedReleaseAssetUrl` · `AdbDoctor.colorosReadScript` 읽기 전용 분리). 테스트: `v023UiOverhaul` · `v023Audit` (`sh tests/run-tests.sh`).
+**v0.2.4** · GMS wakelock 제한(`google_restric_info`) 읽기/0 되돌리기 복사 블록 · 원래 `deepsleep_switch_state` 값 저장·복원(`ColorOsState`) · 알림 하트비트(`AlertCompare.withHeartbeat`) · 앱별 종합 보호 점수(`ProtectionScore`) · 히어로 3칸 요약(`Views.hero` · `heroStats`) · 크리스탈 유리 탭 바(`LiquidGlassTabBar` · `TabBarMath` · `UiTokens`)의 `onAttachedToWindow` 티어 보정과 반투명 유리 다듬기(하단 림 반사 · 폴백 검은 호 제거) · 접근성 heading · `BottomHairline` · `v023UiOverhaul`·`v023Audit` 회귀와 `AlertCompare.stored`·`trustedReleaseAssetUrl`·`AdbDoctor.colorosReadScript` 유지 · 테스트 `v024Features`·`v024Heartbeat`·`ProtectionScoreTest` (`sh tests/run-tests.sh`).
 
 > OPD2515와 ColorOS 17 실기기에서는 아직 검증하지 않았습니다. 기기에 따라 설정 화면과 타일 표시가 다를 수 있습니다.
 
@@ -26,7 +26,7 @@ PadGuard는 OPPO Pad Mini에서 자식 프로세스 제한을 전환하고, 알�
 
 <div align="left">
 
-1. [최신 릴리스](https://github.com/WaraGe/PadGuard/releases/latest)에서 `PadGuard-0.2.3.apk`를 받아 설치합니다. `.sha256`으로 무결성을 확인할 수 있습니다.
+1. [최신 릴리스](https://github.com/WaraGe/PadGuard/releases/latest)에서 `PadGuard-0.2.4.apk`를 받아 설치합니다. `.sha256`으로 무결성을 확인할 수 있습니다.
 2. 앱을 열고 **[보호 · 타일]** 탭에서 원하는 방법 하나를 고릅니다.
    - **ADB 권한 (루트 불필요, 1회)**
      ```bash
@@ -119,7 +119,7 @@ sh tests/run-tests.sh      # ALL TESTS PASSED
 
 <div align="left">
 
-- 패키지 `dev.warage.padguard` · `versionName 0.2.3` · `versionCode 33` · minSdk 28 · targetSdk 35 · 순수 Java.
+- 패키지 `dev.warage.padguard` · `versionName 0.2.4` · `versionCode 34` · minSdk 28 · targetSdk 35 · 순수 Java.
 - 테스트에서는 프로세스 제한 판정, 명령 생성, 권한 거부와 시간 초과 처리, 타일 상태를 확인합니다.
 - 테스트에는 프로세스 제한 판정, 명령 생성, ColorOS 푸시 점검 블록과 심층 감사 회귀(`AlertCompareTest` · `v022Features` · `v022Audit`)가 포함됩니다.
 - 서명: APK Signature Scheme **v3-only** 전용 키(`/workspace/padguard-keystore`, 비공개).
@@ -130,7 +130,7 @@ sh tests/run-tests.sh      # ALL TESTS PASSED
 
 <div align="left">
 
-- `docs/releases/v0.2.3.md` — 릴리스 노트 (크기·해시·서명 지문·검증 내역)
+- `docs/releases/v0.2.4.md` — 릴리스 노트 (크기·해시·서명 지문·검증 내역)
 - `CHANGELOG.md` — 버전별 변경 이력
 - `docs/icon.png` — 기본 아이콘 미리보기
 

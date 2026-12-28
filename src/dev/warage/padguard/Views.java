@@ -279,6 +279,7 @@ final class Views {
 
   static TextView title(LinearLayout parent, String value) {
     TextView t = styled(parent, value, TITLE, R.color.op_text, true);
+    t.setAccessibilityHeading(true);
     t.setPadding(0, 0, 0, dp(parent.getContext(), 4));
     return t;
   }
@@ -293,6 +294,7 @@ final class Views {
   static TextView subheading(LinearLayout parent, String value) {
     Context c = parent.getContext();
     TextView t = styled(parent, value, HEADING - 2, R.color.op_text, true);
+    t.setAccessibilityHeading(true);
     t.setPadding(0, dp(c, 12), 0, dp(c, 2));
     return t;
   }
@@ -346,6 +348,21 @@ final class Views {
    * card, no box, no gradient.
    */
   static void hero(LinearLayout page, String eyebrow, String title, String summary, View action) {
+    hero(page, eyebrow, title, summary, action, null);
+  }
+
+  /**
+   * v0.2.4 hero with an optional stat strip: 2~3 flat surface tiles (label + value) between the
+   * summary and the action, so the first screen's hero carries live numbers instead of looking
+   * empty. Each tile is a single solid surface step (no gradient, no nested box) with 8 dp gaps.
+   */
+  static void hero(
+      LinearLayout page,
+      String eyebrow,
+      String title,
+      String summary,
+      View action,
+      String[][] stats) {
     Context c = page.getContext();
     if (eyebrow != null && !eyebrow.isEmpty()) {
       TextView e = new TextView(c);
@@ -367,6 +384,8 @@ final class Views {
     t.setLineSpacing(0, 1.04f);
     t.setMaxLines(2);
     t.setEllipsize(TextUtils.TruncateAt.END);
+    // v0.2.4 accessibility: TalkBack treats the headline as a heading so users can jump to it.
+    t.setAccessibilityHeading(true);
     LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, -2);
     tp.setMargins(0, dp(c, UiTokens.ITEM_GAP_DP), 0, 0);
     page.addView(t, tp);
@@ -380,6 +399,7 @@ final class Views {
       sp.setMargins(0, dp(c, UiTokens.ITEM_GAP_DP), 0, 0);
       page.addView(s, sp);
     }
+    if (stats != null && stats.length > 0) heroStats(page, stats);
     if (action != null) {
       LinearLayout row = new LinearLayout(c);
       row.setOrientation(LinearLayout.HORIZONTAL);
@@ -391,6 +411,49 @@ final class Views {
     } else {
       page.addView(new View(c), new LinearLayout.LayoutParams(-1, dp(c, UiTokens.SECTION_GAP_DP)));
     }
+  }
+
+  /** v0.2.4: 2~3 flat surface stat tiles in one equal-height row (label 11sp muted, value 13sp). */
+  private static void heroStats(LinearLayout page, String[][] stats) {
+    Context c = page.getContext();
+    LinearLayout row = new LinearLayout(c);
+    row.setOrientation(LinearLayout.HORIZONTAL);
+    row.setBaselineAligned(false);
+    for (int i = 0; i < stats.length; i++) {
+      String label = stats[i] == null || stats[i].length < 2 || stats[i][0] == null ? "" : stats[i][0];
+      String value = stats[i] == null || stats[i].length < 2 || stats[i][1] == null ? "" : stats[i][1];
+      LinearLayout tile = new LinearLayout(c);
+      tile.setOrientation(LinearLayout.VERTICAL);
+      tile.setBackground(rounded(c, color(c, R.color.op_surface), UiTokens.FIELD_RADIUS_DP));
+      tile.setPadding(
+          dp(c, UiTokens.SPACE_SMALL_DP),
+          dp(c, UiTokens.SPACE_SMALL_DP),
+          dp(c, UiTokens.SPACE_SMALL_DP),
+          dp(c, UiTokens.SPACE_SMALL_DP));
+      tile.setMinimumHeight(dp(c, 56));
+      TextView l = new TextView(c);
+      l.setText(label);
+      textSize(l, LABEL);
+      l.setTypeface(medium());
+      l.setTextColor(color(c, R.color.op_text_muted));
+      l.setSingleLine(true);
+      l.setEllipsize(TextUtils.TruncateAt.END);
+      tile.addView(l, new LinearLayout.LayoutParams(-1, -2));
+      TextView v = new TextView(c);
+      v.setText(value);
+      textSize(v, HEADING - 2);
+      v.setTypeface(medium());
+      v.setTextColor(color(c, R.color.op_text));
+      v.setSingleLine(true);
+      v.setEllipsize(TextUtils.TruncateAt.END);
+      tile.addView(v, new LinearLayout.LayoutParams(-1, -2));
+      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+      if (i > 0) lp.setMargins(dp(c, UiTokens.ITEM_GAP_DP), 0, 0, 0);
+      row.addView(tile, lp);
+    }
+    LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+    rp.setMargins(0, dp(c, UiTokens.SPACE_MEDIUM_DP), 0, 0);
+    page.addView(row, rp);
   }
 
   /** Hero headline size (32~36 sp window). */

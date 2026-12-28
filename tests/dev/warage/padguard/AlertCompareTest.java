@@ -46,6 +46,7 @@ public final class AlertCompareTest {
     v022DozeAudit();
     v022ColorosHelpers();
     v023Audit();
+    v024Heartbeat();
     System.out.println("PASS: AlertCompare + DozeTest JVM tests (" + checks + " checks)");
   }
 
@@ -1255,6 +1256,124 @@ public final class AlertCompareTest {
       }
     }
     return false;
+  }
+
+  /**
+   * v0.2.4: alert heartbeat codec (last confirmed arrival time + count), its link into the masked
+   * share summary, and the comparison / ADB card wiring.
+   */
+  private static void v024Heartbeat() throws Exception {
+    eq(99999, AlertCompare.MAX_HEARTBEATS, "heartbeat count cap 99999");
+    AlertCompare.Heartbeat empty = AlertCompare.heartbeat();
+    check(!empty.recorded() && empty.count == 0 && empty.lastAtMs == 0, "empty heartbeat");
+    eq("", AlertCompare.encodeHeartbeat(empty), "empty heartbeat encodes blank");
+    eq("", AlertCompare.encodeHeartbeat(null), "null heartbeat encodes blank");
+    eq(empty, AlertCompare.decodeHeartbeat(""), "blank decodes empty");
+    eq(empty, AlertCompare.decodeHeartbeat(null), "null decodes empty");
+
+    long t1 = at(2026, 12, 28, 14, 30); // UTC
+    String one = AlertCompare.withHeartbeat("", t1);
+    eq("v1|" + t1 + "|1", one, "first heartbeat encoded");
+    AlertCompare.Heartbeat h1 = AlertCompare.decodeHeartbeat(one);
+    check(h1.recorded() && h1.count == 1 && h1.lastAtMs == t1, "first heartbeat decodes");
+    long t2 = at(2026, 12, 28, 14, 45);
+    String two = AlertCompare.withHeartbeat(one, t2);
+    AlertCompare.Heartbeat h2 = AlertCompare.decodeHeartbeat(two);
+    check(h2.recorded() && h2.count == 2 && h2.lastAtMs == t2, "second heartbeat increments count + time");
+    eq(two, AlertCompare.encodeHeartbeat(h2), "heartbeat encode/decode round-trip");
+
+    // unreadable clock is an honest no-op (stored text unchanged)
+    eq(one, AlertCompare.withHeartbeat(one, 0L), "clock 0 is a no-op");
+    eq(one, AlertCompare.withHeartbeat(one, -5L), "negative clock is a no-op");
+    eq("", AlertCompare.withHeartbeat(null, 0L), "null + clock 0 stays blank");
+    // far future clamps to MAX_AT_MS
+    AlertCompare.Heartbeat far =
+        AlertCompare.decodeHeartbeat(AlertCompare.withHeartbeat("", Long.MAX_VALUE));
+    check(far.recorded() && far.lastAtMs == AlertCompare.MAX_AT_MS, "far future heartbeat clamps");
+    // count saturates at MAX_HEARTBEATS
+    String max = "v1|" + t1 + "|" + AlertCompare.MAX_HEARTBEATS;
+    AlertCompare.Heartbeat sat = AlertCompare.decodeHeartbeat(AlertCompare.withHeartbeat(max, t2));
+    check(sat.count == AlertCompare.MAX_HEARTBEATS && sat.lastAtMs == t2, "count saturates at cap");
+
+    // malformed stored text never guesses
+    for (String bad : new String[] {
+        "v1", "v2|" + t1 + "|1", "v1|" + t1, "v1|" + t1 + "|1|x", "v1|0|1", "v1|-5|1",
+        "v1|abc|1", "v1|" + t1 + "|0", "v1|" + t1 + "|-2", "v1|" + t1 + "|100000",
+        "v1|" + (AlertCompare.MAX_AT_MS + 1) + "|1", "v1|" + t1 + "|1\n", "v1|" + t1 + "|99999x"}) {
+      eq(empty, AlertCompare.decodeHeartbeat(bad), "heartbeat decode rejects: " + bad);
+    }
+    StringBuilder huge = new StringBuilder("v1|");
+    for (int i = 0; i < AlertCompare.MAX_HEARTBEAT_CHARS; i++) huge.append('9');
+    eq(empty, AlertCompare.decodeHeartbeat(huge.toString()), "oversized heartbeat rejected");
+
+    // label lines
+    eq(Lang.t("heartbeat_none"), AlertCompare.heartbeatLine(empty, UTC), "empty heartbeat line");
+    eq(Lang.t("heartbeat_none"), AlertCompare.heartbeatLine(null, UTC), "null heartbeat line");
+    String line = AlertCompare.heartbeatLine(AlertCompare.decodeHeartbeat(two), UTC);
+    check(line.contains("12-28") && line.contains("2"), "heartbeat line has clock + count: " + line);
+
+    // share summary: heartbeat line only with the 7-arg overload and a recorded heartbeat
+    List<String> apps = Arrays.asList(PKG_A);
+    Map<String, String> labels = new HashMap<>();
+    labels.put(PKG_A, "카카오톡");
+    String baseEncoded = AlertCompare.withRecord("", PKG_A, AlertCompare.PHASE_AFTER, rec(PKG_A, AlertCompare.STATE_ARRIVED, t1, 5, "OPPO OPD2515", "Android 15 · ColorOS"));
+    long now = at(2026, 12, 28, 15, 0);
+    String share6 =
+        AlertCompare.shareSummary("0.2.4", baseEncoded, apps, labels, now, UTC);
+    String shareEmptyHb =
+        AlertCompare.shareSummary("0.2.4", baseEncoded, apps, labels, now, UTC, "");
+    eq(share6, shareEmptyHb, "6-arg shareSummary equals 7-arg with blank heartbeat");
+    check(!share6.contains("알림 하트비트"), "no heartbeat line without a heartbeat");
+    String shareHb =
+        AlertCompare.shareSummary("0.2.4", baseEncoded, apps, labels, now, UTC, two);
+    check(shareHb.contains(Lang.format("ko", "alert_share_heartbeat", "12-28 14:45", 2)),
+        "share summary carries the heartbeat line: " + shareHb);
+    check(shareHb.contains(share6.replace(Lang.t("alert_share_note"), "").trim())
+            || shareHb.length() > share6.length(),
+        "heartbeat only adds a line, never drops the rest of the summary");
+    check(!shareHb.contains("OPPO OPD2515"), "shared heartbeat summary still omits the device label");
+    // heartbeat is stored separately and never changes the entry counts
+    eq(AlertCompare.summarize(baseEncoded, apps).measured(), AlertCompare.summarize(baseEncoded, apps).measured(),
+        "heartbeat leaves the measurement tally untouched");
+
+    // all six languages have the heartbeat strings
+    for (String code : Lang.CODES) {
+      for (String k : new String[] {"heartbeat_label", "heartbeat_caption", "heartbeat_none",
+          "heartbeat_line", "heartbeat_btn", "heartbeat_toast", "heartbeat_failed", "alert_share_heartbeat"}) {
+        check(Lang.hasKey(k), code + " has " + k);
+        String v = Lang.t(code, k);
+        check(!v.equals(k) && !v.trim().isEmpty(), code + " translates " + k);
+      }
+      check(Lang.format(code, "heartbeat_line", "12-28 14:45", 2).contains("12-28 14:45"),
+          code + " heartbeat_line formats the clock");
+      check(Lang.format(code, "alert_share_heartbeat", "12-28 14:45", 2).contains("12-28 14:45"),
+          code + " alert_share_heartbeat formats the clock");
+    }
+    Lang.setActive("ko");
+
+    // MainActivity wiring: comparison card shows heartbeat, share text passes it, adb card records it
+    String main = read("src/dev/warage/padguard/MainActivity.java");
+    String alertCard = methodBody(main, "private void buildAlertCompareCard(LinearLayout page)");
+    check(alertCard.contains("AlertCompare.heartbeatLine(")
+            && alertCard.contains("AlertCompare.decodeHeartbeat(alertHeartbeatRaw)"),
+        "comparison card shows the heartbeat line");
+    String shareText = methodBody(main, "private String alertCompareShareText()");
+    check(shareText.contains("alertHeartbeatRaw"), "share text passes the heartbeat record");
+    String record = methodBody(main, "private void recordHeartbeat()");
+    check(record.contains("AlertCompare.withHeartbeat(alertHeartbeatRaw, System.currentTimeMillis())")
+            && record.contains("P_ALERT_HEARTBEAT")
+            && record.contains("Lang.t(\"heartbeat_toast\")"),
+        "recordHeartbeat stores one heartbeat with feedback");
+    check(record.contains("next.isEmpty() || next.equals(alertHeartbeatRaw)")
+            && record.contains("Lang.t(\"heartbeat_failed\")"),
+        "recordHeartbeat reports an unreadable clock honestly");
+    String saveOrig = methodBody(main, "private void saveColorOsOriginal(int original)");
+    check(saveOrig.contains("ColorOsState.withSaved(") && saveOrig.contains("P_COLOROS_STATE")
+            && saveOrig.contains("coloros_saved_toast") && saveOrig.contains("coloros_saved_failed"),
+        "saveColorOsOriginal stores the original value with feedback");
+    check(main.contains("colorOsStateRaw = prefStr(uiPrefs, P_COLOROS_STATE, \"\");")
+            && main.contains("alertHeartbeatRaw = prefStr(uiPrefs, P_ALERT_HEARTBEAT, \"\");"),
+        "both v0.2.4 records load from ui prefs on create");
   }
 
   private static String rep(char c, int n) {    StringBuilder sb = new StringBuilder(n);

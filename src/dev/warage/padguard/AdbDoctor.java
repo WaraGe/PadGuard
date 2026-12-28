@@ -375,4 +375,51 @@ public final class AdbDoctor {
   public static String colorosScript(List<String> trackedPackages) {
     return colorosReadScript() + "\n" + colorosFixScript(trackedPackages);
   }
+
+  // ------------------------------------- v0.2.4 GMS wakelock restriction + Sleep restore
+
+  /**
+   * v0.2.4 self-found (kabukabu-a11y/coloros-fcm · ByteJuno/fcmfix-coloros): Chinese ColorOS also
+   * blocks GMS from holding wakelocks through the secure setting {@code google_restric_info}. A
+   * value of {@code 0} means the restriction is off; any other value is the restricted state.
+   *
+   * <p>Like every ADB helper here, the read line and the {@code 0} line are only <b>shown and
+   * copied</b> — PadGuard never runs them, and the {@code 0} line sits in its own block so the
+   * read-only check can never change a value by accident.
+   */
+  public static final int GMS_RESTRICT_BASE_LINES = 2;
+
+  /** v0.2.4: read-only GMS wakelock restriction value ({@code 0} = off, anything else = on). */
+  public static String gmsRestrictRead() {
+    return "adb shell settings get secure google_restric_info";
+  }
+
+  /** v0.2.4: sets the GMS wakelock restriction to {@code 0} (off). Copy-only, never run. */
+  public static String gmsRestrictOff() {
+    return "adb shell settings put secure google_restric_info 0";
+  }
+
+  /** v0.2.4: the read-only GMS wakelock restriction check line. */
+  public static String colorosGmsReadScript() {
+    return gmsRestrictRead();
+  }
+
+  /** v0.2.4: the separate GMS wakelock restriction change line (never executed by PadGuard). */
+  public static String colorosGmsFixScript() {
+    return gmsRestrictOff();
+  }
+
+  /** v0.2.4: restores ColorOS Sleep standby optimization to {@code 1} (on). Copy-only. */
+  public static String colorosSleepOn() {
+    return "adb shell settings put secure deepsleep_switch_state 1";
+  }
+
+  /**
+   * v0.2.4: removes the key again — the original state when the read returned {@code null}. A
+   * {@code settings delete} line (not a guessed {@code put 0}), so restoring a never-set key
+   * cannot turn the optimization on or off. Copy-only.
+   */
+  public static String colorosSleepDelete() {
+    return "adb shell settings delete secure deepsleep_switch_state";
+  }
 }

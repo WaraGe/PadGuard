@@ -4,11 +4,11 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | 繁體中文 | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [變更記錄](CHANGELOG.md) · [v0.2.3 版本說明](docs/releases/v0.2.3.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [變更記錄](CHANGELOG.md) · [v0.2.4 版本說明](docs/releases/v0.2.4.md)
 
 用快速設定圖塊切換子程序限制，找出通知延遲的原因。加入要檢查的應用程式，查看電池與通知設定，並手動確認自動啟動及最近使用的應用程式鎖定狀態。在 Service Doctor 中篩選待處理項目，執行前請核對 ADB 指令。
 
-**v0.2.3** · 原生 Liquid Glass 底部標籤列（`LiquidGlassTabBar` · `TabBarMath`）—— 0% 磨砂模糊，外膠囊與選取膠囊皆為清晰半透明水晶玻璃（無不透明反色膠囊，1.35dp 高光邊緣 + 鏡頭高光），支援拖曳、1.07× 放大、彈簧吸附、震動。短影音 1·2 九大公式極簡改版（`UiTokens` · `Views.hero` 34sp 狀態主標題 · `BottomHairline` 無邊框平面分區 · 折疊「查看詳情」 · 48dp 觸控）。深度稽核（`AlertCompare.stored` · `trustedReleaseAssetUrl` · `AdbDoctor.colorosReadScript` 唯讀拆分）。測試：`v023UiOverhaul` · `v023Audit`（`sh tests/run-tests.sh`）。
+**v0.2.4** · GMS WakeLock 限制（`google_restric_info`）唯讀檢查與設為 0 的複製區塊 · 儲存並還原原始 `deepsleep_switch_state` 值（`ColorOsState`）· 通知心跳（`AlertCompare.withHeartbeat`）· 各應用綜合保護分（`ProtectionScore`）· 主標題三格摘要（`Views.hero` · `heroStats`）· 水晶玻璃標籤列（`LiquidGlassTabBar` · `TabBarMath` · `UiTokens`）在 `onAttachedToWindow` 修正層級並打磨玻璃（底部邊緣反射、移除回退黑色弧線）· 無障礙標題 · `BottomHairline` · `v023UiOverhaul`/`v023Audit` 迴歸以及保留 `AlertCompare.stored` · `trustedReleaseAssetUrl` · `AdbDoctor.colorosReadScript` · 測試 `v024Features` · `v024Heartbeat` · `ProtectionScoreTest`（`sh tests/run-tests.sh`）。
 
 **v0.2.2** · 深入稽核通知比較與 Doze 結束確認，修正 32 KB 偏好項目邊界（`MAX_ENCODED_CHARS`）、損壞狀態解碼與時鐘回退；分享摘要（`AlertCompare.shareSummary`）也會遮蔽換行、Unicode 空格、大小寫與帶前綴的密鑰。ADB 卡片新增只複製的 **ColorOS 隱藏推送阻擋檢查** 區塊（`AdbDoctor.colorosScript` · `adb_coloros_label` · `adb_coloros_copy`）：ColorOS 睡眠待機最佳化（`deepsleep_switch_state`）與解除已停止應用的 `cmd package unstop`。Doze 測試（`DozeTest`）的結束確認保留。測試：`AlertCompareTest`（`v022Audit` · `v022Features`），透過 `run-tests.sh` 執行。
 
@@ -18,7 +18,7 @@
 
 <div align="left">
 
-1. 從 [最新發行](https://github.com/WaraGe/PadGuard/releases/latest) 下載 `PadGuard-0.2.3.apk` 並安裝（可用 `.sha256` 驗證）。
+1. 從 [最新發行](https://github.com/WaraGe/PadGuard/releases/latest) 下載 `PadGuard-0.2.4.apk` 並安裝（可用 `.sha256` 驗證）。
 2. 開啟 App → **[守護 · 磚]**，選擇一種方式：
    - **ADB 授權（不需 root，一次）**
      ```bash
@@ -79,7 +79,7 @@ sh tests/run-tests.sh      # ALL TESTS PASSED
 
 <div align="left">
 
-- 套件 `dev.warage.padguard` · `versionName 0.2.3` · `versionCode 33` · minSdk 28 · targetSdk 35 · 純 Java。
+- 套件 `dev.warage.padguard` · `versionName 0.2.4` · `versionCode 34` · minSdk 28 · targetSdk 35 · 純 Java。
 - 測試也涵蓋 v0.2.2 的 ColorOS 推送阻擋檢查區塊、稽核回歸與 Doze 結束確認（`AlertCompareTest` · `v022Features` · `v022Audit`）。
 
 </div>

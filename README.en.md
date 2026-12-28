@@ -4,11 +4,11 @@
 
 [한국어](README.md) | English | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[Latest APK](https://github.com/WaraGe/PadGuard/releases/latest) · [Changelog](CHANGELOG.md) · [v0.2.3 release notes](docs/releases/v0.2.3.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[Latest APK](https://github.com/WaraGe/PadGuard/releases/latest) · [Changelog](CHANGELOG.md) · [v0.2.4 release notes](docs/releases/v0.2.4.md)
 
 Switch the child-process limit on or off from Quick Settings and check why notifications are delayed. Add apps to the tracker, review battery and notification settings, then check auto-start and recent-app locks manually. In Service Doctor, filter items that need attention and review the ADB commands before running them.
 
-**v0.2.3** · Native Liquid Glass bottom tab bar (`LiquidGlassTabBar` · `TabBarMath`) — 0% frosted blur, both outer capsule and selected pill are crisp translucent crystal glass (no opaque inverted pill, 1.35dp specular rim + lens highlight), drag, 1.07× grab, spring snap, haptics. Reels 1·2 nine-formula minimalist redesign (`UiTokens` · `Views.hero` 34sp status hero · `BottomHairline` borderless flat sections · collapsible Show details · 48dp touch targets). Deep audit (`AlertCompare.stored` · `trustedReleaseAssetUrl` · `AdbDoctor.colorosReadScript` read-only split). Tests: `v023UiOverhaul` · `v023Audit` (`sh tests/run-tests.sh`).
+**v0.2.4** · GMS wakelock restriction (`google_restric_info`) read-only check and set-to-0 copy block · save and restore the original `deepsleep_switch_state` value (`ColorOsState`) · alert heartbeat (`AlertCompare.withHeartbeat`) · per-app composite protection score (`ProtectionScore`) · three-tile hero stat strip (`Views.hero` · `heroStats`) · crystal glass tab bar (`LiquidGlassTabBar` · `TabBarMath` · `UiTokens`) tier fix on `onAttachedToWindow` and glass polish (bottom rim reflection, fallback black arc removed) · accessibility headings · `BottomHairline` · `v023UiOverhaul`/`v023Audit` regressions plus `AlertCompare.stored` · `trustedReleaseAssetUrl` · `AdbDoctor.colorosReadScript` kept · tests `v024Features` · `v024Heartbeat` · `ProtectionScoreTest` (`sh tests/run-tests.sh`).
 
 **v0.2.2** · A deep audit of the alert comparison and Doze end confirmation fixes the 32 KB pref bound (`MAX_ENCODED_CHARS`), corrupt-state decoding and clock rollback, and the share summary (`AlertCompare.shareSummary`) now masks line breaks, Unicode spaces, letter case and prefixed secret keys. The ADB card adds a copy-only **ColorOS hidden push blockers** block (`AdbDoctor.colorosScript` · `adb_coloros_label` · `adb_coloros_copy`): ColorOS Sleep standby optimization (`deepsleep_switch_state`) and `cmd package unstop` for apps stuck in the stopped state. The Doze test (`DozeTest`) end confirmation stays. Tests: `AlertCompareTest` (`v022Audit` · `v022Features`) via `run-tests.sh`.
 
@@ -18,7 +18,7 @@ Switch the child-process limit on or off from Quick Settings and check why notif
 
 <div align="left">
 
-1. Download `PadGuard-0.2.3.apk` from [Latest release](https://github.com/WaraGe/PadGuard/releases/latest) and install it (check the `.sha256` if you like).
+1. Download `PadGuard-0.2.4.apk` from [Latest release](https://github.com/WaraGe/PadGuard/releases/latest) and install it (check the `.sha256` if you like).
 2. Open the app → **[Guard · Tile]** tab and pick one path:
    - **ADB permission (no root, once)**
      ```bash
@@ -79,7 +79,7 @@ sh tests/run-tests.sh      # ALL TESTS PASSED
 
 <div align="left">
 
-- Package `dev.warage.padguard` · `versionName 0.2.3` · `versionCode 33` · minSdk 28 · targetSdk 35 · pure Java.
+- Package `dev.warage.padguard` · `versionName 0.2.4` · `versionCode 34` · minSdk 28 · targetSdk 35 · pure Java.
 - Tests also cover the v0.2.2 ColorOS push-blocker block, the audit regressions and Doze end confirmation (`AlertCompareTest` · `v022Features` · `v022Audit`).
 
 </div>
