@@ -4,9 +4,11 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | 繁體中文 | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [變更記錄](CHANGELOG.md) · [v0.2.0 版本說明](docs/releases/v0.2.0.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [變更記錄](CHANGELOG.md) · [v0.2.1 版本說明](docs/releases/v0.2.1.md)
 
 用快速設定圖塊切換子程序限制，找出通知延遲的原因。加入要檢查的應用程式，查看電池與通知設定，並手動確認自動啟動及最近使用的應用程式鎖定狀態。在 Service Doctor 中篩選待處理項目，執行前請核對 ADB 指令。
+
+**v0.2.1** · **省電設定前後通知到達比較**卡片（`AlertCompare` · `buildAlertCompareCard`）透過記錄對話框（`showAlertRecordDialog`、`alert_btn_before` · `alert_btn_after`）為每個追蹤應用記錄**未測量 · 到達 · 延遲 · 未到達**（`alert_compare_counts`），與 Service Doctor 的設定判定分開（`alert_compare_separate`）。不讀取通知內容，只複製指令不算測量；分享摘要（`AlertCompare.shareSummary` · `alert_share_note`）經遮罩，不含裝置識別碼。ADB 卡片的 Doze 測試（`DozeTest`）在確認結束前顯示 `종료 확인 필요`（`doze_end_check_needed`）。
 
 > 尚未在 OPD2515 · ColorOS 17 實機驗證。 本次建置環境既沒有加速模擬器（KVM），也沒有連接的平板，因此即時 UI、磚顯示與真實的 `su`/ADB 切換都未實測。
 
@@ -14,7 +16,7 @@
 
 <div align="left">
 
-1. 從 [最新發行](https://github.com/WaraGe/PadGuard/releases/latest) 下載 `PadGuard-0.2.0.apk` 並安裝（可用 `.sha256` 驗證）。
+1. 從 [最新發行](https://github.com/WaraGe/PadGuard/releases/latest) 下載 `PadGuard-0.2.1.apk` 並安裝（可用 `.sha256` 驗證）。
 2. 開啟 App → **[守護 · 磚]**，選擇一種方式：
    - **ADB 授權（不需 root，一次）**
      ```bash
@@ -75,7 +77,8 @@ sh tests/run-tests.sh      # ALL TESTS PASSED
 
 <div align="left">
 
-- 套件 `dev.warage.padguard` · `versionName 0.2.0` · `versionCode 30` · minSdk 28 · targetSdk 35 · 純 Java。
+- 套件 `dev.warage.padguard` · `versionName 0.2.1` · `versionCode 31` · minSdk 28 · targetSdk 35 · 純 Java。
+- 測試也涵蓋 v0.2.1 的省電設定前後通知到達比較與 Doze 結束確認（`AlertCompareTest` · `v021Features`）。
 
 </div>
 

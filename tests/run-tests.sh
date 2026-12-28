@@ -47,9 +47,12 @@ mkdir -p build/test-classes
   src/dev/warage/padguard/AdbDoctor.java \
   src/dev/warage/padguard/OemGuide.java \
   src/dev/warage/padguard/Glossary.java \
+  src/dev/warage/padguard/AlertCompare.java \
+  src/dev/warage/padguard/DozeTest.java \
   tests/dev/warage/padguard/PhantomProcessTest.java \
   tests/dev/warage/padguard/TrackerTest.java \
   tests/dev/warage/padguard/LangTest.java \
+  tests/dev/warage/padguard/AlertCompareTest.java \
   tests/dev/warage/padguard/UiModelTest.java \
   tests/dev/warage/padguard/AppUpdaterTest.java \
   tests/dev/warage/padguard/SliderTouchTest.java \
@@ -59,6 +62,7 @@ echo "== Running JVM unit tests =="
 "$JAVA" -cp build/test-classes dev.warage.padguard.PhantomProcessTest
 "$JAVA" -cp build/test-classes dev.warage.padguard.TrackerTest
 "$JAVA" -cp build/test-classes dev.warage.padguard.LangTest
+"$JAVA" -cp build/test-classes dev.warage.padguard.AlertCompareTest
 "$JAVA" -cp build/test-classes dev.warage.padguard.UiModelTest
 "$JAVA" -cp build/test-classes dev.warage.padguard.AppUpdaterTest
 "$JAVA" -cp build/test-classes dev.warage.padguard.SliderTouchTest

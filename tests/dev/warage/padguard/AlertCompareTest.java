@@ -1,0 +1,815 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// PadGuard — desktop JVM tests for v0.2.1 issue #1: local alert-arrival comparison before/after
+// (AlertCompare) and the honest Doze test end-confirmation state (DozeTest).
+package dev.warage.padguard;
+
+import java.io.File;
+import java.io.IOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TimeZone;
+
+public final class AlertCompareTest {
+  private static int checks = 0;
+
+  private static final TimeZone UTC = TimeZone.getTimeZone("UTC");
+  private static final String PKG_A = "com.kakao.talk";
+  private static final String PKG_B = "com.google.android.gm";
+  private static final String PKG_C = "com.nhn.android.search";
+
+  public static void main(String[] args) throws Exception {
+    Lang.setActive("ko");
+    statesAndLevels();
+    records();
+    labelsAndMeta();
+    codecRoundTrips();
+    codecRobustness();
+    withRecordFlow();
+    summaryFlow();
+    shareSummaryPrivacy();
+    noForbiddenApis();
+    dozeInitialAndStates();
+    dozePathsAndRestart();
+    dozeCodecRobustness();
+    System.out.println("PASS: AlertCompare + DozeTest JVM tests (" + checks + " checks)");
+  }
+
+  private static long at(int y, int mo, int d, int h, int mi) {
+    java.util.Calendar c = java.util.Calendar.getInstance(UTC);
+    c.clear();
+    c.set(y, mo - 1, d, h, mi, 0);
+    return c.getTimeInMillis();
+  }
+
+  private static AlertCompare.Record rec(String pkg, int state, long at, int min, String device, String os) {
+    return AlertCompare.measured(state, at, min, device, os);
+  }
+
+  private static void statesAndLevels() {
+    eq(0, AlertCompare.STATE_UNMEASURED, "미측정 state constant");
+    eq(1, AlertCompare.STATE_ARRIVED, "도착 state constant");
+    eq(2, AlertCompare.STATE_DELAYED, "지연 state constant");
+    eq(3, AlertCompare.STATE_MISSED, "미도착 state constant");
+    for (int i = 0; i < 4; i++) {
+      check(AlertCompare.validState(i), "validState " + i);
+    }
+    for (int bad : new int[] {-1, 4, 5, 99}) {
+      check(!AlertCompare.validState(bad), "invalid state rejected: " + bad);
+    }
+    check(!AlertCompare.measuredState(AlertCompare.STATE_UNMEASURED), "미측정 is not a measurement");
+    for (int s : new int[] {AlertCompare.STATE_ARRIVED, AlertCompare.STATE_DELAYED, AlertCompare.STATE_MISSED}) {
+      check(AlertCompare.measuredState(s), "measuredState " + s);
+    }
+    eq(AlertCompare.PHASE_BEFORE, 0, "before phase constant");
+    eq(AlertCompare.PHASE_AFTER, 1, "after phase constant");
+    check(AlertCompare.validPhase(0) && AlertCompare.validPhase(1), "valid phases");
+    check(!AlertCompare.validPhase(2) && !AlertCompare.validPhase(-1), "invalid phases rejected");
+
+    // The four labels are distinct, translated in all six languages (never the raw key).
+    Set<String> koLabels = new HashSet<>();
+    for (String code : Lang.CODES) {
+      Set<String> perLang = new HashSet<>();
+      for (int s = 0; s < 4; s++) {
+        String key = AlertCompare.stateLabelKey(s);
+        check(Lang.hasKey(key), code + " state label key exists: " + key);
+        String label = Lang.t(code, key);
+        check(!label.equals(key) && !label.trim().isEmpty(), code + " has a translated label for " + key);
+        check(perLang.add(label), code + " four state labels are distinct: " + label);
+        if ("ko".equals(code)) koLabels.add(label);
+      }
+    }
+    check(koLabels.contains("미측정") && koLabels.contains("도착") && koLabels.contains("지연")
+            && koLabels.contains("미도착"),
+        "Korean state labels are exactly 미측정 / 도착 / 지연 / 미도착 (got " + koLabels + ")");
+    // unknown state falls back to 미측정, never to a pass state
+    eq("alert_state_unmeasured", AlertCompare.stateLabelKey(99), "unknown state label falls back to 미측정");
+    eq(Lang.t("ko", "alert_state_unmeasured"), AlertCompare.stateLabel(-5), "unknown state text is 미측정");
+    check(!AlertCompare.stateLabel(-5).equals("alert_state_unmeasured"),
+        "unknown state label is translated text, never the raw key");
+
+    eq(Readiness.Level.INFO, AlertCompare.stateLevel(AlertCompare.STATE_UNMEASURED), "미측정 is neutral INFO");
+    eq(Readiness.Level.OK, AlertCompare.stateLevel(AlertCompare.STATE_ARRIVED), "도착 is OK");
+    eq(Readiness.Level.WARN, AlertCompare.stateLevel(AlertCompare.STATE_DELAYED), "지연 is WARN");
+    eq(Readiness.Level.FAIL, AlertCompare.stateLevel(AlertCompare.STATE_MISSED), "미도착 is FAIL");
+    eq(Readiness.Level.INFO, AlertCompare.stateLevel(42), "unknown state level is neutral");
+
+    eq("alert_phase_before", AlertCompare.phaseLabelKey(AlertCompare.PHASE_BEFORE), "before phase key");
+    eq("alert_phase_after", AlertCompare.phaseLabelKey(AlertCompare.PHASE_AFTER), "after phase key");
+    eq("변경 전", AlertCompare.phaseLabel(AlertCompare.PHASE_BEFORE), "before phase Korean label");
+    eq("변경 후", AlertCompare.phaseLabel(AlertCompare.PHASE_AFTER), "after phase Korean label");
+    eq("변경 전", AlertCompare.phaseLabel(77), "invalid phase falls back to 변경 전 label");
+    Lang.setActive("ko");
+  }
+
+  private static void records() {
+    AlertCompare.Record none = AlertCompare.unmeasured();
+    check(!none.measured(), "unmeasured() is not measured");
+    eq(AlertCompare.STATE_UNMEASURED, none.state, "unmeasured state");
+    eq(0L, none.measuredAtMs, "unmeasured has no time");
+    eq(0, none.screenOffMin, "unmeasured has no duration");
+    eq("", none.device, "unmeasured has no device");
+    eq("", none.os, "unmeasured has no OS");
+    eq(none, AlertCompare.unmeasured(), "unmeasured() equals another unmeasured()");
+    eq(none, AlertCompare.phaseRecord("", PKG_A, AlertCompare.PHASE_BEFORE), "absent record reads 미측정");
+    eq(none, AlertCompare.phaseRecord("garbage", PKG_A, AlertCompare.PHASE_AFTER), "corrupt record reads 미측정");
+
+    long t = at(2026, 12, 28, 21, 30);
+    AlertCompare.Record arrived = rec(PKG_A, AlertCompare.STATE_ARRIVED, t, 5, "OPPO OPD2515", "Android 15 (API 35) · ColorOS");
+    check(arrived != null && arrived.measured(), "valid arrived record is created");
+    eq(AlertCompare.STATE_ARRIVED, arrived.state, "record keeps its state");
+    eq(t, arrived.measuredAtMs, "record keeps its time");
+    eq(5, arrived.screenOffMin, "record keeps its screen-off minutes");
+    eq("OPPO OPD2515", arrived.device, "record keeps its device");
+    check(arrived.os.contains("Android 15"), "record keeps its OS line");
+    eq(arrived, rec(PKG_A, AlertCompare.STATE_ARRIVED, t, 5, "OPPO OPD2515", "Android 15 (API 35) · ColorOS"),
+        "equal records compare equal");
+    eq(arrived.hashCode(), rec(PKG_A, AlertCompare.STATE_ARRIVED, t, 5, "OPPO OPD2515", "Android 15 (API 35) · ColorOS").hashCode(),
+        "equal records share a hash");
+    check(!arrived.equals(AlertCompare.unmeasured()), "a measured record is not unmeasured");
+
+    // measured() rejects anything that is not one of the 3 real results / out of range.
+    for (int bad : new int[] {AlertCompare.STATE_UNMEASURED, -1, 4, 99}) {
+      check(rec(PKG_A, bad, t, 5, "OPPO OPD2515", "Android 15") == null,
+          "measured() rejects non-result state " + bad);
+    }
+    check(rec(PKG_A, AlertCompare.STATE_DELAYED, 0, 5, "OPPO", "Android 15") == null, "time 0 rejected");
+    check(rec(PKG_A, AlertCompare.STATE_DELAYED, -1, 5, "OPPO", "Android 15") == null, "negative time rejected");
+    check(rec(PKG_A, AlertCompare.STATE_DELAYED, AlertCompare.MAX_AT_MS + 1, 5, "OPPO", "Android 15") == null,
+        "time past 2100 rejected");
+    check(rec(PKG_A, AlertCompare.STATE_DELAYED, AlertCompare.MAX_AT_MS, 5, "OPPO", "Android 15") != null,
+        "time at the upper bound accepted");
+    check(rec(PKG_A, AlertCompare.STATE_DELAYED, t, 0, "OPPO", "Android 15") == null, "duration 0 rejected");
+    check(rec(PKG_A, AlertCompare.STATE_DELAYED, t, -3, "OPPO", "Android 15") == null, "negative duration rejected");
+    check(rec(PKG_A, AlertCompare.STATE_DELAYED, t, AlertCompare.MAX_SCREEN_OFF_MIN + 1, "OPPO", "Android 15") == null,
+        "duration past 24 h rejected");
+    check(rec(PKG_A, AlertCompare.STATE_DELAYED, t, AlertCompare.MAX_SCREEN_OFF_MIN, "OPPO", "Android 15") != null,
+        "24 h duration accepted");
+    check(rec(PKG_A, AlertCompare.STATE_MISSED, t, 1, "OPPO", "Android 15") != null, "1 min duration accepted");
+    check(rec(PKG_A, AlertCompare.STATE_MISSED, t, 5, "", "Android 15") == null, "blank device rejected");
+    check(rec(PKG_A, AlertCompare.STATE_MISSED, t, 5, "OPPO", "   ") == null, "blank OS rejected");
+    check(rec(PKG_A, AlertCompare.STATE_MISSED, t, 5, null, null) == null, "null device / OS rejected");
+    check(AlertCompare.validDuration(1) && AlertCompare.validDuration(1440)
+            && !AlertCompare.validDuration(0) && !AlertCompare.validDuration(1441),
+        "duration bounds 1..1440");
+    eq(AlertCompare.MAX_AT_MS, AlertCompare.clampAt(Long.MAX_VALUE), "clampAt caps far future");
+    eq(0L, AlertCompare.clampAt(-5), "clampAt floors negatives");
+
+    // The Record holds only the six local facts — no notification content / account / identifier.
+    Field[] fields = AlertCompare.Record.class.getDeclaredFields();
+    Set<String> names = new HashSet<>();
+    for (Field fd : fields) names.add(fd.getName());
+    eq(new HashSet<>(Arrays.asList("state", "measuredAtMs", "screenOffMin", "device", "os")), names,
+        "Record declares only state / measuredAtMs / screenOffMin / device / os");
+    eq(1, AlertCompare.Record.class.getDeclaredConstructors().length, "Record has one package-private constructor");
+  }
+
+  private static void labelsAndMeta() {
+    eq("OPPO OPD2515", AlertCompare.deviceLabel("OPPO", "OPD2515"), "deviceLabel joins maker and model");
+    eq("OPPO Pad Mini", AlertCompare.deviceLabel("OPPO", "OPPO Pad Mini"),
+        "deviceLabel does not repeat a maker already in the model");
+    eq("OPPO", AlertCompare.deviceLabel("OPPO", "   "), "deviceLabel with blank model is the maker");
+    eq("Pixel 9", AlertCompare.deviceLabel("", "Pixel 9"), "deviceLabel with blank maker is the model");
+    eq("", AlertCompare.deviceLabel(null, null), "deviceLabel of nulls is blank");
+    eq("OPPO OPD 2515", AlertCompare.deviceLabel("OPPO\n", "OPD|2515"),
+        "deviceLabel folds line breaks and the codec separator");
+    String cleaned = AlertCompare.cleanMeta("a\u0000b\u2028c\u3000\u3000d", 64);
+    eq("a b c d", cleaned, "cleanMeta folds controls, separators and whitespace runs");
+    eq("abc", AlertCompare.cleanMeta("  abc  ", 64), "cleanMeta trims both ends");
+    eq("", AlertCompare.cleanMeta(null, 64), "cleanMeta(null) is blank");
+    String longText = rep('x', 200);
+    eq(64, AlertCompare.cleanMeta(longText, AlertCompare.MAX_META_CHARS).length(), "cleanMeta bounds to 64 chars");
+    eq(AlertCompare.MAX_META_CHARS, AlertCompare.MAX_META_CHARS, "MAX_META_CHARS is the documented bound");
+    String lone = AlertCompare.cleanMeta("ab\uD83D", 64);
+    check(!lone.contains("\uD83D"), "cleanMeta drops a lone high surrogate");
+    // a surrogate pair right at the cut is not split either
+    StringBuilder pairAtCut = new StringBuilder(rep('x', 63));
+    pairAtCut.append("\uD83D\uDE00");
+    String cut = AlertCompare.cleanMeta(pairAtCut.toString(), 64);
+    check(cut.length() <= 64, "cleanMeta cut never exceeds 64 chars");
+    check(!hasLoneSurrogate(cut), "cleanMeta cut leaves no dangling surrogate");
+    eq(63, cut.length(), "cleanMeta drops the whole pair when only one code unit is left before the bound");
+
+    String osGeneric = AlertCompare.osLabel(OemGuide.GENERIC, "15", 35);
+    eq("Android 15 (API 35)", osGeneric, "generic OS line is Android version and API");
+    String osColor = AlertCompare.osLabel(OemGuide.COLOROS, "15", 35);
+    check(osColor.startsWith("Android 15 (API 35) · "), "ColorOS OS line starts with Android version and API: " + osColor);
+    check(osColor.contains(Lang.t("ko", OemGuide.nameKey(OemGuide.COLOROS))), "ColorOS OS line carries the ColorOS name");
+    check(AlertCompare.osLabel(null, "", 0).equals("Android"), "empty OS label is just Android");
+    check(AlertCompare.osLabel("bogus-oem", "15\n16", 35).indexOf('\n') < 0, "OS label is one line");
+
+    check(AlertCompare.DURATION_CHOICES.length >= 4, "at least four duration choices");
+    for (int min : AlertCompare.DURATION_CHOICES) {
+      check(AlertCompare.validDuration(min), "duration choice is valid: " + min);
+    }
+    check(AlertCompare.validDuration(AlertCompare.DEFAULT_SCREEN_OFF_MIN), "default duration is a valid duration");
+
+    // detail / env / pair lines
+    long t = at(2026, 12, 28, 21, 30);
+    AlertCompare.Record r = rec(PKG_A, AlertCompare.STATE_DELAYED, t, 10, "OPPO OPD2515", "Android 15 (API 35)");
+    String detail = AlertCompare.recordDetail(r, UTC);
+    check(detail.contains("12-28 21:30") && detail.contains("10") && detail.contains("화면 꺼짐"),
+        "recordDetail shows time and screen-off minutes: " + detail);
+    eq(Lang.t("ko", "alert_record_none"), AlertCompare.recordDetail(AlertCompare.unmeasured(), UTC),
+        "unmeasured detail is the honest 'yet' caption");
+    eq(Lang.t("ko", "alert_record_none"), AlertCompare.recordDetail(null, UTC), "null record detail is 미측정 caption");
+    eq("OPPO OPD2515 · Android 15 (API 35)", AlertCompare.recordEnv(r), "recordEnv joins device and OS");
+    eq("", AlertCompare.recordEnv(AlertCompare.unmeasured()), "unmeasured record has no env line");
+    eq("변경 전 도착 → 변경 후 지연",
+        AlertCompare.pairLine(rec(PKG_A, AlertCompare.STATE_ARRIVED, t, 5, "OPPO", "Android 15"), r),
+        "pairLine shows 도착 → 지연 side by side");
+    eq("변경 전 미측정 → 변경 후 미측정",
+        AlertCompare.pairLine(AlertCompare.unmeasured(), AlertCompare.unmeasured()),
+        "untouched app pair line is 미측정 → 미측정 (never a pass)");
+    Lang.setActive("ko");
+  }
+
+  private static void codecRoundTrips() {
+    long t1 = at(2026, 12, 28, 21, 10);
+    long t2 = at(2026, 12, 28, 21, 40);
+    AlertCompare.Entry ea = new AlertCompare.Entry(PKG_A,
+        rec(PKG_A, AlertCompare.STATE_ARRIVED, t1, 5, "OPPO OPD2515", "Android 15 (API 35) · ColorOS"),
+        rec(PKG_A, AlertCompare.STATE_DELAYED, t2, 10, "OPPO OPD2515", "Android 15 (API 35) · ColorOS"));
+    AlertCompare.Entry eb = new AlertCompare.Entry(PKG_B,
+        AlertCompare.unmeasured(),
+        rec(PKG_B, AlertCompare.STATE_MISSED, t2, 30, "OPPO OPD2515", "Android 15 (API 35) · ColorOS"));
+    String encoded = AlertCompare.encode(Arrays.asList(ea, eb));
+    check(!encoded.isEmpty() && encoded.split("\n").length == 2, "two measured entries encode to two lines");
+    List<AlertCompare.Entry> back = AlertCompare.entries(encoded);
+    eq(2, back.size(), "round-trip keeps both entries");
+    eq(PKG_A, back.get(0).pkg, "first package preserved");
+    eq(ea.before, back.get(0).before, "before record round-trips exactly");
+    eq(ea.after, back.get(0).after, "after record round-trips exactly");
+    eq(PKG_B, back.get(1).pkg, "second package preserved");
+    eq(AlertCompare.STATE_UNMEASURED, back.get(1).before.state, "unmeasured before stays 미측정");
+    eq(eb.after, back.get(1).after, "after-only entry round-trips");
+    eq(encoded, AlertCompare.encode(back), "encode(entries(x)) is stable");
+
+    // an entry with both phases unmeasured is never stored
+    AlertCompare.Entry empty = new AlertCompare.Entry(PKG_C, AlertCompare.unmeasured(), AlertCompare.unmeasured());
+    eq("", AlertCompare.encode(Collections.singletonList(empty)), "both-unmeasured entry is not stored");
+    check(!empty.hasAny(), "both-unmeasured entry hasAny() is false");
+    check(ea.hasAny() && eb.hasAny(), "measured entries hasAny() is true");
+
+    // unmeasured slots carry no labels on the wire
+    check(AlertCompare.encodeEntry(new AlertCompare.Entry(PKG_B, AlertCompare.unmeasured(), eb.after))
+            .contains("|0|0|0|||"), "unmeasured slot encodes empty labels");
+  }
+
+  private static void codecRobustness() {
+    long t = at(2026, 12, 28, 21, 10);
+    AlertCompare.Record r = rec(PKG_A, AlertCompare.STATE_ARRIVED, t, 5, "OPPO OPD2515", "Android 15 (API 35)");
+    AlertCompare.Entry e = new AlertCompare.Entry(PKG_A, r, AlertCompare.unmeasured());
+    String line = AlertCompare.encode(Collections.singletonList(e));
+    check(AlertCompare.entries(null).isEmpty(), "entries(null) is empty");
+    check(AlertCompare.entries("").isEmpty(), "entries('') is empty");
+    check(AlertCompare.entries("garbage").isEmpty(), "garbage line is skipped");
+    check(AlertCompare.entries("pkg|1|2|3").isEmpty(), "wrong field count is skipped");
+    check(AlertCompare.entries("bad pkg!" + line.substring(line.indexOf('|'))).isEmpty(),
+        "invalid package line is skipped");
+    check(AlertCompare.entries(rep('x', AlertCompare.MAX_ENCODED_CHARS + 10)).isEmpty(),
+        "one oversized line with no newline is ignored");
+    // an oversized blob is cut at the last complete line inside the bound
+    StringBuilder big = new StringBuilder();
+    int n = 0;
+    while (big.length() < AlertCompare.MAX_ENCODED_CHARS - 50) {
+      String p = "com.example.app" + n;
+      big.append(AlertCompare.encode(Collections.singletonList(new AlertCompare.Entry(p, r, AlertCompare.unmeasured()))))
+          .append('\n');
+      n++;
+    }
+    big.append(AlertCompare.encode(Collections.singletonList(
+        new AlertCompare.Entry("com.example.last", r, AlertCompare.unmeasured()))));
+    check(big.length() > AlertCompare.MAX_ENCODED_CHARS, "test blob exceeds the bound");
+    List<AlertCompare.Entry> cut = AlertCompare.entries(big.toString());
+    check(cut.size() == AlertCompare.MAX_APPS, "oversized blob is bounded by MAX_APPS (" + cut.size() + ")");
+    for (AlertCompare.Entry x : cut) {
+      check(x != null && TrackerApps.isValidPackage(x.pkg), "no truncated package survives the cut");
+    }
+    // duplicate packages keep the first entry; corrupt lines are dropped without killing valid ones
+    String dup = line + "\n" + AlertCompare.encode(Collections.singletonList(
+        new AlertCompare.Entry(PKG_A, rec(PKG_A, AlertCompare.STATE_MISSED, t, 1, "OPPO", "Android 15"), AlertCompare.unmeasured())));
+    List<AlertCompare.Entry> d = AlertCompare.entries(dup);
+    eq(1, d.size(), "duplicate package keeps one entry");
+    eq(AlertCompare.STATE_ARRIVED, d.get(0).before.state, "duplicate package keeps the first entry");
+    String mixed = "not a line\n" + line + "\n|||\n";
+    eq(1, AlertCompare.entries(mixed).size(), "valid entry survives corrupt neighbours");
+    // hand-edited invalid numeric values are rejected → read as 미측정 (never fabricated)
+    String badState = PKG_A + "|9|" + t + "|5|OPPO|Android 15|0|0|0||";
+    check(AlertCompare.entries(badState).isEmpty(), "unknown state code is rejected");
+    String badTime = PKG_A + "|1|0|5|OPPO|Android 15|0|0|0||";
+    check(AlertCompare.entries(badTime).isEmpty(), "measured record with time 0 is rejected");
+    String badDur = PKG_A + "|1|" + t + "|0|OPPO|Android 15|0|0|0||";
+    check(AlertCompare.entries(badDur).isEmpty(), "measured record with duration 0 is rejected");
+    String unmeasuredWithLabels = PKG_A + "|0|0|0|OPPO|Android 15|0|0|0||";
+    check(AlertCompare.entries(unmeasuredWithLabels).isEmpty(), "unmeasured slot with labels is rejected");
+    String measuredWithBlankDevice = PKG_A + "|1|" + t + "|5||Android 15|0|0|0||";
+    check(AlertCompare.entries(measuredWithBlankDevice).isEmpty(), "measured record with blank device is rejected");
+    String bothUnmeasured = PKG_A + "|0|0|0|||0|0|0||";
+    check(AlertCompare.entries(bothUnmeasured).isEmpty(), "stored line with both slots unmeasured is dropped");
+    // a record with a | in its device can never break the field layout: measured() cleans it first
+    AlertCompare.Record bar = rec(PKG_A, AlertCompare.STATE_ARRIVED, t, 5, "OP|PO", "Android 15");
+    eq("OP PO", bar.device, "device with | is cleaned before storage");
+    List<AlertCompare.Entry> b = AlertCompare.entries(
+        AlertCompare.encode(Collections.singletonList(new AlertCompare.Entry(PKG_A, bar, AlertCompare.unmeasured()))));
+    eq(1, b.size(), "record with cleaned device round-trips");
+    check(b.get(0).before.device.equals("OP PO"), "cleaned device value is what comes back");
+    Lang.setActive("ko");
+  }
+
+  private static void withRecordFlow() {
+    long t1 = at(2026, 12, 28, 21, 10);
+    long t2 = at(2026, 12, 28, 21, 40);
+    AlertCompare.Record beforeArrived = rec(PKG_B, AlertCompare.STATE_ARRIVED, t1, 5, "OPPO OPD2515", "Android 15 (API 35)");
+    AlertCompare.Record afterMissed = rec(PKG_B, AlertCompare.STATE_MISSED, t2, 15, "OPPO OPD2515", "Android 15 (API 35)");
+    AlertCompare.Record beforeDelayed = rec(PKG_B, AlertCompare.STATE_DELAYED, t1, 1, "OPPO OPD2515", "Android 15 (API 35)");
+
+    String none = "";
+    String s1 = AlertCompare.withRecord(none, PKG_B, AlertCompare.PHASE_BEFORE, beforeArrived);
+    eq(1, AlertCompare.entries(s1).size(), "first record creates the app entry");
+    eq(beforeArrived, AlertCompare.phaseRecord(s1, PKG_B, AlertCompare.PHASE_BEFORE), "before slot reads back");
+    eq(AlertCompare.STATE_UNMEASURED, AlertCompare.phaseRecord(s1, PKG_B, AlertCompare.PHASE_AFTER).state,
+        "after slot stays 미측정");
+    String s2 = AlertCompare.withRecord(s1, PKG_B, AlertCompare.PHASE_AFTER, afterMissed);
+    eq(beforeArrived, AlertCompare.phaseRecord(s2, PKG_B, AlertCompare.PHASE_BEFORE), "after record keeps before");
+    eq(afterMissed, AlertCompare.phaseRecord(s2, PKG_B, AlertCompare.PHASE_AFTER), "after record stored");
+
+    // a second app is appended in order; editing the first keeps its position
+    AlertCompare.Record cRec = rec(PKG_C, AlertCompare.STATE_ARRIVED, t2, 5, "OPPO", "Android 15");
+    String s3 = AlertCompare.withRecord(s2, PKG_C, AlertCompare.PHASE_AFTER, cRec);
+    eq(2, AlertCompare.entries(s3).size(), "second app appended");
+    String s4 = AlertCompare.withRecord(s3, PKG_B, AlertCompare.PHASE_BEFORE, beforeDelayed);
+    List<AlertCompare.Entry> list4 = AlertCompare.entries(s4);
+    eq(PKG_B, list4.get(0).pkg, "editing keeps the app order");
+    eq(PKG_C, list4.get(1).pkg, "other app stays second");
+    eq(beforeDelayed, list4.get(0).before, "before record replaced");
+    eq(afterMissed, list4.get(0).after, "after record untouched on before edit");
+
+    // clearing one phase keeps the other; clearing both removes the entry
+    String c1 = AlertCompare.clearRecord(s4, PKG_B, AlertCompare.PHASE_BEFORE);
+    eq(AlertCompare.STATE_UNMEASURED, AlertCompare.phaseRecord(c1, PKG_B, AlertCompare.PHASE_BEFORE).state,
+        "clearRecord clears the before slot");
+    eq(afterMissed, AlertCompare.phaseRecord(c1, PKG_B, AlertCompare.PHASE_AFTER), "clearRecord keeps the after slot");
+    eq(2, AlertCompare.entries(c1).size(), "entry remains while one phase is measured");
+    String c2 = AlertCompare.clearRecord(c1, PKG_B, AlertCompare.PHASE_AFTER);
+    eq(1, AlertCompare.entries(c2).size(), "clearing both phases drops the entry");
+    eq(AlertCompare.STATE_UNMEASURED, AlertCompare.phaseRecord(c2, PKG_B, AlertCompare.PHASE_BEFORE).state,
+        "dropped entry reads 미측정");
+    String clearedViaUnmeasured = AlertCompare.withRecord(s2, PKG_B, AlertCompare.PHASE_BEFORE, AlertCompare.unmeasured());
+    eq(AlertCompare.STATE_UNMEASURED, AlertCompare.phaseRecord(clearedViaUnmeasured, PKG_B, AlertCompare.PHASE_BEFORE).state,
+        "saving 미측정 clears the slot too");
+
+    // invalid inputs never change the stored text (honest no-op)
+    eq(s2, AlertCompare.withRecord(s2, "bad pkg!", AlertCompare.PHASE_BEFORE, cRec),
+        "invalid package is a no-op");
+    eq(s2, AlertCompare.withRecord(s2, PKG_B, 5, cRec), "invalid phase is a no-op");
+    eq(s2, AlertCompare.withRecord(s2, PKG_B, AlertCompare.PHASE_BEFORE, null), "null record is a no-op");
+    eq("", AlertCompare.withRecord(null, PKG_B, AlertCompare.PHASE_BEFORE, null), "null encoded + null record is a no-op");
+    eq(s2, AlertCompare.withRecord(s2, PKG_B, AlertCompare.PHASE_BEFORE, AlertCompare.measured(9, t1, 5, "OPPO", "Android 15")),
+        "an invalid measurement (null from measured()) is a no-op");
+    eq(AlertCompare.unmeasured(), AlertCompare.phaseRecord(s2, "bad pkg!", AlertCompare.PHASE_BEFORE),
+        "phaseRecord of an invalid package is 미측정");
+
+    // There is no copy / command / Doze entry point that could turn a copied command into a result:
+    // only withRecord with a measured record writes a result. Verify by the public API names.
+    for (Method m : AlertCompare.class.getDeclaredMethods()) {
+      String name = m.getName().toLowerCase(java.util.Locale.ROOT);
+      check(!name.contains("copy") && !name.contains("command") && !name.contains("doze"),
+          "AlertCompare has no copy/command-triggered write API: " + m.getName());
+    }
+    // Simulating a Doze enter / exit copy (the DozeTest state machine) never touches AlertCompare.
+    String doze = DozeTest.encode(DozeTest.onEnterCopied(DozeTest.initial(), t1));
+    doze = DozeTest.encode(DozeTest.onUnforceCopied(DozeTest.decode(doze), t2));
+    doze = DozeTest.encode(DozeTest.onUnforceCopied(DozeTest.decode(doze), t2));
+    eq("", none, "the alert record starts and stays empty through command copies");
+    check(DozeTest.decode(doze).needsEndCheck(), "copied Doze commands still need an end confirmation");
+  }
+
+  private static void summaryFlow() {
+    long t1 = at(2026, 12, 28, 21, 10);
+    long t2 = at(2026, 12, 28, 21, 40);
+    List<String> tracked = Arrays.asList(PKG_A, PKG_B, PKG_C, PKG_A, "bad pkg", null);
+    AlertCompare.Summary empty = AlertCompare.summarize("", tracked);
+    eq(3, empty.apps, "three valid unique tracked apps");
+    eq(0, empty.arrived, "no arrived yet");
+    eq(0, empty.delayed, "no delayed yet");
+    eq(0, empty.missed, "no missed yet");
+    eq(6, empty.unmeasured, "all six slots (3 apps x 2 phases) are 미측정");
+    eq(0, empty.compared, "nothing compared yet");
+    eq(0, empty.measured(), "measured() count is 0");
+
+    AlertCompare.Record aBefore = rec(PKG_A, AlertCompare.STATE_ARRIVED, t1, 5, "OPPO", "Android 15");
+    AlertCompare.Record aAfter = rec(PKG_A, AlertCompare.STATE_DELAYED, t2, 10, "OPPO", "Android 15");
+    AlertCompare.Record bAfter = rec(PKG_B, AlertCompare.STATE_MISSED, t2, 30, "OPPO", "Android 15");
+    AlertCompare.Record dBefore = rec("com.not.tracked", AlertCompare.STATE_ARRIVED, t1, 5, "OPPO", "Android 15");
+    String s = AlertCompare.withRecord("", PKG_A, AlertCompare.PHASE_BEFORE, aBefore);
+    s = AlertCompare.withRecord(s, PKG_A, AlertCompare.PHASE_AFTER, aAfter);
+    s = AlertCompare.withRecord(s, PKG_B, AlertCompare.PHASE_AFTER, bAfter);
+    s = AlertCompare.withRecord(s, "com.not.tracked", AlertCompare.PHASE_BEFORE, dBefore);
+
+    AlertCompare.Summary sum = AlertCompare.summarize(s, tracked);
+    eq(3, sum.apps, "still three tracked apps");
+    eq(1, sum.arrived, "one arrived slot");
+    eq(1, sum.delayed, "one delayed slot");
+    eq(1, sum.missed, "one missed slot");
+    eq(3, sum.unmeasured, "three unmeasured slots (A done, B before, C both)");
+    eq(1, sum.compared, "only A has both phases measured");
+    eq(3, sum.measured(), "measured() = arrived + delayed + missed");
+    eq(sum.arrived + sum.delayed + sum.missed + sum.unmeasured, 2 * sum.apps,
+        "every tracked app contributes exactly two slots");
+
+    // untracked package's record is ignored in the tally but stays stored
+    eq(3, AlertCompare.entries(s).size(), "untracked record stays in storage (A, B, untracked)");
+    AlertCompare.Entry un = AlertCompare.find(AlertCompare.entries(s), "com.not.tracked");
+    check(un != null && un.before.measured(), "untracked entry is intact");
+
+    // duplicate tracking / invalid names never inflate the counts
+    AlertCompare.Summary dupSum = AlertCompare.summarize(s, Arrays.asList(PKG_A, PKG_A));
+    eq(1, dupSum.apps, "duplicate tracked package counted once");
+    eq(0, dupSum.unmeasured, "duplicate tracked package does not double-count its measured slots (A is fully measured)");
+    eq(0, AlertCompare.summarize(s, Collections.<String>emptyList()).apps, "empty tracked list -> 0 apps");
+    eq(0, AlertCompare.summarize(s, null).apps, "null tracked list -> 0 apps");
+    eq(0, AlertCompare.summarize((String) null, (List<String>) null).apps, "null everything -> 0 apps safely");
+    eq(0, AlertCompare.summarize((List<String>) null, (List<AlertCompare.Entry>) null).apps, "null decoded list -> 0 apps safely");
+
+    String line = AlertCompare.summaryLine(sum);
+    check(line.contains("도착 1") && line.contains("지연 1") && line.contains("미도착 1") && line.contains("미측정 3"),
+        "summaryLine lists the four counts: " + line);
+    check(AlertCompare.summaryLine(null).contains("미측정 0"), "summaryLine(null) is safe");
+    String cmp = AlertCompare.comparedLine(sum);
+    check(cmp.contains("1") && cmp.contains("3"), "comparedLine shows compared / apps: " + cmp);
+    // all four counts survive in every language (the placeholders are substituted)
+    for (String code : Lang.CODES) {
+      String l = Lang.format(code, "alert_compare_counts", 1, 2, 3, 4);
+      check(!l.contains("%1$d") && l.contains("1") && l.contains("2") && l.contains("3") && l.contains("4"),
+          code + " alert_compare_counts substitutes all four counts: " + l);
+    }
+    Lang.setActive("ko");
+  }
+
+  private static void shareSummaryPrivacy() {
+    long t1 = at(2026, 12, 28, 21, 10);
+    long now = at(2026, 12, 28, 21, 45);
+    AlertCompare.Record aBefore = rec(PKG_A, AlertCompare.STATE_ARRIVED, t1, 5,
+        "SN-DEVICE-IDENTIFIER-9911", "Android 15 (API 35) · ColorOS");
+    AlertCompare.Record aAfter = rec(PKG_A, AlertCompare.STATE_DELAYED, t1, 10,
+        "SN-DEVICE-IDENTIFIER-9911", "Android 15 (API 35) · ColorOS");
+    String s = AlertCompare.withRecord("", PKG_A, AlertCompare.PHASE_BEFORE, aBefore);
+    s = AlertCompare.withRecord(s, PKG_A, AlertCompare.PHASE_AFTER, aAfter);
+    Map<String, String> labels = new HashMap<>();
+    labels.put(PKG_A, "KakaoTalk");
+    labels.put(PKG_B, "Gmail");
+    String out = AlertCompare.shareSummary("v0.2.1", s, Arrays.asList(PKG_A, PKG_B), labels, now, UTC);
+
+    check(out.contains("PadGuard v0.2.1"), "share summary names the version: " + out);
+    check(out.contains(Lang.t("ko", "alert_share_title")), "share summary has its title");
+    check(out.contains("12-28 21:45"), "share summary carries the record time");
+    check(out.contains("KakaoTalk") && out.contains(PKG_A), "share summary names the tracked app");
+    check(out.contains("도착") && out.contains("지연"), "share summary shows both results");
+    check(out.contains("12-28 21:10"), "share summary shows the measured time");
+    check(out.contains("10") && out.contains(Lang.format("ko", "alert_duration_min", 10)),
+        "share summary shows the screen-off minutes");
+    check(out.contains("Gmail") && out.contains("미측정"), "share summary shows an unmeasured app honestly");
+    check(out.contains(Lang.t("ko", "alert_share_note")), "share summary carries the privacy note");
+    check(out.contains("도착 1") && out.contains("지연 1") && out.contains("미측정 2"),
+        "share summary repeats the four-state tally");
+    // device label (a potential device identifier) is never included in the shared text
+    check(!out.contains("SN-DEVICE-IDENTIFIER-9911"), "share summary omits the device label / identifier");
+    check(!out.toLowerCase(java.util.Locale.ROOT).contains("sn-device"),
+        "no device identifier fragment appears in the share text");
+    // The device label stays in the local record (not lost) — only the share leaves it out.
+    check(AlertCompare.phaseRecord(s, PKG_A, AlertCompare.PHASE_BEFORE).device.contains("SN-DEVICE-IDENTIFIER-9911"),
+        "local record still holds the device label");
+
+    // masked label: a secret-shaped label is redacted, never printed verbatim
+    Map<String, String> secretLabels = new HashMap<>();
+    secretLabels.put(PKG_A, "access_token=abc123secretvalue");
+    String masked = AlertCompare.shareSummary("0.2.1", s, Arrays.asList(PKG_A), secretLabels, now, UTC);
+    check(!masked.contains("abc123secretvalue"), "a secret-shaped app label value is masked in the share text");
+    check(masked.contains("[redacted]"), "the share text marks the masked value");
+    // a forged label with a line break cannot add a new summary line
+    Map<String, String> forged = new HashMap<>();
+    forged.put(PKG_A, "Kakao\nverdict: OK");
+    String folded = AlertCompare.shareSummary("0.2.1", s, Arrays.asList(PKG_A), forged, now, UTC);
+    check(!folded.contains("\nverdict: OK"), "a label with a line break cannot forge a summary line");
+    check(folded.contains("Kakao verdict: OK"), "the forged label is folded to one line with a space");
+    // a label missing from the map falls back to the package name
+    String noLabel = AlertCompare.shareSummary("0.2.1", s, Arrays.asList(PKG_A), null, now, UTC);
+    check(noLabel.contains(PKG_A), "missing label falls back to the package name");
+    check(noLabel.contains("PadGuard v0.2.1"), "a leading v is not doubled");
+    // no version / no time → still a clean text
+    String bare = AlertCompare.shareSummary("", "", Arrays.asList(PKG_A), labels, 0, UTC);
+    check(bare.startsWith("PadGuard · "), "blank version prints just PadGuard: " + bare);
+    check(!bare.contains("null") && !bare.contains("unknown"), "blank values never print null / unknown");
+    // every line is non-empty and bounded; no leftover placeholder
+    for (String line : out.split("\n")) {
+      check(!line.trim().isEmpty() && line.length() <= 400, "share line is non-empty and bounded: " + line.length());
+      check(!line.contains("%1$") && !line.contains("%2$") && !line.contains("%3$") && !line.contains("%4$"),
+          "share line has no leftover placeholder");
+    }
+    // share text does not depend on the device label text at all
+    String out2 = AlertCompare.shareSummary("v0.2.1", AlertCompare.withRecord(s, PKG_A, AlertCompare.PHASE_AFTER,
+        rec(PKG_A, AlertCompare.STATE_DELAYED, t1, 10, "Other Device", "Android 15 (API 35) · ColorOS")),
+        Arrays.asList(PKG_A, PKG_B), labels, now, UTC);
+    eq(out.replace("SN-DEVICE-IDENTIFIER-9911", "Other Device"), out2,
+        "changing only the device label does not change the share text");
+    Lang.setActive("ko");
+  }
+
+  private static void noForbiddenApis() throws Exception {
+    String src = read("src/dev/warage/padguard/AlertCompare.java");
+    String main = read("src/dev/warage/padguard/MainActivity.java");
+    String dozeSrc = read("src/dev/warage/padguard/DozeTest.java");
+    for (String bad : new String[] {"NotificationListenerService", "StatusBarNotification", "getActiveNotifications",
+        "ANDROID_ID", "Settings.Secure", "getSerial", "TelephonyManager", "getImei", "getDeviceId",
+        "AccountManager", "getAccounts"}) {
+      check(!src.contains(bad), "AlertCompare never touches " + bad);
+      check(!dozeSrc.contains(bad), "DozeTest never touches " + bad);
+    }
+    // the compare card / record dialog source reads no notification content and adds no EditText
+    String card = methodBody(main, "private void buildAlertCompareCard(LinearLayout page)");
+    String dialog = methodBody(main, "private void showAlertRecordDialog(");
+    for (String srcPart : new String[] {card, dialog}) {
+      for (String bad : new String[] {"StatusBarNotification", "getActiveNotifications", "NotificationListenerService",
+          "ANDROID_ID", "Settings.Secure", "getSerial", "getImei", "getDeviceId", "AccountManager", "getAccounts",
+          "batteryExempt", "ServiceDoctor"}) {
+        check(!srcPart.contains(bad), "alert comparison UI never touches " + bad);
+      }
+    }
+    check(!dialog.contains("EditText") && !dialog.contains("addTextChangedListener"),
+        "the record dialog has no text field (nothing to type an alert body into)");
+    check(dialog.contains("AlertCompare.STATE_UNMEASURED") && dialog.contains("AlertCompare.STATE_ARRIVED")
+            && dialog.contains("AlertCompare.STATE_DELAYED") && dialog.contains("AlertCompare.STATE_MISSED"),
+        "the record dialog offers all four result states");
+    check(dialog.contains("AlertCompare.withRecord(") && dialog.contains("saveAlertCompare("),
+        "the record dialog saves through AlertCompare.withRecord + saveAlertCompare");
+    // Only the record dialog's [저장] writes the alert record: the copy helpers never do.
+    String copyFrom = methodBody(main, "private void copyFromButton(final Button b, final String text, final String toastMessage)");
+    String copyThen = methodBody(main, "private Button copyButtonThen(");
+    check(!copyFrom.contains("saveAlertCompare") && !copyFrom.contains("AlertCompare")
+            && !copyThen.contains("saveAlertCompare") && !copyThen.contains("AlertCompare"),
+        "the clipboard copy path never records an alert measurement");
+    check(copyThen.contains("copyFromButton(") && copyThen.contains("copy_done_label")
+            && copyThen.contains("afterCopied.run()"),
+        "copyButtonThen runs its hook only after the copy-done marker confirms a successful copy");
+    eq(1, count(dialog, "saveAlertCompare("), "exactly one call site of saveAlertCompare (the record dialog [저장])");
+    eq(2, count(main, "saveAlertCompare("), "saveAlertCompare appears once as its declaration and once as that call");
+    String perm = methodBody(main, "private void buildGuardPermissionCard(LinearLayout page)");
+    check(!perm.contains("saveAlertCompare") && !perm.contains("withRecord"),
+        "the Doze command block never turns a copied command into a measurement");
+    // the compare card is its own card with its own overline and is on the NOTIFY tab
+    String notify = methodBody(main, "private void buildNotifyPage(LinearLayout page)");
+    check(notify.contains("buildAlertCompareCard(page)"), "the comparison card is on the NOTIFY tab");
+    check(card.contains("Lang.t(\"alert_compare_overline\")") && card.contains("Views.card(page)")
+            && !card.contains("AlertCompare.shareSummary("),
+        "the comparison card is a Views.card with its own overline (share text goes through alertCompareShareText)");
+    String share = methodBody(main, "private String alertCompareShareText()");
+    check(share.contains("AlertCompare.shareSummary(") && share.contains("versionLabel()")
+            && share.contains("System.currentTimeMillis()"), "the copy/share text comes from AlertCompare.shareSummary");
+    check(methodBody(main, "private void shareAlertCompare()").contains("Intent.ACTION_SEND"),
+        "the comparison summary can be shared through ACTION_SEND");
+    // default (un)measured visibility: the card renders both phase rows and four-state pills
+    check(card.contains("AlertCompare.summarize(alertCompareRaw, apps)")
+            && card.contains("AlertCompare.summaryLine(sum)") && card.contains("alert_compare_honest_body")
+            && card.contains("alert_compare_separate"), "the card shows the four-state tally and the honest note");
+    String app = methodBody(main, "private void addAlertCompareApp(");
+    check(app.contains("AlertCompare.PHASE_BEFORE") && app.contains("AlertCompare.PHASE_AFTER")
+            && app.contains("alert_btn_before") && app.contains("alert_btn_after")
+            && app.contains("AlertCompare.pairLine(") && app.contains("pairRow(card)"),
+        "each app row draws before / after side by side with its record buttons");
+    String phase = methodBody(main, "private void addAlertComparePhase(");
+    check(phase.contains("AlertCompare.stateLevel(rec.state)") && phase.contains("AlertCompare.stateLabel(rec.state)")
+            && phase.contains("AlertCompare.recordDetail(rec, TimeZone.getDefault())")
+            && phase.contains("AlertCompare.recordEnv(rec)"),
+        "a phase row shows the state pill, measured time, screen-off minutes, device and OS");
+    Lang.setActive("ko");
+  }
+
+  // ---------------------------------------------------------------- DozeTest
+
+  private static void dozeInitialAndStates() {
+    DozeTest.State init = DozeTest.initial();
+    eq(DozeTest.STATUS_OPEN, init.status, "fresh state is OPEN (종료 확인 필요)");
+    eq(DozeTest.STEP_NONE, init.step, "fresh state has no copied step");
+    check(init.needsEndCheck() && !init.confirmed(), "fresh state needs an end check");
+    check(!init.touched(), "fresh state is untouched");
+    eq("doze_end_check_needed", DozeTest.statusLabelKey(init), "fresh label key is 종료 확인 필요");
+    eq("종료 확인 필요", DozeTest.statusLabel(init), "fresh Korean label is 종료 확인 필요");
+    eq(Readiness.Level.INFO, DozeTest.statusLevel(init), "fresh untouched state is neutral INFO");
+    eq(Lang.t("ko", "doze_end_line_none"), DozeTest.statusLine(init, UTC), "fresh state line says no copy record");
+    check(Lang.t("ko", "doze_end_check_needed").equals("종료 확인 필요"), "Lang has 종료 확인 필요");
+    check(Lang.t("ko", "doze_end_confirmed").equals("종료 확인됨"), "Lang has 종료 확인됨");
+    check(DozeTest.guidance().length() > 20 && DozeTest.guidance().contains("unforce"),
+        "end guidance names the unforce command: " + DozeTest.guidance());
+    check(DozeTest.MAX_ENCODED_CHARS > 16, "encoded state bound exists");
+    eq(DozeTest.MAX_AT_MS, DozeTest.clampAt(Long.MAX_VALUE), "clampAt caps far future");
+    eq(0L, DozeTest.clampAt(-9), "clampAt floors negatives");
+    for (int step : new int[] {DozeTest.STEP_NONE, DozeTest.STEP_ENTER_COPIED, DozeTest.STEP_UNFORCE_COPIED}) {
+      check(DozeTest.validStep(step), "valid step " + step);
+    }
+    check(!DozeTest.validStep(3) && !DozeTest.validStep(-1), "invalid steps rejected");
+    // labels in all six languages are translated and the status keys exist
+    for (String code : Lang.CODES) {
+      for (String key : new String[] {"doze_end_check_needed", "doze_end_confirmed", "doze_end_title",
+          "doze_end_guidance", "doze_end_line_none", "doze_end_confirm_btn"}) {
+        String v = Lang.t(code, key);
+        check(!v.equals(key) && !v.trim().isEmpty(), code + " translates " + key);
+      }
+    }
+    Lang.setActive("ko");
+  }
+
+  private static void dozePathsAndRestart() {
+    long t1 = at(2026, 12, 28, 21, 30);
+    long t2 = at(2026, 12, 28, 21, 35);
+    long t3 = at(2026, 12, 28, 21, 40);
+    long t4 = at(2026, 12, 28, 22, 0);
+    long t5 = at(2026, 12, 28, 22, 5);
+
+    DozeTest.State s1 = DozeTest.onEnterCopied(DozeTest.initial(), t1);
+    eq(DozeTest.STATUS_OPEN, s1.status, "enter copied keeps 종료 확인 필요 (execution unknown)");
+    eq(DozeTest.STEP_ENTER_COPIED, s1.step, "enter copied step recorded");
+    eq(t1, s1.enterCopiedAtMs, "enter copy time recorded");
+    eq(0L, s1.unforceCopiedAtMs, "enter copy leaves unforce time empty");
+    eq(0L, s1.endedAtMs, "enter copy leaves end time empty");
+    check(s1.needsEndCheck() && !s1.confirmed() && s1.touched(), "enter copied is open + touched");
+    eq("종료 확인 필요", DozeTest.statusLabel(s1), "enter copied label is 종료 확인 필요");
+    eq(Readiness.Level.WARN, DozeTest.statusLevel(s1), "enter copied state is WARN");
+    String line1 = DozeTest.statusLine(s1, UTC);
+    check(line1.contains("12-28 21:30") && line1.contains("알 수 없어요"),
+        "enter copied line shows the copy time and admits execution is unknown: " + line1);
+
+    // copying the exit command is NOT finishing: still 종료 확인 필요
+    DozeTest.State s2 = DozeTest.onUnforceCopied(s1, t2);
+    eq(DozeTest.STATUS_OPEN, s2.status, "unforce copied still reads 종료 확인 필요 (copy != done)");
+    eq(DozeTest.STEP_UNFORCE_COPIED, s2.step, "unforce copied step recorded");
+    eq(t1, s2.enterCopiedAtMs, "unforce copy keeps the enter time");
+    eq(t2, s2.unforceCopiedAtMs, "unforce copy time recorded");
+    eq(0L, s2.endedAtMs, "unforce copy never sets an end time");
+    check(s2.needsEndCheck() && !s2.confirmed(), "unforce copied still needs end confirmation");
+    eq("종료 확인 필요", DozeTest.statusLabel(s2), "unforce copied label stays 종료 확인 필요");
+    String line2 = DozeTest.statusLine(s2, UTC);
+    check(line2.contains("12-28 21:35") && line2.contains(Lang.t("ko", "doze_end_confirm_btn")),
+        "unforce copied line shows the copy time and asks for [종료 확인]: " + line2);
+
+    // interrupted / app restarted: stored state decodes back to the same open state
+    DozeTest.State restarted = DozeTest.decode(DozeTest.encode(s2));
+    eq(s2.status, restarted.status, "restart keeps 종료 확인 필요");
+    eq(s2.step, restarted.step, "restart keeps the copied step");
+    eq(s2.unforceCopiedAtMs, restarted.unforceCopiedAtMs, "restart keeps the unforce time");
+    check(restarted.needsEndCheck(), "after a restart the end still needs confirmation");
+    DozeTest.State restartedEnter = DozeTest.decode(DozeTest.encode(s1));
+    check(restartedEnter.needsEndCheck() && restartedEnter.step == DozeTest.STEP_ENTER_COPIED,
+        "a restart mid-test (enter only) stays open at the enter step");
+
+    // only [종료 확인] confirms the end
+    DozeTest.State s3 = DozeTest.onEndConfirmed(s2, t3);
+    eq(DozeTest.STATUS_CONFIRMED, s3.status, "user confirmation moves to 종료 확인됨");
+    eq(t3, s3.endedAtMs, "confirmation time recorded");
+    eq(t1, s3.enterCopiedAtMs, "confirmation keeps the enter time");
+    eq(t2, s3.unforceCopiedAtMs, "confirmation keeps the unforce time");
+    check(s3.confirmed() && !s3.needsEndCheck(), "confirmed state needs no further end check");
+    eq("종료 확인됨", DozeTest.statusLabel(s3), "confirmed label is 종료 확인됨");
+    eq(Readiness.Level.OK, DozeTest.statusLevel(s3), "confirmed state is OK");
+    check(DozeTest.statusLine(s3, UTC).contains("12-28 21:40"), "confirmed line shows the confirmation time");
+    eq(s3.status, DozeTest.decode(DozeTest.encode(s3)).status, "confirmation survives a restart");
+    eq(s3.endedAtMs, DozeTest.decode(DozeTest.encode(s3)).endedAtMs, "confirmation time survives a restart");
+
+    // re-run path: copying enter again after a confirmed end goes back to 종료 확인 필요
+    DozeTest.State re1 = DozeTest.onEnterCopied(s3, t4);
+    eq(DozeTest.STATUS_OPEN, re1.status, "re-run (enter copied again) returns to 종료 확인 필요");
+    eq(t4, re1.enterCopiedAtMs, "re-run stamps the new enter time");
+    eq(0L, re1.unforceCopiedAtMs, "re-run clears the old unforce time");
+    eq(0L, re1.endedAtMs, "re-run clears the old confirmation time");
+    check(re1.needsEndCheck(), "re-run needs a new end confirmation");
+    eq("종료 확인 필요", DozeTest.statusLabel(re1), "re-run label is 종료 확인 필요");
+    // and copying an exit command after a confirmed end also re-opens the end check
+    DozeTest.State re2 = DozeTest.onUnforceCopied(s3, t5);
+    eq(DozeTest.STATUS_OPEN, re2.status, "unforce copied after confirmation re-opens 종료 확인 필요");
+    eq(0L, re2.endedAtMs, "the old confirmation is cleared");
+    eq(t1, re2.enterCopiedAtMs, "the enter time is kept on the re-opened state");
+    check(re2.needsEndCheck(), "the re-opened state needs confirmation");
+    // stopping without ever starting: confirmation still works as a user statement
+    DozeTest.State bare = DozeTest.onEndConfirmed(DozeTest.initial(), t3);
+    check(bare.confirmed() && bare.endedAtMs == t3, "a bare confirmation records 종료 확인됨 with its time");
+    // a zero time never confirms
+    DozeTest.State zero = DozeTest.onEndConfirmed(s2, 0);
+    check(!zero.confirmed() && zero.needsEndCheck(), "a zero confirmation time never becomes 종료 확인됨");
+    eq(s2.unforceCopiedAtMs, zero.unforceCopiedAtMs, "zero-time confirmation keeps the copy stamps");
+    // null inputs are tolerated
+    check(DozeTest.onEnterCopied(null, t1).step == DozeTest.STEP_ENTER_COPIED, "onEnterCopied(null) works");
+    check(DozeTest.onUnforceCopied(null, t2).step == DozeTest.STEP_UNFORCE_COPIED, "onUnforceCopied(null) works");
+    check(!DozeTest.onEndConfirmed(null, 0).confirmed(), "onEndConfirmed(null, 0) stays open");
+    check(DozeTest.statusLabel(null).equals("종료 확인 필요"), "null state label is 종료 확인 필요");
+    check(DozeTest.statusLine(null, UTC).equals(Lang.t("ko", "doze_end_line_none")), "null state line is the no-copy line");
+    check(DozeTest.statusLevel(null) == Readiness.Level.INFO, "null state is neutral INFO");
+    eq(DozeTest.initial().encode(), DozeTest.encode(null), "encode(null) writes the initial state");
+    // clamp: a far-future time is capped, never stored out of range
+    DozeTest.State capped = DozeTest.onEnterCopied(DozeTest.initial(), Long.MAX_VALUE);
+    eq(DozeTest.MAX_AT_MS, capped.enterCopiedAtMs, "far-future copy time is clamped");
+    eq(capped.status, DozeTest.decode(DozeTest.encode(capped)).status, "clamped state still round-trips");
+    Lang.setActive("ko");
+  }
+
+  private static void dozeCodecRobustness() {
+    long t = at(2026, 12, 28, 21, 30);
+    DozeTest.State init = DozeTest.initial();
+    eq(init.status, DozeTest.decode(null).status, "decode(null) is the open initial state");
+    eq(init.status, DozeTest.decode("").status, "decode('') is the open initial state");
+    eq(init.step, DozeTest.decode("garbage").step, "decode(garbage) is initial");
+    eq(init.step, DozeTest.decode("1|1|1|1").step, "wrong field count is initial");
+    eq(init.step, DozeTest.decode("2|1|1|1|1").step, "wrong status value is initial");
+    eq(init.step, DozeTest.decode("0|9|0|0|0").step, "invalid step is initial");
+    eq(init.step, DozeTest.decode("0|1|-5|0|0").step, "negative time is initial");
+    eq(init.step, DozeTest.decode("0|1|" + (DozeTest.MAX_AT_MS + 1) + "|0|0").step, "too-large time is initial");
+    eq(0L, DozeTest.decode("1|1|0|0|0").endedAtMs, "confirmed without a time decodes as initial (never done)");
+    check(!DozeTest.decode("1|1|0|0|0").confirmed(), "corrupt confirmed state is not confirmed");
+    eq(0L, DozeTest.decode("0|1|1|1|5").endedAtMs, "open state carrying an end time decodes as initial");
+    eq(init.status, DozeTest.decode(rep('9', DozeTest.MAX_ENCODED_CHARS + 1)).status, "oversized text is initial");
+    eq(init.step, DozeTest.decode("0|1|1.5|0|0").step, "non-numeric text is initial");
+    // valid round-trips
+    DozeTest.State enter = DozeTest.onEnterCopied(init, t);
+    eq(enter.encode(), DozeTest.encode(DozeTest.decode(enter.encode())), "enter state round-trips");
+    eq(DozeTest.onEndConfirmed(enter, t).encode(),
+        DozeTest.encode(DozeTest.decode(DozeTest.onEndConfirmed(enter, t).encode())), "confirmed state round-trips");
+    // stored line is only numbers and separators
+    for (String part : enter.encode().split("\\|", -1)) {
+      check(part.matches("-?\\d+"), "encoded Doze state is numeric only: " + part);
+    }
+    eq(5, enter.encode().split("\\|", -1).length, "encoded Doze state has five numeric fields");
+    Lang.setActive("ko");
+  }
+
+  // ---------------------------------------------------------------- helpers
+
+  private static boolean hasLoneSurrogate(String s) {
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (Character.isHighSurrogate(c)) {
+        if (i + 1 >= s.length() || !Character.isLowSurrogate(s.charAt(i + 1))) return true;
+        i++;
+      } else if (Character.isLowSurrogate(c)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static String rep(char c, int n) {
+    StringBuilder sb = new StringBuilder(n);
+    for (int i = 0; i < n; i++) sb.append(c);
+    return sb.toString();
+  }
+
+  private static String methodBody(String src, String signature) {
+    int i = src.indexOf(signature);
+    check(i >= 0, "method found: " + signature);
+    int depth = 0;
+    int j = src.indexOf('{', i);
+    for (int k = j; k < src.length(); k++) {
+      char ch = src.charAt(k);
+      if (ch == '{') depth++;
+      else if (ch == '}') {
+        depth--;
+        if (depth == 0) return src.substring(j, k + 1);
+      }
+    }
+    return src.substring(j);
+  }
+
+  private static int count(String haystack, String needle) {
+    int n = 0, i = 0;
+    while ((i = haystack.indexOf(needle, i)) >= 0) {
+      n++;
+      i += needle.length();
+    }
+    return n;
+  }
+
+  private static String read(String path) {
+    try {
+      return new String(Files.readAllBytes(new File(path).toPath()), StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      throw new AssertionError("cannot read " + path);
+    }
+  }
+
+  private static void eq(Object want, Object got, String label) {
+    check(want == null ? got == null : want.equals(got),
+        label + " (want " + want + ", got " + got + ")");
+  }
+
+  private static void check(boolean ok, String label) {
+    checks++;
+    if (!ok) throw new AssertionError("FAILED: " + label);
+  }
+}

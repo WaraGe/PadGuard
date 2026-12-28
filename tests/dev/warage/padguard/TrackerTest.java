@@ -1847,7 +1847,7 @@ public final class TrackerTest {
     // --- 7. MainActivity SAF export/import + check-stamp source contracts ---
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionName=\"0.2.0\"") && manifest.contains("android:versionCode=\"30\""),
+    check(manifest.contains("android:versionName=\"0.2.1\"") && manifest.contains("android:versionCode=\"31\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
     check(!manifest.contains("WRITE_EXTERNAL_STORAGE") && !manifest.contains("READ_EXTERNAL_STORAGE")
             && !manifest.contains("MANAGE_EXTERNAL_STORAGE"),
@@ -2390,7 +2390,8 @@ public final class TrackerTest {
             && copyButton.contains("holder[0] = b;"),
         "copyButton builds a shared Views.button wired to copyFromButton");
     String permCard = methodBody(main, "private void buildGuardPermissionCard(LinearLayout page)");
-    eq(11, count(permCard, "copyButton("), "all eleven ADB command copy buttons in the Guard permission card use the feedback button (v0.2.0 adds the two Doze test copy buttons)");
+    eq(9, count(permCard, "copyButton("), "nine ADB command copy buttons in the Guard permission card use the feedback button");
+    eq(2, count(permCard, "copyButtonThen("), "the two Doze test copy buttons use the feedback button with a post-copy hook (v0.2.1)");
     check(!permCard.contains("copyText("), "the Guard permission card no longer copies without feedback");
     String permDialog = methodBody(main, "private void showPermissionDialog()");
     check(permDialog.contains("copyFromButton(") && permDialog.contains("copyGrantBtn[0]")
@@ -2855,7 +2856,7 @@ public final class TrackerTest {
     check(okEsc.valid && okEsc.packages.equals(Collections.singletonList("com.a.b")), "an ASCII \\u0063 escape still decodes");
 
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"30\"") && manifest.contains("android:versionName=\"0.2.0\""),
+    check(manifest.contains("android:versionCode=\"31\"") && manifest.contains("android:versionName=\"0.2.1\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3022,7 +3023,7 @@ public final class TrackerTest {
           code + " last-backup caption still fits 360 dp and ends with the change hint (same wording)");
     }
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"30\"") && manifest.contains("android:versionName=\"0.2.0\""),
+    check(manifest.contains("android:versionCode=\"31\"") && manifest.contains("android:versionName=\"0.2.1\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3168,9 +3169,9 @@ public final class TrackerTest {
             code + " active chip description is the short description plus the selected suffix (" + active.length() + "): " + active);
       }
     }
-    eq(683, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
+    eq(745, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"30\"") && manifest.contains("android:versionName=\"0.2.0\""),
+    check(manifest.contains("android:versionCode=\"31\"") && manifest.contains("android:versionName=\"0.2.1\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3179,7 +3180,7 @@ public final class TrackerTest {
    * check label/caption/copy), the updated toggle/verify captions and their 360 dp budgets.
    */
   private static void v019Audit() throws Exception {
-    eq(683, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
+    eq(745, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
     String[] added = {"guard_note_max32", "guard_note_adb_ready", "guard_cmd_check_label",
         "guard_cmd_check_caption", "guard_cmd_copy_check"};
     for (String key : added) {
@@ -3221,7 +3222,7 @@ public final class TrackerTest {
     check(Lang.t("ko", "guard_note_adb_ready").startsWith("기본 사용 준비 완료"),
         "ko ADB-only note leads with '기본 사용 준비 완료'");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"30\"") && manifest.contains("android:versionName=\"0.2.0\""),
+    check(manifest.contains("android:versionCode=\"31\"") && manifest.contains("android:versionName=\"0.2.1\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3398,7 +3399,7 @@ public final class TrackerTest {
             && !TrackerBackup.isIsoTimestamp("2026-12-27T10:30:00+0900:00"),
         "isIsoTimestamp accepts real ISO-8601 dates/times and rejects junk dates");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"30\"") && manifest.contains("android:versionName=\"0.2.0\""),
+    check(manifest.contains("android:versionCode=\"31\"") && manifest.contains("android:versionName=\"0.2.1\""),
         "manifest is versionCode 23 / versionName 0.1.13");
   }
 

@@ -67,6 +67,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TimeZone;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -202,7 +203,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v020_1", "whatsnew_v020_2", "whatsnew_v020_3", "whatsnew_v020_4", "whatsnew_v020_5"
+    "whatsnew_v021_1", "whatsnew_v021_2", "whatsnew_v021_3", "whatsnew_v021_4", "whatsnew_v021_5"
   };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
@@ -247,6 +248,19 @@ public final class MainActivity extends Activity {
    * (only rows that are not confirmed). Kept across rotation via the saved state.
    */
   private boolean doctorOnlyAttention;
+  /**
+   * v0.2.1 (issue #1): the local before/after alert-arrival record ({@link AlertCompare} codec),
+   * stored in "ui" prefs. Only the user's [저장] in the record dialog changes it — copying a
+   * command never does.
+   */
+  private String alertCompareRaw = "";
+  private static final String P_ALERT_COMPARE = "alert_compare_v1";
+  /**
+   * v0.2.1 (issue #1 follow-up): Doze test end-confirmation state ({@link DozeTest} codec) in
+   * "ui" prefs. Survives an app restart so an interrupted test still reads 종료 확인 필요.
+   */
+  private String dozeTestRaw = "";
+  private static final String P_DOZE_TEST = "doze_test_v1";
   /** v0.0.7: one live snapshot of the tracked apps per render (search/filters reuse it). */
   private Map<String, TrackedRow> trackedRows;
   /** v0.0.7: the one custom dialog on screen — duplicates are replaced, dismissed in onDestroy. */
@@ -354,6 +368,9 @@ public final class MainActivity extends Activity {
     loadLastBackup();
     // v0.1.18: the persisted [다시 확인] time for the Service Doctor card (clamped on load).
     doctorLastCheckMs = ServiceDoctor.clampCheckedAt(prefLong(uiPrefs, P_DOCTOR_LAST_MS, 0L));
+    // v0.2.1: the local alert-arrival comparison record and the Doze end-confirmation state.
+    alertCompareRaw = prefStr(uiPrefs, P_ALERT_COMPARE, "");
+    dozeTestRaw = prefStr(uiPrefs, P_DOZE_TEST, "");
     reloadGuardHistory();
     adoptUpdateDownload();
     adoptUpdateCheck();
@@ -1375,6 +1392,33 @@ public final class MainActivity extends Activity {
   private Button copyButton(LinearLayout row, String label, String text, String toastMessage) {
     final Button[] holder = new Button[1];
     Button b = Views.button(row, label, () -> copyFromButton(holder[0], text, toastMessage));
+    holder[0] = b;
+    return b;
+  }
+
+  /**
+   * v0.2.1: same copy button plus a hook that runs only after the copy really succeeded. The Doze
+   * enter / exit buttons use it to stamp the copied time (the state stays 종료 확인 필요 — a copy
+   * is never a measurement or an execution).
+   */
+  private Button copyButtonThen(
+      LinearLayout row,
+      String label,
+      String text,
+      String toastMessage,
+      final Runnable afterCopied) {
+    final Button[] holder = new Button[1];
+    Button b =
+        Views.button(
+            row,
+            label,
+            () -> {
+              copyFromButton(holder[0], text, toastMessage);
+              if (afterCopied != null
+                  && Lang.t("copy_done_label").equals(String.valueOf(holder[0].getText()))) {
+                afterCopied.run();
+              }
+            });
     holder[0] = b;
     return b;
   }
@@ -2676,12 +2720,85 @@ public final class MainActivity extends Activity {
 
     // v0.2.0 self-found (Brevent · App Ops · DKMA Monster deep-Doze test): enter deep Doze, read
     // the state, leave again — three lines shown and copied only. PadGuard never runs them.
+    // v0.2.1 (issue #1 follow-up): the end-confirmation guidance sits right under the script, in
+    // the same place after a stop, an app restart or a re-run. PadGuard cannot know whether a
+    // command was executed outside the device, so the pill reads 종료 확인 필요 until the user
+    // explicitly presses [종료 확인] — copying the enter or exit command never counts as done.
     Views.subheading(card, Lang.t("adb_doze_label"));
     Views.output(card, AdbDoctor.dozeTestScript());
-    LinearLayout dozeRow = Views.actions(card);
-    copyButton(dozeRow, Lang.t("adb_doze_enter_copy"), AdbDoctor.dozeForceIdle(), Lang.t("guard_cmd_copied"));
-    copyButton(dozeRow, Lang.t("adb_doze_exit_copy"), AdbDoctor.dozeUnforce(), Lang.t("guard_cmd_copied"));
     Views.caption(card, Lang.t("adb_doze_caption"));
+    LinearLayout dozeRow = Views.actions(card);
+    copyButtonThen(
+        dozeRow,
+        Lang.t("adb_doze_enter_copy"),
+        AdbDoctor.dozeForceIdle(),
+        Lang.t("doze_enter_copied"),
+        this::onDozeEnterCopied);
+    Views.divider(card);
+    Views.subheading(card, Lang.t("doze_end_title"));
+    final DozeTest.State dozeState = DozeTest.decode(dozeTestRaw);
+    LinearLayout dozePillRow = new LinearLayout(this);
+    dozePillRow.setOrientation(LinearLayout.HORIZONTAL);
+    dozePillRow.addView(
+        Views.levelPill(this, DozeTest.statusLevel(dozeState), DozeTest.statusLabel(dozeState)));
+    card.addView(dozePillRow, new LinearLayout.LayoutParams(-1, -2));
+    Views.caption(card, DozeTest.statusLine(dozeState, TimeZone.getDefault()));
+    Views.caption(card, DozeTest.guidance());
+    LinearLayout dozeEndRow = Views.actions(card);
+    copyButtonThen(
+        dozeEndRow,
+        Lang.t("adb_doze_exit_copy"),
+        AdbDoctor.dozeUnforce(),
+        Lang.t("doze_unforce_copied"),
+        this::onDozeUnforceCopied);
+    LinearLayout dozeConfirmRow = Views.actions(card);
+    if (dozeState.needsEndCheck()) {
+      Views.primaryButton(dozeConfirmRow, Lang.t("doze_end_confirm_btn"), this::confirmDozeEnded);
+    } else {
+      Views.button(dozeConfirmRow, Lang.t("doze_end_confirm_btn"), this::confirmDozeEnded);
+    }
+  }
+
+  // ---------------------------------------------------------------- v0.2.1 Doze end confirmation
+
+  /** v0.2.1: enter command copied → state goes back to 종료 확인 필요 (start / re-run). */
+  private void onDozeEnterCopied() {
+    if (saveDozeTest(DozeTest.onEnterCopied(DozeTest.decode(dozeTestRaw), System.currentTimeMillis()))) {
+      render();
+    }
+  }
+
+  /** v0.2.1: exit command copied → still 종료 확인 필요; copying is not an execution. */
+  private void onDozeUnforceCopied() {
+    if (saveDozeTest(DozeTest.onUnforceCopied(DozeTest.decode(dozeTestRaw), System.currentTimeMillis()))) {
+      render();
+    }
+  }
+
+  /** v0.2.1: [종료 확인] — the only way the state becomes 종료 확인됨 (a user statement). */
+  private void confirmDozeEnded() {
+    DozeTest.State next =
+        DozeTest.onEndConfirmed(DozeTest.decode(dozeTestRaw), System.currentTimeMillis());
+    if (!next.confirmed()) return;
+    if (saveDozeTest(next)) {
+      Toast.makeText(this, Lang.t("doze_end_confirmed_toast"), Toast.LENGTH_SHORT).show();
+      render();
+    }
+  }
+
+  /** v0.2.1: persists the Doze end-confirmation state ({@link DozeTest} codec) in "ui" prefs. */
+  private boolean saveDozeTest(DozeTest.State state) {
+    String next = DozeTest.encode(state);
+    try {
+      getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
+          .edit()
+          .putString(P_DOZE_TEST, next)
+          .apply();
+    } catch (RuntimeException e) {
+      return false;
+    }
+    dozeTestRaw = next;
+    return true;
   }
 
   private void buildGuardTileCard(LinearLayout page) {
@@ -3165,6 +3282,9 @@ public final class MainActivity extends Activity {
     refresh.setAlpha(notifyLoading ? 0.5f : 1f);
     Views.header(page, Lang.t("page_notify_title"), Lang.t("page_notify_summary"), refresh);
     buildTrackedListCard(page);
+    // v0.2.1 (issue #1): before/after alert-arrival comparison per tracked app, apart from the
+    // Service Doctor settings verdict.
+    buildAlertCompareCard(page);
     buildAddAppCard(page);
     buildColorOsTipsCard(page);
     footer(page);
@@ -3651,6 +3771,313 @@ public final class MainActivity extends Activity {
       Toast.makeText(this, Lang.t("notify_jump_failed"), Toast.LENGTH_LONG).show();
     } else if (fellBack && SettingsJumps.KIND_AUTOSTART.equals(kind)) {
       Toast.makeText(this, Lang.t("notify_jump_fallback"), Toast.LENGTH_LONG).show();
+    }
+  }
+
+  // ---------------------------------------------------------------- v0.2.1 alert arrival comparison (issue #1)
+
+  /**
+   * v0.2.1 (issue #1 priority): "절전 설정 전후 알림 도착 비교" card on the NOTIFY tab. For every
+   * installed tracked app it shows 변경 전 and 변경 후 side by side with one of the four result
+   * states (미측정 · 도착 · 지연 · 미도착), the measured time, the screen-off minutes, the device
+   * and the OS. Completely separate from the Service Doctor settings verdict: this card reads no
+   * settings check, and a green settings row never changes a result. No notification content is
+   * read or stored, and copying a command never records anything — only the user's [저장] in the
+   * record dialog does.
+   */
+  private void buildAlertCompareCard(LinearLayout page) {
+    LinearLayout card = Views.card(page);
+    Views.cardHeader(
+        card,
+        Lang.t("alert_compare_overline"),
+        Lang.t("alert_compare_title"),
+        Lang.t("alert_compare_summary"));
+    final List<String> apps = trackedInstalledPackages();
+    AlertCompare.Summary sum = AlertCompare.summarize(alertCompareRaw, apps);
+    // The four-state tally is plain wrapping text (not a single-line settings pill): it is a
+    // neutral record, never a pass/fail verdict, and long translations must not be ellipsized.
+    TextView counts = Views.body(card, AlertCompare.summaryLine(sum));
+    counts.setTypeface(Views.medium());
+    counts.setTextColor(ink(R.color.op_text));
+    Views.caption(card, AlertCompare.comparedLine(sum));
+    Views.callout(
+        card,
+        Views.Tone.INFO,
+        Lang.t("alert_compare_honest_title"),
+        Lang.t("alert_compare_honest_body"));
+    if (apps.isEmpty()) {
+      Views.caption(card, Lang.t("alert_compare_empty"));
+    } else {
+      List<AlertCompare.Entry> records = AlertCompare.entries(alertCompareRaw);
+      for (int i = 0; i < apps.size(); i++) {
+        final String pkg = apps.get(i);
+        if (i > 0) Views.divider(card);
+        AlertCompare.Entry e = AlertCompare.find(records, pkg);
+        AlertCompare.Record before = e == null ? AlertCompare.unmeasured() : e.before;
+        AlertCompare.Record after = e == null ? AlertCompare.unmeasured() : e.after;
+        addAlertCompareApp(card, pkg, alertCompareLabel(pkg), before, after);
+      }
+    }
+    Views.caption(card, Lang.t("alert_compare_separate"));
+    LinearLayout row = Views.actions(card);
+    copyButton(row, Lang.t("alert_copy_btn"), alertCompareShareText(), Lang.t("alert_copied"));
+    Views.button(row, Lang.t("alert_share_btn"), this::shareAlertCompare);
+  }
+
+  /** Live app label for the comparison card (snapshot from the tracked list first). */
+  private String alertCompareLabel(String pkg) {
+    TrackedRow snap = trackedRows == null ? null : trackedRows.get(pkg);
+    if (snap != null && snap.label != null && !snap.label.isEmpty()) return snap.label;
+    String label = AppCatalog.labelOf(this, pkg);
+    return label == null || label.isEmpty() ? pkg : label;
+  }
+
+  /** One app in the comparison card: name, two phase rows side by side, pair line and buttons. */
+  private void addAlertCompareApp(
+      LinearLayout card,
+      final String pkg,
+      final String label,
+      final AlertCompare.Record before,
+      final AlertCompare.Record after) {
+    TextView name = new TextView(this);
+    name.setText(label);
+    Views.textSize(name, Views.BODY);
+    name.setTypeface(Views.medium());
+    name.setTextColor(ink(R.color.op_text));
+    name.setSingleLine(true);
+    name.setEllipsize(TextUtils.TruncateAt.END);
+    card.addView(name, new LinearLayout.LayoutParams(-1, -2));
+    Views.caption(card, pkg);
+    addAlertComparePhase(card, AlertCompare.PHASE_BEFORE, before);
+    addAlertComparePhase(card, AlertCompare.PHASE_AFTER, after);
+    Views.caption(card, AlertCompare.pairLine(before, after));
+    LinearLayout btns = pairRow(card);
+    Views.button(
+        btns,
+        Lang.t("alert_btn_before"),
+        () ->
+            showAlertRecordDialog(
+                pkg,
+                label,
+                AlertCompare.PHASE_BEFORE,
+                before.state,
+                before.measured() ? before.screenOffMin : AlertCompare.DEFAULT_SCREEN_OFF_MIN));
+    Views.button(
+        btns,
+        Lang.t("alert_btn_after"),
+        () ->
+            showAlertRecordDialog(
+                pkg,
+                label,
+                AlertCompare.PHASE_AFTER,
+                after.state,
+                after.measured() ? after.screenOffMin : AlertCompare.DEFAULT_SCREEN_OFF_MIN));
+  }
+
+  /** One phase row: phase name · colored result pill · measured time / screen-off minutes. */
+  private void addAlertComparePhase(
+      LinearLayout parent, int phase, AlertCompare.Record rec) {
+    LinearLayout row = new LinearLayout(this);
+    row.setOrientation(LinearLayout.HORIZONTAL);
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    row.setPadding(0, dp(8), 0, dp(2));
+    TextView phaseView = new TextView(this);
+    phaseView.setText(AlertCompare.phaseLabel(phase));
+    Views.textSize(phaseView, Views.CAPTION + 1);
+    phaseView.setTypeface(Views.medium());
+    phaseView.setTextColor(ink(R.color.op_text_secondary));
+    row.addView(phaseView, new LinearLayout.LayoutParams(dp(62), -2));
+    LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-2, -2);
+    plp.setMargins(0, 0, dp(8), 0);
+    row.addView(
+        Views.levelPill(
+            this, AlertCompare.stateLevel(rec.state), AlertCompare.stateLabel(rec.state)),
+        plp);
+    TextView detail = new TextView(this);
+    detail.setText(AlertCompare.recordDetail(rec, TimeZone.getDefault()));
+    Views.textSize(detail, Views.CAPTION);
+    detail.setTextColor(ink(R.color.op_text_secondary));
+    detail.setLineSpacing(0, 1.14f);
+    row.addView(detail, new LinearLayout.LayoutParams(0, -2, 1f));
+    parent.addView(row, new LinearLayout.LayoutParams(-1, -2));
+    if (rec.measured()) Views.caption(parent, AlertCompare.recordEnv(rec));
+  }
+
+  /**
+   * v0.2.1: the record dialog for one app / phase. Only chips exist — the four result states and
+   * five screen-off durations — with no text field at all, so no alert content can ever be typed,
+   * read or stored. Picking another chip reopens the dialog with the new draft (same pattern as
+   * the terminal chips in the full ADB script dialog); nothing changes until [저장]. [닫기]
+   * leaves the stored record untouched.
+   */
+  private void showAlertRecordDialog(
+      final String pkg,
+      final String label,
+      final int phase,
+      final int draftState,
+      final int draftMin) {
+    if (isDestroyed() || isFinishing()) return;
+    if (!TrackerApps.isValidPackage(pkg) || !AlertCompare.validPhase(phase)) return;
+    final int selState =
+        AlertCompare.validState(draftState) ? draftState : AlertCompare.STATE_UNMEASURED;
+    final int selMin =
+        AlertCompare.validDuration(draftMin) ? draftMin : AlertCompare.DEFAULT_SCREEN_OFF_MIN;
+    final String device = AlertCompare.deviceLabel(Build.MANUFACTURER, Build.MODEL);
+    final String os =
+        AlertCompare.osLabel(detectedOem(), Build.VERSION.RELEASE, Build.VERSION.SDK_INT);
+    LinearLayout box = dialogBox();
+    dialogText(Views.overline(box, Lang.t("alert_dialog_overline")), R.color.op_primary);
+    dialogText(
+        Views.title(box, Lang.f("alert_dialog_title", AlertCompare.phaseLabel(phase), label)),
+        R.color.op_text);
+    TextView body = Views.caption(box, Lang.t("alert_dialog_body"));
+    body.setLineSpacing(0, 1.2f);
+    dialogText(body, R.color.op_text_secondary);
+    dialogText(Views.caption(box, Lang.f("alert_dialog_env", device, os)), R.color.op_text_muted);
+    final AlertDialog[] holder = new AlertDialog[1];
+    dialogText(Views.subheading(box, Lang.t("alert_dialog_state_title")), R.color.op_text);
+    final int[] states = {
+      AlertCompare.STATE_UNMEASURED,
+      AlertCompare.STATE_ARRIVED,
+      AlertCompare.STATE_DELAYED,
+      AlertCompare.STATE_MISSED
+    };
+    LinearLayout stateRow1 = dialogChoiceRow(box);
+    LinearLayout stateRow2 = dialogChoiceRow(box);
+    for (int i = 0; i < states.length; i++) {
+      final int st = states[i];
+      boolean selected = selState == st;
+      LinearLayout target = i < 2 ? stateRow1 : stateRow2;
+      Runnable pick =
+          () -> {
+            if (holder[0] != null) holder[0].dismiss();
+            showAlertRecordDialog(pkg, label, phase, st, selMin);
+          };
+      Button chip =
+          selected
+              ? Views.primaryButton(target, AlertCompare.stateLabel(st), pick)
+              : Views.button(target, AlertCompare.stateLabel(st), pick);
+      Views.chipState(chip, AlertCompare.stateLabel(st), selected);
+    }
+    dialogText(Views.subheading(box, Lang.t("alert_dialog_duration_title")), R.color.op_text);
+    LinearLayout durRow1 = dialogChoiceRow(box);
+    LinearLayout durRow2 = dialogChoiceRow(box);
+    for (int i = 0; i < AlertCompare.DURATION_CHOICES.length; i++) {
+      final int min = AlertCompare.DURATION_CHOICES[i];
+      boolean selected = selMin == min;
+      LinearLayout target = i < 3 ? durRow1 : durRow2;
+      Runnable pick =
+          () -> {
+            if (holder[0] != null) holder[0].dismiss();
+            showAlertRecordDialog(pkg, label, phase, selState, min);
+          };
+      String durLabel = Lang.f("alert_duration_min", min);
+      Button chip =
+          selected
+              ? Views.primaryButton(target, durLabel, pick)
+              : Views.button(target, durLabel, pick);
+      Views.chipState(chip, durLabel, selected);
+    }
+    TextView note = Views.caption(box, Lang.t("alert_dialog_copy_note"));
+    note.setLineSpacing(0, 1.2f);
+    dialogText(note, R.color.op_text_muted);
+    LinearLayout buttons = dialogButtons();
+    dialogButton(
+        buttons,
+        Lang.t("alert_dialog_save"),
+        true,
+        () -> {
+          AlertCompare.Record rec;
+          if (selState == AlertCompare.STATE_UNMEASURED) {
+            rec = AlertCompare.unmeasured();
+          } else {
+            rec =
+                AlertCompare.measured(
+                    selState,
+                    System.currentTimeMillis(),
+                    selMin,
+                    AlertCompare.deviceLabel(Build.MANUFACTURER, Build.MODEL),
+                    AlertCompare.osLabel(
+                        detectedOem(), Build.VERSION.RELEASE, Build.VERSION.SDK_INT));
+          }
+          if (rec == null) {
+            Toast.makeText(MainActivity.this, Lang.t("alert_record_failed"), Toast.LENGTH_LONG)
+                .show();
+            return;
+          }
+          if (!saveAlertCompare(AlertCompare.withRecord(alertCompareRaw, pkg, phase, rec))) {
+            Toast.makeText(MainActivity.this, Lang.t("alert_record_failed"), Toast.LENGTH_LONG)
+                .show();
+            return;
+          }
+          if (holder[0] != null) holder[0].dismiss();
+          Toast.makeText(
+                  MainActivity.this,
+                  Lang.t(rec.measured() ? "alert_record_saved" : "alert_record_cleared"),
+                  Toast.LENGTH_SHORT)
+              .show();
+          render();
+        });
+    dialogButton(
+        buttons,
+        Lang.t("update_close"),
+        false,
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+        });
+    AlertDialog dialog = buildDialog(box, buttons);
+    holder[0] = dialog;
+    if (!presentDialog(dialog)) return;
+    applyDialogWindow(dialog);
+  }
+
+  /** One equal-weight chip row inside a dialog box (not the pinned footer). */
+  private LinearLayout dialogChoiceRow(LinearLayout box) {
+    LinearLayout row = new LinearLayout(this);
+    row.setOrientation(LinearLayout.HORIZONTAL);
+    box.addView(row, new LinearLayout.LayoutParams(-1, -2));
+    return row;
+  }
+
+  /** v0.2.1: persists the alert-arrival record ({@link AlertCompare} codec) in "ui" prefs. */
+  private boolean saveAlertCompare(String encoded) {
+    String next = encoded == null ? "" : encoded;
+    try {
+      getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
+          .edit()
+          .putString(P_ALERT_COMPARE, next)
+          .apply();
+    } catch (RuntimeException e) {
+      return false;
+    }
+    alertCompareRaw = next;
+    return true;
+  }
+
+  /** v0.2.1: the masked comparison summary for this device's tracked apps. */
+  private String alertCompareShareText() {
+    List<String> apps = trackedInstalledPackages();
+    Map<String, String> labels = new HashMap<>();
+    for (String pkg : apps) labels.put(pkg, alertCompareLabel(pkg));
+    return AlertCompare.shareSummary(
+        versionLabel(), alertCompareRaw, apps, labels, System.currentTimeMillis(), TimeZone.getDefault());
+  }
+
+  /** v0.2.1: shares the masked comparison summary (falls back to copying when no handler). */
+  private void shareAlertCompare() {
+    final String report = alertCompareShareText();
+    try {
+      Intent send = new Intent(Intent.ACTION_SEND);
+      send.setType("text/plain");
+      send.putExtra(Intent.EXTRA_SUBJECT, Lang.t("alert_share_chooser"));
+      send.putExtra(Intent.EXTRA_TEXT, report);
+      if (send.resolveActivity(getPackageManager()) == null) {
+        copyText(report, Lang.t("alert_copied"));
+        return;
+      }
+      startActivity(Intent.createChooser(send, Lang.t("alert_share_chooser")));
+    } catch (RuntimeException e) {
+      copyText(report, Lang.t("alert_copied"));
     }
   }
 

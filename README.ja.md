@@ -4,9 +4,11 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | 日本語 | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [変更履歴](CHANGELOG.md) · [v0.2.0 リリースノート](docs/releases/v0.2.0.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [変更履歴](CHANGELOG.md) · [v0.2.1 リリースノート](docs/releases/v0.2.1.md)
 
 クイック設定で子プロセス制限を切り替え、通知が遅れる原因を調べます。対象アプリを追加して電池と通知の設定を確認し、自動起動と履歴画面でのロックは手動で確認してください。Service Doctor で要対応の項目を絞り込み、実行前に ADB コマンドを確認できます。
+
+**v0.2.1** · **省電力設定の前後で通知の到着を比較**カード（`AlertCompare` · `buildAlertCompareCard`）が、記録ダイアログ（`showAlertRecordDialog`、`alert_btn_before` · `alert_btn_after`）で追跡アプリごとに **未測定 · 到着 · 遅延 · 未着**（`alert_compare_counts`）を記録します。Service Doctor の設定判定とは分け（`alert_compare_separate`）、通知の内容は読まず、コマンドのコピーだけでは測定になりません。共有の要約（`AlertCompare.shareSummary` · `alert_share_note`）は端末の識別子を含めず伏せます。ADB カードの Doze テスト（`DozeTest`）は終了を確認するまで `종료 확인 필요`（`doze_end_check_needed`）と表示します。
 
 > OPD2515 · ColorOS 17 の実機検証はまだです。 今回のビルド環境にはアクセラレーション付きエミュレータ（KVM）も接続タブレットもなく、実 UI・タイル表示・実際の `su`/ADB 切替を確認できていません。
 
@@ -14,7 +16,7 @@
 
 <div align="left">
 
-1. [最新リリース](https://github.com/WaraGe/PadGuard/releases/latest) から `PadGuard-0.2.0.apk` をダウンロードしてインストール（`.sha256` で検証可）。
+1. [最新リリース](https://github.com/WaraGe/PadGuard/releases/latest) から `PadGuard-0.2.1.apk` をダウンロードしてインストール（`.sha256` で検証可）。
 2. アプリを開き **[ガード · タイル]** で方法を選びます。
    - **ADB 権限（root 不要・一度だけ）**
      ```bash
@@ -75,7 +77,8 @@ sh tests/run-tests.sh      # ALL TESTS PASSED
 
 <div align="left">
 
-- パッケージ `dev.warage.padguard` · `versionName 0.2.0` · `versionCode 30` · minSdk 28 · targetSdk 35 · 純 Java。
+- パッケージ `dev.warage.padguard` · `versionName 0.2.1` · `versionCode 31` · minSdk 28 · targetSdk 35 · 純 Java。
+- テストには v0.2.1 の省電力設定の前後で通知の到着を比較と Doze 終了確認（`AlertCompareTest` · `v021Features`）も含まれます。
 
 </div>
 

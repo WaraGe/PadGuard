@@ -1502,10 +1502,10 @@ public final class PhantomProcessTest {
             && onDestroy.indexOf("activeDialog.dismiss();") < onDestroy.indexOf("worker.shutdown();")
             && onDestroy.contains("activeDialog = null;"),
         "onDestroy drops callbacks, dismisses the dialog and shuts the worker down in that order");
-    check(count(main, "if (!presentDialog(dialog)) return;") == 10
-            && count(main, "AlertDialog dialog = buildDialog(box, buttons);") == 10
+    check(count(main, "if (!presentDialog(dialog)) return;") == 11
+            && count(main, "AlertDialog dialog = buildDialog(box, buttons);") == 11
             && count(main, "new AlertDialog.Builder(this).setView(frame).create()") == 1,
-        "the ten custom dialogs (v0.2.0 adds the full ADB script dialog) all build through buildDialog and go through presentDialog (single window, no duplicates)");
+        "the eleven custom dialogs (v0.2.1 adds the alert record dialog) all build through buildDialog and go through presentDialog (single window, no duplicates)");
     check(main.contains("out.putString(\"notifyListQuery\", notifyListQuery);")
             && main.contains("out.putBoolean(\"notifySortByName\", notifySortByName);")
             && main.contains("out.putString(\"backupInput\", backupInput);")
@@ -1709,8 +1709,8 @@ public final class PhantomProcessTest {
         "private void restyleActiveDialog()"}) {
       check(main.contains(helper), "dialog palette/scroll helper exists: " + helper);
     }
-    eq(10, count(main, "LinearLayout box = dialogBox();"), "all ten dialogs are built by dialogBox()");
-    eq(10, count(main, "AlertDialog dialog = buildDialog(box, buttons);"), "all ten dialogs pass content + pinned buttons to buildDialog()");
+    eq(11, count(main, "LinearLayout box = dialogBox();"), "all eleven dialogs are built by dialogBox()");
+    eq(11, count(main, "AlertDialog dialog = buildDialog(box, buttons);"), "all eleven dialogs pass content + pinned buttons to buildDialog()");
     for (String sig : new String[] {"private void showSyncConfirmDialog(final boolean persist)",
         "private void showPermissionDialog()", "private void showRestoreConfirmDialog(final TrackerBackup.Result result)",
         "private void showUpdateDialog(final AppUpdater.Release rel, String currentVersion)",
@@ -3003,7 +3003,7 @@ public final class PhantomProcessTest {
             && dock.contains("boolean accessible = am != null && am.isTouchExplorationEnabled();"),
         "GlassDock scroll listener is null-safe when no AccessibilityManager exists");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"30\"") && manifest.contains("android:versionName=\"0.2.0\""),
+    check(manifest.contains("android:versionCode=\"31\"") && manifest.contains("android:versionName=\"0.2.1\""),
         "manifest is versionCode 23 / versionName 0.1.13");
   }
 
@@ -3146,7 +3146,7 @@ public final class PhantomProcessTest {
     check(single.length() <= 3 && !loneSurrogate(single) && single.startsWith("…"),
         "oneLine max 3 with a trailing emoji never splits the pair: " + single);
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"30\"") && manifest.contains("android:versionName=\"0.2.0\""),
+    check(manifest.contains("android:versionCode=\"31\"") && manifest.contains("android:versionName=\"0.2.1\""),
         "manifest is versionCode 23 / versionName 0.1.13");
   }
 
@@ -3532,10 +3532,10 @@ public final class PhantomProcessTest {
     check(!manifest.contains("RECEIVE_BOOT_COMPLETED") && !manifest.contains("BOOT_COMPLETED")
             && !manifest.contains("<receiver"),
         "no boot permission / receiver was added for the v0.1.14 state-change detection");
-    check(manifest.contains("versionCode=\"30\"") && manifest.contains("versionName=\"0.2.0\""),
+    check(manifest.contains("versionCode=\"31\"") && manifest.contains("versionName=\"0.2.1\""),
         "manifest is versionCode 24 / versionName 0.1.14");
-    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/0.2.0\""),
-        "AppUpdater USER_AGENT is PadGuard/0.2.0");
+    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/0.2.1\""),
+        "AppUpdater USER_AGENT is PadGuard/0.2.1");
 
     // --- 4. screen / guard / tile wiring
     String main = read("src/dev/warage/padguard/MainActivity.java");
@@ -4032,7 +4032,7 @@ public final class PhantomProcessTest {
     check(wnDlg.contains("WHATS_NEW_KEYS") && wnDlg.contains("markWhatsNewSeen();") && wnDlg.contains("dialogBox()")
             && wnDlg.contains("applyDialogWindow(dialog);") && main.contains("private static final String P_LAST_SEEN_VERSION = \"last_seen_version\";"),
         "the What's New dialog lists the version highlights and marks the version seen on close");
-    for (String key : new String[] {"whatsnew_v020_1", "whatsnew_v020_2", "whatsnew_v020_3", "whatsnew_v020_4", "whatsnew_v020_5"}) {
+    for (String key : new String[] {"whatsnew_v021_1", "whatsnew_v021_2", "whatsnew_v021_3", "whatsnew_v021_4", "whatsnew_v021_5"}) {
       check(main.contains("\"" + key + "\""), "WHATS_NEW_KEYS lists " + key);
       for (String code : Lang.CODES) check(!Lang.t(code, key).isEmpty(), code + " has " + key);
     }
@@ -4042,10 +4042,10 @@ public final class PhantomProcessTest {
     check(manifest.contains("android.permission.INTERNET") && manifest.contains("android.permission.REQUEST_INSTALL_PACKAGES")
             && manifest.contains("android.permission.WRITE_SECURE_SETTINGS"), "the same three permissions are kept");
     check(!manifest.contains("<receiver"), "no receiver was added for v0.1.15");
-    check(manifest.contains("android:versionCode=\"30\"") && manifest.contains("android:versionName=\"0.2.0\""),
+    check(manifest.contains("android:versionCode=\"31\"") && manifest.contains("android:versionName=\"0.2.1\""),
         "manifest is versionCode 25 / versionName 0.1.15");
-    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/0.2.0\""),
-        "AppUpdater USER_AGENT is PadGuard/0.2.0");
+    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/0.2.1\""),
+        "AppUpdater USER_AGENT is PadGuard/0.2.1");
 
     // ---- 5. audit fixes: prefixed secret keys, GuardHistory boundary, full-width digits
     eq("access_token=[redacted]", Diagnostic.redactSensitive("access_token=abc123"), "access_token is masked (prefixed key leak fixed)");
@@ -4288,7 +4288,7 @@ public final class PhantomProcessTest {
     check(!badge.contains("row.setContentDescription(label)") && badge.contains("this::dismissWhatsNew")
             && badge.contains("row.setOnClickListener(v -> showWhatsNewDialog())"),
         "the What's New badge no longer hides the X close button from TalkBack behind a row content description");
-    for (String key : new String[] {"whatsnew_v020_1", "whatsnew_v020_2", "whatsnew_v020_3", "whatsnew_v020_4", "whatsnew_v020_5"}) {
+    for (String key : new String[] {"whatsnew_v021_1", "whatsnew_v021_2", "whatsnew_v021_3", "whatsnew_v021_4", "whatsnew_v021_5"}) {
       check(main.contains("\"" + key + "\""), "WHATS_NEW_KEYS lists " + key);
     }
     String manifest = read("AndroidManifest.xml");
@@ -4296,10 +4296,10 @@ public final class PhantomProcessTest {
     eq(1, count(manifest, "<service"), "still the single Quick Settings tile service");
     eq(0, count(manifest, "<receiver"), "no receiver added in v0.2.0");
     eq(1, count(manifest, "<provider"), "still the single update file provider");
-    check(manifest.contains("android:versionCode=\"30\"") && manifest.contains("android:versionName=\"0.2.0\""),
+    check(manifest.contains("android:versionCode=\"31\"") && manifest.contains("android:versionName=\"0.2.1\""),
         "manifest is versionCode 28 / versionName 0.2.0");
-    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/0.2.0\""),
-        "AppUpdater USER_AGENT is PadGuard/0.2.0");
+    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/0.2.1\""),
+        "AppUpdater USER_AGENT is PadGuard/0.2.1");
   }
 
   /**
@@ -4454,10 +4454,10 @@ public final class PhantomProcessTest {
     eq(1, count(manifest, "<service"), "still the single Quick Settings tile service");
     eq(0, count(manifest, "<receiver"), "no receiver added in v0.2.0");
     eq(1, count(manifest, "<provider"), "still the single update file provider");
-    check(manifest.contains("android:versionCode=\"30\"") && manifest.contains("android:versionName=\"0.2.0\""),
+    check(manifest.contains("android:versionCode=\"31\"") && manifest.contains("android:versionName=\"0.2.1\""),
         "manifest is versionCode 28 / versionName 0.2.0");
-    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/0.2.0\""),
-        "AppUpdater USER_AGENT is PadGuard/0.2.0");
+    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/0.2.1\""),
+        "AppUpdater USER_AGENT is PadGuard/0.2.1");
   }
 
   /**
