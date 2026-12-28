@@ -4,11 +4,11 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | Русский | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[Последний APK](https://github.com/WaraGe/PadGuard/releases/latest) · [История изменений](CHANGELOG.md) · [Заметки к v0.2.1](docs/releases/v0.2.1.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[Последний APK](https://github.com/WaraGe/PadGuard/releases/latest) · [История изменений](CHANGELOG.md) · [Заметки к v0.2.2](docs/releases/v0.2.2.md)
 
 Переключайте ограничение дочерних процессов в быстрых настройках и проверяйте причины задержки уведомлений. Добавьте приложения, проверьте настройки батареи и уведомлений. Автозапуск и закрепление в недавних приложениях проверяются вручную. В Service Doctor выберите пункты, требующие внимания, и проверьте команды ADB перед запуском.
 
-**v0.2.1** · Карточка **доставки уведомлений до и после** (`AlertCompare` · `buildAlertCompareCard`) через диалог записи (`showAlertRecordDialog`, `alert_btn_before` · `alert_btn_after`) хранит для каждого отслеживаемого приложения результат **не измерено · пришло · с задержкой · не пришло** (`alert_compare_counts`) отдельно от оценки настроек Service Doctor (`alert_compare_separate`). Содержимое уведомлений не читается, копирование команды не является измерением; сводка для отправки (`AlertCompare.shareSummary` · `alert_share_note`) маскируется и не содержит идентификатора устройства. Тест Doze в карточке ADB (`DozeTest`) показывает `종료 확인 필요` (`doze_end_check_needed`), пока вы не подтвердите завершение.
+**v0.2.2** · Глубокая проверка сравнения уведомлений и подтверждения завершения Doze: исправлены граница 32 КБ (`MAX_ENCODED_CHARS`), декодирование повреждённого состояния и перевод часов назад; сводка (`AlertCompare.shareSummary`) теперь скрывает и переносы, пробелы Unicode, регистр и ключи с префиксом. В карточке ADB появился блок «скрытые блокировки пушей ColorOS» только для копирования (`AdbDoctor.colorosScript` · `adb_coloros_label` · `adb_coloros_copy`): оптимизация спящего режима ColorOS (`deepsleep_switch_state`) и `cmd package unstop` для остановленных приложений. Подтверждение завершения теста Doze (`DozeTest`) сохранено. Тесты: `AlertCompareTest` (`v022Audit` · `v022Features`) через `run-tests.sh`.
 
 > На реальном OPD2515 · ColorOS 17 не проверялось. В этой среде сборки не было ни ускоренного эмулятора (KVM), ни подключённого планшета, поэтому живой интерфейс, отображение плитки и реальное переключение через `su`/ADB не проверены.
 
@@ -16,7 +16,7 @@
 
 <div align="left">
 
-1. Скачайте `PadGuard-0.2.1.apk` со страницы [Последний релиз](https://github.com/WaraGe/PadGuard/releases/latest) и установите (можно сверить `.sha256`).
+1. Скачайте `PadGuard-0.2.2.apk` со страницы [Последний релиз](https://github.com/WaraGe/PadGuard/releases/latest) и установите (можно сверить `.sha256`).
 2. Откройте приложение → вкладка **[Защита]** и выберите путь:
    - **Разрешение ADB (без root, один раз)**
      ```bash
@@ -77,8 +77,8 @@ sh tests/run-tests.sh      # ALL TESTS PASSED
 
 <div align="left">
 
-- Пакет `dev.warage.padguard` · `versionName 0.2.1` · `versionCode 31` · minSdk 28 · targetSdk 35 · чистый Java.
-- Тесты также покрывают сравнение доставки уведомлений и подтверждение завершения Doze из v0.2.1 (`AlertCompareTest` · `v021Features`).
+- Пакет `dev.warage.padguard` · `versionName 0.2.2` · `versionCode 32` · minSdk 28 · targetSdk 35 · чистый Java.
+- Тесты также покрывают проверку блокировок пушей ColorOS, регрессии аудита и подтверждение завершения Doze из v0.2.2 (`AlertCompareTest` · `v022Features` · `v022Audit`).
 
 </div>
 

@@ -141,8 +141,17 @@ public final class AlertCompare {
 
     public Entry(String pkg, Record before, Record after) {
       this.pkg = pkg;
-      this.before = before == null ? unmeasured() : before;
-      this.after = after == null ? unmeasured() : after;
+      // v0.2.2 audit: normalize on construction. An unmeasured slot never carries stale time /
+      // duration / label fields, and an out-of-range "measured" record reads as 미측정 instead of
+      // writing a line the decoder would reject (which would drop the app's other valid phase).
+      this.before = normalized(before);
+      this.after = normalized(after);
+    }
+
+    private static Record normalized(Record r) {
+      if (r == null || !r.measured()) return unmeasured();
+      Record clean = measured(r.state, r.measuredAtMs, r.screenOffMin, r.device, r.os);
+      return clean == null ? unmeasured() : clean;
     }
 
     /** True when at least one phase has a recorded result. */
@@ -194,7 +203,8 @@ public final class AlertCompare {
       char c = clean.charAt(i);
       boolean breakOrControl =
           c <= 0x20 || c == 0x7F || c == '|' || c == '\u0085' || c == '\u2028' || c == '\u2029'
-              || Character.isWhitespace(c);
+              || c == '\uFEFF' || c == '\u200B' || c == '\u180E'
+              || Character.isWhitespace(c) || Character.isSpaceChar(c);
       if (breakOrControl) {
         if (sb.length() > 0) pendingSpace = true;
         continue;
@@ -386,7 +396,13 @@ public final class AlertCompare {
     return out;
   }
 
-  /** Serializes entries (valid unique packages, at least one measured phase, max MAX_APPS). */
+  /**
+   * Serializes entries (valid unique packages, at least one measured phase, max MAX_APPS).
+   * v0.2.2 audit: the result also stays within {@link #MAX_ENCODED_CHARS} — the same bound
+   * {@link #entries(String)} reads back — so a long valid package name or 64 full entries can
+   * never produce a stored value whose tail is silently cut off on the next read. A line that
+   * would push the text past the bound is not added (every stored line stays complete).
+   */
   public static String encode(List<Entry> list) {
     StringBuilder sb = new StringBuilder();
     if (list == null) return "";
@@ -397,8 +413,11 @@ public final class AlertCompare {
       if (!seen.containsKey(e.pkg)) seen.put(e.pkg, e);
     }
     for (Entry e : seen.values()) {
+      String line = encodeEntry(e);
+      int extra = line.length() + (sb.length() == 0 ? 0 : 1);
+      if (sb.length() + extra > MAX_ENCODED_CHARS) break;
       if (sb.length() > 0) sb.append('\n');
-      sb.append(encodeEntry(e));
+      sb.append(line);
     }
     return sb.toString();
   }
@@ -422,20 +441,28 @@ public final class AlertCompare {
 
   /**
    * Writes {@code rec} into one package / phase slot and returns the new stored text. Invalid
-   * package, phase or null record leave the stored text untouched (an honest no-op — this is why
-   * copying a command can never record a result: copying never calls this with a measured record).
-   * Recording an unmeasured record clears that slot; when both phases are then unmeasured the
-   * whole entry disappears (so the summary counts it as 미측정 again).
+   * package, phase, null record or a measured record outside the valid ranges leave the stored
+   * text untouched (an honest no-op — this is why copying a command can never record a result:
+   * copying never calls this with a measured record). An unmeasured record (even one built with
+   * stale fields) clears that slot cleanly; when both phases are then unmeasured the whole entry
+   * disappears (so the summary counts it as 미측정 again).
    */
   public static String withRecord(String encoded, String pkg, int phase, Record rec) {
     String base = encoded == null ? "" : encoded;
     if (rec == null || !TrackerApps.isValidPackage(pkg) || !validPhase(phase)) return base;
+    Record clean;
+    if (!rec.measured()) {
+      clean = unmeasured();
+    } else {
+      clean = measured(rec.state, rec.measuredAtMs, rec.screenOffMin, rec.device, rec.os);
+      if (clean == null) return base;
+    }
     List<Entry> list = entries(base);
     Entry old = find(list, pkg);
     Record before = old == null ? unmeasured() : old.before;
     Record after = old == null ? unmeasured() : old.after;
-    if (phase == PHASE_BEFORE) before = rec;
-    else after = rec;
+    if (phase == PHASE_BEFORE) before = clean;
+    else after = clean;
     Entry next = new Entry(pkg, before, after);
     // Keep the existing order: replace in place when the package was already present.
     List<Entry> out = new ArrayList<>();

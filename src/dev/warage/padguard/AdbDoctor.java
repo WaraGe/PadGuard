@@ -301,4 +301,58 @@ public final class AdbDoctor {
   public static String dozeTestScript() {
     return dozeForceIdle() + "\n" + dozeDeepState() + "\n" + dozeUnforce();
   }
+
+  // ------------------------------------- v0.2.2 self-found ColorOS hidden push blockers
+
+  /**
+   * v0.2.2 self-found (source: kabukabu-a11y/coloros-fcm README, Chinese ColorOS 16/17 FCM push
+   * guardian, MIT): two push blockers that the keep-alive lines above do not read.
+   *
+   * <ul>
+   *   <li><b>ColorOS Sleep standby optimization</b> — {@code Settings.Secure deepsleep_switch_state}
+   *       is kept at 1 by ColorOS and cuts the network overnight, so overnight alerts can be
+   *       delayed until the morning. 0 turns it off (the original 1 can be put back by hand).
+   *   <li><b>Stopped state</b> — an app marked "stopped" receives no broadcasts (and if GMS is
+   *       stopped the whole push chain dies). On Android 13+ {@code cmd package unstop <pkg>}
+   *       clears that state; ColorOS 16/17 qualify.
+   * </ul>
+   *
+   * PadGuard never runs these lines: the block is shown and copied only, like every other ADB
+   * helper. Package names go through {@link TrackerApps#isValidPackage(String)} and
+   * {@link BatteryWhitelist#validPackages(java.util.List)} so shell metacharacters cannot reach
+   * the text.
+   */
+  public static final int COLOROS_PUSH_BASE_LINES = 2;
+
+  /** Read-only: ColorOS Sleep standby optimization ({@code 0} = off, {@code 1} = on). */
+  public static String colorosSleepRead() {
+    return "adb shell settings get secure deepsleep_switch_state";
+  }
+
+  /** Turns ColorOS Sleep standby optimization off (no pipe, same in CMD / PowerShell / Shell). */
+  public static String colorosSleepOff() {
+    return "adb shell settings put secure deepsleep_switch_state 0";
+  }
+
+  /** Clears the stopped state of one validated package (Android 13+); "" for an invalid package. */
+  public static String colorosUnstop(String pkg) {
+    if (!TrackerApps.isValidPackage(pkg)) return "";
+    return "adb shell cmd package unstop " + pkg;
+  }
+
+  /**
+   * v0.2.2: the copy-only ColorOS hidden blocker block — the Sleep standby read line, the line
+   * that turns it off, and one {@code cmd package unstop <pkg>} line for every valid tracked app
+   * (validated, de-duplicated, in order). Never empty; never executed by PadGuard.
+   */
+  public static String colorosScript(List<String> trackedPackages) {
+    List<String> pkgs = BatteryWhitelist.validPackages(trackedPackages);
+    StringBuilder sb = new StringBuilder();
+    sb.append(colorosSleepRead()).append('\n').append(colorosSleepOff());
+    for (String pkg : pkgs) {
+      String line = colorosUnstop(pkg);
+      if (!line.isEmpty()) sb.append('\n').append(line);
+    }
+    return sb.toString();
+  }
 }

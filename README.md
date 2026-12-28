@@ -4,7 +4,7 @@
 
 한국어 | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[최신 배포 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [변경 이력](CHANGELOG.md) · [v0.2.1 릴리스 노트](docs/releases/v0.2.1.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[최신 배포 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [변경 이력](CHANGELOG.md) · [v0.2.2 릴리스 노트](docs/releases/v0.2.2.md)
 
 PadGuard는 OPPO Pad Mini에서 자식 프로세스 제한을 전환하고, 알림이 늦게 오는 앱의 배터리·자동 시작 설정을 점검합니다.
 
@@ -13,7 +13,8 @@ PadGuard는 OPPO Pad Mini에서 자식 프로세스 제한을 전환하고, 알�
 - **보호 · 타일**에서 여러 프로세스가 필요한 앱을 쓸 때 제한을 풀고, 사용 후 다시 켤 수 있습니다.
 - **알림 점검**에서 앱을 등록하고 배터리 최적화, 알림 권한과 자동 시작 설정을 확인합니다. 자동 시작과 최근 앱 잠금은 직접 확인해야 합니다.
 - **Service Doctor**에서 조치가 필요한 항목을 필터링하고 PC용 ADB 명령을 모아 볼 수 있습니다. 실행 전 대상 앱과 변경할 설정을 확인하세요.
-- **절전 설정 전후 알림 도착 비교** 카드(`AlertCompare` · `buildAlertCompareCard`)에서 추적 앱마다 변경 전 / 변경 후 결과를 **미측정 · 도착 · 지연 · 미도착**(`alert_compare_counts`)으로 기록합니다. 기록 다이얼로그(`showAlertRecordDialog` · `alert_btn_before` · `alert_btn_after`)는 입력 칸 없이 칩만 쓰고, Service Doctor 설정 판정과 분리(`alert_compare_separate`)되어 있으며, 알림 내용은 읽지 않고 명령 복사만으로는 측정되지 않습니다. 공유 요약(`AlertCompare.shareSummary` · `alert_share_note`)은 기기 식별자 없이 마스킹됩니다. ADB 카드의 Doze 테스트(`DozeTest`)에는 종료를 확인할 때까지 `종료 확인 필요`(`doze_end_check_needed`)가 표시됩니다.
+- **절전 설정 전후 알림 도착 비교** 카드(`AlertCompare` · `buildAlertCompareCard`)에서 추적 앱마다 변경 전 / 변경 후 결과를 **미측정 · 도착 · 지연 · 미도착**으로 기록합니다. 공유 요약(`AlertCompare.shareSummary`)은 줄바꿈·유니코드 공백·대소문자·접두 비밀 키까지 가려요.
+- **ColorOS 숨은 푸시 차단 점검**(`AdbDoctor.colorosScript` · `adb_coloros_label` · `adb_coloros_copy`)에서 잠자기 최적화(`deepsleep_switch_state`)와 중지 상태를 푸는 `cmd package unstop` 명령을 복사합니다. 32 KB 경계(`MAX_ENCODED_CHARS`)와 `DozeTest` 종료 확인을 심층 감사했고, 테스트 `AlertCompareTest` · `v022Features` · `v022Audit`는 `run-tests.sh`로 실행합니다.
 
 </div>
 
@@ -23,7 +24,7 @@ PadGuard는 OPPO Pad Mini에서 자식 프로세스 제한을 전환하고, 알�
 
 <div align="left">
 
-1. [최신 릴리스](https://github.com/WaraGe/PadGuard/releases/latest)에서 `PadGuard-0.2.1.apk`를 받아 설치합니다. `.sha256`으로 무결성을 확인할 수 있습니다.
+1. [최신 릴리스](https://github.com/WaraGe/PadGuard/releases/latest)에서 `PadGuard-0.2.2.apk`를 받아 설치합니다. `.sha256`으로 무결성을 확인할 수 있습니다.
 2. 앱을 열고 **[보호 · 타일]** 탭에서 원하는 방법 하나를 고릅니다.
    - **ADB 권한 (루트 불필요, 1회)**
      ```bash
@@ -116,9 +117,9 @@ sh tests/run-tests.sh      # ALL TESTS PASSED
 
 <div align="left">
 
-- 패키지 `dev.warage.padguard` · `versionName 0.2.1` · `versionCode 31` · minSdk 28 · targetSdk 35 · 순수 Java.
+- 패키지 `dev.warage.padguard` · `versionName 0.2.2` · `versionCode 32` · minSdk 28 · targetSdk 35 · 순수 Java.
 - 테스트에서는 프로세스 제한 판정, 명령 생성, 권한 거부와 시간 초과 처리, 타일 상태를 확인합니다.
-- 테스트에는 절전 설정 전후 알림 도착 비교와 Doze 종료 확인 상태(`AlertCompareTest` · `v021Features`)가 포함됩니다.
+- 테스트에는 프로세스 제한 판정, 명령 생성, ColorOS 푸시 점검 블록과 심층 감사 회귀(`AlertCompareTest` · `v022Features` · `v022Audit`)가 포함됩니다.
 - 서명: APK Signature Scheme **v3-only** 전용 키(`/workspace/padguard-keystore`, 비공개).
 
 </div>
@@ -127,7 +128,7 @@ sh tests/run-tests.sh      # ALL TESTS PASSED
 
 <div align="left">
 
-- `docs/releases/v0.2.1.md` — 릴리스 노트 (크기·해시·서명 지문·검증 내역)
+- `docs/releases/v0.2.2.md` — 릴리스 노트 (크기·해시·서명 지문·검증 내역)
 - `CHANGELOG.md` — 버전별 변경 이력
 - `docs/icon.png` — 기본 아이콘 미리보기
 

@@ -2732,9 +2732,9 @@ public final class PhantomProcessTest {
     String diag = read("src/dev/warage/padguard/Diagnostic.java");
     check(diag.contains("private static boolean isBreakOrControl(char c)")
             && diag.contains("return c < 0x20 || c == 0x7F || c == '\\u0085' || c == '\\u2028' || c == '\\u2029'")
-            && diag.contains("|| Character.isWhitespace(c);")
+            && diag.contains("|| Character.isWhitespace(c) || Character.isSpaceChar(c);")
             && !diag.contains("import java.io") && !diag.contains("new File("),
-        "Diagnostic's one-line rule (C0/DEL/U+0085/U+2028/U+2029/whitespace) and text-only design are unchanged");
+        "Diagnostic's one-line rule (C0/DEL/U+0085/U+2028/U+2029/whitespace/Unicode spaces) and text-only design are unchanged");
     Diagnostic.Report clean = new Diagnostic.Report();
     clean.appVersion = "0.1.7";
     clean.time = "2026-12-26 16:00";
@@ -3003,7 +3003,7 @@ public final class PhantomProcessTest {
             && dock.contains("boolean accessible = am != null && am.isTouchExplorationEnabled();"),
         "GlassDock scroll listener is null-safe when no AccessibilityManager exists");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"31\"") && manifest.contains("android:versionName=\"0.2.1\""),
+    check(manifest.contains("android:versionCode=\"32\"") && manifest.contains("android:versionName=\"0.2.2\""),
         "manifest is versionCode 23 / versionName 0.1.13");
   }
 
@@ -3111,9 +3111,9 @@ public final class PhantomProcessTest {
             && !badLastOut.contains("/data/user"),
         "the last check value is sanitized like every other field");
     String diag = read("src/dev/warage/padguard/Diagnostic.java");
-    check(diag.contains("s = redactSensitive(s);") && diag.contains("last check: ")
+    check(diag.contains("String masked = redactSensitive(folded);") && diag.contains("last check: ")
             && !diag.contains("import android.") && !diag.contains("new File("),
-        "Diagnostic applies redactSensitive in text() and prints the optional last check line (pure Java)");
+        "Diagnostic folds first and then masks in oneLine() (v0.2.2) and prints the optional last check line (pure Java)");
     String main = read("src/dev/warage/padguard/MainActivity.java");
     String dr = methodBody(main, "private Diagnostic.Report diagnosticReport()");
     check(dr.contains("r.lastCheck = lastGuardCheckMs > 0 ? formatCheckTime(lastGuardCheckMs) : \"\";"),
@@ -3146,7 +3146,7 @@ public final class PhantomProcessTest {
     check(single.length() <= 3 && !loneSurrogate(single) && single.startsWith("…"),
         "oneLine max 3 with a trailing emoji never splits the pair: " + single);
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"31\"") && manifest.contains("android:versionName=\"0.2.1\""),
+    check(manifest.contains("android:versionCode=\"32\"") && manifest.contains("android:versionName=\"0.2.2\""),
         "manifest is versionCode 23 / versionName 0.1.13");
   }
 
@@ -3532,10 +3532,10 @@ public final class PhantomProcessTest {
     check(!manifest.contains("RECEIVE_BOOT_COMPLETED") && !manifest.contains("BOOT_COMPLETED")
             && !manifest.contains("<receiver"),
         "no boot permission / receiver was added for the v0.1.14 state-change detection");
-    check(manifest.contains("versionCode=\"31\"") && manifest.contains("versionName=\"0.2.1\""),
+    check(manifest.contains("versionCode=\"32\"") && manifest.contains("versionName=\"0.2.2\""),
         "manifest is versionCode 24 / versionName 0.1.14");
-    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/0.2.1\""),
-        "AppUpdater USER_AGENT is PadGuard/0.2.1");
+    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/0.2.2\""),
+        "AppUpdater USER_AGENT is PadGuard/0.2.2");
 
     // --- 4. screen / guard / tile wiring
     String main = read("src/dev/warage/padguard/MainActivity.java");
@@ -4032,7 +4032,7 @@ public final class PhantomProcessTest {
     check(wnDlg.contains("WHATS_NEW_KEYS") && wnDlg.contains("markWhatsNewSeen();") && wnDlg.contains("dialogBox()")
             && wnDlg.contains("applyDialogWindow(dialog);") && main.contains("private static final String P_LAST_SEEN_VERSION = \"last_seen_version\";"),
         "the What's New dialog lists the version highlights and marks the version seen on close");
-    for (String key : new String[] {"whatsnew_v021_1", "whatsnew_v021_2", "whatsnew_v021_3", "whatsnew_v021_4", "whatsnew_v021_5"}) {
+    for (String key : new String[] {"whatsnew_v022_1", "whatsnew_v022_2", "whatsnew_v022_3", "whatsnew_v022_4", "whatsnew_v022_5"}) {
       check(main.contains("\"" + key + "\""), "WHATS_NEW_KEYS lists " + key);
       for (String code : Lang.CODES) check(!Lang.t(code, key).isEmpty(), code + " has " + key);
     }
@@ -4042,10 +4042,10 @@ public final class PhantomProcessTest {
     check(manifest.contains("android.permission.INTERNET") && manifest.contains("android.permission.REQUEST_INSTALL_PACKAGES")
             && manifest.contains("android.permission.WRITE_SECURE_SETTINGS"), "the same three permissions are kept");
     check(!manifest.contains("<receiver"), "no receiver was added for v0.1.15");
-    check(manifest.contains("android:versionCode=\"31\"") && manifest.contains("android:versionName=\"0.2.1\""),
+    check(manifest.contains("android:versionCode=\"32\"") && manifest.contains("android:versionName=\"0.2.2\""),
         "manifest is versionCode 25 / versionName 0.1.15");
-    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/0.2.1\""),
-        "AppUpdater USER_AGENT is PadGuard/0.2.1");
+    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/0.2.2\""),
+        "AppUpdater USER_AGENT is PadGuard/0.2.2");
 
     // ---- 5. audit fixes: prefixed secret keys, GuardHistory boundary, full-width digits
     eq("access_token=[redacted]", Diagnostic.redactSensitive("access_token=abc123"), "access_token is masked (prefixed key leak fixed)");
@@ -4288,7 +4288,7 @@ public final class PhantomProcessTest {
     check(!badge.contains("row.setContentDescription(label)") && badge.contains("this::dismissWhatsNew")
             && badge.contains("row.setOnClickListener(v -> showWhatsNewDialog())"),
         "the What's New badge no longer hides the X close button from TalkBack behind a row content description");
-    for (String key : new String[] {"whatsnew_v021_1", "whatsnew_v021_2", "whatsnew_v021_3", "whatsnew_v021_4", "whatsnew_v021_5"}) {
+    for (String key : new String[] {"whatsnew_v022_1", "whatsnew_v022_2", "whatsnew_v022_3", "whatsnew_v022_4", "whatsnew_v022_5"}) {
       check(main.contains("\"" + key + "\""), "WHATS_NEW_KEYS lists " + key);
     }
     String manifest = read("AndroidManifest.xml");
@@ -4296,10 +4296,10 @@ public final class PhantomProcessTest {
     eq(1, count(manifest, "<service"), "still the single Quick Settings tile service");
     eq(0, count(manifest, "<receiver"), "no receiver added in v0.2.0");
     eq(1, count(manifest, "<provider"), "still the single update file provider");
-    check(manifest.contains("android:versionCode=\"31\"") && manifest.contains("android:versionName=\"0.2.1\""),
+    check(manifest.contains("android:versionCode=\"32\"") && manifest.contains("android:versionName=\"0.2.2\""),
         "manifest is versionCode 28 / versionName 0.2.0");
-    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/0.2.1\""),
-        "AppUpdater USER_AGENT is PadGuard/0.2.1");
+    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/0.2.2\""),
+        "AppUpdater USER_AGENT is PadGuard/0.2.2");
   }
 
   /**
@@ -4454,10 +4454,10 @@ public final class PhantomProcessTest {
     eq(1, count(manifest, "<service"), "still the single Quick Settings tile service");
     eq(0, count(manifest, "<receiver"), "no receiver added in v0.2.0");
     eq(1, count(manifest, "<provider"), "still the single update file provider");
-    check(manifest.contains("android:versionCode=\"31\"") && manifest.contains("android:versionName=\"0.2.1\""),
+    check(manifest.contains("android:versionCode=\"32\"") && manifest.contains("android:versionName=\"0.2.2\""),
         "manifest is versionCode 28 / versionName 0.2.0");
-    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/0.2.1\""),
-        "AppUpdater USER_AGENT is PadGuard/0.2.1");
+    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/0.2.2\""),
+        "AppUpdater USER_AGENT is PadGuard/0.2.2");
   }
 
   /**

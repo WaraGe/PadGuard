@@ -255,63 +255,96 @@ public final class Diagnostic {
    */
   static String oneLine(String s, int maxChars) {
     if (s == null) return "unknown";
-    // v0.1.11: a support report must never leak an accidental token, a user path or a raw shell
-    // credential supplied in a field value; they are masked before the one-line folding below.
-    s = redactSensitive(s);
     // v0.1.13: a lone surrogate (half an emoji) is dropped before folding so the cut can never
     // leave a broken character in the report.
-    s = AppUpdater.stripLoneSurrogates(s);
-    int max = Math.max(1, maxChars);
-    StringBuilder sb = new StringBuilder();
+    String clean = AppUpdater.stripLoneSurrogates(s);
+    // v0.2.2 audit: fold FIRST, then mask. The old order ran redactSensitive on the raw value
+    // before folding, so a line break or Unicode space between a secret key and its '='
+    // ("token\n=abc", "token\u00A0=abc", "token\u3000=abc") dodged the mask and the folded
+    // report then printed "token =abc" unmasked. After folding the value is one line, so no
+    // pattern can cross a line and every horizontal blank is a plain space the masks know.
+    StringBuilder sb = new StringBuilder(Math.min(clean.length(), 256));
     boolean pendingSpace = false;
-    boolean cut = false;
-    for (int i = 0; i < s.length(); i++) {
-      char c = s.charAt(i);
+    for (int i = 0; i < clean.length(); i++) {
+      char c = clean.charAt(i);
       if (isBreakOrControl(c)) {
         if (sb.length() > 0) pendingSpace = true;
         continue;
       }
-      if (pendingSpace && sb.length() < max) sb.append(' ');
-      pendingSpace = false;
-      if (sb.length() >= max) {
-        cut = true;
-        break;
+      if (pendingSpace) {
+        sb.append(' ');
+        pendingSpace = false;
       }
       sb.append(c);
     }
-    String t = sb.toString().trim();
-    if (t.isEmpty()) return "unknown";
-    if (cut) {
-      // v0.1.13: the cut used to split a surrogate pair (an emoji at the boundary) and leave a
-      // lone high surrogate before the ellipsis — step back before the pair instead.
-      if (t.length() >= max) return AppUpdater.cutWithEllipsis(t, max);
-      return t + "…";
-    }
-    return t;
+    String folded = sb.toString().trim();
+    if (folded.isEmpty()) return "unknown";
+    String masked = redactSensitive(folded);
+    int max = Math.max(1, maxChars);
+    if (masked.length() <= max) return masked;
+    // v0.1.13: the cut never splits a surrogate pair (an emoji at the boundary).
+    return AppUpdater.cutWithEllipsis(masked, max);
   }
 
-  /** v0.1.4: C0/DEL controls, whitespace and the Unicode line breaks (U+0085, U+2028, U+2029). */
+  /**
+   * v0.1.4: C0/DEL controls, whitespace and the Unicode line breaks (U+0085, U+2028, U+2029).
+   * v0.2.2 audit: every Unicode space character ({@link Character#isSpaceChar(char)} — NBSP,
+   * figure space, narrow NBSP, en/em/thin spaces, ideographic space) and the invisible separators
+   * U+FEFF / U+180E / U+200B fold into a single space too, so they can neither forge a visual gap
+   * nor split a secret key away from its '='.
+   */
   private static boolean isBreakOrControl(char c) {
     return c < 0x20 || c == 0x7F || c == '\u0085' || c == '\u2028' || c == '\u2029'
-        || Character.isWhitespace(c);
+        || c == '\uFEFF' || c == '\u180E' || c == '\u200B'
+        || Character.isWhitespace(c) || Character.isSpaceChar(c);
   }
 
   // ---------------------------------------------------------------- v0.1.11 sanitizer
+
+  /**
+   * v0.2.2 audit: the horizontal blanks a secret key and its separator may be joined by, and that
+   * may follow "Bearer"/"Basic": ASCII space/tab plus Unicode spaces (NBSP U+00A0, ogham U+1680,
+   * U+180E, en/em/thin spaces U+2000–U+200A, zero-width space U+200B, narrow NBSP U+202F, medium
+   * mathematical space U+205F, ideographic space U+3000, BOM U+FEFF). Line breaks stay out on
+   * purpose so a mask never crosses a line in multi-line text; {@link #oneLine} folds first and
+   * then masks, so a folded single line still gets masked.
+   */
+  private static final String BLANKS =
+      " \\t\\u00A0\\u1680\\u180E\\u2000-\\u200B\\u202F\\u205F\\u3000\\uFEFF";
 
   private static final java.util.regex.Pattern URL_CREDS =
       java.util.regex.Pattern.compile("(?i)([a-z][a-z0-9+.-]*://)[^/\\s@]+@");
   /**
    * v0.1.19 audit: "Bearer"/"Basic" takes blanks or tabs only — the old \\s+ crossed a newline and
    * masked the first word of the next report line ("bearer\nnextline" swallowed "nextline").
+   * v0.2.2 audit: Unicode blanks after Bearer/Basic are accepted too ("Bearer\u00A0token" used to slip
+   * through unmasked).
    */
   private static final java.util.regex.Pattern AUTH_VALUE =
-      java.util.regex.Pattern.compile("(?i)\\b(bearer|basic)[ \\t]+[A-Za-z0-9._~+/=-]{4,}");
+      java.util.regex.Pattern.compile(
+          "(?i)\\b(bearer|basic)[" + BLANKS + "]+[A-Za-z0-9._~+/=-]{4,}");
   private static final java.util.regex.Pattern TOKEN_VALUE =
       java.util.regex.Pattern.compile(
           "\\b(?:gh[pousr]_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{10,}|sk-[A-Za-z0-9_-]{8,}"
               + "|AIza[0-9A-Za-z_\\-]{10,}|AKIA[0-9A-Z]{12,}|ASIA[0-9A-Z]{12,}"
               + "|xox[abprs]-[A-Za-z0-9-]{8,}|eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}"
               + "(?:\\.[A-Za-z0-9_-]+)?)");
+  /**
+   * v0.2.2 audit: the key regex now also accepts
+   *
+   * <ul>
+   *   <li>a compound key written without a separator when its prefix is an auth word
+   *       ({@code accesstoken}, {@code authtoken}, {@code refreshtoken}, {@code clientsecret},
+   *       {@code userpassword}, {@code sessiontoken} — the lower-case and ALL-CAPS spellings of
+   *       the camelCase keys v0.2.0 covered, which all bypassed the mask);
+   *   <li>digits attached directly after the secret word ({@code token2}, {@code password1},
+   *       {@code access_token2}, {@code apiKey2});
+   *   <li>Unicode blanks around the separator ({@code token\u00A0=}, {@code token\u3000=}).
+   * </ul>
+   *
+   * Ordinary words still stay untouched: {@code mytoken=5}, {@code tokenize}, {@code Secretary},
+   * {@code PasswordManager}, {@code SessionIdle}.
+   */
   private static final java.util.regex.Pattern SECRET_PAIR =
       java.util.regex.Pattern.compile(
           // v0.1.15 audit: the old pattern started with \b(token|secret|…), so a prefixed key
@@ -325,11 +358,17 @@ public final class Diagnostic {
           // an extra underscore/hyphen segment after the secret word (access_token_v2,
           // client_secret_key, my_password_2, x-api-key-v2) had no boundary and slipped through.
           // Extra joined segments are consumed now; a bracketed array key (token[]=) is accepted
-          // after the boundary too. The separator and value blanks are [ \t] only: the old \s*
-          // crossed a line break and swallowed the next line as the secret value.
-          "(?i)(?<![A-Za-z0-9])((?:[a-z0-9]+[_-])*(?:token|password|passwd|pwd|secret|api[_-]?key|apikey"
+          // after the boundary too. The separator blanks never cross a line break (v0.1.19) and
+          // accept Unicode spaces too (v0.2.2).
+          "(?i)(?<![A-Za-z0-9])((?:[a-z0-9]+[_-])*"
+              + "(?:access|refresh|auth|oauth|id|api|session|client|user|login|account|service|app"
+              + "|device|push|fcm|csrf|xsrf|jwt|sso|bearer|sign|signing|root|admin|db|database"
+              + "|master|private|public|shared|security|personal|pass|backup|recovery|sync|local"
+              + "|remote|webhook|bot|server|token|password|secret|credential)?"
+              + "(?:token|password|passwd|pwd|secret|api[_-]?key|apikey"
               + "|auth(?:orization)?|cookie|session(?:[_-]?id)?|credential|private[_-]?key"
-              + "|su[_-]?pass(?:word)?)(?:[_-][a-z0-9]+)*)\\b(?:\\[[0-9a-z_\\-]*\\])?[\"']?[ \\t]*[:=][ \\t]*"
+              + "|su[_-]?pass(?:word)?)(?:[_-][a-z0-9]+|[0-9]+)*)"
+              + "\\b(?:\\[[0-9a-z_\\-]*\\])?[\"']?[" + BLANKS + "]*[:=][" + BLANKS + "]*"
               + "(\"[^\"]*\"|'[^']*'|[^\\s,;]+)");
   /**
    * v0.1.19 audit (cross-app fix): lowerCamelCase secret keys — accessToken=, refreshToken=,
@@ -346,19 +385,25 @@ public final class Diagnostic {
    * too ({@code mySessionID}, {@code MyapiKey}). Ordinary words such as {@code Secretary} /
    * {@code PasswordManager} / {@code tokenize} still have no boundary after the secret word and
    * stay untouched; lowercase {@code mytoken=5} still does not match.
+   *
+   * <p>v0.2.2 audit: trailing digits ({@code myAccessToken2}) and Unicode blanks around the
+   * separator ({@code clientSecret\u00A0=}) are accepted too.
    */
   private static final java.util.regex.Pattern CAMEL_SECRET_PAIR =
       java.util.regex.Pattern.compile(
           "(?<![A-Za-z0-9])((?:(?:[A-Za-z][a-zA-Z0-9]*)?(?:Token|Secret|Password|Passwd|ApiKey|apiKey"
               + "|PrivateKey|Credential|Signature|SessionId|SessionID)|sessionId|sessionID|SessionId"
-              + "|apiKey))"
-              + "\\b[\"']?[ \\t]*[:=][ \\t]*"
+              + "|apiKey)(?:[0-9]+)?)"
+              + "\\b[\"']?[" + BLANKS + "]*[:=][" + BLANKS + "]*"
               + "(\"[^\"]*\"|'[^']*'|[^\\s,;]+)");
   private static final java.util.regex.Pattern PIPE_SU =
-      java.util.regex.Pattern.compile("(?i)[^\\n]*\\|[ \\t]*(?:su|sudo)\\b[^\\n]*");
+      java.util.regex.Pattern.compile(
+          "(?i)[^\\n]*\\|[" + BLANKS + "]*(?:su|sudo)\\b[^\\n]*");
   /** v0.1.19 audit: the shell arguments take blanks/tabs only (\\s+ crossed a newline). */
   private static final java.util.regex.Pattern SHELL_CMD =
-      java.util.regex.Pattern.compile("(?i)\\b(adb[ \\t]+shell|su[ \\t]+-c|sh[ \\t]+-c|sudo[ \\t]+-S)\\b[^\\n]*");
+      java.util.regex.Pattern.compile(
+          "(?i)\\b(adb[" + BLANKS + "]+shell|su[" + BLANKS + "]+-c|sh[" + BLANKS + "]+-c"
+              + "|sudo[" + BLANKS + "]+-S)\\b[^\\n]*");
   /**
    * v0.1.12: a PEM private-key block (any key type) is masked as one [redacted] token before the
    * line-based patterns run — a copied key header is not a "token=value" pair and used to survive

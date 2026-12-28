@@ -203,7 +203,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v021_1", "whatsnew_v021_2", "whatsnew_v021_3", "whatsnew_v021_4", "whatsnew_v021_5"
+    "whatsnew_v022_1", "whatsnew_v022_2", "whatsnew_v022_3", "whatsnew_v022_4", "whatsnew_v022_5"
   };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
@@ -2757,6 +2757,17 @@ public final class MainActivity extends Activity {
     } else {
       Views.button(dozeConfirmRow, Lang.t("doze_end_confirm_btn"), this::confirmDozeEnded);
     }
+
+    // v0.2.2 self-found (kabukabu-a11y/coloros-fcm · Sleep standby optimization · stopped state):
+    // the two ColorOS push blockers the lines above do not read — Settings.Secure
+    // deepsleep_switch_state and the per-app "stopped" state cleared by cmd package unstop
+    // (Android 13+). Copy-only like every other ADB helper; PadGuard never runs these lines.
+    Views.subheading(card, Lang.t("adb_coloros_label"));
+    final String colorosScript = AdbDoctor.colorosScript(trackedInstalledPackages());
+    Views.output(card, colorosScript);
+    LinearLayout colorosRow = Views.actions(card);
+    copyButton(colorosRow, Lang.t("adb_coloros_copy"), colorosScript, Lang.t("guard_cmd_copied"));
+    Views.caption(card, Lang.t("adb_coloros_caption"));
   }
 
   // ---------------------------------------------------------------- v0.2.1 Doze end confirmation

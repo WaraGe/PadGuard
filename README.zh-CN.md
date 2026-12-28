@@ -4,11 +4,11 @@
 
 [한국어](README.md) | [English](README.en.md) | 简体中文 | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [更新日志](CHANGELOG.md) · [v0.2.1 发布说明](docs/releases/v0.2.1.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [更新日志](CHANGELOG.md) · [v0.2.2 发布说明](docs/releases/v0.2.2.md)
 
 用快捷设置磁贴切换子进程限制，排查通知延迟。添加要检查的应用，查看电池和通知设置，并手动确认自启动和最近任务锁定状态。在 Service Doctor 中筛选待处理项，执行前请核对 ADB 命令。
 
-**v0.2.1** · **省电设置前后通知到达对比**卡片（`AlertCompare` · `buildAlertCompareCard`）通过记录对话框（`showAlertRecordDialog`、`alert_btn_before` · `alert_btn_after`）为每个追踪应用记录**未测量 · 到达 · 延迟 · 未到达**（`alert_compare_counts`），与 Service Doctor 的设置判定分开（`alert_compare_separate`）。不读取通知内容，只复制命令不算测量；共享摘要（`AlertCompare.shareSummary` · `alert_share_note`）经遮盖，不含设备标识符。ADB 卡片的 Doze 测试（`DozeTest`）在确认结束前显示 `종료 확인 필요`（`doze_end_check_needed`）。
+**v0.2.2** · 对通知对比与 Doze 结束确认的深入审计修复了 32 KB 偏好项边界（`MAX_ENCODED_CHARS`）、损坏状态解码和时钟回退；分享摘要（`AlertCompare.shareSummary`）现在也会遮蔽换行、Unicode 空格、大小写和带前缀的密钥。ADB 卡片新增只复制的 **ColorOS 隐藏推送拦截检查** 区块（`AdbDoctor.colorosScript` · `adb_coloros_label` · `adb_coloros_copy`）：ColorOS 睡眠待机优化（`deepsleep_switch_state`）与解除已停止应用的 `cmd package unstop`。Doze 测试（`DozeTest`）的结束确认保留。测试：`AlertCompareTest`（`v022Audit` · `v022Features`），通过 `run-tests.sh` 运行。
 
 > 尚未在 OPD2515 · ColorOS 17 真机上验证。 本次构建环境既没有加速模拟器（KVM），也没有连接的平板，所以实时 UI、磁贴显示和真实的 `su`/ADB 切换都未实测。
 
@@ -16,7 +16,7 @@
 
 <div align="left">
 
-1. 从 [最新发布](https://github.com/WaraGe/PadGuard/releases/latest) 下载 `PadGuard-0.2.1.apk` 并安装（可用 `.sha256` 校验）。
+1. 从 [最新发布](https://github.com/WaraGe/PadGuard/releases/latest) 下载 `PadGuard-0.2.2.apk` 并安装（可用 `.sha256` 校验）。
 2. 打开应用 → **[守护 · 磁贴]**，选择一种方式：
    - **ADB 授权（无需 root，一次）**
      ```bash
@@ -77,8 +77,8 @@ sh tests/run-tests.sh      # ALL TESTS PASSED
 
 <div align="left">
 
-- 包名 `dev.warage.padguard` · `versionName 0.2.1` · `versionCode 31` · minSdk 28 · targetSdk 35 · 纯 Java。
-- 测试还覆盖 v0.2.1 的省电设置前后通知到达对比和 Doze 结束确认（`AlertCompareTest` · `v021Features`）。
+- 包名 `dev.warage.padguard` · `versionName 0.2.2` · `versionCode 32` · minSdk 28 · targetSdk 35 · 纯 Java。
+- 测试还覆盖 v0.2.2 的 ColorOS 推送拦截检查区块、审计回归和 Doze 结束确认（`AlertCompareTest` · `v022Features` · `v022Audit`）。
 
 </div>
 

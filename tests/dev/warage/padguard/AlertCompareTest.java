@@ -41,6 +41,10 @@ public final class AlertCompareTest {
     dozeInitialAndStates();
     dozePathsAndRestart();
     dozeCodecRobustness();
+    v022BoundaryAndNormalization();
+    v022Masking();
+    v022DozeAudit();
+    v022ColorosHelpers();
     System.out.println("PASS: AlertCompare + DozeTest JVM tests (" + checks + " checks)");
   }
 
@@ -749,6 +753,301 @@ public final class AlertCompareTest {
     Lang.setActive("ko");
   }
 
+  // ---------------------------------------------------------------- v0.2.2 audit
+
+  /**
+   * v0.2.2: the encode() bound (stored text always fits what entries() reads), complete-line
+   * truncation at the 32 KB boundary, and Entry / withRecord normalization so an invalid or
+   * stale record can never corrupt a package's other valid slot.
+   */
+  private static void v022BoundaryAndNormalization() {
+    long t = at(2026, 12, 28, 21, 10);
+    String dev = rep('d', AlertCompare.MAX_META_CHARS);
+    String os = rep('o', AlertCompare.MAX_META_CHARS);
+    AlertCompare.Record big = rec(PKG_A, AlertCompare.STATE_ARRIVED, t, 5, dev, os);
+    check(big != null && big.device.length() == 64 && big.os.length() == 64, "full-length labels are accepted");
+    // 70 entries with the longest valid package name (255) + full labels used to exceed the
+    // 32,768-char bound; encode() now stops before the line that would cross it.
+    List<AlertCompare.Entry> huge = new ArrayList<>();
+    for (int i = 0; i < 70; i++) {
+      String suffix = String.valueOf(i);
+      StringBuilder p = new StringBuilder("com.example.");
+      while (p.length() < TrackerApps.MAX_PACKAGE_CHARS - suffix.length()) {
+        p.append((char) ('a' + (i % 26)));
+      }
+      p.append(suffix);
+      String pkg = p.toString();
+      check(TrackerApps.isValidPackage(pkg) && pkg.length() == TrackerApps.MAX_PACKAGE_CHARS,
+          "long test package is valid and 255 chars: " + i);
+      huge.add(new AlertCompare.Entry(pkg, big, big));
+    }
+    String enc = AlertCompare.encode(huge);
+    check(enc.length() <= AlertCompare.MAX_ENCODED_CHARS,
+        "encode() never produces text longer than MAX_ENCODED_CHARS (" + enc.length() + ")");
+    List<AlertCompare.Entry> readBack = AlertCompare.entries(enc);
+    int lines = enc.isEmpty() ? 0 : enc.split("\n").length;
+    eq(lines, readBack.size(), "every encoded line is read back (no silent tail cut)");
+    check(lines > 10 && lines < 70, "the long-name case stores as many complete lines as fit (" + lines + ")");
+    eq(enc, AlertCompare.encode(readBack), "the bounded text round-trips exactly");
+    for (AlertCompare.Entry e : readBack) {
+      check(TrackerApps.isValidPackage(e.pkg) && e.pkg.length() == TrackerApps.MAX_PACKAGE_CHARS,
+          "no truncated package survives the bound");
+      eq(big, e.before, "before record is intact");
+      eq(big, e.after, "after record is intact");
+    }
+    // a normal realistic set of 64 apps (short package names) still fits the bound in full
+    List<AlertCompare.Entry> normal = new ArrayList<>();
+    for (int i = 0; i < AlertCompare.MAX_APPS; i++) {
+      normal.add(new AlertCompare.Entry("com.example.app" + i, big, AlertCompare.unmeasured()));
+    }
+    String normalEnc = AlertCompare.encode(normal);
+    eq(AlertCompare.MAX_APPS, AlertCompare.entries(normalEnc).size(), "64 realistic entries all fit and round-trip");
+    check(normalEnc.length() <= AlertCompare.MAX_ENCODED_CHARS, "64 realistic entries stay inside the bound");
+
+    // 32 KB boundary: the last complete line whose newline is inside the bound is kept whole
+    AlertCompare.Record r = rec(PKG_A, AlertCompare.STATE_ARRIVED, t, 5, "OPPO OPD2515", "Android 15 (API 35)");
+    String line = AlertCompare.encodeEntry(new AlertCompare.Entry(PKG_A, r, AlertCompare.unmeasured()));
+    int padLen = AlertCompare.MAX_ENCODED_CHARS - 1 - line.length() - 1;
+    String pad = rep('#', padLen);
+    String atBound = pad + "\n" + line + "\n" + rep('z', 40);
+    check(atBound.length() > AlertCompare.MAX_ENCODED_CHARS, "boundary text is over the bound");
+    eq(AlertCompare.MAX_ENCODED_CHARS - 1, atBound.indexOf('\n', padLen + 1), "valid line's newline sits at MAX-1");
+    List<AlertCompare.Entry> bounded = AlertCompare.entries(atBound);
+    eq(1, bounded.size(), "valid line ending inside the bound is read");
+    eq(PKG_A, bounded.get(0).pkg, "bounded line keeps its package");
+    // a truncated last line (no newline inside the bound) is dropped whole, never half-read
+    String cutLine = pad + "\n" + line.substring(0, line.length() / 2) + rep('z', line.length());
+    check(cutLine.length() > AlertCompare.MAX_ENCODED_CHARS, "truncated text is over the bound");
+    eq(0, AlertCompare.entries(cutLine).size(), "a line cut before its end is dropped whole");
+    // exactly MAX chars is read in full
+    String exact = rep('#', AlertCompare.MAX_ENCODED_CHARS - 1 - line.length()) + "\n" + line;
+    eq(AlertCompare.MAX_ENCODED_CHARS, exact.length(), "exact bound text length");
+    eq(1, AlertCompare.entries(exact).size(), "text of exactly MAX_ENCODED_CHARS is read");
+
+    // Entry constructor normalizes: a measured record outside the ranges becomes 미측정 (never a
+    // corrupt line), and an unmeasured record with stale fields carries none of them.
+    AlertCompare.Record badTime = new AlertCompare.Record(AlertCompare.STATE_ARRIVED, 0L, 5, "OPPO", "Android 15");
+    AlertCompare.Record stale = new AlertCompare.Record(AlertCompare.STATE_UNMEASURED, t, 5, "x", "y");
+    AlertCompare.Entry norm = new AlertCompare.Entry(PKG_A, badTime, stale);
+    check(!norm.before.measured() && !norm.after.measured(), "invalid / stale raw records normalize to 미측정");
+    eq("", AlertCompare.encode(Collections.singletonList(norm)), "an entry with only invalid records is not stored");
+    AlertCompare.Record goodAfter = rec(PKG_A, AlertCompare.STATE_DELAYED, t, 10, "OPPO", "Android 15");
+    AlertCompare.Entry mixedNorm = new AlertCompare.Entry(PKG_A, badTime, goodAfter);
+    eq(AlertCompare.unmeasured(), mixedNorm.before, "invalid before slot reads 미측정");
+    eq(goodAfter, mixedNorm.after, "valid after slot stays");
+    String normEnc = AlertCompare.encode(Collections.singletonList(mixedNorm));
+    eq(1, AlertCompare.entries(normEnc).size(), "a normalized entry with one valid phase still round-trips");
+    eq(goodAfter, AlertCompare.phaseRecord(normEnc, PKG_A, AlertCompare.PHASE_AFTER), "valid slot intact after round-trip");
+
+    // withRecord: an invalid measured record is a no-op, so the package's other slot is never lost
+    String s2 = AlertCompare.withRecord("", PKG_A, AlertCompare.PHASE_BEFORE, r);
+    s2 = AlertCompare.withRecord(s2, PKG_A, AlertCompare.PHASE_AFTER, goodAfter);
+    eq(s2, AlertCompare.withRecord(s2, PKG_A, AlertCompare.PHASE_BEFORE, badTime),
+        "an invalid raw measured record is a no-op (no corrupt line written)");
+    eq(s2, AlertCompare.withRecord(s2, PKG_A, AlertCompare.PHASE_BEFORE,
+            new AlertCompare.Record(AlertCompare.STATE_DELAYED, t, 0, "OPPO", "Android 15")),
+        "a raw record with duration 0 is a no-op too");
+    eq(1, AlertCompare.entries(s2).size(), "the app entry is still there after rejected writes");
+    eq(r, AlertCompare.phaseRecord(s2, PKG_A, AlertCompare.PHASE_BEFORE), "before slot untouched by rejected writes");
+    eq(goodAfter, AlertCompare.phaseRecord(s2, PKG_A, AlertCompare.PHASE_AFTER), "after slot untouched by rejected writes");
+    // an unmeasured record with stale fields clears the slot cleanly and keeps the other one
+    String cleared = AlertCompare.withRecord(s2, PKG_A, AlertCompare.PHASE_BEFORE, stale);
+    eq(AlertCompare.STATE_UNMEASURED, AlertCompare.phaseRecord(cleared, PKG_A, AlertCompare.PHASE_BEFORE).state,
+        "stale unmeasured record clears the before slot");
+    eq(goodAfter, AlertCompare.phaseRecord(cleared, PKG_A, AlertCompare.PHASE_AFTER), "after slot kept on clean clear");
+
+    // delete / re-record flow stays consistent: before→after→clear→re-record keeps order & data
+    AlertCompare.Record b1 = rec(PKG_A, AlertCompare.STATE_ARRIVED, t, 5, "OPPO", "Android 15");
+    AlertCompare.Record a1 = rec(PKG_A, AlertCompare.STATE_MISSED, t + 60000L, 30, "OPPO", "Android 15");
+    AlertCompare.Record c1 = rec(PKG_B, AlertCompare.STATE_ARRIVED, t, 1, "OPPO", "Android 15");
+    String flow = AlertCompare.withRecord("", PKG_A, AlertCompare.PHASE_BEFORE, b1);
+    flow = AlertCompare.withRecord(flow, PKG_A, AlertCompare.PHASE_AFTER, a1);
+    flow = AlertCompare.withRecord(flow, PKG_B, AlertCompare.PHASE_BEFORE, c1);
+    flow = AlertCompare.clearRecord(flow, PKG_A, AlertCompare.PHASE_BEFORE);
+    flow = AlertCompare.clearRecord(flow, PKG_A, AlertCompare.PHASE_AFTER);
+    check(AlertCompare.find(AlertCompare.entries(flow), PKG_A) == null, "clearing both phases removes A");
+    eq(PKG_B, AlertCompare.entries(flow).get(0).pkg, "B remains");
+    flow = AlertCompare.withRecord(flow, PKG_A, AlertCompare.PHASE_BEFORE, b1);
+    flow = AlertCompare.withRecord(flow, PKG_A, AlertCompare.PHASE_AFTER, a1);
+    eq(b1, AlertCompare.phaseRecord(flow, PKG_A, AlertCompare.PHASE_BEFORE), "re-recorded before reads back");
+    eq(a1, AlertCompare.phaseRecord(flow, PKG_A, AlertCompare.PHASE_AFTER), "re-recorded after reads back");
+    eq(2, AlertCompare.entries(flow).size(), "both apps present after re-record");
+    eq(flow, AlertCompare.encode(AlertCompare.entries(flow)), "delete / re-record text is stable");
+    Lang.setActive("ko");
+  }
+
+  private static void v022Masking() {
+    // 1) Unicode blanks / line breaks / invisible separators between a secret key and its '='
+    String[] blanks = {"\u00A0", "\u1680", "\u180E", "\u2003", "\u2007", "\u200B", "\u202F", "\u205F", "\u3000", "\uFEFF"};
+    for (String b : blanks) {
+      eq("token=[redacted]", Diagnostic.redactSensitive("token" + b + "=abc123"),
+          "Unicode blank between key and = is masked directly: U+" + Integer.toHexString(b.charAt(0)));
+      eq("token=[redacted]", Diagnostic.oneLine("token" + b + "=abc123", 80),
+          "Unicode blank between key and = is masked in oneLine: U+" + Integer.toHexString(b.charAt(0)));
+      eq("password=[redacted]", Diagnostic.oneLine("password" + b + "=\u00A0hunter2", 80),
+          "Unicode blank after = is masked too");
+    }
+    String[] breaks = {"\n", "\r", "\u2028", "\u2029", "\u0085"};
+    for (String br : breaks) {
+      String esc = br.equals("\n") ? "\\n" : br.equals("\r") ? "\\r" : "U+" + Integer.toHexString(br.charAt(0));
+      eq("token=[redacted]", Diagnostic.oneLine("token" + br + "=abc123", 80),
+          "line break folded before masking in oneLine: " + esc);
+      // direct redactSensitive still never crosses a line break (v0.1.19 rule preserved)
+      String direct = Diagnostic.redactSensitive("token" + br + "=abc123");
+      check(direct.contains("abc123"), "redactSensitive alone never merges across a line break: " + esc);
+    }
+    String foldedNbsp = Diagnostic.oneLine("a\u00A0b\u2003c\uFEFFd", 40);
+    eq("a b c d", foldedNbsp, "Unicode spaces / BOM fold to single ASCII spaces in oneLine");
+    check(!Diagnostic.oneLine("x\u00A0y", 40).contains("\u00A0"), "no NBSP survives oneLine");
+    eq("Bearer [redacted]", Diagnostic.redactSensitive("Bearer\u00A0ABCdef1234567890"),
+        "Bearer with a Unicode blank is masked");
+    eq("Bearer [redacted]", Diagnostic.oneLine("Bearer\u00A0ABCdef1234567890", 80),
+        "Bearer with a Unicode blank is masked in oneLine");
+
+    // 2) letter case + attached prefix / suffix spellings that used to bypass the key mask
+    for (String k : new String[] {"accesstoken", "authtoken", "refreshtoken", "clientsecret", "userpassword",
+        "idtoken", "sessiontoken", "ACCESSTOKEN", "USERPASSWORD", "CLIENTSECRET", "REFRESHTOKEN", "IDTOKEN",
+        "token2", "password1", "access_token2", "apiKey2", "secret12", "APIKEY3"}) {
+      eq(k + "=[redacted]", Diagnostic.redactSensitive(k + "=abc123"), "prefixed / cased / numbered key is masked: " + k);
+      eq(k + "=[redacted]", Diagnostic.oneLine(k + "=abc123", 80), "...and in oneLine: " + k);
+    }
+    eq("myAccessToken2=[redacted]", Diagnostic.redactSensitive("myAccessToken2=abc123"),
+        "camelCase key with trailing digits is masked");
+    eq("clientSecret=[redacted]", Diagnostic.redactSensitive("clientSecret\u00A0=abc123"),
+        "camelCase key with a Unicode blank is masked");
+    for (String plain : new String[] {"mytoken=5", "tokenize this input", "Secretary=5", "PasswordManager=5",
+        "SessionIdle=5", "access control list", "MYTOKEN=5"}) {
+      eq(plain, Diagnostic.redactSensitive(plain), "ordinary text stays untouched: " + plain);
+    }
+
+    // 3) the share summary label path: every bypass shape above is masked, never leaked
+    long t = at(2026, 12, 28, 21, 10);
+    AlertCompare.Record r = rec(PKG_A, AlertCompare.STATE_ARRIVED, t, 5, "OPPO", "Android 15");
+    String s = AlertCompare.withRecord("", PKG_A, AlertCompare.PHASE_BEFORE, r);
+    String secret = "abc123secretvalue";
+    String[] hostile = {
+      "token\n=" + secret, "token\u00A0=" + secret, "token\u3000=" + secret, "token\u2028=" + secret,
+      "accesstoken=" + secret, "ACCESSTOKEN=" + secret, "USERPASSWORD=" + secret, "token2=" + secret,
+      "access_token2=" + secret, "myAccessToken2=" + secret,
+      "Authorization: Bearer\u00A0" + secret, "secret\uFEFF=" + secret
+    };
+    for (String label : hostile) {
+      Map<String, String> labels = new HashMap<>();
+      labels.put(PKG_A, label);
+      String out = AlertCompare.shareSummary("0.2.2", s, Arrays.asList(PKG_A), labels, t, UTC);
+      check(!out.contains(secret), "share summary never leaks the secret value for label: " + esc(label));
+      check(out.contains("[redacted]"), "share summary marks the masked value: " + esc(label));
+      int appLines = 0;
+      for (String line : out.split("\n")) if (line.contains("(" + PKG_A + ")")) appLines++;
+      eq(1, appLines, "the hostile label stays on one app line: " + esc(label));
+    }
+    Lang.setActive("ko");
+  }
+
+  private static String esc(String s) {
+    return s.replace("\n", "\\n").replace("\r", "\\r").replace("\u00A0", "<NBSP>")
+        .replace("\u3000", "<IDSP>").replace("\u2028", "<LS>").replace("\uFEFF", "<BOM>");
+  }
+
+  private static void v022DozeAudit() {
+    TimeZone utc = TimeZone.getTimeZone("UTC");
+    long t1 = at(2026, 12, 28, 21, 30);
+    long t2 = at(2026, 12, 28, 21, 35);
+    long earlier = at(2026, 12, 28, 20, 0);
+
+    // clock rolled back between steps: later stamps never land before earlier ones
+    DozeTest.State s1 = DozeTest.onEnterCopied(DozeTest.initial(), t2);
+    DozeTest.State rolled = DozeTest.onUnforceCopied(s1, earlier);
+    eq(t2, rolled.unforceCopiedAtMs, "a rolled-back exit copy is held at the enter stamp");
+    eq(DozeTest.STATUS_OPEN, rolled.status, "rolled-back exit copy still needs end confirmation");
+    DozeTest.State conf = DozeTest.onEndConfirmed(rolled, earlier - 3600_000L);
+    eq(DozeTest.STATUS_CONFIRMED, conf.status, "confirmation still works after a clock rollback");
+    eq(t2, conf.endedAtMs, "a rolled-back confirmation is held at the last copy stamp");
+    eq(conf.encode(), DozeTest.encode(DozeTest.decode(conf.encode())), "rolled-back confirmation survives restart");
+    eq(t2, DozeTest.decode(DozeTest.encode(conf)).endedAtMs, "rolled-back confirmation time survives restart");
+
+    // zero / negative clock: the copied step is remembered and the line says so with a dash
+    DozeTest.State zEnter = DozeTest.onEnterCopied(DozeTest.initial(), 0);
+    eq(DozeTest.STEP_ENTER_COPIED, zEnter.step, "enter copy at an unusable clock still records the step");
+    eq(0L, zEnter.enterCopiedAtMs, "...with no fabricated time");
+    eq(DozeTest.STATUS_OPEN, zEnter.status, "...and stays 종료 확인 필요");
+    eq(Readiness.Level.WARN, DozeTest.statusLevel(zEnter), "zero-clock enter copy is WARN");
+    String zEnterLine = DozeTest.statusLine(zEnter, utc);
+    check(zEnterLine.equals(Lang.f("doze_end_line_enter", "-")),
+        "zero-clock enter copy shows the enter line with a dash, not the no-copy line: " + zEnterLine);
+    check(!zEnterLine.equals(Lang.t("doze_end_line_none")), "zero-clock enter copy is not reported as no copy");
+    eq(zEnter.step, DozeTest.decode(DozeTest.encode(zEnter)).step, "zero-clock enter step survives restart");
+    DozeTest.State zUnforce = DozeTest.onUnforceCopied(DozeTest.initial(), -7);
+    eq(DozeTest.STEP_UNFORCE_COPIED, zUnforce.step, "exit copy at a negative clock records the step");
+    eq(Lang.f("doze_end_line_unforce", "-"), DozeTest.statusLine(zUnforce, utc),
+        "zero-clock exit copy shows the exit line with a dash");
+    eq(zUnforce.encode(), DozeTest.encode(DozeTest.decode(zUnforce.encode())), "zero-clock exit state round-trips");
+
+    // long elapsed time: years later still works and clamps at the upper bound
+    long fiveYears = t1 + 5L * 365L * 24L * 60L * 60L * 1000L;
+    DozeTest.State longRun = DozeTest.onEndConfirmed(DozeTest.onUnforceCopied(s1, t2), fiveYears);
+    check(longRun.confirmed() && longRun.endedAtMs == fiveYears, "five years later the confirmation still records");
+    eq(fiveYears, DozeTest.decode(DozeTest.encode(longRun)).endedAtMs, "long-elapsed state survives restart");
+    check(DozeTest.statusLine(longRun, utc).contains(CheckStamp.dateClock(fiveYears, utc)),
+        "long-elapsed line carries its own clock");
+    DozeTest.State far = DozeTest.onEndConfirmed(s1, Long.MAX_VALUE);
+    eq(DozeTest.MAX_AT_MS, far.endedAtMs, "far-future time is clamped to MAX_AT_MS");
+    check(far.confirmed(), "clamped far-future confirmation stays confirmed");
+    eq(far.encode(), DozeTest.encode(DozeTest.decode(far.encode())), "clamped far-future state round-trips");
+
+    // corrupt / inconsistent stored states read as the honest initial state (종료 확인 필요)
+    for (String bad : new String[] {"0|0|100|0|0", "0|0|0|50|0", "0|1|100|50|0", "0|2|500|400|0",
+        "1|2|500|400|300", "1|1|500|0|300", "1|2|0|400|300"}) {
+      DozeTest.State d = DozeTest.decode(bad);
+      check(d.status == DozeTest.STATUS_OPEN && d.step == DozeTest.STEP_NONE && !d.touched(),
+          "inconsistent Doze state decodes as initial: " + bad);
+      eq(Lang.t("doze_end_line_none"), DozeTest.statusLine(d, utc), "...and shows the honest no-copy line: " + bad);
+    }
+    for (String ok : new String[] {"0|1|0|0|0", "0|2|0|0|0", "0|1|100|0|0", "0|2|0|150|0",
+        "1|0|0|0|5", "1|1|0|0|5", "1|2|100|150|200"}) {
+      DozeTest.State d = DozeTest.decode(ok);
+      eq(ok, DozeTest.encode(d), "reachable Doze state round-trips: " + ok);
+    }
+
+    // restart round-trip for every transition state
+    DozeTest.State[] states = {
+      DozeTest.initial(), s1, DozeTest.onUnforceCopied(s1, t2), longRun, zEnter, zUnforce, rolled, conf
+    };
+    for (DozeTest.State st : states) {
+      eq(st.encode(), DozeTest.encode(DozeTest.decode(DozeTest.encode(st))),
+          "every Doze state survives an app restart: " + st.encode());
+    }
+    Lang.setActive("ko");
+  }
+
+  private static void v022ColorosHelpers() {
+    eq("adb shell settings get secure deepsleep_switch_state", AdbDoctor.colorosSleepRead(),
+        "ColorOS Sleep standby read line");
+    eq("adb shell settings put secure deepsleep_switch_state 0", AdbDoctor.colorosSleepOff(),
+        "ColorOS Sleep standby off line");
+    eq("adb shell cmd package unstop com.kakao.talk", AdbDoctor.colorosUnstop(PKG_A), "unstop line for a valid package");
+    eq("", AdbDoctor.colorosUnstop("com.kakao.talk; rm -rf /"), "unstop rejects shell metacharacters");
+    eq("", AdbDoctor.colorosUnstop(null), "unstop rejects null");
+    eq(2, AdbDoctor.COLOROS_PUSH_BASE_LINES, "two base lines (read + off)");
+    eq(AdbDoctor.colorosSleepRead() + "\n" + AdbDoctor.colorosSleepOff(), AdbDoctor.colorosScript(null),
+        "null tracked list -> just the two base lines");
+    String script = AdbDoctor.colorosScript(Arrays.asList(PKG_A, PKG_A, "bad;pkg", PKG_B, null));
+    String[] lines = script.split("\n");
+    eq(4, lines.length, "two base lines + one unstop line per unique valid package");
+    eq(AdbDoctor.colorosSleepRead(), lines[0], "line 1 is the read-only deepsleep check");
+    eq(AdbDoctor.colorosSleepOff(), lines[1], "line 2 turns the Sleep standby optimization off");
+    eq(AdbDoctor.colorosUnstop(PKG_A), lines[2], "line 3 unstops the first tracked app");
+    eq(AdbDoctor.colorosUnstop(PKG_B), lines[3], "line 4 unstops the second tracked app");
+    for (String ln : lines) {
+      check(ln.startsWith("adb shell ") && !ln.contains(";") && !ln.contains("|") && !ln.contains("&"),
+          "ColorOS block line is a plain ready-to-paste adb command: " + ln);
+    }
+    String inj = AdbDoctor.colorosScript(Arrays.asList("a;id", "b&c", "$(x)", "com.ok.app"));
+    check(!inj.contains(";") && !inj.contains("&") && !inj.contains("$(") && inj.contains("com.ok.app"),
+        "metacharacter packages never reach the ColorOS block");
+    Lang.setActive("ko");
+  }
+
   // ---------------------------------------------------------------- helpers
 
   private static boolean hasLoneSurrogate(String s) {
@@ -764,8 +1063,7 @@ public final class AlertCompareTest {
     return false;
   }
 
-  private static String rep(char c, int n) {
-    StringBuilder sb = new StringBuilder(n);
+  private static String rep(char c, int n) {    StringBuilder sb = new StringBuilder(n);
     for (int i = 0; i < n; i++) sb.append(c);
     return sb.toString();
   }

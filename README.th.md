@@ -4,11 +4,11 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | ไทย
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[APK ล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) · [ประวัติการเปลี่ยนแปลง](CHANGELOG.md) · [บันทึกรีลีส v0.2.1](docs/releases/v0.2.1.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[APK ล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) · [ประวัติการเปลี่ยนแปลง](CHANGELOG.md) · [บันทึกรีลีส v0.2.2](docs/releases/v0.2.2.md)
 
 เปิดหรือปิดขีดจำกัดโปรเซสลูกจากการตั้งค่าด่วนและตรวจสอบสาเหตุที่การแจ้งเตือนล่าช้า เพิ่มแอปที่ต้องการตรวจสอบ ดูการตั้งค่าแบตเตอรี่และการแจ้งเตือน แล้วตรวจการเริ่มอัตโนมัติและการล็อกแอปล่าสุดด้วยตนเอง ใช้ Service Doctor กรองรายการที่ต้องแก้ไขและตรวจคำสั่ง ADB ก่อนเรียกใช้
 
-**v0.2.1** · การ์ด **เปรียบเทียบการมาถึงก่อนและหลังตั้งค่าประหยัดพลังงาน** (`AlertCompare` · `buildAlertCompareCard`) บันทึกผ่านกล่องบันทึก (`showAlertRecordDialog`, `alert_btn_before` · `alert_btn_after`) สำหรับแอปที่ติดตามแต่ละแอปเป็น **ยังไม่วัด · มาถึง · ล่าช้า · ไม่มาถึง** (`alert_compare_counts`) แยกจากผลตัดสินการตั้งค่าของ Service Doctor (`alert_compare_separate`) ไม่อ่านเนื้อหาการแจ้งเตือน และการคัดลอกคำสั่งไม่ถือเป็นการวัด สรุปสำหรับแชร์ (`AlertCompare.shareSummary` · `alert_share_note`) ถูกปิดบังจนไม่มีตัวระบุอุปกรณ์ การทดสอบ Doze ในการ์ด ADB (`DozeTest`) แสดง `종료 확인 필요` (`doze_end_check_needed`) จนกว่าจะยืนยันการจบ
+**v0.2.2** · ตรวจลึกการเปรียบเทียบการแจ้งเตือนและการยืนยันจบ Doze แก้ขอบเขตค่า 32 KB (`MAX_ENCODED_CHARS`) การถอดสถานะเสีย และเวลาเดินถอยหลัง สรุปแชร์ (`AlertCompare.shareSummary`) ปิดบังการขึ้นบรรทัดใหม่ ช่องว่างยูนิโคด ตัวพิมพ์เล็ก/ใหญ่ และคีย์ลับที่มีคำนำหน้าแล้ว การ์ด ADB มีบล็อก **ตรวจตัวบล็อกการแจ้งเตือนที่ซ่อนใน ColorOS** แบบคัดลอกเท่านั้น (`AdbDoctor.colorosScript` · `adb_coloros_label` · `adb_coloros_copy`) — การปรับสแตนด์บายของ ColorOS (`deepsleep_switch_state`) และ `cmd package unstop` สำหรับแอปที่ถูกหยุด การยืนยันจบการทดสอบ Doze (`DozeTest`) ยังคงอยู่ ทดสอบ: `AlertCompareTest` (`v022Audit` · `v022Features`) ผ่าน `run-tests.sh`
 
 > ยังไม่ได้ตรวจบน OPD2515 · ColorOS 17 ตัวจริง สภาพแวดล้อมสร้างรอบนี้ไม่มีทั้งอีมูเลเตอร์เร่งความเร็ว (KVM) และแท็บเล็ตที่เชื่อมต่อ จึงยังไม่ได้ตรวจ UI สด การแสดงไทล์ และการสลับ `su`/ADB จริง
 
@@ -16,7 +16,7 @@
 
 <div align="left">
 
-1. ดาวน์โหลด `PadGuard-0.2.1.apk` จาก [รีลีสล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) แล้วติดตั้ง (ตรวจ `.sha256` ได้)
+1. ดาวน์โหลด `PadGuard-0.2.2.apk` จาก [รีลีสล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) แล้วติดตั้ง (ตรวจ `.sha256` ได้)
 2. เปิดแอป → แท็บ **[การ์ด · ไทล์]** แล้วเลือกวิธีใดวิธีหนึ่ง:
    - **สิทธิ์ ADB (ไม่ต้อง root ครั้งเดียว)**
      ```bash
@@ -77,8 +77,8 @@ sh tests/run-tests.sh      # ALL TESTS PASSED
 
 <div align="left">
 
-- แพ็กเกจ `dev.warage.padguard` · `versionName 0.2.1` · `versionCode 31` · minSdk 28 · targetSdk 35 · Java ล้วน
-- การทดสอบยังครอบคลุมการเปรียบเทียบการมาถึงก่อนและหลังตั้งค่าประหยัดพลังงานและการยืนยันการจบ Doze ของ v0.2.1 (`AlertCompareTest` · `v021Features`).
+- แพ็กเกจ `dev.warage.padguard` · `versionName 0.2.2` · `versionCode 32` · minSdk 28 · targetSdk 35 · Java ล้วน
+- การทดสอบยังครอบคลุมการตรวจตัวบล็อกการแจ้งเตือนของ ColorOS การทดสอบถดถอยจากการตรวจสอบ และการยืนยันจบ Doze ของ v0.2.2 (`AlertCompareTest` · `v022Features` · `v022Audit`)
 
 </div>
 

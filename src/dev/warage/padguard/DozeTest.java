@@ -138,6 +138,15 @@ public final class DozeTest {
       // A confirmation without a confirmation time is inconsistent: read it as still open.
       if (status == STATUS_CONFIRMED && ended == 0) return initial();
       if (status == STATUS_OPEN && ended != 0) return initial();
+      // v0.2.2 audit: the copied step and its timestamps must agree, and later steps can never
+      // predate earlier ones (a clock rolled back before v0.2.2 could store such a line).
+      // A step timestamp of 0 means "copied but the clock was unreadable" and stays accepted.
+      if (step == STEP_NONE && (enter != 0 || unforce != 0)) return initial();
+      if (step == STEP_ENTER_COPIED && unforce != 0) return initial();
+      if (enter > 0 && unforce > 0 && unforce < enter) return initial();
+      if (ended > 0 && ((enter > 0 && ended < enter) || (unforce > 0 && ended < unforce))) {
+        return initial();
+      }
       return new State(status, step, enter, unforce, ended);
     } catch (NumberFormatException e) {
       return initial();
@@ -162,25 +171,33 @@ public final class DozeTest {
    * The exit command ({@code unforce}) was copied. The state <b>stays</b> {@code 종료 확인 필요}:
    * a copy is not an execution. The enter stamp is kept, the copy time is stamped and an earlier
    * confirmation is cleared (the user may be running the test again).
+   *
+   * <p>v0.2.2 audit: if the device clock was rolled back since the enter copy, the exit stamp is
+   * kept at the enter stamp instead of landing before it; a non-positive clock stays 0 (unknown).
    */
   public static State onUnforceCopied(State cur, long nowMs) {
     State c = cur == null ? initial() : cur;
     long enter = c.enterCopiedAtMs;
+    long at = clampAt(nowMs);
+    long unforce = at <= 0 ? 0L : Math.max(at, enter);
     // An exit copied before any enter record (for example after an app restart) still leaves
     // the state open — 종료 확인 필요 — with the exit time remembered.
-    return new State(STATUS_OPEN, STEP_UNFORCE_COPIED, enter, clampAt(nowMs), 0L);
+    return new State(STATUS_OPEN, STEP_UNFORCE_COPIED, enter, unforce, 0L);
   }
 
   /**
    * The user pressed [종료 확인]: they say the exit command was executed and the test ended. This
    * is the only transition to {@link #STATUS_CONFIRMED}. Without a positive time the confirmation
-   * is not recorded (returns the still-open state) — never a fabricated "done".
+   * is not recorded (returns the still-open state) — never a fabricated "done". A clock rolled
+   * back before the copies is held at the latest copy stamp (v0.2.2) so the confirmation can never
+   * read as earlier than the step it confirms.
    */
   public static State onEndConfirmed(State cur, long nowMs) {
     State c = cur == null ? initial() : cur;
     long at = clampAt(nowMs);
     if (at <= 0) return new State(STATUS_OPEN, c.step, c.enterCopiedAtMs, c.unforceCopiedAtMs, 0L);
-    return new State(STATUS_CONFIRMED, c.step, c.enterCopiedAtMs, c.unforceCopiedAtMs, at);
+    long ended = Math.max(at, Math.max(c.enterCopiedAtMs, c.unforceCopiedAtMs));
+    return new State(STATUS_CONFIRMED, c.step, c.enterCopiedAtMs, c.unforceCopiedAtMs, ended);
   }
 
   /** Lang key of the end-confirmation pill ({@code 종료 확인 필요} / {@code 종료 확인됨}). */
@@ -224,10 +241,10 @@ public final class DozeTest {
     if (x.status == STATUS_CONFIRMED) {
       return Lang.f("doze_end_line_confirmed", clock(x.endedAtMs, tz));
     }
-    if (x.step == STEP_UNFORCE_COPIED && x.unforceCopiedAtMs > 0) {
+    if (x.step == STEP_UNFORCE_COPIED) {
       return Lang.f("doze_end_line_unforce", clock(x.unforceCopiedAtMs, tz));
     }
-    if (x.step == STEP_ENTER_COPIED && x.enterCopiedAtMs > 0) {
+    if (x.step == STEP_ENTER_COPIED) {
       return Lang.f("doze_end_line_enter", clock(x.enterCopiedAtMs, tz));
     }
     return Lang.t("doze_end_line_none");

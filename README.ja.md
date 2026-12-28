@@ -4,11 +4,11 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | 日本語 | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [変更履歴](CHANGELOG.md) · [v0.2.1 リリースノート](docs/releases/v0.2.1.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [変更履歴](CHANGELOG.md) · [v0.2.2 リリースノート](docs/releases/v0.2.2.md)
 
 クイック設定で子プロセス制限を切り替え、通知が遅れる原因を調べます。対象アプリを追加して電池と通知の設定を確認し、自動起動と履歴画面でのロックは手動で確認してください。Service Doctor で要対応の項目を絞り込み、実行前に ADB コマンドを確認できます。
 
-**v0.2.1** · **省電力設定の前後で通知の到着を比較**カード（`AlertCompare` · `buildAlertCompareCard`）が、記録ダイアログ（`showAlertRecordDialog`、`alert_btn_before` · `alert_btn_after`）で追跡アプリごとに **未測定 · 到着 · 遅延 · 未着**（`alert_compare_counts`）を記録します。Service Doctor の設定判定とは分け（`alert_compare_separate`）、通知の内容は読まず、コマンドのコピーだけでは測定になりません。共有の要約（`AlertCompare.shareSummary` · `alert_share_note`）は端末の識別子を含めず伏せます。ADB カードの Doze テスト（`DozeTest`）は終了を確認するまで `종료 확인 필요`（`doze_end_check_needed`）と表示します。
+**v0.2.2** · 通知の比較と Doze 終了確認を深く監査し、32 KB の設定値境界（`MAX_ENCODED_CHARS`）・破損状態のデコード・時計の巻き戻しを修正しました。共有要約（`AlertCompare.shareSummary`）は改行・Unicode 空白・大文字小文字・接頭辞付きの秘密キーも隠します。ADB カードにはコピーのみの **ColorOS の隠れたプッシュ遮断チェック** ブロック（`AdbDoctor.colorosScript` · `adb_coloros_label` · `adb_coloros_copy`）を追加：ColorOS のスリープ待機の最適化（`deepsleep_switch_state`）と、停止したアプリの `cmd package unstop` です。Doze テスト（`DozeTest`）の終了確認はそのままです。テスト：`AlertCompareTest`（`v022Audit` · `v022Features`）を `run-tests.sh` で実行。
 
 > OPD2515 · ColorOS 17 の実機検証はまだです。 今回のビルド環境にはアクセラレーション付きエミュレータ（KVM）も接続タブレットもなく、実 UI・タイル表示・実際の `su`/ADB 切替を確認できていません。
 
@@ -16,7 +16,7 @@
 
 <div align="left">
 
-1. [最新リリース](https://github.com/WaraGe/PadGuard/releases/latest) から `PadGuard-0.2.1.apk` をダウンロードしてインストール（`.sha256` で検証可）。
+1. [最新リリース](https://github.com/WaraGe/PadGuard/releases/latest) から `PadGuard-0.2.2.apk` をダウンロードしてインストール（`.sha256` で検証可）。
 2. アプリを開き **[ガード · タイル]** で方法を選びます。
    - **ADB 権限（root 不要・一度だけ）**
      ```bash
@@ -77,8 +77,8 @@ sh tests/run-tests.sh      # ALL TESTS PASSED
 
 <div align="left">
 
-- パッケージ `dev.warage.padguard` · `versionName 0.2.1` · `versionCode 31` · minSdk 28 · targetSdk 35 · 純 Java。
-- テストには v0.2.1 の省電力設定の前後で通知の到着を比較と Doze 終了確認（`AlertCompareTest` · `v021Features`）も含まれます。
+- パッケージ `dev.warage.padguard` · `versionName 0.2.2` · `versionCode 32` · minSdk 28 · targetSdk 35 · 純 Java。
+- テストには v0.2.2 の ColorOS プッシュ遮断チェック、監査の回帰、Doze 終了確認（`AlertCompareTest` · `v022Features` · `v022Audit`）も含まれます。
 
 </div>
 

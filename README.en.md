@@ -4,11 +4,11 @@
 
 [한국어](README.md) | English | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[Latest APK](https://github.com/WaraGe/PadGuard/releases/latest) · [Changelog](CHANGELOG.md) · [v0.2.1 release notes](docs/releases/v0.2.1.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[Latest APK](https://github.com/WaraGe/PadGuard/releases/latest) · [Changelog](CHANGELOG.md) · [v0.2.2 release notes](docs/releases/v0.2.2.md)
 
 Switch the child-process limit on or off from Quick Settings and check why notifications are delayed. Add apps to the tracker, review battery and notification settings, then check auto-start and recent-app locks manually. In Service Doctor, filter items that need attention and review the ADB commands before running them.
 
-**v0.2.1** · The **alert arrival before vs after** card (`AlertCompare` · `buildAlertCompareCard`) records, per tracked app, **not measured · arrived · delayed · missed** (`alert_compare_counts`) through the record dialog (`showAlertRecordDialog`, `alert_btn_before` · `alert_btn_after`), kept apart from the Service Doctor settings verdict (`alert_compare_separate`). Alert content is never read and copying a command is not a measurement; the share summary (`AlertCompare.shareSummary` · `alert_share_note`) is masked with no device identifier. The ADB card's Doze test (`DozeTest`) shows `종료 확인 필요` (`doze_end_check_needed`) until you confirm the end.
+**v0.2.2** · A deep audit of the alert comparison and Doze end confirmation fixes the 32 KB pref bound (`MAX_ENCODED_CHARS`), corrupt-state decoding and clock rollback, and the share summary (`AlertCompare.shareSummary`) now masks line breaks, Unicode spaces, letter case and prefixed secret keys. The ADB card adds a copy-only **ColorOS hidden push blockers** block (`AdbDoctor.colorosScript` · `adb_coloros_label` · `adb_coloros_copy`): ColorOS Sleep standby optimization (`deepsleep_switch_state`) and `cmd package unstop` for apps stuck in the stopped state. The Doze test (`DozeTest`) end confirmation stays. Tests: `AlertCompareTest` (`v022Audit` · `v022Features`) via `run-tests.sh`.
 
 > Not yet verified on a physical OPD2515 · ColorOS 17. This build environment had neither an accelerated emulator (KVM) nor a connected tablet, so live UI, tile rendering and the real `su`/ADB toggle have not been checked.
 
@@ -16,7 +16,7 @@ Switch the child-process limit on or off from Quick Settings and check why notif
 
 <div align="left">
 
-1. Download `PadGuard-0.2.1.apk` from [Latest release](https://github.com/WaraGe/PadGuard/releases/latest) and install it (check the `.sha256` if you like).
+1. Download `PadGuard-0.2.2.apk` from [Latest release](https://github.com/WaraGe/PadGuard/releases/latest) and install it (check the `.sha256` if you like).
 2. Open the app → **[Guard · Tile]** tab and pick one path:
    - **ADB permission (no root, once)**
      ```bash
@@ -77,8 +77,8 @@ sh tests/run-tests.sh      # ALL TESTS PASSED
 
 <div align="left">
 
-- Package `dev.warage.padguard` · `versionName 0.2.1` · `versionCode 31` · minSdk 28 · targetSdk 35 · pure Java.
-- Tests also cover the v0.2.1 alert-arrival comparison and Doze end confirmation (`AlertCompareTest` · `v021Features`).
+- Package `dev.warage.padguard` · `versionName 0.2.2` · `versionCode 32` · minSdk 28 · targetSdk 35 · pure Java.
+- Tests also cover the v0.2.2 ColorOS push-blocker block, the audit regressions and Doze end confirmation (`AlertCompareTest` · `v022Features` · `v022Audit`).
 
 </div>
 
