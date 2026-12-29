@@ -4,7 +4,7 @@
 
 한국어 | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[최신 배포 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [변경 이력](CHANGELOG.md) · [v0.2.7 릴리스 노트](docs/releases/v0.2.7.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[최신 배포 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [변경 이력](CHANGELOG.md) · [v0.2.8 릴리스 노트](docs/releases/v0.2.8.md)
 
 PadGuard는 OPPO Pad Mini에서 자식 프로세스 제한을 전환하고, 알림이 늦게 오는 앱의 배터리·자동 시작 설정을 점검합니다.
 
@@ -18,7 +18,7 @@ PadGuard는 OPPO Pad Mini에서 자식 프로세스 제한을 전환하고, 알�
 
 </div>
 
-**v0.2.7** · PC ADB 판독값 붙여넣기로 보호 점수 ? 채우기(`ScoreReading` · `protect_action_paste`: `Buckets: pkg: 10` · `RUN_ANY_IN_BACKGROUND: allow` 파싱, 원문·식별자 미저장) · 보호 점수 이력 추세(`ScoreHistory` · `protect_history_trend`: 62 → 87 (+25), 앱당 6개·60앱) · 교차 패치 하단 바 드래그 경계 햅틱(`TabBarMath.crossedBoundary` · `boundaryHapticDue` 45 ms, 같은 칸 무진동) · 숫자 입력 초안(`NumberField.Draft` · `restoreDraft`) · 업데이트 카드 요약·크기·대기 APK 정보(`update_notes_summary` · `update_apk_size` · `update_pending_meta` · `summarizeLine` · `formatBytes` · `PendingMeta`) · 주소 검증 강화(`isAllowedCheckUrl` · `isAllowedTagLocation` · `isOfficialLink` · `hasUrlSafeChars` · `hasSafePath`) · 보호 점수 정렬·필터·요소별 조치 다이얼로그(`ProtectionScore.lowScoreFirst` · `filterLowScore` · `actionPlan` · `protect_badge_desc`: 75점 미만 필터 · 점수 낮은 순 · 배지 탭 → 배터리/app-op/대기 버킷/알림 조치 동선) · 이슈 #1 3차 선택 앱 목록만 내보내기/가져오기(`TrackerBackup.exportSelectionJson` · `SelectionPreview` · `classify` · `selected_preview_added`: 패키지·이름만, 새로 추가 / 이미 추적 중 / 이 기기에 없음 미리보기) · 하단 바 탭 경계·멀티터치 취소·알약 자르기·NaN 방어(`TabBarMath.isTapWithin` · `scaleRectInside` · `ACTION_POINTER_UP` · `gestureCancelled`) · 업데이트 자산 URL 로드 시점 검증·리다이렉트 홉 검증·200 본문 태그 저장소 제한(`isAllowedDownloadUrl` · `openAllowedDownload` · `tagFromLatestPageBody`) · 테스트 `v027Features` · `v027Audit` · **908키** · 651,236 bytes (651.2 KB · 0.65 MB · SHA-256 `29183b9f1c006ba621a5fe84c71f4dcb2b079b4b4a49f734718a0783873710af`) · 65,878체크 (`sh tests/run-tests.sh`). 이전 기능 유지: `UiTokens.scaleAlpha` · `isAllowedCheckUrl` · `isAllowedTagLocation` · `Diagnostic.clean` · `NarrowLayout.contentLeftDp` · `trackedBatteryReadScript` · `colorosGmsPushReadScript` · `heartbeatLinkState` · `NumberField` · `numberControl` · `ProtectionScore` · `ColorOsState` · `google_restric_info` · `AlertCompare.withHeartbeat` · `heroStats` · `onAttachedToWindow` · `v024Features` · `v024Heartbeat` · `ProtectionScoreTest` · `LiquidGlassTabBar` · `TabBarMath` · `UiTokens` · `Views.hero` · `BottomHairline` · `v023UiOverhaul` · `v023Audit` · `AlertCompare.stored` · `trustedReleaseAssetUrl` · `AdbDoctor.colorosReadScript` · `AdbDoctor.colorosScript` · `deepsleep_switch_state` · `cmd package unstop` · `adb_coloros_label` · `adb_coloros_copy` · `AlertCompare.shareSummary` · `MAX_ENCODED_CHARS` · `DozeTest` · `AlertCompareTest` · `v022Features` · `v022Audit` · `run-tests.sh` · `v025Features` · `v025Audit` · ProtectionScore.lowScoreFirst · filterLowScore · actionPlan · protect_badge_desc · TrackerBackup.exportSelectionJson · SelectionPreview · classify · selected_preview_added · TabBarMath.isTapWithin · scaleRectInside · ACTION_POINTER_UP · gestureCancelled · isAllowedDownloadUrl · openAllowedDownload · tagFromLatestPageBody · v026Features · v026Audit · 886 · 843 · 908 · ScoreReading · ScoreHistory · protect_action_paste · protect_paste_applied · protect_history_trend · crossedBoundary · boundaryHapticDue · NumberField.Draft · restoreDraft · update_notes_summary · update_apk_size · update_pending_meta · summarizeLine · formatBytes · PendingMeta · isOfficialLink · hasUrlSafeChars · hasSafePath · v027Features · v027Audit.
+**v0.2.8** · 선택 목록 가져오기 항목별 체크 + 미설치 앱 예약 추적(`TrackerBackup.selectedPackages` · `notify_reserved_chip` · `selected_import_check_caption` · `selected_add_checked_btn`: 새로 추가는 기본 체크, 이 기기에 없는 앱은 체크하면 예약 추적) · 보호 점수 이력 내보내기·지우기(`ScoreHistory.exportJson` · `removeApp` · `count` · `appCount` · `protect_history_export_btn` · `protect_history_clear_app` · `protect_history_clear_all` · `REQ_HISTORY_EXPORT`: 앱별/전체 지우기, 별도 JSON으로 내보내기) · 교차 패치 업데이트 카드 접기/펼치기·릴리스 페이지·서명 키 지문(`AppUpdater.notesCollapsible` · `notesFull` · `shortFingerprint` · `releasePageUrl` · `isAllowedReleasePageUrl` · `update_notes_more` · `update_signer_fingerprint`: `612dfbf9…32948c`) · 다운로드 주소·홉 검증 강화(`isAllowedDownloadUrl` 저장소 경로 한정 · `hasSafePath` · 2,048자 상한 · `*.githubusercontent.com` 경로 리터럴 검사 · `downloadBytes` · `MAX_REDIRECT_HOPS` 5홉 + 로컬 가짜 HTTP 서버 홉 차단 테스트, 실제 GitHub 302 서명 Location 947자 통과) · 감사 수정(`ScoreReading.encode` 빈 값 NPE 방지 · `ScoreHistory.record` 추적 앱만 기록 · 추적 제거 시 이력 즉시 삭제) · 테스트 `v028Features` · `v028Audit` · **931키** · 659,428 bytes (659.4 KB · 0.66 MB · SHA-256 `b81c2e78697e35c2c15de3fe4a78786e7f25b0aac7ed37f5c840ba0dd56bf0a7`) · 67,444체크 (`sh tests/run-tests.sh`). 이전 기능 유지: `UiTokens.scaleAlpha` · `isAllowedCheckUrl` · `isAllowedTagLocation` · `Diagnostic.clean` · `NarrowLayout.contentLeftDp` · `trackedBatteryReadScript` · `colorosGmsPushReadScript` · `heartbeatLinkState` · `NumberField` · `numberControl` · `ProtectionScore` · `ColorOsState` · `google_restric_info` · `AlertCompare.withHeartbeat` · `heroStats` · `onAttachedToWindow` · `v024Features` · `v024Heartbeat` · `ProtectionScoreTest` · `LiquidGlassTabBar` · `TabBarMath` · `UiTokens` · `Views.hero` · `BottomHairline` · `v023UiOverhaul` · `v023Audit` · `AlertCompare.stored` · `trustedReleaseAssetUrl` · `AdbDoctor.colorosReadScript` · `AdbDoctor.colorosScript` · `deepsleep_switch_state` · `cmd package unstop` · `adb_coloros_label` · `adb_coloros_copy` · `AlertCompare.shareSummary` · `MAX_ENCODED_CHARS` · `DozeTest` · `AlertCompareTest` · `v022Features` · `v022Audit` · `run-tests.sh` · `v025Features` · `v025Audit` · ProtectionScore.lowScoreFirst · filterLowScore · actionPlan · protect_badge_desc · TrackerBackup.exportSelectionJson · SelectionPreview · classify · selected_preview_added · TabBarMath.isTapWithin · scaleRectInside · ACTION_POINTER_UP · gestureCancelled · isAllowedDownloadUrl · openAllowedDownload · tagFromLatestPageBody · v026Features · v026Audit · 886 · 843 · 908 · ScoreReading · ScoreHistory · protect_action_paste · protect_paste_applied · protect_history_trend · crossedBoundary · boundaryHapticDue · NumberField.Draft · restoreDraft · update_notes_summary · update_apk_size · update_pending_meta · summarizeLine · formatBytes · PendingMeta · isOfficialLink · hasUrlSafeChars · hasSafePath · v027Features · v027Audit.
 
 > OPD2515와 ColorOS 17 실기기에서는 아직 검증하지 않았습니다. 기기에 따라 설정 화면과 타일 표시가 다를 수 있습니다.
 
@@ -26,7 +26,7 @@ PadGuard는 OPPO Pad Mini에서 자식 프로세스 제한을 전환하고, 알�
 
 <div align="left">
 
-1. [최신 릴리스](https://github.com/WaraGe/PadGuard/releases/latest)에서 `PadGuard-0.2.7.apk`를 받아 설치합니다. `.sha256`으로 무결성을 확인할 수 있습니다.
+1. [최신 릴리스](https://github.com/WaraGe/PadGuard/releases/latest)에서 `PadGuard-0.2.8.apk`를 받아 설치합니다. `.sha256`으로 무결성을 확인할 수 있습니다.
 2. 앱을 열고 **[보호 · 타일]** 탭에서 원하는 방법 하나를 고릅니다.
    - **ADB 권한 (루트 불필요, 1회)**
      ```bash
@@ -119,7 +119,7 @@ sh tests/run-tests.sh      # ALL TESTS PASSED
 
 <div align="left">
 
-- 패키지 `dev.warage.padguard` · `versionName 0.2.7` · `versionCode 37` · minSdk 28 · targetSdk 35 · 순수 Java.
+- 패키지 `dev.warage.padguard` · `versionName 0.2.8` · `versionCode 38` · minSdk 28 · targetSdk 35 · 순수 Java.
 - 테스트에서는 프로세스 제한 판정, 명령 생성, 권한 거부와 시간 초과 처리, 타일 상태를 확인합니다.
 - 테스트에는 프로세스 제한 판정, 명령 생성, ColorOS 푸시 점검 블록과 심층 감사 회귀(`AlertCompareTest` · `v022Features` · `v022Audit`)가 포함됩니다.
 - 서명: APK Signature Scheme **v3-only** 전용 키(`/workspace/padguard-keystore`, 비공개).
@@ -130,7 +130,7 @@ sh tests/run-tests.sh      # ALL TESTS PASSED
 
 <div align="left">
 
-- `docs/releases/v0.2.7.md` — 릴리스 노트 (크기·해시·서명 지문·검증 내역)
+- `docs/releases/v0.2.8.md` — 릴리스 노트 (크기·해시·서명 지문·검증 내역)
 - `CHANGELOG.md` — 버전별 변경 이력
 - `docs/icon.png` — 기본 아이콘 미리보기
 

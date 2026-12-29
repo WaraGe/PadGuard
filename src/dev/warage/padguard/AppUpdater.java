@@ -28,7 +28,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.2.7}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.2.8}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -49,8 +49,16 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.2.7";
+  public static final String USER_AGENT = "PadGuard/0.2.8";
   public static final int TIMEOUT_MS = 8000;
+  /**
+   * v0.2.8 (PadCTS v1.3.2 / SmoothOS v0.4.2 cross-patch): maximum redirect hops followed by the
+   * release API check, a download or an in-memory read. Every hop — the first URL included — is
+   * re-validated before a connection to it is opened.
+   */
+  public static final int MAX_REDIRECT_HOPS = 5;
+  /** v0.2.8: largest body {@link #downloadBytes(String)} buffers in memory (4 MB). */
+  public static final int MAX_DOWNLOAD_BYTES = 4 * 1024 * 1024;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
   public static final long MAX_APK_BYTES = 64L * 1024L * 1024L;
   /**
@@ -198,6 +206,59 @@ public final class AppUpdater {
    */
   public static boolean checkShowsBusy(boolean manual, boolean installAfter) {
     return manual || installAfter;
+  }
+
+  // ---------------------------------------------------------------- v0.2.8 update-card helpers
+
+  /**
+   * v0.2.8 (PadCTS v1.3.2 cross-patch): short signing-certificate fingerprint for the update card
+   * — the first 8 hex characters, an ellipsis and the last 6 hex characters of a SHA-256, e.g.
+   * "612dfbf9…32948c". Anything that is not a 64-hex digest returns "".
+   */
+  public static String shortFingerprint(String sha256) {
+    if (!isSha256Hex(sha256)) return "";
+    String s = sha256.toLowerCase(Locale.ROOT);
+    return s.substring(0, 8) + "\u2026" + s.substring(s.length() - 6);
+  }
+
+  /** True when {@code s} is exactly 64 hexadecimal characters (a SHA-256 digest). */
+  public static boolean isSha256Hex(String s) {
+    if (s == null || s.length() != 64) return false;
+    for (int i = 0; i < 64; i++) {
+      char c = s.charAt(i);
+      boolean hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+      if (!hex) return false;
+    }
+    return true;
+  }
+
+  /**
+   * v0.2.8 (PadCTS v1.3.1 cross-patch): the release page the update card opens. The checked
+   * release's {@code html_url} is used only when it passes the repo-scoped release page policy
+   * ({@link #isAllowedReleasePageUrl(String)}); otherwise the fixed https latest-releases page of
+   * this repository. Never returns a non-https or off-GitHub URL.
+   */
+  public static String releasePageUrl(String checkedHtmlUrl) {
+    if (checkedHtmlUrl != null
+        && GuideLinks.isWebUrl(checkedHtmlUrl)
+        && isAllowedReleasePageUrl(checkedHtmlUrl)) {
+      return checkedHtmlUrl;
+    }
+    return RELEASES_LATEST_WEB;
+  }
+
+  /**
+   * v0.2.8: the release page opened from the update card must be an https github.com page of
+   * THIS repository's releases ({@code /WaraGe/PadGuard/releases/...}) — not an API URL, another
+   * repository or a path with dot segments.
+   */
+  public static boolean isAllowedReleasePageUrl(String url) {
+    if (url == null) return false;
+    String u = url.trim();
+    if (u.isEmpty() || u.length() > 2048 || !u.equals(url)) return false;
+    if (!hasUrlSafeChars(u)) return false;
+    if (!u.startsWith("https://github.com/" + REPO + "/releases/")) return false;
+    return isAllowedCheckUrl(u);
   }
 
   /**
@@ -1898,11 +1959,22 @@ public final class AppUpdater {
   public static final int MAX_DOWNLOAD_REDIRECTS = 5;
 
   /**
-   * v0.2.6 (PadFont v1.2.8/v1.2.9 cross-patch): update downloads and every redirect hop must be
-   * https on GitHub's release hosts only — the asset URL comes from GitHub's API JSON / the
-   * release naming rule, and GitHub redirects release downloads to objects.githubusercontent.com.
-   * A tampered redirect (other scheme, host, {@code user@host} or non-standard port) is refused
-   * before any byte is written.
+   * v0.2.6 (PadFont v1.2.8/v1.2.9 cross-patch), hardened in v0.2.8 (PadCTS v1.3.2 / SmoothOS
+   * v0.4.2 cross-patch): update downloads and every redirect hop must be https on GitHub's
+   * release hosts only — the asset URL comes from GitHub's API JSON / the release naming rule,
+   * and GitHub redirects release downloads to {@code release-assets.githubusercontent.com}.
+   *
+   * <p>v0.2.8: the URL is also held to the same literal-path and character rules as the check
+   * API — {@link #hasUrlSafeChars}, the 2,048-character cap and {@link #hasSafePath} on the path
+   * (no dot segments, no percent/backslash/space escapes) — and the github.com / api.github.com
+   * paths must belong to THIS repository ({@code /WaraGe/PadGuard/releases/download/...},
+   * {@code /repos/WaraGe/PadGuard/...}). The signed githubusercontent asset URL keeps its query
+   * string (not part of the path, so the ~947-char signed Location passes) and its literal path
+   * is checked too ({@code /github-production-release-asset/...}). A tampered redirect (other
+   * scheme, host, {@code user@host} or non-standard port) is refused before any byte is written.
+   * The http loopback branch stays as the desktop test-server seam only: parse-time
+   * {@link #trustedReleaseAssetUrl(String)} accepts only this repo's https github.com URLs, and
+   * a GitHub redirect never points at loopback.
    */
   public static boolean isAllowedDownloadUrl(String url) {
     if (url == null) return false;
@@ -1915,20 +1987,102 @@ public final class AppUpdater {
       String host = u.getHost();
       if (host == null || host.isEmpty()) return false;
       host = host.toLowerCase(Locale.ROOT);
-      // Loopback HTTP is only the local test server seam (a release asset never points there:
-      // parse-time trustedReleaseAssetUrl accepts only this repo's https github.com URLs).
+      String path = u.getPath();
+      if (!hasSafePath(path)) return false;
+      // Loopback HTTP is only the local test server seam (see the method note above).
       boolean loopback = host.equals("127.0.0.1") || host.equals("localhost") || host.equals("[::1]");
       if (loopback) return "http".equalsIgnoreCase(u.getProtocol()) || "https".equalsIgnoreCase(u.getProtocol());
       int port = u.getPort();
       if (port != -1 && port != 443) return false;
       if (!"https".equalsIgnoreCase(u.getProtocol())) return false;
-      return host.equals("github.com")
-          || host.equals("api.github.com")
-          || host.equals("objects.githubusercontent.com")
+      if (host.equals("github.com")) {
+        return path.startsWith("/" + REPO + "/releases/download/");
+      }
+      if (host.equals("api.github.com")) {
+        return path.equals("/repos/" + REPO) || path.startsWith("/repos/" + REPO + "/");
+      }
+      // *.githubusercontent.com hosts keep their literal path (hasSafePath above) and may carry
+      // a signed query string (expiry, signature, jwt) that is not part of the path.
+      return host.equals("objects.githubusercontent.com")
           || host.equals("release-assets.githubusercontent.com")
           || host.endsWith(".githubusercontent.com");
     } catch (Exception e) {
       return false;
+    }
+  }
+
+  /**
+   * v0.2.8 (PadCTS v1.3.2 cross-patch): downloads a small resource into memory (manual redirects
+   * up to {@link #MAX_REDIRECT_HOPS}, 8 s connect / 30 s read timeout, {@link #MAX_DOWNLOAD_BYTES}
+   * cap), validating the first URL and every redirect hop with {@link #isAllowedDownloadUrl}.
+   * Never throws — returns null on any refusal, redirect-policy block, HTTP error or stall.
+   */
+  public static byte[] downloadBytes(String url) {
+    return downloadBytes(
+        url,
+        new java.util.function.Predicate<String>() {
+          @Override
+          public boolean test(String target) {
+            return isAllowedDownloadUrl(target);
+          }
+        });
+  }
+
+  /**
+   * v0.2.8 test seam: {@link #downloadBytes(String)} with an injectable hop policy (the desktop
+   * tests run a local HTTP server and permit only their own 127.0.0.1 URLs, so every blocked hop
+   * can be observed). The policy is checked for the first URL and for every resolved Location
+   * before any connection to that hop is opened; at most {@link #MAX_REDIRECT_HOPS} requests are
+   * made (a redirect loop stops after the fifth, with no sixth request).
+   */
+  static byte[] downloadBytes(String url, java.util.function.Predicate<String> allowed) {
+    HttpURLConnection conn = null;
+    try {
+      String target = url;
+      for (int hop = 0; hop < MAX_REDIRECT_HOPS; hop++) {
+        if (allowed == null || target == null || !allowed.test(target)) return null;
+        URL u = new URL(target);
+        conn = (HttpURLConnection) u.openConnection();
+        conn.setConnectTimeout(TIMEOUT_MS);
+        conn.setReadTimeout(DOWNLOAD_READ_TIMEOUT_MS);
+        conn.setInstanceFollowRedirects(false);
+        conn.setRequestProperty("User-Agent", USER_AGENT);
+        conn.setRequestProperty("Accept", "application/vnd.github+json");
+        int code = conn.getResponseCode();
+        if (isRedirect(code)) {
+          String loc = conn.getHeaderField("Location");
+          if (loc == null) loc = conn.getHeaderField("location");
+          conn.disconnect();
+          conn = null;
+          if (loc == null || loc.trim().isEmpty()) return null;
+          String rawLoc = loc.trim();
+          if (!hasUrlSafeChars(rawLoc)) return null;
+          target = new URL(u, rawLoc).toString();
+          continue;
+        }
+        if (code != 200) return null;
+        try (InputStream in = conn.getInputStream()) {
+          ByteArrayOutputStream out = new ByteArrayOutputStream();
+          byte[] buf = new byte[16 * 1024];
+          int n;
+          int zeroReads = 0;
+          while ((n = in.read(buf)) != -1) {
+            if (n == 0) {
+              if (++zeroReads > MAX_ZERO_READS) return null;
+              continue;
+            }
+            zeroReads = 0;
+            if (out.size() + n > MAX_DOWNLOAD_BYTES) return null;
+            out.write(buf, 0, n);
+          }
+          return out.toByteArray();
+        }
+      }
+      return null;
+    } catch (Exception e) {
+      return null;
+    } finally {
+      if (conn != null) conn.disconnect();
     }
   }
 
@@ -2512,6 +2666,15 @@ public final class AppUpdater {
    * </ul>
    */
   public static String summarizeNotes(String body, int maxLines, int maxChars) {
+    return summarizeNotesCapped(body, maxLines, maxChars, MAX_NOTES_LINE_CHARS);
+  }
+
+  /**
+   * v0.2.8: shared cleaner behind {@link #summarizeNotes(String, int, int)} (each line cut to
+   * {@link #MAX_NOTES_LINE_CHARS}) and {@link #notesFull(String)} (no per-line cut — the line cap
+   * is the overall {@link #NOTES_FULL_MAX_CHARS}).
+   */
+  private static String summarizeNotesCapped(String body, int maxLines, int maxChars, int lineCap) {
     if (body == null || maxLines <= 0) return "";
     String[] lines = body.replace("\r\n", "\n").replace('\r', '\n').split("\n");
     StringBuilder sb = new StringBuilder();
@@ -2546,7 +2709,7 @@ public final class AppUpdater {
         if (line.isEmpty()) continue;
       }
       String clean = stripLoneSurrogates(line);
-      if (clean.length() > MAX_NOTES_LINE_CHARS) clean = cutWithEllipsis(clean, MAX_NOTES_LINE_CHARS);
+      if (lineCap > 0 && clean.length() > lineCap) clean = cutWithEllipsis(clean, lineCap);
       line = clean;
       if (line.isEmpty()) continue;
       if (sb.length() > 0) sb.append('\n');
@@ -2592,6 +2755,38 @@ public final class AppUpdater {
       if (!out.endsWith("\u2026")) out = out + "\u2026";
     }
     return out;
+  }
+
+  /**
+   * v0.2.8 (PadCTS v1.3.2 cross-patch): collapsed one-line release-note summary length on the
+   * update card.
+   */
+  public static final int NOTES_SUMMARY_CHARS = 220;
+  /** v0.2.8: safety cap of the expanded release notes shown on the update card. */
+  public static final int NOTES_FULL_MAX_CHARS = 4000;
+  /** v0.2.8: most lines of expanded release notes shown on the update card. */
+  public static final int NOTES_FULL_MAX_LINES = 200;
+
+  /**
+   * v0.2.8 (PadCTS v1.3.2 cross-patch): true when the cleaned release notes are longer than the
+   * collapsed one-line summary, so the update card offers the 접기/펼치기 control. Short notes
+   * never show a toggle.
+   */
+  public static boolean notesCollapsible(String body) {
+    String full = notesFull(body);
+    return !full.isEmpty() && full.length() > NOTES_SUMMARY_CHARS;
+  }
+
+  /**
+   * v0.2.8 (PadCTS v1.3.2 cross-patch): the expanded release notes for the update card — the
+   * same cleaned, markdown-stripped multi-line text as the dialog, capped at
+   * {@link #NOTES_FULL_MAX_CHARS} (surrogate-safe) and at most {@link #NOTES_FULL_MAX_LINES}
+   * lines.
+   */
+  public static String notesFull(String body) {
+    if (body == null) return "";
+    return summarizeNotesCapped(
+        body, NOTES_FULL_MAX_LINES, NOTES_FULL_MAX_CHARS, NOTES_FULL_MAX_CHARS);
   }
 
   /**

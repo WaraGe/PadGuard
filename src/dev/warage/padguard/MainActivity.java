@@ -88,6 +88,8 @@ public final class MainActivity extends Activity {
   private static final int REQ_BACKUP_IMPORT = 4102;
   /** v0.2.6: SAF save of the selected-app list (package + name only). */
   private static final int REQ_SELECTION_EXPORT = 4103;
+  /** v0.2.8: SAF save of the protection-score history export (standalone JSON). */
+  private static final int REQ_HISTORY_EXPORT = 4104;
 
   // Update SharedPreferences (file "ui", alongside Lang / Theme / Icon / Glass keys).
   private static final String P_UPDATE_AUTO = "update_auto";
@@ -215,7 +217,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v027_1", "whatsnew_v027_2", "whatsnew_v027_3", "whatsnew_v027_4", "whatsnew_v027_5"
+    "whatsnew_v028_1", "whatsnew_v028_2", "whatsnew_v028_3", "whatsnew_v028_4", "whatsnew_v028_5"
   };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
@@ -277,6 +279,8 @@ public final class MainActivity extends Activity {
   private final Map<String, ScoreReading.Reading> scoreReadings = new LinkedHashMap<>();
   /** v0.2.7: encoded per-app protection score history (ScoreHistory codec). */
   private String scoreHistoryRaw = "";
+  /** v0.2.8: one render right after a history clear does not immediately re-record a baseline. */
+  private boolean scoreHistorySkipNextRecord;
   /** v0.2.7: in-progress numeric field drafts by slot id (NumberField codec), never applied by themselves. */
   private final Map<String, String> numDrafts = new LinkedHashMap<>();
   /** v0.2.7: numeric controls of the current render / open alert dialog, by draft slot id. */
@@ -284,7 +288,15 @@ public final class MainActivity extends Activity {
   private String numDraftsSavedRaw = "";
   /** v0.2.7: newest update details shown on the update card. */
   private String updateNotesSummary = "";
+  /** v0.2.8: cleaned full release notes of the newer release (collapsed/expanded on the card). */
+  private String updateNotesFull = "";
+  /** v0.2.8: validated html_url of the newer release ("" -> the fixed latest-releases page). */
+  private String lastUpdateHtmlUrl = "";
   private long updateApkSize = 0L;
+  /** v0.2.8: SAF save payload of the score-history export captured when the picker opens. */
+  private String pendingHistoryJson = "";
+  private int pendingHistoryApps = 0;
+  private int pendingHistoryEntries = 0;
   private static final String P_ALERT_COMPARE = "alert_compare_v1";
   /** v0.2.4: saved original deepsleep_switch_state value ({@link ColorOsState} codec) in "ui" prefs. */
   private String colorOsStateRaw = "";
@@ -305,6 +317,11 @@ public final class MainActivity extends Activity {
   /** v0.2.7: displayed update-card details of the latest known release (cleaned one-line summary, APK bytes). */
   private static final String P_UPDATE_NOTES = "update_notes_summary";
   private static final String P_UPDATE_SIZE = "update_apk_size";
+  /** v0.2.8: expanded release notes (cleaned, up to NOTES_FULL_MAX_CHARS) and the checked html_url. */
+  private static final String P_UPDATE_NOTES_FULL = "update_notes_full_v1";
+  private static final String P_UPDATE_HTML = "update_html_url";
+  /** v0.2.8: whether the long release notes are expanded on the update card ("ui" prefs). */
+  private static final String P_UPDATE_NOTES_OPEN = "update_notes_open";
   /** v0.2.7: longest one-line release-notes summary shown on the update card. */
   private static final int UPDATE_NOTES_MAX_CHARS = 220;
   /** v0.2.7: most recent score-history entries listed in the score dialog. */
@@ -3686,17 +3703,21 @@ public final class MainActivity extends Activity {
       }
       int lowScoreCount = ProtectionScore.countBelowOk(tracked, scoreMap);
       // v0.2.7: light score history — one entry per app when its score changed or a new day began
-      // (62 → 87 trend). Only package + score + time are stored.
+      // (62 → 87 trend). Only package + score + time are stored. v0.2.8: a render right after the
+      // user cleared the history does not immediately re-record a baseline (the next check does).
       long historyNow = System.currentTimeMillis();
-      String nextHistory =
-          ScoreHistory.record(
-              scoreHistoryRaw, tracked, scoreMap, historyNow, ScoreHistory.dayNumber(historyNow));
+      String nextHistory;
+      if (scoreHistorySkipNextRecord) {
+        scoreHistorySkipNextRecord = false;
+        nextHistory = scoreHistoryRaw;
+      } else {
+        nextHistory =
+            ScoreHistory.record(
+                scoreHistoryRaw, tracked, scoreMap, historyNow, ScoreHistory.dayNumber(historyNow));
+      }
       if (!nextHistory.equals(scoreHistoryRaw)) {
         scoreHistoryRaw = nextHistory;
-        getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putString(P_SCORE_HISTORY, scoreHistoryRaw)
-            .apply();
+        saveScoreHistory();
       }
       pillRow(
           card,
@@ -3722,6 +3743,21 @@ public final class MainActivity extends Activity {
       if (installedCount > 0) {
         Views.caption(card, Lang.t("protect_score_caption"));
         Views.caption(card, Lang.t("protect_score_tap_caption"));
+      }
+      // v0.2.8: score history manage — export as a standalone JSON or clear (all / per app).
+      int historyEntries = ScoreHistory.count(scoreHistoryRaw);
+      if (historyEntries > 0) {
+        Views.divider(card);
+        Views.caption(
+            card,
+            Lang.f(
+                "protect_history_manage_caption",
+                ScoreHistory.appCount(scoreHistoryRaw),
+                historyEntries));
+        LinearLayout historyRow = pairRow(card);
+        Views.button(historyRow, Lang.t("protect_history_export_btn"), this::exportScoreHistoryFile);
+        Views.button(
+            historyRow, Lang.t("protect_history_clear_all"), this::showClearScoreHistoryDialog);
       }
       LinearLayout filterRow = pairRow(card);
       Button allBtn =
@@ -4034,6 +4070,14 @@ public final class MainActivity extends Activity {
               Lang.t("notify_not_installed"),
               R.color.op_text_secondary,
               R.color.op_surface_high));
+      // v0.2.8: a tracked app that is not on this device is a reserved entry (selection import):
+      // it is checked automatically as soon as it is installed.
+      chips.addView(
+          Views.chip(
+              this,
+              Lang.t("notify_reserved_chip"),
+              R.color.op_primary,
+              R.color.op_primary_container));
     } else {
       boolean exempt = snap != null ? snap.exempt : AppStatus.batteryExempt(this, pkg);
       int ns = snap != null ? snap.notifState : AppStatus.notificationState(this, pkg);
@@ -4121,6 +4165,14 @@ public final class MainActivity extends Activity {
   private void removeTracked(String pkg, String label) {
     tracked = TrackerApps.remove(tracked, pkg);
     TrackingStore.save(this, tracked);
+    // v0.2.8 audit: drop the removed app's score history right away. Before, the history was
+    // only pruned by the next non-empty NOTIFY render, so removing the last tracked app left the
+    // old app's entries inside the saved score_history_v1 value (still exported/kept).
+    String pruned = ScoreHistory.removeApp(scoreHistoryRaw, pkg);
+    if (!pruned.equals(scoreHistoryRaw)) {
+      scoreHistoryRaw = pruned;
+      saveScoreHistory();
+    }
     Toast.makeText(this, Lang.f("notify_remove_toast", label), Toast.LENGTH_SHORT).show();
     render();
   }
@@ -4188,6 +4240,95 @@ public final class MainActivity extends Activity {
         .edit()
         .putString(P_SCORE_READINGS, ScoreReading.encode(scoreReadings))
         .apply();
+  }
+
+  /** v0.2.8: stores the score history codec (empty string removes nothing but clears the value). */
+  private void saveScoreHistory() {
+    getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
+        .edit()
+        .putString(P_SCORE_HISTORY, scoreHistoryRaw == null ? "" : scoreHistoryRaw)
+        .apply();
+  }
+
+  /**
+   * v0.2.8: SAF save of the whole score history as a standalone JSON document (package + score +
+   * time only, separate from the tracked-apps backup). The export never carries settings or
+   * diagnostic records.
+   */
+  private void exportScoreHistoryFile() {
+    if (isDestroyed() || isFinishing()) return;
+    int entries = ScoreHistory.count(scoreHistoryRaw);
+    if (entries <= 0) return;
+    pendingHistoryJson = ScoreHistory.exportJson(scoreHistoryRaw);
+    pendingHistoryApps = ScoreHistory.appCount(scoreHistoryRaw);
+    pendingHistoryEntries = entries;
+    Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+    intent.addCategory(Intent.CATEGORY_OPENABLE);
+    intent.setType(BackupFile.MIME_JSON);
+    intent.putExtra(
+        Intent.EXTRA_TITLE, BackupFile.suggestedHistoryName(System.currentTimeMillis()));
+    try {
+      startActivityForResult(intent, REQ_HISTORY_EXPORT);
+    } catch (RuntimeException e) {
+      pendingHistoryJson = "";
+      pendingHistoryApps = 0;
+      pendingHistoryEntries = 0;
+      Toast.makeText(this, Lang.t("backup_file_unavailable"), Toast.LENGTH_LONG).show();
+    }
+  }
+
+  /** v0.2.8: confirm before clearing the whole score history (counts shown; not undoable). */
+  private void showClearScoreHistoryDialog() {
+    if (isDestroyed() || isFinishing()) return;
+    LinearLayout box = dialogBox();
+    dialogText(Views.overline(box, Lang.t("notify_overline")), R.color.op_primary);
+    dialogText(Views.title(box, Lang.t("protect_history_clear_title")), R.color.op_text);
+    TextView body = new TextView(this);
+    body.setText(
+        Lang.f(
+            "protect_history_clear_body",
+            ScoreHistory.appCount(scoreHistoryRaw),
+            ScoreHistory.count(scoreHistoryRaw)));
+    Views.textSize(body, UiMetrics.DIALOG_BODY_SP);
+    dialogText(body, R.color.op_text_secondary);
+    body.setLineSpacing(0, 1.18f);
+    body.setPadding(0, dp(4), 0, dp(4));
+    box.addView(body);
+    final AlertDialog[] holder = new AlertDialog[1];
+    LinearLayout buttons = dialogButtons();
+    dialogButton(
+        buttons,
+        Lang.t("hist_clear_ok"),
+        true,
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+          scoreHistoryRaw = "";
+          saveScoreHistory();
+          scoreHistorySkipNextRecord = true;
+          Toast.makeText(this, Lang.t("protect_history_cleared_all"), Toast.LENGTH_SHORT).show();
+          render();
+        });
+    dialogButton(
+        buttons,
+        Lang.t("btn_cancel"),
+        false,
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+        });
+    AlertDialog dialog = buildDialog(box, buttons);
+    holder[0] = dialog;
+    if (!presentDialog(dialog)) return;
+    applyDialogWindow(dialog);
+  }
+
+  /** v0.2.8: clears one app's score history (from the score badge dialog); saved immediately. */
+  private void clearAppScoreHistory(String pkg) {
+    if (pkg == null || pkg.isEmpty()) return;
+    scoreHistoryRaw = ScoreHistory.removeApp(scoreHistoryRaw, pkg);
+    saveScoreHistory();
+    scoreHistorySkipNextRecord = true;
+    Toast.makeText(this, Lang.t("protect_history_cleared_app"), Toast.LENGTH_SHORT).show();
+    render();
   }
 
   /** v0.2.7: "MM-dd HH:mm" for score history / pasted-reading captions (clamped to 2100). */
@@ -4427,6 +4568,16 @@ public final class MainActivity extends Activity {
           if (holder[0] != null) holder[0].dismiss();
           showPasteReadingsDialog(pkg, label);
         });
+    // v0.2.8: clear only this app's score history (per-app delete next to the global one).
+    if (!hist.isEmpty()) {
+      Views.button(
+          pasteRow,
+          Lang.t("protect_history_clear_app"),
+          () -> {
+            if (holder[0] != null) holder[0].dismiss();
+            clearAppScoreHistory(pkg);
+          });
+    }
     LinearLayout buttons = dialogButtons();
     dialogButton(
         buttons,
@@ -4580,9 +4731,11 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * v0.2.6 (issue #1 round 3): import preview of a selected list — 새로 추가 / 이미 추적 중 /
-   * 이 기기에 없음. Only newly added (installed, not tracked) apps are added; cancelling changes
-   * nothing and applying the same list twice adds no duplicate. No settings or results move over.
+   * v0.2.6 (issue #1 round 3), v0.2.8: import preview of a selected list — 새로 추가 / 이미 추적
+   * 중 / 이 기기에 없음. v0.2.8 adds per-item checkboxes: newly added (installed, not tracked)
+   * apps start ticked, and a not-installed app can be ticked to reserve it in the tracked list
+   * (checked automatically once installed). Cancelling changes nothing and applying the same
+   * list twice adds no duplicate. No settings or results move over.
    */
   private void showSelectionImportDialog(final TrackerBackup.Result result) {
     final List<String> installed = AppCatalog.installedPackages(this);
@@ -4607,20 +4760,92 @@ public final class MainActivity extends Activity {
     for (String line : TrackerBackup.previewLines(preview)) {
       dialogText(Views.caption(box, line), R.color.op_text_secondary);
     }
-    if (!preview.changesList()) {
+    final List<String> candidates = preview.checkablePackages();
+    final int shown = Math.min(candidates.size(), TrackerBackup.MAX_CHECK_ITEMS);
+    final AlertDialog[] holder = new AlertDialog[1];
+    final Button[] addButton = new Button[1];
+    final TextView selectionPreview = Views.caption(box, "");
+    final boolean[] checked = new boolean[shown];
+    final Runnable refresh =
+        () -> {
+          List<String> ticked = new ArrayList<>();
+          for (int i = 0; i < shown; i++) {
+            if (checked[i]) ticked.add(candidates.get(i));
+          }
+          List<String> selected = TrackerBackup.selectedPackages(preview, ticked, shown);
+          if (selected.isEmpty()) {
+            selectionPreview.setText(Lang.t("selected_preview_empty"));
+          } else {
+            selectionPreview.setText(
+                Lang.f(
+                    "selected_preview_label",
+                    selected.size(),
+                    TrackerBackup.examples(
+                        TrackerBackup.selectionNames(selected, preview.labels), 4)));
+          }
+          if (addButton[0] != null) {
+            addButton[0].setText(Lang.f("selected_add_checked_btn", selected.size()));
+            addButton[0].setEnabled(!selected.isEmpty());
+            addButton[0].setAlpha(selected.isEmpty() ? 0.5f : 1f);
+          }
+        };
+    if (shown > 0) {
+      TextView checkCaption = Views.caption(box, Lang.t("selected_import_check_caption"));
+      checkCaption.setLineSpacing(0, 1.18f);
+      dialogText(checkCaption, R.color.op_text_secondary);
+      for (int i = 0; i < shown; i++) {
+        final int idx = i;
+        final String pkg = candidates.get(i);
+        final boolean isNew = preview.newlyAdded.contains(pkg);
+        CheckBox cb = new CheckBox(this);
+        String text = preview.labelOf(pkg) + " — " + pkg;
+        if (!isNew) text += " · " + Lang.t("selected_reserved_tag");
+        cb.setText(text);
+        Views.textSize(cb, Views.BODY - 1);
+        cb.setTextColor(ink(R.color.op_text));
+        cb.setMinHeight(dp(48));
+        cb.setPadding(0, dp(4), 0, dp(4));
+        checked[i] = isNew;
+        cb.setChecked(isNew);
+        cb.setOnCheckedChangeListener(
+            (buttonView, isChecked) -> {
+              checked[idx] = isChecked;
+              refresh.run();
+            });
+        box.addView(cb, new LinearLayout.LayoutParams(-1, -2));
+      }
+      if (candidates.size() > shown) {
+        int shownNew = 0;
+        for (int i = 0; i < shown; i++) if (preview.newlyAdded.contains(candidates.get(i))) shownNew++;
+        Views.caption(
+            box,
+            Lang.f(
+                "selected_import_overflow",
+                shown,
+                Math.max(0, preview.newlyAdded.size() - shownNew)));
+      }
+      box.addView(selectionPreview, new LinearLayout.LayoutParams(-1, -2));
+    } else {
       dialogText(Views.caption(box, Lang.t("selected_nothing_to_add")), R.color.op_text_muted);
     }
-    final AlertDialog[] holder = new AlertDialog[1];
     LinearLayout buttons = dialogButtons();
-    if (preview.changesList()) {
-      dialogButton(
-          buttons,
-          Lang.f("selected_add_btn", preview.newlyAdded.size()),
-          true,
-          () -> {
-            if (holder[0] != null) holder[0].dismiss();
-            applySelectionPreview(preview);
-          });
+    if (shown > 0) {
+      Button addBtn =
+          Views.primaryButton(
+              buttons,
+              Lang.f("selected_add_checked_btn", preview.newlyAdded.size()),
+              () -> {
+                List<String> ticked = new ArrayList<>();
+                for (int i = 0; i < shown; i++) {
+                  if (checked[i]) ticked.add(candidates.get(i));
+                }
+                List<String> selected = TrackerBackup.selectedPackages(preview, ticked, shown);
+                if (selected.isEmpty()) return;
+                if (holder[0] != null) holder[0].dismiss();
+                applySelectionPreview(preview, selected);
+              });
+      addButton[0] = addBtn;
+      refresh.run();
     }
     dialogButton(
         buttons,
@@ -4635,9 +4860,13 @@ public final class MainActivity extends Activity {
     applyDialogWindow(dialog);
   }
 
-  /** v0.2.6: applies only the 새로 추가 candidates of a selection preview (idempotent merge). */
-  private void applySelectionPreview(TrackerBackup.SelectionPreview preview) {
-    List<String> merged = TrackerBackup.applySelection(tracked, preview);
+  /**
+   * v0.2.8: applies the per-item selection of a selection preview — newly added apps and any
+   * ticked not-installed app (reserved tracking) are merged into the tracked list, idempotently.
+   */
+  private void applySelectionPreview(
+      TrackerBackup.SelectionPreview preview, List<String> selected) {
+    List<String> merged = TrackerBackup.applySelection(tracked, preview, selected);
     int added = merged.size() - tracked.size();
     tracked = merged;
     TrackingStore.save(this, tracked);
@@ -5443,15 +5672,48 @@ public final class MainActivity extends Activity {
     super.onActivityResult(requestCode, resultCode, data);
     if (requestCode != REQ_BACKUP_EXPORT
         && requestCode != REQ_BACKUP_IMPORT
-        && requestCode != REQ_SELECTION_EXPORT) return;
+        && requestCode != REQ_SELECTION_EXPORT
+        && requestCode != REQ_HISTORY_EXPORT) return;
     if (resultCode != RESULT_OK || data == null || data.getData() == null) {
       if (requestCode == REQ_SELECTION_EXPORT) {
         pendingSelectionJson = "";
         pendingSelectionCount = 0;
       }
+      if (requestCode == REQ_HISTORY_EXPORT) {
+        pendingHistoryJson = "";
+        pendingHistoryApps = 0;
+        pendingHistoryEntries = 0;
+      }
       return;
     }
     final Uri uri = data.getData();
+    if (requestCode == REQ_HISTORY_EXPORT) {
+      final String historyJson = pendingHistoryJson;
+      final int historyApps = pendingHistoryApps;
+      final int historyEntries = pendingHistoryEntries;
+      pendingHistoryJson = "";
+      pendingHistoryApps = 0;
+      pendingHistoryEntries = 0;
+      if (historyJson == null || historyJson.isEmpty()) return;
+      try {
+        worker.submit(
+            () -> {
+              try {
+                try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                  if (out == null) throw new IOException("no output stream");
+                  out.write(BackupFile.encodeUtf8(historyJson));
+                  out.flush();
+                }
+                postBackupToast(
+                    Lang.f("protect_history_export_saved", historyApps, historyEntries), false);
+              } catch (Throwable t) {
+                postBackupToast(Lang.f("backup_file_export_failed", message(t)), true);
+              }
+            });
+      } catch (RejectedExecutionException ignored) {
+      }
+      return;
+    }
     if (requestCode == REQ_SELECTION_EXPORT) {
       final String selectionJson = pendingSelectionJson;
       final int selectionCount = pendingSelectionCount;
@@ -6477,15 +6739,39 @@ public final class MainActivity extends Activity {
     stateView.setPadding(0, dp(10), 0, 0);
     upCard.addView(stateView);
     updateStatusView = stateView;
-    // v0.2.7: release-notes summary and APK size of the newer release, plus the verified pending
-    // APK's own metadata (version, version code, minSdk, size) in decimal KB/MB/GB.
+    // v0.2.7, v0.2.8: release-notes summary that expands to the full cleaned notes, APK size,
+    // signing-key fingerprints, the release page button, and the verified pending APK's own
+    // metadata (version, version code, minSdk, size) in decimal KB/MB/GB.
     if (lastUpdateHadNewer && !lastUpdateTag.isEmpty()) {
       if (!updateNotesSummary.isEmpty()) {
-        Views.caption(upCard, Lang.f("update_notes_summary", updateNotesSummary));
+        final SharedPreferences notesPrefs = getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE);
+        final boolean collapsible = AppUpdater.notesCollapsible(updateNotesFull);
+        final boolean expanded = collapsible && prefBool(notesPrefs, P_UPDATE_NOTES_OPEN, false);
+        String notesText =
+            expanded ? AppUpdater.notesFull(updateNotesFull) : updateNotesSummary;
+        Views.caption(upCard, Lang.f("update_notes_summary", notesText));
+        if (collapsible) {
+          Views.button(
+              Views.actions(upCard),
+              Lang.t(expanded ? "update_notes_less" : "update_notes_more"),
+              () -> {
+                notesPrefs.edit().putBoolean(P_UPDATE_NOTES_OPEN, !expanded).apply();
+                render();
+              });
+        }
       }
       if (updateApkSize > 0L) {
         Views.caption(upCard, Lang.f("update_apk_size", AppUpdater.formatBytes(updateApkSize)));
       }
+      String signerFp = installedSignerShort();
+      if (!signerFp.isEmpty()) {
+        Views.caption(upCard, Lang.f("update_signer_fingerprint", signerFp));
+      }
+      final String releasePage = AppUpdater.releasePageUrl(lastUpdateHtmlUrl);
+      Views.button(
+          Views.actions(upCard),
+          Lang.t("update_open_release_page"),
+          () -> openUrl(releasePage));
     }
     if (pendingInstall != null) {
       AppUpdater.PendingMeta meta = readPendingMeta(pendingInstall);
@@ -6498,6 +6784,10 @@ public final class MainActivity extends Activity {
                 meta.versionCodeLabel(),
                 meta.minSdkLabel(),
                 AppUpdater.formatBytes(meta.sizeBytes)));
+      }
+      String pendingFp = pendingSignerShort(pendingInstall);
+      if (!pendingFp.isEmpty()) {
+        Views.caption(upCard, Lang.f("update_pending_signer_fingerprint", pendingFp));
       }
     }
   }
@@ -6887,6 +7177,14 @@ public final class MainActivity extends Activity {
     promptedVersion = prefStr(p, P_UPDATE_PROMPTED, "");
     updateFailed = prefBool(p, P_UPDATE_FAILED, false);
     updateNotesSummary = prefStr(p, P_UPDATE_NOTES, "");
+    updateNotesFull = prefStr(p, P_UPDATE_NOTES_FULL, "");
+    if (updateNotesFull.length() > AppUpdater.NOTES_FULL_MAX_CHARS) {
+      updateNotesFull =
+          AppUpdater.stripLoneSurrogates(
+              updateNotesFull.substring(0, AppUpdater.NOTES_FULL_MAX_CHARS));
+    }
+    lastUpdateHtmlUrl = prefStr(p, P_UPDATE_HTML, "");
+    if (!AppUpdater.isAllowedReleasePageUrl(lastUpdateHtmlUrl)) lastUpdateHtmlUrl = "";
     updateApkSize = Math.max(0L, prefLong(p, P_UPDATE_SIZE, 0L));
     updateProgressDone = -1L;
     updateProgressTotal = -1L;
@@ -6946,6 +7244,8 @@ public final class MainActivity extends Activity {
         .putBoolean(P_UPDATE_ACTIVE, updateDownloading)
         .putBoolean(P_UPDATE_FAILED, updateFailed)
         .putString(P_UPDATE_NOTES, updateNotesSummary == null ? "" : updateNotesSummary)
+        .putString(P_UPDATE_NOTES_FULL, updateNotesFull == null ? "" : updateNotesFull)
+        .putString(P_UPDATE_HTML, lastUpdateHtmlUrl == null ? "" : lastUpdateHtmlUrl)
         .putLong(P_UPDATE_SIZE, updateApkSize)
         .apply();
   }
@@ -7148,18 +7448,25 @@ public final class MainActivity extends Activity {
     };
   }
 
-  /** v0.2.7: keeps the cleaned one-line release-notes summary and APK size of the newer release. */
+  /**
+   * v0.2.7, v0.2.8: keeps the cleaned one-line release-notes summary, the cleaned full notes (for
+   * the collapse/expand toggle), APK size and the validated release page URL of the newer release.
+   */
   private void setUpdateDetails(AppUpdater.Release rel) {
     if (rel == null) {
       clearUpdateDetails();
       return;
     }
     updateNotesSummary = AppUpdater.summarizeLine(rel.body, UPDATE_NOTES_MAX_CHARS);
+    updateNotesFull = AppUpdater.notesFull(rel.body);
     updateApkSize = Math.max(0L, rel.apkSize);
+    lastUpdateHtmlUrl = AppUpdater.isAllowedReleasePageUrl(rel.htmlUrl) ? rel.htmlUrl : "";
   }
 
   private void clearUpdateDetails() {
     updateNotesSummary = "";
+    updateNotesFull = "";
+    lastUpdateHtmlUrl = "";
     updateApkSize = 0L;
   }
 
@@ -7488,6 +7795,39 @@ public final class MainActivity extends Activity {
     // CORRUPT instead of passing as "unknown archive info".
     return InstallCheck.checkParsed(
         parsed, getPackageName(), archivePkg, mineSigners, archiveSigners, mineCode, archiveCode);
+  }
+
+  private static String shortFirstSigner(String signers) {
+    if (signers == null || signers.isEmpty()) return "";
+    int comma = signers.indexOf(',');
+    String first = comma >= 0 ? signers.substring(0, comma) : signers;
+    return AppUpdater.shortFingerprint(first.trim());
+  }
+
+  /** v0.2.8: short fingerprint of the installed app's signing certificate ("612dfbf9…32948c"), or "". */
+  private String installedSignerShort() {
+    try {
+      android.content.pm.PackageInfo mine =
+          getPackageManager()
+              .getPackageInfo(getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
+      return shortFirstSigner(signerFingerprints(mine));
+    } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+      return "";
+    }
+  }
+
+  /** v0.2.8: short fingerprint of the verified pending APK's signing certificate, or "". */
+  private String pendingSignerShort(File apk) {
+    if (apk == null || !apk.isFile()) return "";
+    try {
+      android.content.pm.PackageInfo archive =
+          getPackageManager()
+              .getPackageArchiveInfo(
+                  apk.getAbsolutePath(), PackageManager.GET_SIGNING_CERTIFICATES);
+      return shortFirstSigner(signerFingerprints(archive));
+    } catch (RuntimeException e) {
+      return "";
+    }
   }
 
   private static String signerFingerprints(android.content.pm.PackageInfo info) {

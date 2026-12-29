@@ -246,6 +246,10 @@ public final class ScoreHistory {
         String pkg = e.getKey();
         Integer sc = e.getValue();
         if (pkg == null || sc == null || !TrackerApps.isValidPackage(pkg)) continue;
+        // v0.2.8 audit: record only apps that are in the tracked list — the old loop filtered
+        // old history by `keep` but then appended a score for any package passed in `scores`,
+        // so a stale/foreign score entry survived the "tracked apps only" contract.
+        if (!keep.contains(pkg)) continue;
         if (sc < 0 || sc > ProtectionScore.MAX_SCORE) continue;
         List<Entry> list = map.get(pkg);
         if (list == null) {
@@ -308,5 +312,96 @@ public final class ScoreHistory {
       if (history.get(i) != null) out.add(history.get(i));
     }
     return out;
+  }
+
+  // ------------------------------------- v0.2.8 export · delete (per app / whole)
+
+  /** v0.2.8: JSON document type written by {@link #exportJson}. */
+  public static final String EXPORT_TYPE = "score_history";
+  /** v0.2.8: schema written into the exported score history document. */
+  public static final int EXPORT_VERSION = 1;
+  /** v0.2.8: key that starts the exported apps array. */
+  public static final String EXPORT_APPS_KEY = "\"apps\"";
+
+  /** v0.2.8: number of apps that have at least one history entry. */
+  public static int appCount(String encoded) {
+    return decode(encoded).size();
+  }
+
+  /** v0.2.8: total number of history entries across all apps. */
+  public static int count(String encoded) {
+    int n = 0;
+    for (List<Entry> list : decode(encoded).values()) {
+      if (list != null) n += list.size();
+    }
+    return n;
+  }
+
+  /**
+   * v0.2.8: removes one app's history and returns the re-encoded history ("" when nothing is
+   * left, or when {@code pkg} is not a valid package name — the input is returned re-encoded, so
+   * invalid stored lines are cleaned out too).
+   */
+  public static String removeApp(String encoded, String pkg) {
+    LinkedHashMap<String, List<Entry>> map = decode(encoded);
+    if (pkg == null || pkg.isEmpty()) return encode(map);
+    map.remove(pkg);
+    return encode(map);
+  }
+
+  /**
+   * v0.2.8: serializes the whole score history as a standalone JSON document (separate from the
+   * tracked-apps backup):
+   * {@code {"app":"PadGuard","type":"score_history","schema":1,"exportedAt":"…","apps":[{"package":"…","name":"…","entries":[{"score":62,"at":1798529000000}]}]}}
+   * Apps are newest-first (same order as {@link #encode}), entries oldest-first. Only validated
+   * package names, integer scores 0..100 and times are written; names are cleaned to one bounded
+   * line and fall back to the package name. Invalid entries are dropped.
+   */
+  public static String exportJson(String encoded) {
+    return exportJson(encoded, null, TrackerBackup.isoNow());
+  }
+
+  /** Same as {@link #exportJson(String)} with explicit labels and an {@code exportedAt} value. */
+  public static String exportJson(
+      String encoded, Map<String, String> labels, String exportedAt) {
+    LinkedHashMap<String, List<Entry>> map = decode(encoded);
+    StringBuilder sb = new StringBuilder();
+    sb.append("{\"app\":\"")
+        .append(TrackerBackup.APP)
+        .append("\",\"type\":\"")
+        .append(EXPORT_TYPE)
+        .append("\",\"schema\":")
+        .append(EXPORT_VERSION);
+    String at = TrackerBackup.sanitizeTimestamp(exportedAt);
+    if (!at.isEmpty()) {
+      sb.append(",\"exportedAt\":\"").append(at).append('"');
+    }
+    sb.append(',').append(EXPORT_APPS_KEY).append(":[");
+    boolean firstApp = true;
+    for (Map.Entry<String, List<Entry>> e : map.entrySet()) {
+      String pkg = e.getKey();
+      if (!TrackerApps.isValidPackage(pkg)) continue;
+      List<Entry> list = e.getValue();
+      if (list == null || list.isEmpty()) continue;
+      if (!firstApp) sb.append(',');
+      firstApp = false;
+      String name = TrackerBackup.cleanSelectionName(labels == null ? null : labels.get(pkg));
+      if (name.isEmpty()) name = pkg;
+      sb.append("{\"package\":\"").append(pkg).append("\",\"name\":\"");
+      TrackerBackup.appendJsonString(sb, name);
+      sb.append("\",\"entries\":[");
+      boolean firstEntry = true;
+      for (Entry en : list) {
+        if (en == null) continue;
+        if (en.score < 0 || en.score > ProtectionScore.MAX_SCORE) continue;
+        if (en.atMs < 0L || en.atMs > BackupStamp.MAX_AT_MS) continue;
+        if (!firstEntry) sb.append(',');
+        firstEntry = false;
+        sb.append("{\"score\":").append(en.score).append(",\"at\":").append(en.atMs).append('}');
+      }
+      sb.append("]}");
+    }
+    sb.append("]}");
+    return sb.toString();
   }
 }

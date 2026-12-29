@@ -11,6 +11,7 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -334,7 +335,7 @@ public final class TrackerBackup {
   }
 
   /** JSON string body escaping: quote, backslash and every C0 control (RFC 8259). */
-  private static void appendJsonString(StringBuilder sb, String value) {
+  static void appendJsonString(StringBuilder sb, String value) {
     for (int i = 0; i < value.length(); i++) {
       char c = value.charAt(i);
       switch (c) {
@@ -379,11 +380,22 @@ public final class TrackerBackup {
    *   <li>{@link #notInstalled} — not tracked and not installed on this device (shown, not added).
    * </ul>
    */
+  /**
+   * v0.2.8: most per-item checkboxes the selection-import dialog shows (one row each). Import
+   * candidates past this many keep their default: a newly added (installed) app is still added,
+   * an unticked not-installed app is still not added.
+   */
+  public static final int MAX_CHECK_ITEMS = 60;
+
   public static final class SelectionPreview {
     public final List<String> newlyAdded;
     public final List<String> alreadyTracked;
     public final List<String> notInstalled;
     public final List<String> names;
+    /** v0.2.8: every unique valid imported package, in imported order. */
+    public final List<String> packages;
+    /** v0.2.8: cleaned display name per imported package (falls back to the package name). */
+    public final Map<String, String> labels;
     public final int ignored;
     public final int total;
 
@@ -392,11 +404,16 @@ public final class TrackerBackup {
         List<String> alreadyTracked,
         List<String> notInstalled,
         List<String> names,
+        List<String> packages,
+        Map<String, String> labels,
         int ignored) {
       this.newlyAdded = Collections.unmodifiableList(newlyAdded);
       this.alreadyTracked = Collections.unmodifiableList(alreadyTracked);
       this.notInstalled = Collections.unmodifiableList(notInstalled);
       this.names = Collections.unmodifiableList(names);
+      this.packages = Collections.unmodifiableList(packages == null ? new ArrayList<>() : packages);
+      this.labels =
+          Collections.unmodifiableMap(labels == null ? new LinkedHashMap<>() : labels);
       this.ignored = Math.max(0, ignored);
       this.total = newlyAdded.size() + alreadyTracked.size() + notInstalled.size();
     }
@@ -409,6 +426,23 @@ public final class TrackerBackup {
     /** True when applying would change the tracked list. */
     public boolean changesList() {
       return !newlyAdded.isEmpty();
+    }
+
+    /** v0.2.8: display name of an imported package (cleaned; the package name when unknown). */
+    public String labelOf(String pkg) {
+      if (pkg == null) return "";
+      String n = labels.get(pkg);
+      return n == null || n.isEmpty() ? pkg : n;
+    }
+
+    /**
+     * v0.2.8: the packages offered as per-item checkboxes — newly added (installed, not tracked)
+     * first, then the not-installed ones (reserved tracking), each in imported order.
+     */
+    public List<String> checkablePackages() {
+      List<String> out = new ArrayList<>(newlyAdded);
+      out.addAll(notInstalled);
+      return out;
     }
   }
 
@@ -435,6 +469,8 @@ public final class TrackerBackup {
     List<String> trackedOut = new ArrayList<>();
     List<String> missing = new ArrayList<>();
     List<String> names = new ArrayList<>();
+    List<String> packages = new ArrayList<>();
+    Map<String, String> labels = new LinkedHashMap<>();
     Set<String> seen = new LinkedHashSet<>();
     int ignored = 0;
     if (restored != null) {
@@ -444,14 +480,17 @@ public final class TrackerBackup {
           String p = restored.packages.get(i);
           if (!TrackerApps.isValidPackage(p) || !seen.add(p)) continue;
           String name = cleanSelectionName(restored.nameAt(i));
-          names.add(name.isEmpty() ? p : name);
+          String label = name.isEmpty() ? p : name;
+          names.add(label);
+          packages.add(p);
+          labels.put(p, label);
           if (trackedSet.contains(p)) trackedOut.add(p);
           else if (installedSet.contains(p)) added.add(p);
           else missing.add(p);
         }
       }
     }
-    return new SelectionPreview(added, trackedOut, missing, names, ignored);
+    return new SelectionPreview(added, trackedOut, missing, names, packages, labels, ignored);
   }
 
   /**
@@ -486,6 +525,46 @@ public final class TrackerBackup {
   public static List<String> applySelection(List<String> current, SelectionPreview preview) {
     if (preview == null) return merge(current, null);
     return merge(current, preview.defaultAdditions());
+  }
+
+  /**
+   * v0.2.8: the packages an import adds for the user's per-item ticks. The dialog shows the first
+   * {@code shownCount} entries of {@link SelectionPreview#checkablePackages()} as checkboxes; a
+   * ticked candidate (newly added OR not installed → reserved tracking) is added, an unticked one
+   * is not. Candidates past {@code shownCount} keep the v0.2.7 default: newly added items are
+   * added, unticked not-installed items are not. Anything not in the candidate list is ignored.
+   */
+  public static List<String> selectedPackages(
+      SelectionPreview preview, java.util.Collection<String> ticked, int shownCount) {
+    List<String> out = new ArrayList<>();
+    if (preview == null) return out;
+    List<String> candidates = preview.checkablePackages();
+    Set<String> tickedSet = new LinkedHashSet<>();
+    if (ticked != null) {
+      for (String p : ticked) if (p != null) tickedSet.add(p);
+    }
+    Set<String> addedSet = new LinkedHashSet<>(preview.newlyAdded);
+    int shown = Math.max(0, shownCount);
+    for (int i = 0; i < candidates.size(); i++) {
+      String p = candidates.get(i);
+      if (i < shown ? tickedSet.contains(p) : addedSet.contains(p)) out.add(p);
+    }
+    return out;
+  }
+
+  /**
+   * v0.2.8: applies the per-item selection — merges the chosen candidates (newly added and/or
+   * reserved not-installed apps) into the tracked list. Idempotent and validated: only valid
+   * candidates of {@code preview} are added, in order.
+   */
+  public static List<String> applySelection(
+      List<String> current, SelectionPreview preview, java.util.Collection<String> chosen) {
+    List<String> pick = new ArrayList<>();
+    if (preview != null && chosen != null) {
+      Set<String> cand = new LinkedHashSet<>(preview.checkablePackages());
+      for (String p : chosen) if (p != null && cand.contains(p)) pick.add(p);
+    }
+    return merge(current, pick);
   }
 
   /** v0.1.6: Lang keys of the last-backup change hint shown in the backup caption. */
@@ -1320,7 +1399,7 @@ public final class TrackerBackup {
    * calendar ranges (month 1–12, a day that exists in that month incl. leap years, hour 0–23…).
    * A malformed value is dropped (packages still restore) exactly like an unsafe one.
    */
-  private static String sanitizeTimestamp(String value) {
+  static String sanitizeTimestamp(String value) {
     if (value == null) return "";
     if (hasControlChar(value)) return "";
     String t = value.trim();

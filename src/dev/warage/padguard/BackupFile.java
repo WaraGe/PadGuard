@@ -41,6 +41,8 @@ public final class BackupFile {
   public static final String PREFIX = "PadGuard-backup-";
   /** v0.2.6: default name prefix of a saved selected-app list (package + name only). */
   public static final String SELECTION_PREFIX = "PadGuard-selection-";
+  /** v0.2.8: default name prefix of an exported protection-score history document. */
+  public static final String HISTORY_PREFIX = "PadGuard-score-history-";
   public static final String SUFFIX = ".json";
   /** Largest backup file read from a picked document, in bytes (4 MB). */
   public static final int MAX_BYTES = 4 * 1024 * 1024;
@@ -81,6 +83,22 @@ public final class BackupFile {
   /** Same as {@link #suggestedSelectionName(long, TimeZone)} in the device time zone. */
   public static String suggestedSelectionName(long epochMs) {
     return suggestedSelectionName(epochMs, TimeZone.getDefault());
+  }
+
+  /**
+   * v0.2.8: default save-picker name for a protection-score history export:
+   * {@code PadGuard-score-history-20261229-1615.json} (same timestamp rule, no path separators).
+   */
+  public static String suggestedHistoryName(long epochMs, TimeZone tz) {
+    TimeZone zone = tz == null ? TimeZone.getTimeZone("UTC") : tz;
+    SimpleDateFormat fmt = new SimpleDateFormat("yyyyMMdd-HHmm", Locale.ROOT);
+    fmt.setTimeZone(zone);
+    return HISTORY_PREFIX + fmt.format(new Date(epochMs)) + SUFFIX;
+  }
+
+  /** Same as {@link #suggestedHistoryName(long, TimeZone)} in the device time zone. */
+  public static String suggestedHistoryName(long epochMs) {
+    return suggestedHistoryName(epochMs, TimeZone.getDefault());
   }
 
   /** UTF-8 bytes of the backup JSON ("" for null); no BOM is written. */

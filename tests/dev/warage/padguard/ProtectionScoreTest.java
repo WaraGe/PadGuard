@@ -8,6 +8,7 @@ package dev.warage.padguard;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.TimeZone;
 
 public final class ProtectionScoreTest {
@@ -20,6 +21,7 @@ public final class ProtectionScoreTest {
     adbCommands();
     v026ScoreAndActions();
     v027ReadingsAndHistory();
+    v028HistoryAndSelection();
     System.out.println("PASS: ProtectionScore + ColorOsState JVM tests (" + checks + " checks)");
   }
 
@@ -763,6 +765,162 @@ public final class ProtectionScoreTest {
     String runner = readQuiet("tests/run-tests.sh");
     check(runner.contains("ScoreReading.java") && runner.contains("ScoreHistory.java"),
         "run-tests.sh compiles the new pure-Java classes");
+  }
+
+  /**
+   * v0.2.8: score history export / delete (per app, whole), tracked-only recording audit fix,
+   * pasted-reading encode null guard and the per-item selection import logic.
+   */
+  private static void v028HistoryAndSelection() {
+    final long t0 = 1_798_529_000_000L; // 2026-12-29 15:03 KST
+    final long t1 = t0 + 3_600_000L;
+    final long t2 = t1 + 3_600_000L;
+    final long day = ScoreHistory.dayNumber(t1);
+
+    // ---- 1. v0.2.8 audit: record() stores only TRACKED apps' scores
+    Map<String, Integer> scores = new java.util.LinkedHashMap<>();
+    scores.put("com.kakao.talk", 62);
+    scores.put("com.stray.untracked", 99);
+    String h = ScoreHistory.record("", java.util.Arrays.asList("com.kakao.talk"), scores, t0, day);
+    eq(1, ScoreHistory.appCount(h), "record keeps only the tracked app (untracked score ignored)");
+    eq(1, ScoreHistory.count(h), "one recorded entry");
+    eq(Integer.valueOf(62), ScoreHistory.latestScore(h, "com.kakao.talk"), "tracked app recorded");
+    check(ScoreHistory.entries(h, "com.stray.untracked").isEmpty(),
+        "a score for a package that is not in the tracked list is not recorded (v0.2.8 audit fix)");
+
+    // ---- 2. count / appCount over two apps and several entries
+    java.util.LinkedHashMap<String, List<ScoreHistory.Entry>> map = new java.util.LinkedHashMap<>();
+    map.put("com.a.app", java.util.Arrays.asList(
+        new ScoreHistory.Entry("com.a.app", 62, t0), new ScoreHistory.Entry("com.a.app", 87, t2)));
+    map.put("com.b.app", java.util.Arrays.asList(new ScoreHistory.Entry("com.b.app", 75, t1)));
+    String enc = ScoreHistory.encode(map);
+    eq(2, ScoreHistory.appCount(enc), "appCount counts apps with history");
+    eq(3, ScoreHistory.count(enc), "count counts all entries");
+    eq(0, ScoreHistory.appCount(""), "empty history has 0 apps");
+    eq(0, ScoreHistory.count(null), "null history has 0 entries");
+
+    // ---- 3. removeApp: per-app delete, re-encoded, idempotent when the app is absent
+    String noA = ScoreHistory.removeApp(enc, "com.a.app");
+    eq(1, ScoreHistory.appCount(noA), "removeApp drops one app only");
+    check(ScoreHistory.entries(noA, "com.a.app").isEmpty()
+            && ScoreHistory.entries(noA, "com.b.app").size() == 1,
+        "the remaining app's history stays intact after removeApp");
+    eq("", ScoreHistory.removeApp(noA, "com.b.app"), "removing the last app leaves an empty history");
+    eq(noA, ScoreHistory.removeApp(noA, "com.missing.app"), "removing an absent app changes nothing");
+    eq("", ScoreHistory.removeApp("", "com.a.app"), "removeApp on empty history is empty");
+    eq("", ScoreHistory.removeApp(null, "com.a.app"), "removeApp on null history is empty");
+    check(!ScoreHistory.removeApp(
+            "v1\ncom.x.app|62|" + t0 + "\ncom.y.app|oops|123", "com.z.app").isEmpty(),
+        "invalid stored lines are ignored and the valid entry survives removeApp of another pkg");
+    eq(enc, ScoreHistory.removeApp(enc, ""), "a blank package removes nothing");
+    eq(enc, ScoreHistory.removeApp(enc, null), "a null package removes nothing");
+
+    // ---- 4. exportJson: standalone document, validated values, cleaned names
+    Map<String, String> labels = new java.util.HashMap<>();
+    labels.put("com.a.app", "App A");
+    labels.put("com.b.app", "B\u202Eevil\nApp");
+    String json = ScoreHistory.exportJson(enc, labels, "2026-12-29T07:40:00Z");
+    check(json.startsWith("{\"app\":\"PadGuard\",\"type\":\"score_history\",\"schema\":1")
+            && json.contains("\"exportedAt\":\"2026-12-29T07:40:00Z\"")
+            && json.contains("\"apps\":[")
+            && json.endsWith("]}"),
+        "exportJson writes the score_history document header and apps array");
+    check(json.contains("{\"package\":\"com.a.app\",\"name\":\"App A\",\"entries\":[{\"score\":62,\"at\":" + t0
+            + "},{\"score\":87,\"at\":" + t2 + "}]}"),
+        "exportJson writes each app's entries oldest-first with score and time only: " + json);
+    check(!json.contains("\u202E") && !json.contains("\n") && json.contains("\"name\":\"Bevil App\""),
+        "exportJson cleans bidi and folds newline out of the display name");
+    check(json.indexOf("com.a.app") < json.indexOf("com.b.app"),
+        "apps are written newest-entry-first like encode (com.a.app's latest is t2 > t1)");
+    String noLabels = ScoreHistory.exportJson(enc, null, "2026-12-29T07:40:00Z");
+    check(noLabels.contains("\"name\":\"com.a.app\""), "a missing label falls back to the package name");
+    String badAt = ScoreHistory.exportJson(enc, null, "bad\u202Etimestamp");
+    check(!badAt.contains("\u202E"), "exportJson sanitizes a hostile exportedAt (no bidi)");
+    eq("{\"app\":\"PadGuard\",\"type\":\"score_history\",\"schema\":1,\"exportedAt\":\"2026-12-29T07:40:00Z\",\"apps\":[]}",
+        ScoreHistory.exportJson("", null, "2026-12-29T07:40:00Z"),
+        "empty history exports an empty apps array");
+    check(ScoreHistory.EXPORT_TYPE.equals("score_history") && ScoreHistory.EXPORT_VERSION == 1,
+        "export type and schema constants");
+
+    // ---- 5. v0.2.8 audit: ScoreReading.encode skips a null value instead of crashing
+    java.util.HashMap<String, ScoreReading.Reading> withNull = new java.util.HashMap<>();
+    withNull.put("com.a.app", new ScoreReading.Reading(ServiceDoctor.BUCKET_ACTIVE, ServiceDoctor.APPOP_ALLOWED, t0));
+    withNull.put("com.null.value", null);
+    String encoded = ScoreReading.encode(withNull);
+    check(encoded != null && encoded.startsWith("v1\ncom.a.app|")
+            && !encoded.contains("com.null.value"),
+        "ScoreReading.encode drops a null reading instead of throwing NullPointerException: " + encoded);
+    eq(1, ScoreReading.decode(encoded).size(), "the valid reading survives the null value");
+    eq("", ScoreReading.encode(null), "null map encodes to blank");
+
+    // ---- 6. pure-Java selection per-item logic (v0.2.8)
+    eq(60, TrackerBackup.MAX_CHECK_ITEMS, "at most 60 per-item checkboxes");
+    List<String> imported = java.util.Arrays.asList(
+        "com.tracked.one", "com.new.one", "com.new.two", "com.miss.one", "com.miss.two");
+    Map<String, String> selLabels = new java.util.HashMap<>();
+    selLabels.put("com.new.one", "New One");
+    selLabels.put("com.miss.two", "Missing Two");
+    TrackerBackup.Result parsed =
+        TrackerBackup.parse(TrackerBackup.exportSelectionJson(imported, selLabels, "2026-12-29T07:40:00Z"));
+    check(parsed.valid && parsed.selection, "selection document parses");
+    TrackerBackup.SelectionPreview preview =
+        TrackerBackup.classify(
+            java.util.Arrays.asList("com.tracked.one"), parsed,
+            java.util.Arrays.asList("com.tracked.one", "com.new.one", "com.new.two"));
+    eq(java.util.Arrays.asList("com.new.one", "com.new.two", "com.miss.one", "com.miss.two"),
+        preview.checkablePackages(), "checkbox candidates: newly added first, then not-installed");
+    eq("New One", preview.labelOf("com.new.one"), "labelOf returns the cleaned display name");
+    eq("com.miss.one", preview.labelOf("com.miss.one"), "labelOf falls back to the package name");
+    eq("", preview.labelOf(null), "labelOf(null) is blank");
+    // defaults: newly added ticked, not-installed unticked
+    eq(java.util.Arrays.asList("com.new.one", "com.new.two"),
+        TrackerBackup.selectedPackages(preview,
+            java.util.Arrays.asList("com.new.one", "com.new.two"), 4),
+        "default ticks add only the newly added apps (v0.2.7 default kept)");
+    // tick a not-installed app -> reserved tracking
+    eq(java.util.Arrays.asList("com.new.one", "com.miss.two"),
+        TrackerBackup.selectedPackages(preview,
+            java.util.Arrays.asList("com.new.one", "com.miss.two"), 4),
+        "ticking a not-installed app selects it for reserved tracking");
+    // untick every shown item -> nothing added
+    eq(java.util.Collections.<String>emptyList(),
+        TrackerBackup.selectedPackages(preview, java.util.Collections.<String>emptyList(), 4),
+        "unticking every item adds nothing");
+    // only the first item is shown: the hidden newly added app keeps its default, hidden missing does not
+    eq(java.util.Arrays.asList("com.new.two"),
+        TrackerBackup.selectedPackages(preview, java.util.Collections.<String>emptyList(), 1),
+        "candidates past the shown checkboxes keep the default (hidden new added, hidden missing not)");
+    eq(java.util.Arrays.asList("com.new.one", "com.new.two"),
+        TrackerBackup.selectedPackages(preview,
+            java.util.Arrays.asList("com.new.one", "com.miss.one", "com.not.a.candidate"), 1),
+        "ticks outside the candidate list are ignored and hidden new apps still add");
+    eq(java.util.Collections.<String>emptyList(),
+        TrackerBackup.selectedPackages(null, java.util.Arrays.asList("com.new.one"), 4),
+        "null preview selects nothing");
+    // applySelection(current, preview, chosen): validates against candidates, merges idempotently
+    List<String> applied = TrackerBackup.applySelection(
+        java.util.Arrays.asList("com.tracked.one"), preview,
+        java.util.Arrays.asList("com.new.one", "com.miss.two", "com.evil.notcandidate", "com.new.one"));
+    eq(java.util.Arrays.asList("com.tracked.one", "com.new.one", "com.miss.two"), applied,
+        "applySelection adds only ticked candidates (reserved app included) without duplicates");
+    eq(applied, TrackerBackup.applySelection(applied, preview,
+            java.util.Arrays.asList("com.new.one", "com.miss.two")),
+        "applying the same selection twice changes nothing");
+    eq(java.util.Arrays.asList("com.tracked.one"),
+        TrackerBackup.applySelection(java.util.Arrays.asList("com.tracked.one"), preview,
+            java.util.Arrays.asList("com.evil.notcandidate")),
+        "a package that is not an import candidate is never added");
+    eq(java.util.Arrays.asList("com.tracked.one"),
+        TrackerBackup.applySelection(
+            java.util.Arrays.asList("com.tracked.one"), null,
+            java.util.Arrays.asList("com.new.one")),
+        "null preview applies nothing");
+    // previewLines keep counting not-installed separately
+    check(TrackerBackup.previewLines(preview).size() >= 5, "previewLines still lists the three groups");
+    // v0.2.6 default API still adds only newly added apps
+    eq(java.util.Arrays.asList("com.tracked.one", "com.new.one", "com.new.two"),
+        TrackerBackup.applySelection(java.util.Arrays.asList("com.tracked.one"), preview),
+        "the v0.2.6 two-argument applySelection keeps its default behavior");
   }
 
   private static void ez(Readiness.Level want, Readiness.Level got, String label) {

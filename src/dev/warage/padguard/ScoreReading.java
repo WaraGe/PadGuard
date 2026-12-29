@@ -408,8 +408,17 @@ public final class ScoreReading {
    */
   public static String encode(Map<String, Reading> readings) {
     if (readings == null || readings.isEmpty()) return "";
+    // v0.2.8 audit: drop a null entry / null value BEFORE the newest-first sort — the comparator
+    // dereferenced b.getValue().atMs, so a map with a null value crashed with a NullPointerException
+    // instead of being skipped like every other invalid entry.
+    java.util.List<Map.Entry<String, Reading>> list = new java.util.ArrayList<>();
+    for (Map.Entry<String, Reading> e : readings.entrySet()) {
+      if (e == null || e.getKey() == null || e.getValue() == null) continue;
+      if (!TrackerApps.isValidPackage(e.getKey())) continue;
+      if (!e.getValue().hasAny()) continue;
+      list.add(e);
+    }
     // newest first so the cap drops the oldest readings
-    java.util.List<Map.Entry<String, Reading>> list = new java.util.ArrayList<>(readings.entrySet());
     java.util.Collections.sort(
         list,
         (a, b) -> {
@@ -419,11 +428,8 @@ public final class ScoreReading {
     StringBuilder body = new StringBuilder();
     int n = 0;
     for (Map.Entry<String, Reading> e : list) {
-      if (e == null || e.getValue() == null) continue;
       String pkg = e.getKey();
-      if (!TrackerApps.isValidPackage(pkg)) continue;
       Reading r = e.getValue();
-      if (!r.hasAny()) continue;
       String line = pkg + "|" + r.bucket + "|" + r.appOp + "|" + r.atMs;
       int extra = 1 + line.length();
       if (body.length() + extra > MAX_ENCODED_CHARS - CODEC_VERSION.length()) break;
