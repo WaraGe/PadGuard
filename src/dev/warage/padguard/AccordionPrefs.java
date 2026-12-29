@@ -18,7 +18,8 @@ import java.util.Map;
  *   <li>{@link #KEYS} lists exactly the sections {@link Views#disclosure} renders today
  *       (oem_guide_details · guard_hist_details · guard_perm_details · notify_tools_details ·
  *       coloros_tips_details) plus the update-card check-history collapse
- *       ({@code update_history}, v0.3.6), and {@link #isKnownPref(String)} accepts only
+ *       ({@code update_history}, v0.3.6) and the compressed record-area toggle
+ *       ({@code update_records}, v0.3.9), and {@link #isKnownPref(String)} accepts only
  *       {@code open.<key>} / {@code help.<key>} for one of them;</li>
  *   <li>{@link #staleKeys(Map)} returns every stored key that starts with {@code open.} or
  *       {@code help.} but is not a known pref, plus any known pref whose stored value is not a
@@ -34,20 +35,21 @@ public final class AccordionPrefs {
   public static final String OPEN_PREFIX = "open.";
   public static final String HELP_PREFIX = "help.";
 
-  /** Every accordion section key rendered by MainActivity today + update_history (v0.3.6). */
+  /** Every accordion section key rendered by MainActivity today + update_history + update_records. */
   public static final String[] KEYS = {
     "oem_guide_details",
     "guard_hist_details",
     "guard_perm_details",
     "notify_tools_details",
     "coloros_tips_details",
-    "update_history"
+    "update_history",
+    "update_records"
   };
 
   private static final List<String> KEY_LIST =
       Collections.unmodifiableList(java.util.Arrays.asList(KEYS));
 
-  /** All known section keys (unmodifiable, 6 entries). */
+  /** All known section keys (unmodifiable, 7 entries). */
   public static List<String> keys() {
     return KEY_LIST;
   }

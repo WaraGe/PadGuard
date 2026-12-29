@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadGuard v0.3.7 → v0.3.8 — last three update-download outcomes (result · time · elapsed ms ·
-// file · reason) with a failed-row detail dialog and [다시 다운로드] shortcut, pure Java.
+// PadGuard v0.3.7 → v0.3.9 — last three update-download outcomes (result · time · elapsed ms ·
+// file · reason · masked SHA prefixes) with a failed-row detail dialog, [다시 다운로드]
+// shortcut, [복사] / long-press copy, one-line statistics and a masked expected/actual SHA-256
+// summary, pure Java. PadCTS v1.3.16 · PadFont v1.3.14 · PayCal v0.6.1 parity.
 package dev.warage.padguard;
 
 import java.util.ArrayList;
@@ -44,6 +46,13 @@ import java.util.Map;
  * full reason (up to {@link #MAX_DETAIL_CHARS} = 200 chars), the elapsed time, the time, a next
  * step ({@link #nextAction(Record)}) and a {@code [다시 다운로드]} shortcut when {@link
  * #retryable(Record)} says trying the same release again can succeed.
+ *
+ * <p>v0.3.9 (PadCTS v1.3.16 · PadFont v1.3.14 · PayCal v0.6.1 parity): {@link #statsLine}
+ * summarises the stored records ({@code 최근 3건 중 성공 1건 (33%) · 평균 189 ms}),
+ * {@link #detailRowA11y} adds the long-press copy hint, a checksum failure keeps only 16 hex
+ * digits ({@code shaWant} / {@code shaGot}) and shows {@link #shaSummaryLine} in the detail
+ * ({@code SHA 기대 01234567… · 실제 fedcba98…}), and a {@code space} failure is named in the
+ * title from its result code.
  */
 public final class DownloadHistory {
   private DownloadHistory() {}
@@ -60,6 +69,10 @@ public final class DownloadHistory {
   public static final int MAX_DETAIL_CHARS = 200;
   /** Sane upper bound for a stored time — the same bound every other stored timestamp uses. */
   public static final long MAX_TIME_MS = UpdateHistory.MAX_AT_MS;
+  /** v0.3.9 (PadCTS v1.3.16 · PadFont v1.3.14 parity): hex digits kept from each SHA-256 (8 per side). */
+  public static final int MAX_SHA_STORE_CHARS = 16;
+  /** v0.3.9: leading hex digits shown of a SHA-256 in the failure detail (8 followed by …). */
+  public static final int SHA_PREFIX_CHARS = 8;
   /**
    * v0.3.8: sane upper bound for a stored download duration (10 minutes). The download core's
    * own budget is {@link AppUpdater#DOWNLOAD_TOTAL_MS} (3 minutes); a value above this is
@@ -77,20 +90,48 @@ public final class DownloadHistory {
     public final long elapsedMs;
     public final String file;
     public final String detail;
+    /**
+     * v0.3.9: cleaned hex prefixes (up to {@link #MAX_SHA_STORE_CHARS}) of the expected and the
+     * received SHA-256 of a checksum failure — "" for every other outcome and for older records.
+     */
+    public final String shaExpected;
+    public final String shaActual;
 
     /** v0.3.7 compatible constructor (no elapsed time). */
     public Record(String result, long atMs, String file, String detail) {
-      this(result, atMs, 0L, file, detail);
+      this(result, atMs, 0L, file, detail, "", "");
     }
 
     /** v0.3.8: a record with the monotonic download duration in ms. */
     public Record(String result, long atMs, long elapsedMs, String file, String detail) {
+      this(result, atMs, elapsedMs, file, detail, "", "");
+    }
+
+    /** v0.3.9: the full record, with the masked expected / actual SHA-256 of a sha failure. */
+    public Record(
+        String result,
+        long atMs,
+        long elapsedMs,
+        String file,
+        String detail,
+        String shaExpected,
+        String shaActual) {
       this.result = normalizeResult(result);
       this.atMs = atMs;
       this.elapsedMs = cleanElapsed(elapsedMs);
       this.file = cleanFile(file);
       this.detail = cleanDetail(detail);
+      // v0.3.9 audit: only a failed outcome may carry SHA-256 prefixes — a success or cancel
+      // record can never keep a stale expected / actual digest.
+      boolean fail = isFailureCode(this.result);
+      this.shaExpected = fail ? cleanSha(shaExpected) : "";
+      this.shaActual = fail ? cleanSha(shaActual) : "";
     }
+  }
+
+  /** v0.3.9: true for one of the three failure result codes (space · sha · failed). */
+  private static boolean isFailureCode(String code) {
+    return "space".equals(code) || "sha".equals(code) || "failed".equals(code);
   }
 
   /** Lower-case result code when it is one of the five known codes, else "". */
@@ -110,7 +151,7 @@ public final class DownloadHistory {
   /** v0.3.8: true for a failed download record (space · sha · failed) — not ok or canceled. */
   public static boolean isFailure(Record rec) {
     if (rec == null) return false;
-    return "space".equals(rec.result) || "sha".equals(rec.result) || "failed".equals(rec.result);
+    return isFailureCode(rec.result);
   }
 
   /** v0.3.8: a plausible elapsed time — strictly positive and at most {@link #MAX_ELAPSED_MS}. */
@@ -126,6 +167,45 @@ public final class DownloadHistory {
     long ms = cleanElapsed(elapsedMs);
     if (ms <= 0L) return "";
     return Lang.f("update_hist_elapsed", String.format(Locale.ROOT, "%,d", ms));
+  }
+
+  /**
+   * v0.3.9 (PadCTS v1.3.16 · PadFont v1.3.14 parity): cleans one expected or received SHA-256 —
+   * only hex digits are kept (lower-cased) and at most {@link #MAX_SHA_STORE_CHARS} of them, so a
+   * tampered or foreign string can never smuggle anything else into the failure detail or the
+   * stored history. "" when there is no hex digit at all.
+   */
+  public static String cleanSha(String raw) {
+    if (raw == null) return "";
+    StringBuilder b = new StringBuilder(MAX_SHA_STORE_CHARS);
+    for (int i = 0; i < raw.length() && b.length() < MAX_SHA_STORE_CHARS; i++) {
+      char c = Character.toLowerCase(raw.charAt(i));
+      if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) b.append(c);
+    }
+    return b.toString();
+  }
+
+  /**
+   * v0.3.9: the short front summary of one SHA-256 — its first {@link #SHA_PREFIX_CHARS} hex
+   * digits plus one ellipsis (the rest is masked) — or "" when there is no hex digit. Always at
+   * most {@link #SHA_PREFIX_CHARS} + 1 characters.
+   */
+  public static String shaPrefix(String raw) {
+    String hex = cleanSha(raw);
+    if (hex.isEmpty()) return "";
+    return hex.substring(0, Math.min(SHA_PREFIX_CHARS, hex.length())) + "\u2026";
+  }
+
+  /**
+   * v0.3.9 (PadCTS v1.3.16 · PadFont v1.3.14 parity): one summary line comparing the expected
+   * and the received SHA-256 prefixes ({@code SHA 기대 01234567… · 실제 fedcba98…}, six
+   * languages), or "" when either side is missing so no partial line is ever shown.
+   */
+  public static String shaSummaryLine(String expected, String actual) {
+    String e = shaPrefix(expected);
+    String a = shaPrefix(actual);
+    if (e.isEmpty() || a.isEmpty()) return "";
+    return Lang.f("update_dl_detail_sha", e, a);
   }
 
   /** v0.3.7: a safe single-line file name — cleaned, token-masked, clipped to 80 chars. */
@@ -175,6 +255,12 @@ public final class DownloadHistory {
    */
   public static String detailTitle(Record rec) {
     if (!isFailure(rec)) return Lang.t("update_dl_detail_title_plain");
+    // v0.3.9 audit (PadCTS v1.3.16 parity): a space failure is known from its result code even
+    // when the raw OS text ("No space left on device") is not classified by failureReasonKey —
+    // name it in the title.
+    if ("space".equals(rec.result)) {
+      return Lang.f("update_dl_detail_title_fail", Lang.t("update_dl_reason_space"));
+    }
     String key = UpdateHistory.failureReasonKey(rec.detail);
     if (key.isEmpty()) return Lang.t("update_dl_detail_title_plain");
     return Lang.f("update_dl_detail_title_fail", UpdateHistory.reasonLabel(rec.detail));
@@ -221,6 +307,10 @@ public final class DownloadHistory {
         .append(Lang.t("update_detail_reason"))
         .append('\n')
         .append(reason.isEmpty() ? Lang.t("update_detail_no_reason") : reason);
+    // v0.3.9 (PadCTS v1.3.16 · PadFont v1.3.14 parity): a checksum mismatch adds one short line
+    // with the masked expected / actual SHA-256 prefixes (SHA 기대 01234567… · 실제 fedcba98…).
+    String shaLine = shaSummaryLine(rec.shaExpected, rec.shaActual);
+    if (!shaLine.isEmpty()) sb.append("\n\n").append(shaLine);
     String next = nextAction(rec);
     if (!next.isEmpty()) {
       sb.append("\n\n").append(Lang.t("update_next_title")).append('\n').append(next);
@@ -240,6 +330,63 @@ public final class DownloadHistory {
             ? Lang.t("update_detail_open_a11y")
             : Lang.t("update_detail_open_a11y_next");
     return line + ". " + tail;
+  }
+
+  /**
+   * v0.3.9 (PadCTS v1.3.16 · PadFont v1.3.14 parity): TalkBack text of a failed download row —
+   * the detail hint above plus the long-press copy hint. Non-failure rows keep their plain line.
+   */
+  public static String detailRowA11y(Record rec, String timeText) {
+    String base = detailA11y(rec, timeText);
+    if (!isFailure(rec)) return base;
+    return base + ". " + Lang.t("update_dl_longpress_a11y");
+  }
+
+  /**
+   * v0.3.9 (PadCTS v1.3.16 · PadFont v1.3.14 parity): one line of recent download statistics
+   * over the stored records (at most {@link #MAX_RECORDS}): {@code 최근 3건 중 성공 1건 (33%) ·
+   * 평균 189 ms} (six languages). A success is the {@code ok} result; canceled and failed
+   * outcomes count in the total but not as successes. The average covers only records with a
+   * sane elapsed time and is omitted when none has one (the rate-only sentence is shown). An
+   * empty or all-null list returns "".
+   */
+  public static String statsLine(List<Record> records) {
+    if (records == null) return "";
+    int total = 0;
+    int ok = 0;
+    int timed = 0;
+    long sum = 0L;
+    for (Record r : records) {
+      if (r == null) continue;
+      if (total >= MAX_RECORDS) break;
+      total++;
+      if (RESULT_OK.equals(r.result)) ok++;
+      long e = cleanElapsed(r.elapsedMs);
+      if (e > 0L) {
+        sum += e;
+        timed++;
+      }
+    }
+    if (total == 0) return "";
+    int pct = (int) Math.round(ok * 100.0 / total);
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    if (timed == 0) return Lang.f("update_dl_stats_rate", total, ok, pct);
+    long avg = Math.round((double) sum / timed);
+    if (avg < 0L) avg = 0L;
+    return Lang.f("update_dl_stats", total, ok, pct, String.format(Locale.ROOT, "%,d", avg));
+  }
+
+  /** v0.3.9: number of valid (non-null) records, bounded by {@link #MAX_RECORDS}. */
+  public static int validCount(List<Record> records) {
+    int n = 0;
+    if (records != null) {
+      for (Record r : records) {
+        if (r == null) continue;
+        if (++n >= MAX_RECORDS) break;
+      }
+    }
+    return n;
   }
 
   /**
@@ -292,13 +439,17 @@ public final class DownloadHistory {
       long elapsed = wholeElapsed(m.get("ms"));
       Object fileVal = m.get("file");
       Object detailVal = m.get("detail");
+      Object shaWantVal = m.get("shaWant");
+      Object shaGotVal = m.get("shaGot");
       out.add(
           new Record(
               result,
               at,
               elapsed,
               fileVal instanceof String ? (String) fileVal : "",
-              detailVal instanceof String ? (String) detailVal : ""));
+              detailVal instanceof String ? (String) detailVal : "",
+              shaWantVal instanceof String ? (String) shaWantVal : "",
+              shaGotVal instanceof String ? (String) shaGotVal : ""));
     }
     return Collections.unmodifiableList(out);
   }
@@ -336,11 +487,27 @@ public final class DownloadHistory {
    */
   public static String append(
       String raw, String result, long atMs, long elapsedMs, String file, String detail) {
+    return append(raw, result, atMs, elapsedMs, file, detail, "", "");
+  }
+
+  /**
+   * v0.3.9: the same append with the masked expected / actual SHA-256 of a checksum failure
+   * (stored as {@code shaWant} / {@code shaGot} only when hex digits remain; empty otherwise).
+   */
+  public static String append(
+      String raw,
+      String result,
+      long atMs,
+      long elapsedMs,
+      String file,
+      String detail,
+      String shaExpected,
+      String shaActual) {
     List<Record> prev = parse(raw);
     List<Record> all = new ArrayList<>(MAX_RECORDS);
     String res = normalizeResult(result);
     if (!res.isEmpty() && atMs > 0L && atMs <= MAX_TIME_MS) {
-      all.add(new Record(res, atMs, elapsedMs, file, detail));
+      all.add(new Record(res, atMs, elapsedMs, file, detail, shaExpected, shaActual));
     }
     for (Record r : prev) {
       if (all.size() >= MAX_RECORDS) break;
@@ -359,6 +526,12 @@ public final class DownloadHistory {
       b.append(",\"file\":").append(UpdateHistory.jsonString(r.file));
       if (!r.detail.isEmpty()) {
         b.append(",\"detail\":").append(UpdateHistory.jsonString(r.detail));
+      }
+      if (!r.shaExpected.isEmpty()) {
+        b.append(",\"shaWant\":").append(UpdateHistory.jsonString(r.shaExpected));
+      }
+      if (!r.shaActual.isEmpty()) {
+        b.append(",\"shaGot\":").append(UpdateHistory.jsonString(r.shaActual));
       }
       b.append('}');
     }

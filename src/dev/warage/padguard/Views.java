@@ -1025,6 +1025,20 @@ final class Views {
    */
   static LinearLayout detailRow(
       LinearLayout parent, String value, String contentDesc, Runnable action) {
+    return detailRow(parent, value, contentDesc, action, null);
+  }
+
+  /**
+   * v0.3.9 (PadCTS v1.3.16 · PadFont v1.3.14 parity): the same 48 dp detail row with an optional
+   * long-press action — a failed download row long-pressed copies its masked detail (TalkBack
+   * exposes the long click as a standard action).
+   */
+  static LinearLayout detailRow(
+      LinearLayout parent,
+      String value,
+      String contentDesc,
+      Runnable action,
+      Runnable longPressAction) {
     Context c = parent.getContext();
     LinearLayout row = new LinearLayout(c);
     row.setOrientation(LinearLayout.HORIZONTAL);
@@ -1049,10 +1063,49 @@ final class Views {
     label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     row.addView(label, new LinearLayout.LayoutParams(-1, -2));
     row.setOnClickListener(v -> action.run());
+    if (longPressAction != null) {
+      row.setLongClickable(true);
+      row.setOnLongClickListener(
+          v -> {
+            longPressAction.run();
+            return true;
+          });
+    }
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
     p.setMargins(0, 0, 0, dp(c, UiTokens.ITEM_GAP_DP / 2));
     parent.addView(row, p);
     return row;
+  }
+
+  /**
+   * v0.3.9 (PadCTS v1.3.16 · PadFont v1.3.14 parity): a ScrollView that never grows taller than
+   * {@code maxPx} — a long failure reason (200 chars at 1.15×) scrolls inside the download-detail
+   * dialog instead of pushing its buttons off a 360 dp screen. Content shorter than the cap keeps
+   * its natural height, and a missing screen height (cap 0) falls back to the normal measure so
+   * the body never collapses to zero height.
+   */
+  static ScrollView cappedScroll(Context c, View content, int maxPx) {
+    final int cap = Math.max(0, maxPx);
+    ScrollView sv =
+        new ScrollView(c) {
+          @Override
+          protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            if (cap <= 0) {
+              super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+              return;
+            }
+            super.onMeasure(
+                widthMeasureSpec,
+                View.MeasureSpec.makeMeasureSpec(cap, View.MeasureSpec.AT_MOST));
+          }
+        };
+    sv.setFillViewport(false);
+    sv.setVerticalScrollBarEnabled(true);
+    sv.addView(
+        content,
+        new android.widget.FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    return sv;
   }
 
   /** Highlighted note with an icon: information, caution or a problem that needs attention. */

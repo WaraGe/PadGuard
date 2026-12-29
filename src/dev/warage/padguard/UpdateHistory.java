@@ -649,6 +649,92 @@ public final class UpdateHistory {
     return n;
   }
 
+  // ------------------------------------------------- v0.3.9 record-area compression
+
+  /**
+   * v0.3.9 (v0.3.8 next candidate 2): the update card's two record blocks (check history and
+   * download history) compress into one summary line + [기록 펼치기]/[기록 접기] toggle once BOTH
+   * hold at least this many valid records. Below the threshold either side keeps its normal
+   * block (the check history still has its own row collapse).
+   */
+  public static final int MIN_COMPRESS_RECORDS = 3;
+
+  /**
+   * v0.3.9: true when the check history and the download history BOTH have at least
+   * {@link #MIN_COMPRESS_RECORDS} valid records, so the record area can collapse to one line.
+   * Null lists / null entries are skipped.
+   */
+  public static boolean recordsCompressible(
+      List<Record> checks, List<DownloadHistory.Record> downloads) {
+    return validCount(checks) >= MIN_COMPRESS_RECORDS
+        && DownloadHistory.validCount(downloads) >= MIN_COMPRESS_RECORDS;
+  }
+
+  /**
+   * v0.3.9: the one-line summary of the compressed record area —
+   * {@code 확인 5건(성공률 60%) · 다운로드 3건(성공률 33%)} (six languages). Success means an ok
+   * check / an {@code ok} download result; canceled and failed downloads count in the total
+   * only. Both sides are counted over the newest stored records only and null entries are
+   * skipped; an empty result is "" so the card draws nothing.
+   */
+  public static String recordsSummary(
+      List<Record> checks, List<DownloadHistory.Record> downloads) {
+    int checkTotal = 0;
+    int checkOk = 0;
+    if (checks != null) {
+      for (Record r : checks) {
+        if (r == null) continue;
+        if (checkTotal >= MAX_RECORDS) break;
+        checkTotal++;
+        if (r.ok) checkOk++;
+      }
+    }
+    int dlTotal = 0;
+    int dlOk = 0;
+    if (downloads != null) {
+      for (DownloadHistory.Record r : downloads) {
+        if (r == null) continue;
+        if (dlTotal >= DownloadHistory.MAX_RECORDS) break;
+        dlTotal++;
+        if (DownloadHistory.RESULT_OK.equals(r.result)) dlOk++;
+      }
+    }
+    if (checkTotal == 0 && dlTotal == 0) return "";
+    return Lang.f(
+        "update_records_summary",
+        checkTotal,
+        percent(checkOk, checkTotal),
+        dlTotal,
+        percent(dlOk, dlTotal));
+  }
+
+  /** Rounded 0..100 percentage; 0 for an empty side. */
+  private static int percent(int part, int total) {
+    if (total <= 0) return 0;
+    int pct = (int) Math.round(part * 100.0 / total);
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    return pct;
+  }
+
+  /** v0.3.9: the compressed record area's toggle label — 기록 펼치기 when collapsed, 기록 접기 when open. */
+  public static String recordsToggleLabel(boolean expanded) {
+    return Lang.t(expanded ? "update_records_less" : "update_records_more");
+  }
+
+  /**
+   * v0.3.9: TalkBack description of the record-area toggle —
+   * {@code 기록 요약, 확인 5건 · 다운로드 3건, 기록 펼치기} (six languages), carrying both counts.
+   */
+  public static String recordsToggleA11y(
+      List<Record> checks, List<DownloadHistory.Record> downloads, boolean expanded) {
+    return Lang.f(
+        "update_records_toggle_a11y",
+        validCount(checks),
+        DownloadHistory.validCount(downloads),
+        recordsToggleLabel(expanded));
+  }
+
   /**
    * v0.3.7 (PadCTS v1.3.14 · PayCal v0.5.9 · PadFont v1.3.11 cross-patch): one localized line of a
    * download outcome for the card and the diagnostics report — {@code 성공 · 12-29 21:40 ·

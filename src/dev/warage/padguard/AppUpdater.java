@@ -28,7 +28,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.3.8}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.3.9}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -66,7 +66,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.3.8";
+  public static final String USER_AGENT = "PadGuard/0.3.9";
   public static final int TIMEOUT_MS = 8000;
   /**
    * v0.3.4 (PayCal v0.5.6 · NextStop v0.1.30 · PadRemote v0.1.28 cross-patch): the whole time
@@ -2860,7 +2860,12 @@ public final class AppUpdater {
         throw new IOException("unsafe dest file");
       }
       notifyProgress(listener, 0L, contentLength);
-      boolean notified = false;
+      // v0.3.9 deep audit: the initial (0, contentLength) event already counts as the first
+      // callback, so the throttle applies from the very first body read. Before, hasLast=false
+      // made the FIRST read notify regardless of its size — on a loopback/local socket a read
+      // shorter than 64 KB fired a second callback at e.g. 32 KB (breaking the "64 KB + whole
+      // percent" contract and flaking the v0.3.6 progress test depending on chunk sizes).
+      boolean notified = true;
       long lastNotifiedDone = 0L;
       final int bodyWait =
           UpdateCheck.hopTimeout(DOWNLOAD_READ_TIMEOUT_MS, deadlineNanos, System.nanoTime());
