@@ -605,7 +605,7 @@ public final class UiModelTest {
       "update_signer_match", "update_sha_ok_caption", "update_sha_apk", "update_notes_version",
       "releaseDownloadPath", "isAllowedReleasesApiPath", "shortSha", "v030Features",
       "v030Audit", "986"};
-  private static final String TEST_COUNT_031 = "73,936";
+  private static final String TEST_COUNT_031 = "73,938";
   private static final String KEY_COUNT_031 = "1016";
   private static final String APK_SIZE_031 = "696,292";
   private static final String APK_SHA256_031 = "d16197b405ae7c7bf618927413fef778fc539d1935599bbd8a94763661764fa4";

@@ -5517,6 +5517,10 @@ public final class AppUpdaterTest {
   }
 
   /** v0.3.0: the live signed GitHub 302 Location captured from the v0.3.0 probe (see release report). */
+  /** v0.3.1: the live signed GitHub 302 Location captured from the v0.3.1 probe (947 chars, release-assets.githubusercontent.com). */
+  private static final String LIVE_LOCATION_031 =
+      "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/16775bd3-c01f-49ea-8a0a-0ff424280295?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-29T11%3A24%3A12Z&rscd=attachment%3B+filename%3DPadGuard-0.3.1.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-29T10%3A24%3A10Z&ske=2026-12-29T11%3A24%3A12Z&sks=b&skv=2018-11-09&sig=MS0oDqmF1twmbqR72JoETgN1GNGJ0ms%2B90WrU9JYwRU%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODU0MDIwNSwibmJmIjoxNzk4NTM5OTA1LCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.fu5riKXMxuE0fLGAzNaGt9752PfftLlepYPAyDW68j4&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.3.1.apk&response-content-type=application%2Fvnd.android.package-archive";
+
   /** Real signed GitHub 302 Location captured from the live v0.3.0 probe (947 chars, release-assets.githubusercontent.com). */
   private static final String LIVE_LOCATION_030 =
       "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/3ddafada-f517-436d-8797-2ae58a6706ce?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-29T10%3A34%3A01Z&rscd=attachment%3B+filename%3DPadGuard-0.3.0.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-29T09%3A33%3A55Z&ske=2026-12-29T10%3A34%3A01Z&sks=b&skv=2018-11-09&sig=%2Flhg1Pap4US2BnHD29SfVgJnRzIajg0xIiAzKsxjRCE%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODUzNzk5NywibmJmIjoxNzk4NTM3Njk3LCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.ZQZZrpSv00DSCpGQNwXw-QGxmhQTwBG0E59rtPeYBbw&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.3.0.apk&response-content-type=application%2Fvnd.android.package-archive";
@@ -5829,6 +5833,13 @@ public final class AppUpdaterTest {
             && main.contains("private void copyUpdateDiagnostics()")
             && main.contains("private void shareUpdateDiagnostics()"),
         "the new history actions exist in MainActivity");
+    // ---- 7. live signed 302 Location captured from the v0.3.1 probe passes the download policy
+    check(LIVE_LOCATION_031.length() == 947 && AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_031)
+            && LIVE_LOCATION_031.contains("PadGuard-0.3.1.apk"),
+        "v0.3.1: the live signed 302 Location (947 chars) passes isAllowedDownloadUrl");
+    check(AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_030) && AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_029)
+            && AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_0210),
+        "v0.3.1 keeps the real signed Locations from v0.3.0 / v0.2.10 / v0.2.9 passing");
   }
 
   private static String rep(char c, int n) {
