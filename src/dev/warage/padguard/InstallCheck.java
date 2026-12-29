@@ -61,6 +61,32 @@ public final class InstallCheck {
     return a.equals(b);
   }
 
+  /** v0.3.0: the pending APK's signer cannot be read or the installed signer is unknown. */
+  public static final int SIGNER_STATE_UNKNOWN = 0;
+  /** v0.3.0: the pending APK and the installed app share the same signer set. */
+  public static final int SIGNER_STATE_MATCH = 1;
+  /** v0.3.0: the pending APK is signed by a different key. */
+  public static final int SIGNER_STATE_MISMATCH = 2;
+
+  /**
+   * v0.3.0: one-line install summary state — match / mismatch / unknown from the two canonical
+   * signer sets. Empty or null on either side is unknown (never guessed as a match).
+   */
+  public static int signerState(String installedSigners, String archiveSigners) {
+    if (installedSigners == null || archiveSigners == null) return SIGNER_STATE_UNKNOWN;
+    String a = installedSigners.trim().toLowerCase(Locale.ROOT);
+    String b = archiveSigners.trim().toLowerCase(Locale.ROOT);
+    if (a.isEmpty() || b.isEmpty()) return SIGNER_STATE_UNKNOWN;
+    return a.equals(b) ? SIGNER_STATE_MATCH : SIGNER_STATE_MISMATCH;
+  }
+
+  /** v0.3.0: Lang key for {@link #signerState(String, String)} — 일치 / 불일치 / 확인 불가. */
+  public static String signerSummaryKey(int state) {
+    if (state == SIGNER_STATE_MATCH) return "update_signer_match";
+    if (state == SIGNER_STATE_MISMATCH) return "update_signer_mismatch";
+    return "update_signer_unknown";
+  }
+
   /**
    * True when every signer fingerprint of the installed app also appears in the archive's signer
    * list (v1.1.3). An ordinary re-sign gives two equal sets, which {@link #sameSigners} already

@@ -348,6 +348,48 @@ public final class ScoreHistory {
     return out;
   }
 
+  // ------------------------------------- v0.3.0 sparkline period filter (전체 · 7일 · 30일)
+
+  /** v0.3.0: period filter values for the row sparkline / trend caption — all recorded entries. */
+  public static final int TREND_ALL = 0;
+  /** v0.3.0: period filter value — entries of the last 7 days. */
+  public static final int TREND_7 = 7;
+  /** v0.3.0: period filter value — entries of the last 30 days. */
+  public static final int TREND_30 = 30;
+  /** Milliseconds in one day (the same 86,400,000 used by the day-number rule). */
+  private static final long DAY_MS = 86_400_000L;
+
+  /** v0.3.0: only the three supported period values pass; anything else means 전체 (0). */
+  public static int sanitizeTrendDays(int days) {
+    return days == TREND_7 || days == TREND_30 ? days : TREND_ALL;
+  }
+
+  /**
+   * v0.3.0: entries inside the period filter — {@code days} 0 (전체) returns a copy of every non-null
+   * entry, 7 / 30 keep entries recorded at or after {@code nowMs - days} days. Never mutates or
+   * returns the caller's list (the decoded history stays intact), null entries are skipped, and an
+   * unknown period value falls back to 전체. A non-positive {@code nowMs} with a day window has no
+   * trustworthy "now", so it returns an empty list instead of guessing. The window is at most
+   * 30 days, so {@code nowMs - span} can never underflow for a positive clock.
+   */
+  public static List<Entry> withinDays(List<Entry> history, long nowMs, int days) {
+    List<Entry> out = new ArrayList<>();
+    if (history == null || history.isEmpty()) return out;
+    int d = sanitizeTrendDays(days);
+    if (d == TREND_ALL) {
+      for (Entry e : history) {
+        if (e != null) out.add(e);
+      }
+      return out;
+    }
+    if (nowMs <= 0L) return out;
+    long cutoff = nowMs - (long) d * DAY_MS;
+    for (Entry e : history) {
+      if (e != null && e.atMs >= cutoff) out.add(e);
+    }
+    return out;
+  }
+
   // ------------------------------------- v0.2.8 export · delete (per app / whole)
 
   /** v0.2.8: JSON document type written by {@link #exportJson}. */

@@ -28,7 +28,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.2.10}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.3.0}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -49,7 +49,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.2.10";
+  public static final String USER_AGENT = "PadGuard/0.3.0";
   public static final int TIMEOUT_MS = 8000;
   /**
    * v0.2.8 (PadCTS v1.3.2 / SmoothOS v0.4.2 cross-patch): maximum redirect hops followed by the
@@ -242,6 +242,27 @@ public final class AppUpdater {
     if (!isSha256Hex(sha256)) return "";
     String s = sha256.toLowerCase(Locale.ROOT);
     return s.substring(0, 8) + "\u2026" + s.substring(s.length() - 6);
+  }
+
+  /**
+   * v0.3.0 (PadCTS v1.3.6 · SmoothOS v0.4.4 cross-patch): short form of a SHA-256 digest for the
+   * update card — the first 12 lower-case hex characters and an ellipsis ("e34466423e90…"). Any
+   * value that is not a 64-hex digest returns "" instead of a made-up prefix.
+   */
+  public static String shortSha(String sha256) {
+    if (!isSha256Hex(sha256)) return "";
+    return sha256.toLowerCase(Locale.ROOT).substring(0, 12) + "\u2026";
+  }
+
+  /**
+   * v0.3.0 (PayCal v0.5.1 · PadCTS v1.3.6 cross-patch): true when a saved expand-state marker
+   * (update_notes_version / update_sha_apk) does not belong to the current release version or
+   * pending APK file — a missing / empty current value or a different recorded value. The caller
+   * drops the old open state and records the new marker so a new version or file starts collapsed.
+   */
+  public static boolean toggleStale(String recorded, String current) {
+    if (current == null || current.isEmpty()) return true;
+    return recorded == null || !current.equals(recorded);
   }
 
   /** True when {@code s} is exactly 64 hexadecimal characters (a SHA-256 digest). */
@@ -455,7 +476,10 @@ public final class AppUpdater {
       String path = parsed.getPath();
       if (!hasSafePath(path)) return false;
       if (host.equals("api.github.com")) {
-        return path.equals("/repos/" + REPO) || path.startsWith("/repos/" + REPO + "/");
+        // v0.3.0 (SmoothOS v0.4.6 · PadRemote v0.1.24 cross-patch): the API host is limited to
+        // this repository's releases endpoints (releases, releases/latest, releases/tags/<tag>,
+        // releases/assets/<id>) — issues / pulls / the bare repository are not update paths.
+        return isAllowedReleasesApiPath(path);
       }
       if (host.equals("github.com")) {
         return path.equals("/" + REPO) || path.startsWith("/" + REPO + "/");
@@ -464,6 +488,42 @@ public final class AppUpdater {
     } catch (Exception e) {
       return false;
     }
+  }
+
+  /**
+   * v0.3.0 (SmoothOS v0.4.6 · PadRemote v0.1.24 cross-patch): true only for this repository's
+   * GitHub REST releases paths — {@code /repos/WaraGe/PadGuard/releases} and its sub-paths. The
+   * callback checks and downloads never touch issues, pulls, contents or the bare repository.
+   */
+  static boolean isAllowedReleasesApiPath(String path) {
+    if (path == null) return false;
+    String base = "/repos/" + REPO + "/releases";
+    return path.equals(base) || path.startsWith(base + "/");
+  }
+
+  /**
+   * v0.3.0 (SmoothOS v0.4.5 · PayCal v0.5.1 cross-patch): binds github.com release download paths
+   * to exactly two segments — {@code /WaraGe/PadGuard/releases/download/<tag>/<asset>}, where the
+   * tag is {@code v<version>} and the asset is the same version's {@code PadGuard-<version>.apk}
+   * or {@code PadGuard-<version>.apk.sha256}.
+   *
+   * <p>Before this rule only the {@code /WaraGe/PadGuard/releases/download/} prefix was checked,
+   * so any other tag, asset name, nested path, upper-case {@code V} or dot segment was a valid
+   * download target. All of those are refused now.
+   */
+  public static boolean releaseDownloadPath(String path) {
+    final String prefix = "/" + REPO + "/releases/download/";
+    if (path == null || !path.startsWith(prefix)) return false;
+    final String rest = path.substring(prefix.length());
+    final int slash = rest.indexOf('/');
+    if (slash <= 0 || slash == rest.length() - 1 || rest.indexOf('/', slash + 1) >= 0) return false;
+    final String tag = rest.substring(0, slash);
+    final String asset = rest.substring(slash + 1);
+    if (!tag.startsWith("v") || tag.length() < 2) return false;
+    final String ver = tag.substring(1);
+    if (!isVersionLike(ver)) return false;
+    final String apk = "PadGuard-" + ver + ".apk";
+    return asset.equals(apk) || asset.equals(apk + ".sha256");
   }
 
   /**
@@ -2019,10 +2079,18 @@ public final class AppUpdater {
       if (port != -1 && port != 443) return false;
       if (!"https".equalsIgnoreCase(u.getProtocol())) return false;
       if (host.equals("github.com")) {
-        return path.startsWith("/" + REPO + "/releases/download/");
+        // v0.3.0 (SmoothOS v0.4.5 · PayCal v0.5.1 cross-patch): the prefix-only check admitted
+        // any asset/tag/nested path under this repo's releases; bind it to exactly
+        // v<version>/PadGuard-<version>.apk[.sha256]. The typed github.com / api.github.com
+        // release endpoints are built without a query or fragment, so those are refused here
+        // (only the signed githubusercontent redirect keeps its query string).
+        if (u.getQuery() != null || u.getRef() != null) return false;
+        return releaseDownloadPath(path);
       }
       if (host.equals("api.github.com")) {
-        return path.equals("/repos/" + REPO) || path.startsWith("/repos/" + REPO + "/");
+        // v0.3.0 (SmoothOS v0.4.6 · PadRemote v0.1.24 cross-patch): releases endpoints only.
+        if (u.getQuery() != null || u.getRef() != null) return false;
+        return isAllowedReleasesApiPath(path);
       }
       // v0.2.9 (PadCTS v1.3.3 / PadFont v1.3.2 cross-patch): exact hosts only — GitHub redirects
       // release assets to release-assets.githubusercontent.com, and objects.githubusercontent.com
@@ -2445,10 +2513,11 @@ public final class AppUpdater {
     String name = optionalString(map, "name");
     String body = optionalString(map, "body");
     String htmlUrl = optionalString(map, "html_url");
-    // v0.2.5 audit: the release page URL comes from remote JSON and is handed to the system
-    // browser by the update-blocked dialog, so it must pass the same https GitHub-host rule as
-    // guide and download links (no javascript:/http hosts, whitespace, backslash, FORMAT).
-    if (htmlUrl != null && (!GuideLinks.isWebUrl(htmlUrl) || !isAllowedCheckUrl(htmlUrl))) {
+    // v0.2.5 audit, v0.3.0 hardened: the release page URL comes from remote JSON and is handed to
+    // the system browser by the update-blocked dialog, so it must pass the release-page rule
+    // ({@link #isAllowedReleasePageUrl}) — this repository's https /releases/ page only, never an
+    // issues/pulls/wiki page of the repo or another host.
+    if (htmlUrl != null && (!GuideLinks.isWebUrl(htmlUrl) || !isAllowedReleasePageUrl(htmlUrl))) {
       htmlUrl = "";
     }
     boolean prerelease = strictBoolean(map, "prerelease");
@@ -2499,21 +2568,16 @@ public final class AppUpdater {
       }
     }
 
-    // Prefer PadGuard-<version>.apk; otherwise the first PadGuard-*.apk asset.
+    // v0.3.0 (SmoothOS v0.4.5 · PayCal v0.5.1 cross-patch): the update asset is bound to THIS
+    // release's version — only PadGuard-<version>.apk (and its .apk.sha256) is accepted. Before,
+    // any PadGuard-*.apk asset was taken when the exact name was missing, so a release carrying
+    // only an older version's APK could still be offered as this update.
     Asset apk = null;
     String desired = "PadGuard-" + version + ".apk";
     for (Asset a : assets) {
       if (a.name.equals(desired)) {
         apk = a;
         break;
-      }
-    }
-    if (apk == null) {
-      for (Asset a : assets) {
-        if (a.name.startsWith("PadGuard-") && a.name.endsWith(".apk")) {
-          apk = a;
-          break;
-        }
       }
     }
     Asset sha = null;

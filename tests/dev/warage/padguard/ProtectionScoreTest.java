@@ -24,6 +24,7 @@ public final class ProtectionScoreTest {
     v028HistoryAndSelection();
     v029ImportTrendAndReserved();
     v0210HistoryIndexAndImport();
+    v030SparklinePeriod();
     System.out.println("PASS: ProtectionScore + ColorOsState JVM tests (" + checks + " checks)");
   }
 
@@ -1329,6 +1330,134 @@ public final class ProtectionScoreTest {
         json.replace("\"apps\":[", "\"note\":\"a \\\" } \\\" b\",\"apps\":[");
     check(ScoreHistory.importJson(withEscapedQuote).ok(),
         "an escaped quote before a brace inside a string does not confuse the trailing check");
+  }
+
+
+  /**
+   * v0.3.0: the tracked-row sparkline period filter (전체 · 7일 · 30일), the 24 dp flat sparkline
+   * geometry (pure Java coordinates from ScoreTrend) and the O(1) reuse of one decoded map.
+   */
+  private static void v030SparklinePeriod() {
+    final long day = 86_400_000L;
+    final long now = 1_800_000_000_000L;
+    eq(0, ScoreHistory.TREND_ALL, "TREND_ALL is 0 (전체)");
+    eq(7, ScoreHistory.TREND_7, "TREND_7 is 7");
+    eq(30, ScoreHistory.TREND_30, "TREND_30 is 30");
+    eq(0, ScoreHistory.sanitizeTrendDays(0), "sanitizeTrendDays(0) stays 0");
+    eq(7, ScoreHistory.sanitizeTrendDays(7), "sanitizeTrendDays(7) stays 7");
+    eq(30, ScoreHistory.sanitizeTrendDays(30), "sanitizeTrendDays(30) stays 30");
+    for (int bad : new int[] {-1, -7, 1, 8, 14, 29, 31, 365, Integer.MAX_VALUE, Integer.MIN_VALUE}) {
+      eq(0, ScoreHistory.sanitizeTrendDays(bad), "unknown period " + bad + " falls back to 전체");
+    }
+
+    List<ScoreHistory.Entry> hist = new ArrayList<>();
+    hist.add(new ScoreHistory.Entry("com.ex.a", 50, now - 40 * day));
+    hist.add(null); // a null entry is skipped, never drawn as score 0 or counted
+    hist.add(new ScoreHistory.Entry("com.ex.a", 60, now - 8 * day));
+    hist.add(new ScoreHistory.Entry("com.ex.a", 70, now - day));
+    hist.add(new ScoreHistory.Entry("com.ex.a", 80, now));
+    int originalSize = hist.size();
+
+    List<ScoreHistory.Entry> all = ScoreHistory.withinDays(hist, now, ScoreHistory.TREND_ALL);
+    eq(4, all.size(), "전체 keeps every non-null entry");
+    eq(50, all.get(0).score, "전체 first score 50");
+    eq(80, all.get(3).score, "전체 last score 80");
+    check(all != hist && hist.size() == originalSize && hist.get(1) == null,
+        "withinDays returns a new list and never mutates or returns the source");
+    all.clear();
+    eq(originalSize, hist.size(), "changing the filtered list leaves the decoded history intact");
+
+    List<ScoreHistory.Entry> week = ScoreHistory.withinDays(hist, now, ScoreHistory.TREND_7);
+    eq(2, week.size(), "7일 keeps only the entries of the last 7 days (8 days ago is outside)");
+    eq(70, week.get(0).score, "7일 first entry is the 1-day-old one");
+    eq(80, week.get(1).score, "7일 last entry is today's");
+    List<ScoreHistory.Entry> month = ScoreHistory.withinDays(hist, now, ScoreHistory.TREND_30);
+    eq(3, month.size(), "30일 drops only the 40-day-old entry");
+    eq(60, month.get(0).score, "30일 starts at the 8-day-old entry");
+    eq(4, ScoreHistory.withinDays(hist, now, 99).size(),
+        "an unknown period falls back to 전체 inside withinDays");
+
+    // boundary: an entry recorded exactly at now - 7 days is inside the window
+    List<ScoreHistory.Entry> edge = new ArrayList<>();
+    edge.add(new ScoreHistory.Entry("com.ex.a", 10, now - 7 * day - 1));
+    edge.add(new ScoreHistory.Entry("com.ex.a", 20, now - 7 * day));
+    edge.add(new ScoreHistory.Entry("com.ex.a", 30, now + day)); // clock moved back: future entry stays
+    List<ScoreHistory.Entry> edgeWeek = ScoreHistory.withinDays(edge, now, ScoreHistory.TREND_7);
+    eq(2, edgeWeek.size(), "cutoff is inclusive and a future entry is not hidden");
+    eq(20, edgeWeek.get(0).score, "the exact 7-day boundary entry is kept");
+    eq(30, edgeWeek.get(1).score, "the future entry is kept");
+
+    check(ScoreHistory.withinDays(null, now, 7).isEmpty()
+            && ScoreHistory.withinDays(new ArrayList<>(), now, 7).isEmpty(),
+        "null / empty history yields an empty list");
+    eq(4, ScoreHistory.withinDays(hist, 0L, ScoreHistory.TREND_ALL).size(),
+        "전체 needs no clock");
+    check(ScoreHistory.withinDays(hist, 0L, ScoreHistory.TREND_7).isEmpty()
+            && ScoreHistory.withinDays(hist, -5L, ScoreHistory.TREND_30).isEmpty(),
+        "a day window with a non-positive clock returns empty instead of guessing");
+    List<ScoreHistory.Entry> lowClock = new ArrayList<>();
+    lowClock.add(new ScoreHistory.Entry("com.ex.a", 15, 0L));
+    eq(1, ScoreHistory.withinDays(lowClock, 1000L, ScoreHistory.TREND_30).size(),
+        "a small positive clock inside 30 days keeps an entry at time 0");
+
+    // ---- decoded once, filtered per row (O(1) lookup + period filter, never re-decoded)
+    StringBuilder big = new StringBuilder("v1");
+    for (int a = 0; a < 12; a++) {
+      big.append('\n').append("com.ex.p").append(a).append("|40|").append(now - 45 * day);
+      big.append('\n').append("com.ex.p").append(a).append("|60|").append(now - 3 * day);
+    }
+    java.util.LinkedHashMap<String, List<ScoreHistory.Entry>> index = ScoreHistory.decode(big.toString());
+    eq(12, ScoreHistory.appCountDecoded(index), "12 apps decoded in one pass");
+    int weekEntries = 0;
+    int monthEntries = 0;
+    for (int a = 0; a < 12; a++) {
+      List<ScoreHistory.Entry> row = ScoreHistory.entriesOf(index, "com.ex.p" + a);
+      weekEntries += ScoreHistory.withinDays(row, now, ScoreHistory.TREND_7).size();
+      monthEntries += ScoreHistory.withinDays(row, now, ScoreHistory.TREND_30).size();
+    }
+    eq(12, weekEntries, "7일 filter picks the recent entry of every app");
+    eq(12, monthEntries, "30일 filter also drops the 45-day-old entries");
+    eq(24, ScoreHistory.countDecoded(index), "the decoded map itself keeps all 24 entries");
+
+    // ---- sparkline geometry (ScoreTrend.polyline / xAt / yFor / describe) on the filtered list
+    float[] pts = ScoreTrend.polyline(week, 0f, 0f, 70f, 20f);
+    eq(4, pts.length, "two entries give a 2-point polyline");
+    check(Math.abs(pts[0] - 0f) < 0.001f && Math.abs(pts[2] - 70f) < 0.001f,
+        "polyline spans left..right evenly");
+    check(Math.abs(pts[1] - 6f) < 0.001f && Math.abs(pts[3] - 4f) < 0.001f,
+        "score 70 maps to y=6 and 80 to y=4 in a 20-high box (0 = bottom, 100 = top)");
+    check(ScoreTrend.polyline(null, 0, 0, 10, 10).length == 0
+            && ScoreTrend.polyline(new ArrayList<>(), 0, 0, 10, 10).length == 0,
+        "empty input gives an empty polyline");
+    check(ScoreTrend.polyline(week, 0, 0, Float.NaN, 10).length == 0
+            && ScoreTrend.polyline(week, 0, 0, Float.POSITIVE_INFINITY, 10).length == 0
+            && ScoreTrend.polyline(week, 10, 0, 10, 10).length == 0
+            && ScoreTrend.polyline(week, 0, 10, 10, 0).length == 0,
+        "NaN / infinite / inverted boxes give an empty polyline");
+    eq(20f, ScoreTrend.yFor(-10, 0f, 20f), "negative score clamps to the bottom");
+    eq(0f, ScoreTrend.yFor(150, 0f, 20f), "score over 100 clamps to the top");
+    eq(35f, ScoreTrend.xAt(0, 1, 0f, 70f), "a single point is centred");
+    eq("70 → 80", ScoreTrend.describe(week), "TalkBack summary lists the filtered scores");
+    eq("50 → 60 → 70 → 80", ScoreTrend.describe(hist), "describe skips a null entry");
+    eq("", ScoreTrend.describe(null), "describe(null) is empty");
+    eq("70 → 80 (+10)", ScoreHistory.shortTrend(week), "trend caption uses the filtered entries");
+    eq("80", ScoreHistory.shortTrend(ScoreHistory.withinDays(week, now, ScoreHistory.TREND_ALL).subList(1, 2)),
+        "single filtered entry shows just its score");
+
+    // ---- the 24 dp sparkline view is flat solid colour (0% gradient, no shader/blur)
+    String spark = readQuiet("src/dev/warage/padguard/ScoreSparklineView.java");
+    check(spark.contains("static final int HEIGHT_DP = 24;")
+            && spark.contains("static final int WIDTH_DP = 56;")
+            && spark.contains("ScoreTrend.polyline(entries, left, top, right, bottom)")
+            && spark.contains("Paint.Style.STROKE") && spark.contains("Paint.Style.FILL")
+            && spark.contains("setFocusable(false)") && spark.contains("setClickable(false)")
+            && spark.contains("IMPORTANT_FOR_ACCESSIBILITY_YES"),
+        "ScoreSparklineView is a 24 dp / 56 dp non-interactive view drawing ScoreTrend.polyline");
+    for (String banned : new String[] {"Shader", "Gradient", "BlurMaskFilter", "setBlur",
+        "PorterDuff", "Xfermode", "PathEffect", "setShadowLayer"}) {
+      check(!spark.contains(banned), "ScoreSparklineView has no " + banned + " (flat solid, 0% gradient)");
+    }
+    check(spark.contains("entries.size() < 2) return;"), "fewer than two entries draws nothing");
   }
 
   private static String rep(char c, int n) {

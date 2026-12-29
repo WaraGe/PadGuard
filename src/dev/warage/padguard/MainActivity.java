@@ -222,7 +222,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v0210_1", "whatsnew_v0210_2", "whatsnew_v0210_3", "whatsnew_v0210_4", "whatsnew_v0210_5"
+    "whatsnew_v030_1", "whatsnew_v030_2", "whatsnew_v030_3", "whatsnew_v030_4", "whatsnew_v030_5"
   };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
@@ -245,6 +245,10 @@ public final class MainActivity extends Activity {
   private boolean notifySortByName;
   /** v0.2.6: tracked-list score sort — true = 점수 낮은 순 (takes over from the two chips above). */
   private boolean notifySortLowScore;
+  /** v0.3.0: tracked-row sparkline / trend period filter — 0 전체 · 7 · 30 (display only). */
+  private int notifyTrendDays = ScoreHistory.TREND_ALL;
+  /** v0.3.0: one "now" for every row's period filter in this render (never re-read per row). */
+  private long notifyTrendNowMs;
   /** v0.2.6: SAF save payload of the selected-app list captured when the picker opens. */
   private String pendingSelectionJson = "";
   private int pendingSelectionCount = 0;
@@ -342,6 +346,10 @@ public final class MainActivity extends Activity {
   private static final String P_UPDATE_NOTES_OPEN = "update_notes_open";
   /** v0.2.10: remembered pending-SHA toggle state ("ui" prefs) — pruned when no pending APK. */
   private static final String P_UPDATE_SHA_OPEN = "update_sha_open";
+  /** v0.3.0 (PayCal v0.5.1 · PadCTS v1.3.6 cross-patch): which release the notes toggle belongs to. */
+  private static final String P_UPDATE_NOTES_VERSION = "update_notes_version";
+  /** v0.3.0 (PayCal v0.5.1 · PadCTS v1.3.6 cross-patch): which pending APK file the SHA toggle belongs to. */
+  private static final String P_UPDATE_SHA_APK = "update_sha_apk";
   /** v0.2.7: longest one-line release-notes summary shown on the update card. */
   private static final int UPDATE_NOTES_MAX_CHARS = 220;
   /** v0.2.7: most recent score-history entries listed in the score dialog. */
@@ -430,6 +438,12 @@ public final class MainActivity extends Activity {
   private String promptedVersion = "";
   private AppUpdater.Release pendingRelease;
   private File pendingInstall;
+  /** v0.3.0: memoized SHA-256 of the verified pending APK (key = name:length:lastModified). */
+  private String pendingShaKey = "";
+  private String pendingShaCache = "";
+  /** v0.3.0: memoized signer set of the verified pending APK (same file key). */
+  private String pendingSignerKey = "";
+  private String pendingSignerCache = "";
   private boolean lastRenderedDark = true;
 
   // ---------------------------------------------------------------- lifecycle
@@ -557,6 +571,7 @@ public final class MainActivity extends Activity {
     out.putString("notifyListQuery", notifyListQuery);
     out.putBoolean("notifySortByName", notifySortByName);
     out.putBoolean("notifySortLowScore", notifySortLowScore);
+    out.putInt("notifyTrendDays", notifyTrendDays);
     out.putString("backupExportNotice", backupExportNotice);
     out.putString("settingsExpanded", settingsExpanded);
     out.putLong("guardCheckMs", lastGuardCheckMs);
@@ -604,6 +619,9 @@ public final class MainActivity extends Activity {
     notifyListQuery = lq == null ? "" : lq;
     notifySortByName = state.getBoolean("notifySortByName", false);
     notifySortLowScore = state.getBoolean("notifySortLowScore", false);
+    notifyTrendDays =
+        ScoreHistory.sanitizeTrendDays(
+            state.getInt("notifyTrendDays", ScoreHistory.TREND_ALL));
     String notice = state.getString("backupExportNotice");
     backupExportNotice = notice == null ? "" : notice;
     settingsExpanded = SettingsGroups.normalize(state.getString("settingsExpanded"));
@@ -3875,6 +3893,8 @@ public final class MainActivity extends Activity {
           ScoreHistory.decode(scoreHistoryRaw);
       // one decoded map per render shared by every tracked row and search keystroke
       scoreHistoryIndex = historyByPkg;
+      // v0.3.0: one "now" for the row sparkline period filter in this render
+      notifyTrendNowMs = System.currentTimeMillis();
       int historyEntries = ScoreHistory.countDecoded(historyByPkg);
       Views.divider(card);
       if (historyEntries > 0) {
@@ -3894,6 +3914,26 @@ public final class MainActivity extends Activity {
       LinearLayout historyImportRow = Views.actions(card);
       Views.button(
           historyImportRow, Lang.t("protect_history_import_btn"), this::importScoreHistoryFile);
+      // v0.3.0: sparkline / trend period filter (전체 · 7일 · 30일) — display only; the stored
+      // history is never trimmed, and each row filters its O(1) scoreHistoryIndex lookup.
+      if (historyEntries > 0) {
+        Views.caption(card, Lang.t("notify_trend_caption"));
+        LinearLayout trendRow = pairRow(card);
+        int[] trendDays = {ScoreHistory.TREND_ALL, ScoreHistory.TREND_7, ScoreHistory.TREND_30};
+        String[] trendLabels = {"notify_trend_all", "notify_trend_7", "notify_trend_30"};
+        String[] trendDescs =
+            {"notify_trend_all_desc", "notify_trend_7_desc", "notify_trend_30_desc"};
+        for (int i = 0; i < trendDays.length; i++) {
+          final int d = trendDays[i];
+          boolean active = notifyTrendDays == d;
+          Button chip =
+              active
+                  ? Views.primaryButton(
+                      trendRow, "✓ " + Lang.t(trendLabels[i]), () -> setNotifyTrendDays(d))
+                  : Views.button(trendRow, Lang.t(trendLabels[i]), () -> setNotifyTrendDays(d));
+          Views.chipState(chip, Lang.t(trendDescs[i]), active);
+        }
+      }
       LinearLayout filterRow = pairRow(card);
       Button allBtn =
           notifyOnlyAttention
@@ -4280,10 +4320,39 @@ public final class MainActivity extends Activity {
       Views.caption(block, ProtectionScore.factorLine(snap.protect));
       // v0.2.7: score trend from the light history (only when at least one entry exists) —
       // with two or more entries it reads like "62 → 87 (+25)". v0.2.10: the render's single
-      // decoded history map is looked up, never re-decoded per row.
+      // decoded history map is looked up, never re-decoded per row. v0.3.0: the row's selected
+      // period filter (전체 · 7일 · 30일) narrows the caption and the 24 dp flat sparkline beside it
+      // from that same map lookup (no extra decode, no mutation of the stored history).
       List<ScoreHistory.Entry> hist = ScoreHistory.entriesOf(scoreHistoryIndex, pkg);
       if (!hist.isEmpty()) {
-        Views.caption(block, Lang.f("protect_history_trend", ScoreHistory.shortTrend(hist)));
+        long trendNow = notifyTrendNowMs > 0L ? notifyTrendNowMs : System.currentTimeMillis();
+        List<ScoreHistory.Entry> shown = ScoreHistory.withinDays(hist, trendNow, notifyTrendDays);
+        if (shown.isEmpty()) {
+          Views.caption(block, Lang.f("protect_history_trend_none_recent", notifyTrendDays));
+        } else {
+          LinearLayout trendLine = new LinearLayout(this);
+          trendLine.setOrientation(LinearLayout.HORIZONTAL);
+          trendLine.setGravity(Gravity.CENTER_VERTICAL);
+          TextView trendText =
+              Views.caption(
+                  trendLine, Lang.f("protect_history_trend", ScoreHistory.shortTrend(shown)));
+          trendText.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+          if (shown.size() >= 2) {
+            ScoreSparklineView spark =
+                new ScoreSparklineView(this, shown, ink(R.color.op_primary));
+            String sparkDesc = ScoreTrend.describe(shown);
+            if (!sparkDesc.isEmpty()) {
+              spark.setContentDescription(
+                  Lang.f("protect_history_graph_desc", sparkDesc, shown.size()));
+            }
+            LinearLayout.LayoutParams slp =
+                new LinearLayout.LayoutParams(
+                    dp(ScoreSparklineView.WIDTH_DP), dp(ScoreSparklineView.HEIGHT_DP));
+            slp.setMargins(dp(8), 0, 0, 0);
+            trendLine.addView(spark, slp);
+          }
+          block.addView(trendLine, new LinearLayout.LayoutParams(-1, -2));
+        }
       }
     }
 
@@ -4798,7 +4867,9 @@ public final class MainActivity extends Activity {
             box, Lang.f("protect_paste_appop", ServiceDoctor.appOpName(pasted.appOp), when));
       }
     }
-    List<ScoreHistory.Entry> hist = ScoreHistory.entries(scoreHistoryRaw, pkg);
+    // v0.3.0 audit: the dialog reuses the render's decoded history map (O(1)) instead of
+    // re-decoding the whole 6,000-character string every time the badge dialog opens.
+    List<ScoreHistory.Entry> hist = ScoreHistory.entriesOf(scoreHistoryIndex, pkg);
     if (!hist.isEmpty()) {
       Views.caption(box, Lang.f("protect_history_trend", ScoreHistory.shortTrend(hist)));
       String detail = historyDetail(hist);
@@ -5799,6 +5870,14 @@ public final class MainActivity extends Activity {
     if (notifySortLowScore == lowScore) return;
     notifySortLowScore = lowScore;
     if (lowScore) notifySortByName = false;
+    render();
+  }
+
+  /** v0.3.0: tracked-row sparkline / trend period filter (전체 · 7일 · 30일; display only). */
+  private void setNotifyTrendDays(int days) {
+    int d = ScoreHistory.sanitizeTrendDays(days);
+    if (notifyTrendDays == d) return;
+    notifyTrendDays = d;
     render();
   }
 
@@ -7003,13 +7082,21 @@ public final class MainActivity extends Activity {
 
   private void buildUpdateCard(LinearLayout page) {
     LinearLayout upCard = Views.card(page);
-    // v0.2.10 (PadCTS v1.3.5 cross-patch): pref hygiene — a remembered toggle state only means
-    // something while its control is on the card. No newer release -> drop update_notes_open so
-    // the next release starts collapsed; no pending APK -> drop update_sha_open too.
-    pruneStaleUpdatePrefs(
-        getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE),
-        lastUpdateHadNewer && !lastUpdateTag.isEmpty(),
-        pendingInstall != null);
+    // v0.3.0 (PayCal v0.5.1 · PadCTS v1.3.6 · SmoothOS v0.4.5 cross-patch): the remembered
+    // expand states belong to one release version and one pending APK file. No newer release ->
+    // drop update_notes_open/update_notes_version; a different version -> drop update_notes_open
+    // and record the new version. No verified pending APK (or no digest) -> drop
+    // update_sha_open/update_sha_apk; a different pending file -> drop update_sha_open and
+    // record the new file. contains()-based cleanup also removes a wrong-typed stale value.
+    final SharedPreferences updatePrefs = getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE);
+    final boolean hasNewerRelease = lastUpdateHadNewer && !lastUpdateTag.isEmpty();
+    final String pendingName = pendingInstall == null ? "" : pendingInstall.getName();
+    final String pendingSha = pendingInstall == null ? "" : pendingApkSha(pendingInstall);
+    syncUpdateTogglePrefs(
+        updatePrefs,
+        hasNewerRelease ? lastUpdateTag : "",
+        pendingName,
+        !pendingSha.isEmpty());
     Views.cardHeader(
         upCard, Lang.t("update_overline"), Lang.t("update_title"), Lang.t("update_summary"));
     Views.caption(upCard, Lang.f("update_current", versionLabel()));
@@ -7117,6 +7204,9 @@ public final class MainActivity extends Activity {
                 notesPrefs.edit().putBoolean(P_UPDATE_NOTES_OPEN, !expanded).apply();
                 render();
               });
+        } else {
+          // v0.3.0 pref hygiene: short notes have no toggle, so a remembered open state is dropped
+          notesPrefs.edit().remove(P_UPDATE_NOTES_OPEN).apply();
         }
       }
       if (updateApkSize > 0L) {
@@ -7150,6 +7240,17 @@ public final class MainActivity extends Activity {
     }
     if (pendingInstall != null) {
       AppUpdater.PendingMeta meta = readPendingMeta(pendingInstall);
+      // v0.3.0: one-line install summary — signer match (installed vs pending certificate),
+      // version code and decimal size (KB/MB/GB) in a single caption.
+      int signerState =
+          InstallCheck.signerState(installedSignerFull(), pendingSignerFull(pendingInstall));
+      Views.caption(
+          upCard,
+          Lang.f(
+              "update_install_summary",
+              Lang.t(InstallCheck.signerSummaryKey(signerState)),
+              meta == null ? "?" : meta.versionCodeLabel(),
+              meta == null ? "?" : AppUpdater.formatBytes(meta.sizeBytes)));
       if (meta != null) {
         Views.caption(
             upCard,
@@ -7163,6 +7264,26 @@ public final class MainActivity extends Activity {
       String pendingFp = pendingSignerShort(pendingInstall);
       if (!pendingFp.isEmpty()) {
         Views.caption(upCard, Lang.f("update_pending_signer_fingerprint", pendingFp));
+      }
+      // v0.3.0: the pending APK's own SHA-256 — short by default, the full 64-hex digest behind
+      // [SHA-256 전문 보기]. The open state is bound to this file (update_sha_apk) so a different
+      // pending APK starts collapsed.
+      if (!pendingSha.isEmpty()) {
+        final boolean shaOpen = prefBool(updatePrefs, P_UPDATE_SHA_OPEN, false);
+        TextView shaView =
+            Views.caption(
+                upCard,
+                Lang.f(
+                    "update_sha_ok_caption",
+                    shaOpen ? pendingSha : AppUpdater.shortSha(pendingSha)));
+        shaView.setTypeface(Typeface.MONOSPACE);
+        Views.button(
+            Views.actions(upCard),
+            Lang.t(shaOpen ? "update_sha_less" : "update_sha_more"),
+            () -> {
+              updatePrefs.edit().putBoolean(P_UPDATE_SHA_OPEN, !shaOpen).apply();
+              render();
+            });
       }
     }
   }
@@ -7562,7 +7683,10 @@ public final class MainActivity extends Activity {
     }
     lastUpdateHtmlUrl = prefStr(p, P_UPDATE_HTML, "");
     if (!AppUpdater.isAllowedReleasePageUrl(lastUpdateHtmlUrl)) lastUpdateHtmlUrl = "";
-    updateApkSize = Math.max(0L, prefLong(p, P_UPDATE_SIZE, 0L));
+    // v0.3.0 audit: a hand-edited / restored update_apk_size pref could be negative, overflowing
+    // or bigger than any real APK (Long.MAX_VALUE showed "9223.37 TB"); cleanAssetSize keeps
+    // only 1..MAX_APK_BYTES and turns anything else into 0 (unknown, hidden).
+    updateApkSize = AppUpdater.cleanAssetSize(prefLong(p, P_UPDATE_SIZE, 0L));
     updateProgressDone = -1L;
     updateProgressTotal = -1L;
     pendingInstall = null;
@@ -7630,6 +7754,11 @@ public final class MainActivity extends Activity {
   }
 
   private void savePendingInstall(File apk) {
+    // v0.3.0: the pending file changed (or cleared) — forget the memoized SHA-256 / signer.
+    pendingShaKey = "";
+    pendingShaCache = "";
+    pendingSignerKey = "";
+    pendingSignerCache = "";
     getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
         .edit()
         .putString(P_UPDATE_PENDING, apk == null ? "" : apk.getName())
@@ -8193,23 +8322,24 @@ public final class MainActivity extends Activity {
     return AppUpdater.shortFingerprint(first.trim());
   }
 
-  /** v0.2.8: short fingerprint of the installed app's signing certificate ("612dfbf9…32948c"), or "". */
   /**
-   * v0.2.9 (SmoothOS v0.4.3 cross-patch): the installed app's signer cannot change while this
-   * process lives (reinstalling kills the process), so a successful non-empty fingerprint is
+   * v0.2.9 (SmoothOS v0.4.3 cross-patch), v0.3.0: the installed app's signer cannot change while
+   * this process lives (reinstalling kills the process), so a successful non-empty fingerprint is
    * cached for the process lifetime instead of querying PackageManager on every re-render.
    * Failures and empty reads are NOT cached, so a transient failure is retried next time.
+   * v0.3.0 keeps the FULL canonical signer set in the cache (the one-line install summary
+   * compares it with the pending APK's signer) and derives the short fingerprint from it.
    */
   private static volatile String installedFingerprintCache = "";
 
-  private String installedSignerShort() {
+  private String installedSignerFull() {
     String cached = installedFingerprintCache;
     if (!cached.isEmpty()) return cached;
     try {
       android.content.pm.PackageInfo mine =
           getPackageManager()
               .getPackageInfo(getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
-      String fp = shortFirstSigner(signerFingerprints(mine));
+      String fp = signerFingerprints(mine);
       if (!fp.isEmpty()) installedFingerprintCache = fp;
       return fp;
     } catch (PackageManager.NameNotFoundException | RuntimeException e) {
@@ -8217,18 +8347,59 @@ public final class MainActivity extends Activity {
     }
   }
 
-  /** v0.2.8: short fingerprint of the verified pending APK's signing certificate, or "". */
-  private String pendingSignerShort(File apk) {
+  /** v0.2.8: short fingerprint of the installed app's signing certificate ("612dfbf9…32948c"), or "". */
+  private String installedSignerShort() {
+    return shortFirstSigner(installedSignerFull());
+  }
+
+  /**
+   * v0.3.0: full canonical signer set of the verified pending APK, memoized by file key
+   * (name:length:lastModified) so a render never re-parses the archive for the summary and the
+   * short fingerprint caption. Empty when the archive cannot be read (unknown, never guessed).
+   */
+  private String pendingSignerFull(File apk) {
     if (apk == null || !apk.isFile()) return "";
+    String key = apk.getName() + ":" + apk.length() + ":" + apk.lastModified();
+    if (key.equals(pendingSignerKey)) return pendingSignerCache;
+    String fp = "";
     try {
       android.content.pm.PackageInfo archive =
           getPackageManager()
               .getPackageArchiveInfo(
                   apk.getAbsolutePath(), PackageManager.GET_SIGNING_CERTIFICATES);
-      return shortFirstSigner(signerFingerprints(archive));
+      fp = signerFingerprints(archive);
     } catch (RuntimeException e) {
-      return "";
+      fp = "";
     }
+    pendingSignerKey = key;
+    pendingSignerCache = fp;
+    return fp;
+  }
+
+  /** v0.2.8: short fingerprint of the verified pending APK's signing certificate, or "". */
+  private String pendingSignerShort(File apk) {
+    return shortFirstSigner(pendingSignerFull(apk));
+  }
+
+  /**
+   * v0.3.0: SHA-256 of the verified pending APK, memoized by file key (name:length:lastModified)
+   * so the card does not re-hash the file on every render. Any failure or non-digest becomes ""
+   * (the SHA caption and toggle are simply not shown).
+   */
+  private String pendingApkSha(File apk) {
+    if (apk == null || !apk.isFile()) return "";
+    String key = apk.getName() + ":" + apk.length() + ":" + apk.lastModified();
+    if (key.equals(pendingShaKey)) return pendingShaCache;
+    String sha;
+    try {
+      sha = AppUpdater.sha256Hex(apk);
+    } catch (IOException | RuntimeException e) {
+      sha = "";
+    }
+    if (!AppUpdater.isSha256Hex(sha)) sha = "";
+    pendingShaKey = key;
+    pendingShaCache = sha;
+    return sha;
   }
 
   private static String signerFingerprints(android.content.pm.PackageInfo info) {
@@ -8332,13 +8503,16 @@ public final class MainActivity extends Activity {
         });
     final AppUpdater.Release rel = pendingRelease;
     if (rel != null && rel.htmlUrl != null && !rel.htmlUrl.isEmpty()) {
+      // v0.3.0 audit: use the same repo-scoped release page rule as the update card (the raw
+      // html_url is never opened directly).
+      final String pageUrl = AppUpdater.releasePageUrl(rel.htmlUrl);
       dialogButton(
           buttons,
           Lang.t("update_open_release_page"),
           true,
           () -> {
             if (holder[0] != null) holder[0].dismiss();
-            openUrl(rel.htmlUrl);
+            openUrl(pageUrl);
           });
     }
     AlertDialog dialog = buildDialog(box, buttons);
@@ -8391,19 +8565,49 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * v0.2.10 (PadCTS v1.3.5 cross-patch): removes remembered update toggle states whose control is
-   * no longer on the card — the release-notes expansion when no newer release is known, and the
-   * pending-SHA state when there is no pending APK.
+   * v0.2.10, v0.3.0 (PayCal v0.5.1 · PadCTS v1.3.6 · SmoothOS v0.4.5 cross-patch): keeps the
+   * remembered expand states tied to what they control.
+   *
+   * <p>— No newer release: remove {@code update_notes_open} and {@code update_notes_version}.
+   * — A different release version: remove {@code update_notes_open} and record the new version
+   * ({@code update_notes_version}), so new notes always start collapsed.
+   * — No verified pending APK (or no SHA-256 digest): remove {@code update_sha_open} and
+   * {@code update_sha_apk}.
+   * — A different pending APK file: remove {@code update_sha_open} and record the new file
+   * ({@code update_sha_apk}).
+   *
+   * <p>The removals use {@link SharedPreferences#contains(String)} / {@code remove}, so a stale
+   * value of the wrong type left by an older version or a hand-edited file is cleaned too (the
+   * old SafePrefs.bool check treated it as false and left the key behind). The last version / file
+   * that a toggle belongs to is remembered with {@link AppUpdater#toggleStale}.
    */
-  static void pruneStaleUpdatePrefs(
-      SharedPreferences prefs, boolean hasNewerRelease, boolean hasPendingApk) {
+  static void syncUpdateTogglePrefs(
+      SharedPreferences prefs, String newerVersion, String pendingApk, boolean hasPendingSha) {
     if (prefs == null) return;
     SharedPreferences.Editor ed = null;
-    if (!hasNewerRelease && SafePrefs.bool(prefs, P_UPDATE_NOTES_OPEN, false)) {
-      ed = prefs.edit().remove(P_UPDATE_NOTES_OPEN);
+    boolean hasNewer = newerVersion != null && !newerVersion.isEmpty();
+    if (!hasNewer) {
+      if (prefs.contains(P_UPDATE_NOTES_OPEN) || prefs.contains(P_UPDATE_NOTES_VERSION)) {
+        ed = prefs.edit().remove(P_UPDATE_NOTES_OPEN).remove(P_UPDATE_NOTES_VERSION);
+      }
+    } else if (AppUpdater.toggleStale(
+        SafePrefs.text(prefs, P_UPDATE_NOTES_VERSION, ""), newerVersion)) {
+      ed =
+          (ed == null ? prefs.edit() : ed)
+              .remove(P_UPDATE_NOTES_OPEN)
+              .putString(P_UPDATE_NOTES_VERSION, newerVersion);
     }
-    if (!hasPendingApk && SafePrefs.bool(prefs, P_UPDATE_SHA_OPEN, false)) {
-      ed = (ed == null ? prefs.edit() : ed).remove(P_UPDATE_SHA_OPEN);
+    boolean hasPending =
+        pendingApk != null && !pendingApk.isEmpty() && hasPendingSha;
+    if (!hasPending) {
+      if (prefs.contains(P_UPDATE_SHA_OPEN) || prefs.contains(P_UPDATE_SHA_APK)) {
+        ed = (ed == null ? prefs.edit() : ed).remove(P_UPDATE_SHA_OPEN).remove(P_UPDATE_SHA_APK);
+      }
+    } else if (AppUpdater.toggleStale(SafePrefs.text(prefs, P_UPDATE_SHA_APK, ""), pendingApk)) {
+      ed =
+          (ed == null ? prefs.edit() : ed)
+              .remove(P_UPDATE_SHA_OPEN)
+              .putString(P_UPDATE_SHA_APK, pendingApk);
     }
     if (ed != null) ed.apply();
   }
