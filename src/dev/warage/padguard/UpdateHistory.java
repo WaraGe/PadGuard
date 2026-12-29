@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadGuard v0.3.3 — last five update-check results (success/failure, time, classified reason),
-// pure Java. v0.3.1 cross-patch of PadCTS v1.3.7 · PayCal v0.5.2 · SmoothOS v0.4.6, v0.3.2
-// whole/success/failure filter chips + per-failure next step (PadCTS v1.3.8 · NextStop v0.1.28), and
-// v0.3.3 five records + counted filter chips + recent success-rate line (SmoothOS v0.4.9 cross-patch).
+// PadGuard v0.3.4 — last five update-check results (success/failure, time, elapsed ms,
+// classified reason), pure Java. v0.3.1 cross-patch of PadCTS v1.3.7 · PayCal v0.5.2 · SmoothOS v0.4.6,
+// v0.3.2 whole/success/failure filter chips + per-failure next step (PadCTS v1.3.8 · NextStop v0.1.28),
+// v0.3.3 five records + counted filter chips + recent success-rate line (SmoothOS v0.4.9 cross-patch),
+// and v0.3.4 elapsed ms measured on the monotonic clock + diagnostics check summary (PayCal v0.5.6).
 package dev.warage.padguard;
 
 import java.util.ArrayList;
@@ -44,6 +45,14 @@ import java.util.Map;
  *       before offline/timeout ({@code HTTP 403 / timeout} → HTTP 403); {@link
  *       #failureReasonKey(String)} treats a bare GitHub host name (desktop UnknownHostException)
  *       as offline only when a real host is present (separator-only text is not offline).</li>
+ *   <li>v0.3.4 (PayCal v0.5.6 cross-patch): each record carries the check's elapsed time
+ *       ({@link Record#elapsedMs}) measured on the monotonic clock ({@link #elapsedSince} +
+ *       {@link System#nanoTime()}), shown as {@code 성공 · 12-29 17:40 · 1,200 ms} by {@link
+ *       #line(Record, String)} ({@link #elapsedText(long)}, key {@code update_hist_elapsed}),
+ *       stored as JSON {@code "ms"} — only a JSON integer literal (1–{@link #MAX_ELAPSED_MS})
+ *       is accepted, so {@code "ms":1.9} or {@code "ms":"1200"} read as 0; {@link
+ *       #historySummary(List)} joins the count badges and success rate for the diagnostics
+ *       {@code 확인 요약:} line.</li>
  * </ul>
  */
 public final class UpdateHistory {
@@ -62,6 +71,11 @@ public final class UpdateHistory {
   public static final String FILTER_FAILURE = "failure";
   /** Longest failure reason on one line (surrogate-safe clip with an ellipsis). */
   public static final int MAX_ERROR_CHARS = 120;
+  /**
+   * v0.3.4: sane upper bound for a stored check elapsed time — the check itself is budgeted at
+   * {@link UpdateCheck#TOTAL_MS} (16 s), so anything past 60 s is a damaged value and is not shown.
+   */
+  public static final long MAX_ELAPSED_MS = 60000L;
   /** Stored history text longer than this is treated as damaged and not read. */
   public static final int MAX_RAW_CHARS = 4096;
   /** Longest raw failure text inspected before cleaning (guards against huge exception text). */
@@ -84,17 +98,51 @@ public final class UpdateHistory {
     public final boolean ok;
     public final long atMs;
     public final String error;
+    /** v0.3.4: how long the check took in milliseconds (0 = not recorded / damaged). */
+    public final long elapsedMs;
 
     public Record(boolean ok, long atMs, String error) {
+      this(ok, atMs, error, 0L);
+    }
+
+    /** v0.3.4: a record with the check's elapsed time in milliseconds. */
+    public Record(boolean ok, long atMs, String error, long elapsedMs) {
       this.ok = ok;
       this.atMs = atMs;
       this.error = error == null ? "" : error;
+      this.elapsedMs = cleanElapsed(elapsedMs);
     }
 
     /** True only for a failed check with a reason. */
     public boolean hasError() {
       return !ok && !error.isEmpty();
     }
+  }
+
+  /** v0.3.4: a plausible elapsed time — strictly positive and at most {@link #MAX_ELAPSED_MS}, else 0. */
+  public static long cleanElapsed(long elapsedMs) {
+    return elapsedMs > 0L && elapsedMs <= MAX_ELAPSED_MS ? elapsedMs : 0L;
+  }
+
+  /**
+   * v0.3.4 (PayCal v0.5.6 cross-patch): elapsed milliseconds between two {@link System#nanoTime()}
+   * readings — unaffected by wall-clock changes or NTP corrections. A negative difference (clock
+   * going backwards) or a value over {@link #MAX_ELAPSED_MS} returns 0 (unknown).
+   */
+  public static long elapsedSince(long startNanos, long endNanos) {
+    final long diff = endNanos - startNanos;
+    if (diff <= 0L) return 0L;
+    return cleanElapsed(diff / 1_000_000L);
+  }
+
+  /**
+   * v0.3.4: localized elapsed-time fragment — {@code 1,234 ms} (group separators), or "" when the
+   * record has no sane elapsed time (old records, damaged values).
+   */
+  public static String elapsedText(long elapsedMs) {
+    long ms = cleanElapsed(elapsedMs);
+    if (ms <= 0L) return "";
+    return Lang.f("update_hist_elapsed", String.format(Locale.ROOT, "%,d", ms));
   }
 
   /**
@@ -246,9 +294,9 @@ public final class UpdateHistory {
   }
 
   /**
-   * One localized card line: {@code 성공 · 12-29 17:40} or {@code 실패 · 12-29 17:40 — 오프라인}.
-   * A reason that matches no classification is shown as the cleaned text. When {@code timeText}
-   * is empty the time is omitted.
+   * One localized card line: {@code 성공 · 12-29 17:40 · 1,200 ms} or
+   * {@code 실패 · 12-29 17:40 · 1,200 ms — 오프라인}. A reason that matches no classification is
+   * shown as the cleaned text. When {@code timeText} is empty the time is omitted.
    */
   public static String line(Record rec, String timeText) {
     if (rec == null) return "";
@@ -256,6 +304,9 @@ public final class UpdateHistory {
     StringBuilder sb = new StringBuilder();
     sb.append(Lang.t(rec.ok ? "update_hist_ok" : "update_hist_fail"));
     if (!t.isEmpty()) sb.append(" \u00b7 ").append(t);
+    // v0.3.4: the check's elapsed time (ms) sits between the time and a failure reason.
+    String elapsed = elapsedText(rec.elapsedMs);
+    if (!elapsed.isEmpty()) sb.append(" \u00b7 ").append(elapsed);
     if (rec.hasError()) {
       String why = reasonLabel(rec.error);
       if (!why.isEmpty()) sb.append(" \u2014 ").append(why);
@@ -398,6 +449,25 @@ public final class UpdateHistory {
     return Lang.f("update_hist_summary", total, ok, pct);
   }
 
+  /**
+   * v0.3.4 (PayCal v0.5.6 parity): the one-line check summary for the [진단 복사]/[진단 공유]
+   * body — count badges plus the recent success rate, joined by dots:
+   * {@code 전체 5 · 성공 3 · 실패 2 · 최근 5건 중 성공 3건 (60%)}. Null records are skipped, only the
+   * newest {@link #MAX_RECORDS} records are counted, and an empty history returns "".
+   */
+  public static String historySummary(List<Record> history) {
+    if (history == null) return "";
+    List<Record> top = new ArrayList<>();
+    for (Record r : history) {
+      if (r == null) continue;
+      top.add(r);
+      if (top.size() >= MAX_RECORDS) break;
+    }
+    if (top.isEmpty()) return "";
+    return chipLabel(FILTER_ALL, top) + " \u00b7 " + chipLabel(FILTER_SUCCESS, top) + " \u00b7 "
+        + chipLabel(FILTER_FAILURE, top) + " \u00b7 " + summaryLine(top);
+  }
+
   /** Reads the stored history (newest first, at most MAX_RECORDS). A damaged value is an empty list. */
   public static List<Record> parse(String raw) {
     List<Record> out = new ArrayList<>();
@@ -423,9 +493,21 @@ public final class UpdateHistory {
       boolean ok = (Boolean) okVal;
       Object errVal = m.get("error");
       String err = !ok && errVal instanceof String ? sanitizeError((String) errVal) : "";
-      out.add(new Record(ok, at, err));
+      // v0.3.4: the optional elapsed ms — only a JSON integer literal (1–MAX_ELAPSED_MS) is
+      // accepted; fractional (1.9), exponent (1e3), string or over-cap values read as 0 (no
+      // elapsed shown) and old records without "ms" stay valid.
+      long elapsedMs = cleanElapsed(jsonInteger(m.get("ms")));
+      out.add(new Record(ok, at, err, elapsedMs));
     }
     return out;
+  }
+
+  /** v0.3.4: the value of a JSON integer literal (Long/Integer/Short/Byte), else -1. */
+  private static long jsonInteger(Object v) {
+    if (v instanceof Long || v instanceof Integer || v instanceof Short || v instanceof Byte) {
+      return ((Number) v).longValue();
+    }
+    return -1L;
   }
 
   /** An integral JSON number inside the sane time range, or -1 (booleans, strings, NaN/1e300 refused). */
@@ -448,10 +530,18 @@ public final class UpdateHistory {
    * a damaged old value is ignored.
    */
   public static String append(String raw, boolean ok, long atMs, String error) {
+    return append(raw, ok, atMs, error, 0L);
+  }
+
+  /**
+   * v0.3.4: the same append with the check's elapsed time in milliseconds (stored as JSON
+   * {@code "ms"} only when sane and positive).
+   */
+  public static String append(String raw, boolean ok, long atMs, String error, long elapsedMs) {
     List<Record> prev = parse(raw);
     List<Record> all = new ArrayList<>(MAX_RECORDS);
     if (atMs > 0L && atMs <= MAX_AT_MS) {
-      all.add(new Record(ok, atMs, ok ? "" : sanitizeError(error)));
+      all.add(new Record(ok, atMs, ok ? "" : sanitizeError(error), elapsedMs));
     }
     for (Record r : prev) {
       if (all.size() >= MAX_RECORDS) break;
@@ -464,7 +554,9 @@ public final class UpdateHistory {
       if (i > 0) b.append(',');
       b.append("{\"ok\":").append(r.ok)
           .append(",\"at\":").append(r.atMs)
-          .append(",\"error\":").append(jsonString(r.error)).append('}');
+          .append(",\"error\":").append(jsonString(r.error));
+      if (r.elapsedMs > 0L) b.append(",\"ms\":").append(r.elapsedMs);
+      b.append('}');
     }
     return b.append(']').toString();
   }
@@ -702,7 +794,7 @@ public final class UpdateHistory {
       throw new IllegalArgumentException("unterminated string");
     }
 
-    private Double number() {
+    private Object number() {
       int start = pos;
       if (pos < s.length() && s.charAt(pos) == '-') pos++;
       if (pos >= s.length()) throw new IllegalArgumentException("bad number");
@@ -732,9 +824,20 @@ public final class UpdateHistory {
         }
         while (pos < s.length() && isDigit(s.charAt(pos))) pos++;
       }
+      String token = s.substring(start, pos);
+      // v0.3.4: an integer literal without '.' or an exponent stays a Long so the elapsed-ms
+      // field can require a true JSON integer ("ms":1.9 / 1e3 are refused, not rounded).
+      boolean integral = token.indexOf('.') < 0 && token.indexOf('e') < 0 && token.indexOf('E') < 0;
+      if (integral) {
+        try {
+          return Long.parseLong(token);
+        } catch (NumberFormatException ignored) {
+          // falls through to the double reader (out-of-long-range integer literal)
+        }
+      }
       double d;
       try {
-        d = Double.parseDouble(s.substring(start, pos));
+        d = Double.parseDouble(token);
       } catch (NumberFormatException e) {
         throw new IllegalArgumentException("bad number");
       }

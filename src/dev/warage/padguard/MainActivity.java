@@ -224,7 +224,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v033_1", "whatsnew_v033_2", "whatsnew_v033_3", "whatsnew_v033_4", "whatsnew_v033_5"
+    "whatsnew_v034_1", "whatsnew_v034_2", "whatsnew_v034_3", "whatsnew_v034_4", "whatsnew_v034_5"
   };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
@@ -8017,20 +8017,25 @@ public final class MainActivity extends Activity {
       UPDATE_CHECK_WORKER.execute(
           () -> {
             AppUpdater.Result res = null;
+            // v0.3.4 (PayCal v0.5.6 cross-patch): measure the check on the monotonic clock
+            // (System.nanoTime) so wall-clock changes never distort the elapsed ms.
+            final long startedNanos = System.nanoTime();
             try {
               try {
                 res = AppUpdater.checkLatest(current);
               } catch (Throwable t) {
                 res = AppUpdater.Result.failure(message(t));
               }
-              // v0.3.1: record the outcome + the UpdateHistory (v0.3.3: up to five lines) straight from the worker,
-              // so a screen recreated or closed between completion and delivery (silent launch
-              // checks were never adopted) can no longer lose what the check found.
+              final long elapsedMs = UpdateHistory.elapsedSince(startedNanos, System.nanoTime());
+              // v0.3.1: record the outcome + the UpdateHistory (v0.3.3: up to five lines, v0.3.4:
+              // each with its elapsed ms) straight from the worker, so a screen recreated or
+              // closed between completion and delivery (silent launch checks were never adopted)
+              // can no longer lose what the check found.
               // v0.3.2 (PadCTS v1.3.8 · NextStop v0.1.28 cross-patch): a prefs write that throws
               // RuntimeException is swallowed here — before, it could escape the worker and skip
               // UPDATE_CHECK.complete(), leaving the check slot locked for the rest of the process.
               try {
-                recordUpdateCheckOutcome(app, res);
+                recordUpdateCheckOutcome(app, res, elapsedMs);
               } catch (RuntimeException ignored) {
               }
             } catch (Throwable t) {
@@ -8081,6 +8086,11 @@ public final class MainActivity extends Activity {
    * the screen); types are read through {@link SafePrefs} so a damaged old pref cannot throw.
    */
   private static void recordUpdateCheckOutcome(Context app, AppUpdater.Result res) {
+    recordUpdateCheckOutcome(app, res, 0L);
+  }
+
+  /** v0.3.4: same as above with the check's elapsed ms stored in the history JSON ("ms"). */
+  private static void recordUpdateCheckOutcome(Context app, AppUpdater.Result res, long elapsedMs) {
     if (app == null || res == null) return;
     long checkedAt = System.currentTimeMillis();
     boolean ok = res.ok;
@@ -8093,7 +8103,7 @@ public final class MainActivity extends Activity {
           .putString(P_UPDATE_LAST_ERROR, err)
           .putString(
               P_UPDATE_HISTORY,
-              UpdateHistory.append(SafePrefs.text(sp, P_UPDATE_HISTORY, ""), ok, checkedAt, err))
+              UpdateHistory.append(SafePrefs.text(sp, P_UPDATE_HISTORY, ""), ok, checkedAt, err, elapsedMs))
           .apply();
     } catch (RuntimeException ignored) {
     }
@@ -8987,6 +8997,12 @@ public final class MainActivity extends Activity {
       lines.add(Lang.f("update_signer_fingerprint", signerFp));
     }
     List<UpdateHistory.Record> records = UpdateHistory.parse(updateCheckHistoryRaw);
+    // v0.3.4: one "확인 요약:" line (count badges + recent success rate) before the per-record
+    // lines; each record line carries its elapsed ms (UpdateHistory.line).
+    String historySummary = UpdateHistory.historySummary(records);
+    if (!historySummary.isEmpty()) {
+      lines.add(Lang.f("update_diag_summary", historySummary));
+    }
     if (records.isEmpty()) {
       lines.add(Lang.t("update_diag_none"));
     } else {

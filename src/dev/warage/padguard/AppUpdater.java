@@ -28,7 +28,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.3.3}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.3.4}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -39,6 +39,11 @@ import java.util.Map;
  * ({@link UpdateCheck#TOTAL_MS} = 16 s). Every redirect hop, the body read and the HTML tag
  * scan wait only for the time left ({@link UpdateCheck#hopTimeout}) and a spent budget stops
  * before opening another connection (never {@code setConnectTimeout(0)}).
+ *
+ * <p>v0.3.4 (PayCal v0.5.6 · NextStop v0.1.30 · PadRemote v0.1.28 cross-patch): the APK download
+ * retries up to {@link #DOWNLOAD_MAX_TRIES} (3) times with an 800 ms → 1,600 ms pause inside a
+ * {@link #DOWNLOAD_TOTAL_MS} (3 min) budget, stops at once on ENOSPC, retries a short read and
+ * refuses a declared Content-Length over 64 MB before reading a byte.
  */
 public final class AppUpdater {
   private AppUpdater() {}
@@ -55,8 +60,19 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.3.3";
+  public static final String USER_AGENT = "PadGuard/0.3.4";
   public static final int TIMEOUT_MS = 8000;
+  /**
+   * v0.3.4 (PayCal v0.5.6 · NextStop v0.1.30 · PadRemote v0.1.28 cross-patch): the whole time
+   * budget of one update APK download (up to 3 tries and their pauses) — 3 minutes. Before, only
+   * the per-hop read timeout (20/30 s) bounded a download, so a slowly dripping response could
+   * keep the progress row stuck for a very long time.
+   */
+  public static final int DOWNLOAD_TOTAL_MS = 180_000;
+  /** v0.3.4: tries one update APK download may make (first try + two retries). */
+  public static final int DOWNLOAD_MAX_TRIES = 3;
+  /** v0.3.4: pause after a failed try — 1st failure 800 ms, 2nd failure 1,600 ms. */
+  public static final long DOWNLOAD_RETRY_BASE_MS = 800L;
   /**
    * v0.2.8 (PadCTS v1.3.2 / SmoothOS v0.4.2 cross-patch): maximum redirect hops followed by the
    * release API check, a download or an in-memory read. Every hop — the first URL included — is
@@ -2281,32 +2297,36 @@ public final class AppUpdater {
     for (int hop = 0; hop <= MAX_DOWNLOAD_REDIRECTS; hop++) {
       if (!isAllowedDownloadUrl(target)) throw new IOException("disallowed download url");
       HttpURLConnection c = (HttpURLConnection) new URL(target).openConnection();
-      c.setConnectTimeout(connectTimeoutMs);
-      c.setReadTimeout(readTimeoutMs);
-      c.setInstanceFollowRedirects(false);
-      c.setRequestProperty("User-Agent", USER_AGENT);
-      c.setRequestProperty("Accept", "application/vnd.github+json");
-      int code = c.getResponseCode();
-      if (isRedirect(code)) {
-        String loc = c.getHeaderField("Location");
-        if (loc == null) loc = c.getHeaderField("location");
-        c.disconnect();
-        if (loc == null || loc.trim().isEmpty()) throw new IOException("HTTP " + code + " redirect rejected");
-        String next;
-        try {
-          next = new URL(new URL(target), loc.trim()).toString();
-        } catch (Exception e) {
-          throw new IOException("bad redirect location");
+      // v0.3.4 audit: disconnect in every non-return path (an exception thrown while reading
+      // the status/headers included) so a retry never leaks one socket per hop.
+      boolean handedOff = false;
+      try {
+        c.setConnectTimeout(connectTimeoutMs <= 0 ? 1 : connectTimeoutMs);
+        c.setReadTimeout(readTimeoutMs <= 0 ? 1 : readTimeoutMs);
+        c.setInstanceFollowRedirects(false);
+        c.setRequestProperty("User-Agent", USER_AGENT);
+        c.setRequestProperty("Accept", "application/vnd.github+json");
+        int code = c.getResponseCode();
+        if (isRedirect(code)) {
+          String loc = c.getHeaderField("Location");
+          if (loc == null) loc = c.getHeaderField("location");
+          if (loc == null || loc.trim().isEmpty()) throw new IOException("HTTP " + code + " redirect rejected");
+          String next;
+          try {
+            next = new URL(new URL(target), loc.trim()).toString();
+          } catch (Exception e) {
+            throw new IOException("bad redirect location");
+          }
+          if (!isAllowedDownloadUrl(next)) throw new IOException("blocked redirect");
+          target = next;
+          continue;
         }
-        if (!isAllowedDownloadUrl(next)) throw new IOException("blocked redirect");
-        target = next;
-        continue;
+        if (code != 200) throw new IOException("HTTP " + code);
+        handedOff = true;
+        return c;
+      } finally {
+        if (!handedOff) c.disconnect();
       }
-      if (code != 200) {
-        c.disconnect();
-        throw new IOException("HTTP " + code);
-      }
-      return c;
     }
     throw new IOException("too many redirects");
   }
@@ -2366,18 +2386,286 @@ public final class AppUpdater {
    * {@code .part} file atomically replaces any existing APK at {@code dst}. A failed download or
    * a failed size/SHA-256 check deletes only {@code .part} and leaves the previously verified
    * APK at {@code dst} untouched, so a retry can simply run again.
+   * v0.3.4: up to {@link #DOWNLOAD_MAX_TRIES} tries with an 800 ms / 1,600 ms pause through
+   * {@link #downloadWithRetries}; ENOSPC and non-retryable failures stop at once.
    */
   public static long downloadVerified(
       String url, File dst, String expectedSha256, long expectedSize, ProgressListener listener)
       throws IOException {
-    // v0.2.6 cross-patch: the download and every redirect hop are validated with
-    // isAllowedDownloadUrl (GitHub https release hosts only) before any byte is written.
-    return downloadToFile(
-        openAllowedDownload(url, TIMEOUT_MS, DOWNLOAD_READ_TIMEOUT_MS),
-        dst,
-        expectedSha256,
-        expectedSize,
-        listener);
+    // v0.3.4 cross-patch (PayCal v0.5.6 · NextStop v0.1.30 · PadRemote v0.1.28): up to three tries
+    // with an 800 ms / 1,600 ms pause through downloadWithRetries, inside one 3-minute budget.
+    // Every redirect hop is re-validated with isAllowedDownloadUrl before any byte is written.
+    DownloadResult r =
+        downloadWithRetries(
+            url, dst, expectedSha256, expectedSize, listener,
+            DOWNLOAD_MAX_TRIES, THREAD_SLEEPER, CREATENEW_PART_OPENER, downloadDeadline(System.nanoTime()));
+    if (r.ok) return r.bytes;
+    throw new IOException(r.error);
+  }
+
+  // ---------------------------------------------------------------- v0.3.4 download retry core
+
+  /** v0.3.4: one update APK download result (up to {@link #DOWNLOAD_MAX_TRIES} tries). */
+  public static final class DownloadResult {
+    public final boolean ok;
+    public final long bytes;
+    public final int attempts;
+    public final String error;
+
+    DownloadResult(boolean ok, long bytes, int attempts, String error) {
+      this.ok = ok;
+      this.bytes = bytes;
+      this.attempts = attempts;
+      this.error = error == null ? "" : error;
+    }
+
+    /** True when the failure was a full cache volume (ENOSPC / "No space left on device"). */
+    public boolean isSpace() {
+      return !ok && isSpaceFailure(error);
+    }
+  }
+
+  /** v0.3.4: the pause between download tries (tests record the pauses). */
+  interface Sleeper {
+    void sleep(long ms) throws InterruptedException;
+  }
+
+  /** v0.3.4: opens the .part file exclusively (tests inject an ENOSPC / Error failure). */
+  interface PartOpener {
+    FileChannel open(File part) throws IOException;
+  }
+
+  private static final Sleeper THREAD_SLEEPER =
+      new Sleeper() {
+        @Override
+        public void sleep(long ms) throws InterruptedException {
+          Thread.sleep(ms);
+        }
+      };
+
+  /** v0.3.4: the production .part opener — CREATE_NEW (exclusive) so a planted link is never followed. */
+  private static final PartOpener CREATENEW_PART_OPENER =
+      new PartOpener() {
+        @Override
+        public FileChannel open(File part) throws IOException {
+          return FileChannel.open(
+              part.toPath(), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+        }
+      };
+
+  /** v0.3.4: pause after failed try 1 → 800 ms, after failed try 2 → 1,600 ms (clamped at 60 s). */
+  public static long downloadRetryPauseMs(int failedAttempt) {
+    if (failedAttempt < 1) return 0L;
+    long pause = DOWNLOAD_RETRY_BASE_MS * failedAttempt;
+    return pause > 60_000L ? 60_000L : pause;
+  }
+
+  /** v0.3.4: true for a full cache volume (ENOSPC / "No space left on device"). */
+  public static boolean isSpaceFailure(String error) {
+    if (error == null) return false;
+    String lower = error.toLowerCase(Locale.ROOT);
+    return lower.contains("enospc")
+        || lower.contains("no space left")
+        || lower.equals("space")
+        || lower.startsWith("space:");
+  }
+
+  /**
+   * v0.3.4: whether a failed download try is worth repeating. A full volume (ENOSPC), a refused
+   * URL or redirect, an oversized asset, a size/SHA-256 mismatch, an APK integrity failure, a
+   * local cache/rename failure and a 4xx response other than 408/429 are final; network errors,
+   * HTTP 5xx / 408 / 429, short reads, stalled streams and timeouts are retried after the pause.
+   */
+  public static boolean isRetryableDownloadError(String error) {
+    if (error == null || error.isEmpty()) return false;
+    if (isSpaceFailure(error)) return false;
+    String lower = error.toLowerCase(Locale.ROOT);
+    if (lower.contains("disallowed")
+        || lower.contains("redirect")
+        || lower.contains("too many redirects")
+        || lower.contains("64 mb")
+        || lower.contains("unsafe")
+        || lower.contains("cache dir")
+        || lower.contains("mkdirs failed")
+        || lower.contains("no usable sha")
+        || lower.contains("sha-256 mismatch")
+        || lower.contains("size mismatch")
+        || lower.contains("integrity")
+        || lower.contains("rename failed")
+        || lower.contains("old file")
+        || lower.contains("no url")
+        || lower.contains("interrupted")) {
+      return false;
+    }
+    if (lower.startsWith("http ")) {
+      if (lower.startsWith("http 408") || lower.startsWith("http 429")) return true;
+      return !lower.startsWith("http 4") && !lower.startsWith("http 3");
+    }
+    return lower.contains("timed out")
+        || lower.contains("timeout")
+        || lower.contains("connect")
+        || lower.contains("reset")
+        || lower.contains("broken pipe")
+        || lower.contains("short read")
+        || lower.contains("socket")
+        || lower.contains("stream")
+        || lower.contains("unexpected end")
+        || lower.contains("eof")
+        || lower.contains("network")
+        || lower.contains("unreachable")
+        || lower.contains("unknownhost")
+        || lower.contains("host")
+        || lower.contains("incomplete")
+        || lower.contains("stalled")
+        || lower.contains("refused");
+  }
+
+  /** v0.3.4: the whole-download deadline (3 minutes) from a nanoTime start — overflow clamps to Long.MAX_VALUE. */
+  public static long downloadDeadline(long startNanos) {
+    final long add = DOWNLOAD_TOTAL_MS * 1_000_000L;
+    return startNanos > Long.MAX_VALUE - add ? Long.MAX_VALUE : startNanos + add;
+  }
+
+  /**
+   * v0.3.4: the pure-Java download retry core. Each try calls {@link #downloadAttempt} on a fresh
+   * {@code .part}; a failed try's {@code .part} is removed before the retry, and the loop stops at
+   * once on ENOSPC or a non-retryable failure. Package-private test seam: the sleeper, the .part
+   * opener and the overall deadline are injectable (null opener = the production CREATE_NEW opener).
+   */
+  static DownloadResult downloadWithRetries(
+      String url, File dst, String expectedSha256, long expectedSize,
+      ProgressListener listener, int maxTries, Sleeper sleeper, PartOpener opener, long deadlineNanos) {
+    final int tries = Math.max(1, maxTries);
+    String lastError = "";
+    for (int attempt = 1; attempt <= tries; attempt++) {
+      // v0.3.4: a retry starts from zero — the progress row must not keep the previous try's bytes.
+      if (attempt > 1) notifyProgress(listener, 0L, -1L);
+      try {
+        long bytes =
+            downloadAttempt(url, dst, expectedSha256, expectedSize, listener, opener, deadlineNanos);
+        return new DownloadResult(true, bytes, attempt, "");
+      } catch (IOException e) {
+        lastError = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+      } catch (RuntimeException e) {
+        lastError = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+      }
+      if (isSpaceFailure(lastError) || !isRetryableDownloadError(lastError) || attempt >= tries) {
+        return new DownloadResult(false, 0L, attempt, lastError);
+      }
+      long pause = downloadRetryPauseMs(attempt);
+      // v0.3.4: the 3-minute budget must outlive the pause, otherwise no next try is started.
+      if (UpdateCheck.remainingMs(deadlineNanos, System.nanoTime()) <= pause) {
+        return new DownloadResult(false, 0L, attempt, lastError.isEmpty() ? "download timeout" : lastError);
+      }
+      try {
+        if (sleeper != null) sleeper.sleep(pause);
+      } catch (InterruptedException ie) {
+        Thread.currentThread().interrupt();
+        return new DownloadResult(false, 0L, attempt, "interrupted");
+      }
+      if (UpdateCheck.expired(deadlineNanos, System.nanoTime())) {
+        return new DownloadResult(false, 0L, attempt, lastError.isEmpty() ? "download timeout" : lastError);
+      }
+    }
+    return new DownloadResult(false, 0L, tries, lastError);
+  }
+
+  /**
+   * v0.3.4: one download try — validates the arguments, opens the asset URL through the
+   * redirect policy ({@link #openFollowingRedirects}), writes {@code <dst>.part}, refuses a
+   * declared Content-Length over {@link #MAX_APK_BYTES} before reading a byte, streams the body
+   * (stopping at the overall deadline), fails a body cut short of its declared length with
+   * {@code short read N/M}, confirms size / SHA-256 and renames over {@code dst} only after all
+   * pass. On any failure — including an unchecked Error — the partial file is removed in
+   * {@code finally} and the existing pending APK is left untouched.
+   */
+  static long downloadAttempt(
+      String url, File dst, String expectedSha256, long expectedSize,
+      ProgressListener listener, PartOpener opener, long deadlineNanos) throws IOException {
+    if (url == null || url.trim().isEmpty()) throw new IOException("no url");
+    if (dst == null || !isSafeApkName(dst.getName())) throw new IOException("unsafe update file name");
+    File dir = dst.getParentFile();
+    if (dir == null) throw new IOException("unsafe updates dir");
+    if (isSymlink(dir)) throw new IOException("unsafe updates dir");
+    if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("cache dir");
+    if (isSymlink(dir)) throw new IOException("unsafe updates dir");
+    HttpURLConnection conn = openFollowingRedirects(url, deadlineNanos);
+    return downloadFromConnection(conn, dst, expectedSha256, expectedSize, listener, deadlineNanos, opener);
+  }
+
+  /** v0.3.4: plain {@code PadGuard-<version>.apk} file names only (no path parts, <= 96 chars). */
+  public static boolean isSafeApkName(String name) {
+    if (name == null || name.isEmpty() || name.length() > 96) return false;
+    if (!name.startsWith(APK_PREFIX) || !name.endsWith(APK_SUFFIX)) return false;
+    if (name.contains("/") || name.contains("\\") || name.contains("..")) return false;
+    for (int i = APK_PREFIX.length(); i < name.length() - APK_SUFFIX.length(); i++) {
+      char ch = name.charAt(i);
+      boolean ok =
+          (ch >= 'a' && ch <= 'z')
+              || (ch >= 'A' && ch <= 'Z')
+              || (ch >= '0' && ch <= '9')
+              || ch == '.'
+              || ch == '_'
+              || ch == '-';
+      if (!ok) return false;
+    }
+    return name.length() > APK_PREFIX.length() + APK_SUFFIX.length();
+  }
+
+  /**
+   * v0.3.4 (NextStop v0.1.30 cross-patch): follows redirects (301/302/303/307/308) up to
+   * {@link #MAX_DOWNLOAD_REDIRECTS} hops and returns the 200 connection. The first URL and every
+   * hop are validated with {@link #isAllowedDownloadUrl}, each hop's timeouts shrink to the time
+   * left in the download budget, and every non-return path — including an exception thrown while
+   * reading the status or headers — disconnects the connection so a retry never leaks a socket.
+   */
+  private static HttpURLConnection openFollowingRedirects(String url, long deadlineNanos)
+      throws IOException {
+    String target = url;
+    for (int hop = 0; hop < MAX_DOWNLOAD_REDIRECTS; hop++) {
+      if (!isAllowedDownloadUrl(target)) throw new IOException("disallowed download url");
+      int connectTimeout = UpdateCheck.hopTimeout(TIMEOUT_MS, deadlineNanos, System.nanoTime());
+      if (connectTimeout <= 0) throw new IOException("download timeout");
+      int readTimeout = UpdateCheck.hopTimeout(DOWNLOAD_READ_TIMEOUT_MS, deadlineNanos, System.nanoTime());
+      if (readTimeout <= 0) throw new IOException("download timeout");
+      HttpURLConnection conn = (HttpURLConnection) new URL(target).openConnection();
+      boolean handedOff = false;
+      try {
+        conn.setConnectTimeout(connectTimeout);
+        conn.setReadTimeout(readTimeout);
+        conn.setRequestMethod("GET");
+        conn.setRequestProperty("User-Agent", USER_AGENT);
+        conn.setRequestProperty("Accept", "application/vnd.github+json");
+        conn.setRequestProperty("Cache-Control", "no-cache");
+        conn.setUseCaches(false);
+        conn.setInstanceFollowRedirects(false);
+        int code = conn.getResponseCode();
+        if (isRedirect(code)) {
+          String loc = conn.getHeaderField("Location");
+          if (loc == null) loc = conn.getHeaderField("location");
+          if (loc == null || loc.trim().isEmpty()) {
+            throw new IOException("HTTP " + code + " redirect rejected");
+          }
+          String rawLoc = loc.trim();
+          if (!hasUrlSafeChars(rawLoc)) throw new IOException("blocked redirect");
+          String next;
+          try {
+            next = new URL(new URL(target), rawLoc).toString();
+          } catch (Exception e) {
+            throw new IOException("bad redirect location");
+          }
+          if (!isAllowedDownloadUrl(next)) throw new IOException("blocked redirect");
+          target = next;
+          continue;
+        }
+        if (code != 200) throw new IOException("HTTP " + code);
+        handedOff = true;
+        return conn;
+      } finally {
+        if (!handedOff) conn.disconnect();
+      }
+    }
+    throw new IOException("too many redirects");
   }
 
   /**
@@ -2415,7 +2703,8 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.1.11: the core download with optional progress, expected size and SHA-256 verification.
+   * v0.1.11: the core download with optional progress, expected size and SHA-256 verification
+   * (test seam: one connection, no deadline). v0.3.4: delegates to {@link #downloadFromConnection}.
    * Everything is written to {@code dst.part}; {@code dst} is replaced atomically only after the
    * body is complete, matches the expected size (when known) and matches the expected SHA-256
    * (when given). Any failure deletes only the {@code .part} file, preserving the previous APK.
@@ -2427,30 +2716,47 @@ public final class AppUpdater {
       long expectedSize,
       ProgressListener listener)
       throws IOException {
+    return downloadFromConnection(
+        c, dst, expectedSha256, expectedSize, listener, UpdateCheck.NO_DEADLINE, null);
+  }
+
+  /**
+   * v0.3.4: the one-try download core shared by {@link #downloadAttempt} (URL + retry) and the
+   * connection test seam. Everything is written to {@code dst.part}; {@code dst} is replaced
+   * atomically only after the body is complete, not cut short of its declared Content-Length
+   * ({@code short read N/M}), matches the expected size and SHA-256. A body is also cut when the
+   * overall download deadline passes, and {@code finally} deletes any leftover {@code .part}
+   * (regular file or link entry only) even after an unchecked Error (OOM).
+   */
+  static long downloadFromConnection(
+      HttpURLConnection c,
+      File dst,
+      String expectedSha256,
+      long expectedSize,
+      ProgressListener listener,
+      long deadlineNanos,
+      PartOpener opener)
+      throws IOException {
     File parent = dst.getParentFile();
-    if (parent != null) {
-      // v0.1.3: refuse a symbolic link at the updates directory itself before anything is written.
-      if (isSymlink(parent)) {
-        c.disconnect();
-        throw new IOException("unsafe updates dir");
-      }
-      if (!parent.isDirectory() && !parent.mkdirs()) {
-        c.disconnect();
-        throw new IOException("mkdirs failed: " + parent);
-      }
-      if (isSymlink(parent)) {
-        c.disconnect();
-        throw new IOException("unsafe updates dir");
-      }
-    }
     File part = new File(dst.getAbsolutePath() + ".part");
     long total = 0;
     int zeroReads = 0;
+    boolean stored = false;
     try {
+      if (parent != null) {
+        // v0.1.3: refuse a symbolic link at the updates directory itself before anything is written.
+        if (isSymlink(parent)) throw new IOException("unsafe updates dir");
+        if (!parent.isDirectory() && !parent.mkdirs()) {
+          throw new IOException("mkdirs failed: " + parent);
+        }
+        if (isSymlink(parent)) throw new IOException("unsafe updates dir");
+      }
+      if (expectedSize > MAX_APK_BYTES) throw new IOException("APK is larger than 64 MB");
       int code = c.getResponseCode();
       if (code != 200) throw new IOException("HTTP " + code);
       // v0.1.11: Content-Length (when the server sends it) is the progress total and the size
       // bound; a missing/invalid header is -1 (indeterminate progress) and is never invented.
+      // v0.3.4: a declared Content-Length beyond the 64 MB cap is refused before reading a byte.
       long contentLength = parseContentLength(c.getHeaderField("Content-Length"));
       if (contentLength > MAX_APK_BYTES) throw new IOException("APK is larger than 64 MB");
       if (expectedSize > 0 && contentLength > 0 && contentLength != expectedSize) {
@@ -2474,15 +2780,35 @@ public final class AppUpdater {
         throw new IOException("unsafe dest file");
       }
       notifyProgress(listener, 0L, contentLength);
+      final int bodyWait =
+          UpdateCheck.hopTimeout(DOWNLOAD_READ_TIMEOUT_MS, deadlineNanos, System.nanoTime());
+      if (bodyWait <= 0) throw new IOException("download timeout");
+      c.setReadTimeout(bodyWait);
       // v0.1.5: the .part file is opened with LinkOption.NOFOLLOW_LINKS — the kernel refuses a
       // symbolic link at open(2) time, closing the check-then-open TOCTOU window the isSymlink()
       // delete above leaves (a link planted after that check fails the open, never redirects).
+      FileChannel partChannel;
+      try {
+        partChannel = opener != null ? opener.open(part) : openWriteNoFollow(part);
+      } catch (java.nio.file.FileAlreadyExistsException exists) {
+        throw new IOException("unsafe part file");
+      }
+      if (isSymlink(part) || !isRegularNoFollow(part)) {
+        try {
+          partChannel.close();
+        } catch (IOException ignored) {
+        }
+        throw new IOException("unsafe part file");
+      }
       try (InputStream in = c.getInputStream();
-          FileChannel partChannel = openWriteNoFollow(part);
           OutputStream out = Channels.newOutputStream(partChannel)) {
         byte[] buf = new byte[64 * 1024];
         int n;
         while ((n = in.read(buf)) != -1) {
+          // v0.3.4: a slowly dripping response is cut once the whole download budget passes.
+          if (UpdateCheck.expired(deadlineNanos, System.nanoTime())) {
+            throw new IOException("download timeout");
+          }
           // v0.1.3 audit: a stream that keeps answering 0 would otherwise spin this loop forever.
           if (n == 0) {
             if (++zeroReads > MAX_ZERO_READS) throw new IOException("download stalled");
@@ -2497,8 +2823,10 @@ public final class AppUpdater {
       }
       // v0.1.11: the body must be complete and match the expected size before the .part file may
       // replace the existing APK; a truncated body is a failure, not a partial install file.
+      // v0.3.4: a body cut short of its declared Content-Length is reported as short read N/M
+      // so the retry core can try again.
       if (contentLength >= 0 && total != contentLength) {
-        throw new IOException("download incomplete");
+        throw new IOException("short read " + total + "/" + contentLength);
       }
       if (expectedSize > 0 && total != expectedSize) {
         throw new IOException("APK size mismatch");
@@ -2511,31 +2839,48 @@ public final class AppUpdater {
           throw new IOException("SHA-256 mismatch");
         }
       }
+      if (!part.renameTo(dst)) {
+        // rename(2) replaces the destination atomically on Android; fall back only if refused.
+        // At this point the download and verification already succeeded, so the fallback only
+        // touches the old file when the atomic replace is unavailable.
+        if (dst.exists() && !dst.delete()) throw new IOException("old file");
+        if (!part.renameTo(dst)) throw new IOException("rename failed: " + dst.getName());
+      }
+      if (isSymlink(dst) || !isRegularNoFollow(dst)) {
+        try {
+          Files.deleteIfExists(dst.toPath());
+        } catch (IOException | RuntimeException ignored) {
+        }
+        throw new IOException("rename failed: " + dst.getName());
+      }
+      stored = true;
+      return total;
     } catch (Throwable t) {
-      //noinspection ResultOfMethodCallIgnored
-      part.delete();
       if (t instanceof IOException) throw (IOException) t;
       if (t instanceof RuntimeException) throw (RuntimeException) t;
       if (t instanceof Error) throw (Error) t;
       throw new IOException(t);
     } finally {
       c.disconnect();
+      // v0.3.4 audit: also cleans a partial file left by an Error (e.g. OOM) — before, only the
+      // catch block removed it — and never touches a directory or special file: only a regular
+      // file is deleted, or the symbolic-link entry itself (never its target).
+      if (!stored) deletePart(part);
     }
-    if (!part.renameTo(dst)) {
-      // rename(2) replaces the destination atomically on Android; fall back only if refused.
-      // At this point the download and verification already succeeded, so the fallback only
-      // touches the old file when the atomic replace is unavailable.
-      if (dst.exists()) {
-        //noinspection ResultOfMethodCallIgnored
-        dst.delete();
-      }
-      if (!part.renameTo(dst)) {
+  }
+
+  /** v0.3.4: deletes only a regular, non-symlink .part; a link entry is unlinked without following it. */
+  private static void deletePart(File part) {
+    if (part == null) return;
+    try {
+      if (isSymlink(part)) {
+        Files.deleteIfExists(part.toPath());
+      } else if (isRegularNoFollow(part)) {
         //noinspection ResultOfMethodCallIgnored
         part.delete();
-        throw new IOException("rename failed: " + dst.getName());
       }
+    } catch (IOException | RuntimeException ignored) {
     }
-    return total;
   }
 
   private static void notifyProgress(ProgressListener listener, long done, long total) {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadGuard v0.3.3 — 업데이트 확인 총 시간 예산(16초)·홉별 남은 예산의 순수 Java 규칙.
+// PadGuard v0.3.4 — 업데이트 확인 총 시간 예산(16초)·홉별 남은 예산의 순수 Java 규칙.
 package dev.warage.padguard;
 
 /**
@@ -40,18 +40,34 @@ public final class UpdateCheck {
     return startNanos > Long.MAX_VALUE - add ? Long.MAX_VALUE : startNanos + add;
   }
 
-  /** v0.3.3: {@code deadlineNanos}까지 남은 밀리초(0 이하로 내려가지 않음). */
+  /**
+   * v0.3.3: {@code deadlineNanos}까지 남은 밀리초(0 이하로 내려가지 않음).
+   * v0.3.4 교차 패치(PayCal v0.5.6·NextStop v0.1.30): 단조 시계는 0 아래에서 시작할 수 있으므로
+   * {@code deadline - now} 뺄셈이 넘쳐 음수가 될 수 있다 — {@code deadline > now}이면 예산이 남은 것으로 본다.
+   */
   public static long remainingMs(long deadlineNanos, long nowNanos) {
     if (deadlineNanos == NO_DEADLINE) return TOTAL_MS;
     final long left = deadlineNanos - nowNanos;
-    if (left <= 0L) return 0L;
+    if (left <= 0L) {
+      // deadline > now 인데 뺄셈이 음수로 넘쳤다면 예산이 남은 것으로 본다.
+      if (deadlineNanos > nowNanos) return Long.MAX_VALUE / 4;
+      return 0L;
+    }
     return left / 1_000_000L;
   }
 
-  /** v0.3.3: 마감이 지났는지(마감 없음은 항상 false) — 읽기 루프 사이에서 확인한다. */
+  /**
+   * v0.3.3: 마감이 지났는지(마감 없음은 항상 false) — 읽기 루프 사이에서 확인한다.
+   * v0.3.4 교차 패치: 나노초 단위로 정확히 판정하고(마감 1나노초 전은 아직 지나지 않음), 뺄셈
+   * 넘침(deadline > now인데 left가 음수)은 예산이 남은 것으로 본다.
+   */
   public static boolean expired(long deadlineNanos, long nowNanos) {
     if (deadlineNanos == NO_DEADLINE) return false;
-    return nowNanos - deadlineNanos >= 0L;
+    final long left = deadlineNanos - nowNanos;
+    if (left > 0L) return false;
+    if (left == 0L) return true;
+    // left < 0: genuinely past, or subtraction overflow (deadline > now = budget still left).
+    return !(deadlineNanos > nowNanos);
   }
 
   /** v0.3.3: 쉼(1초)을 지나고도 예산이 남아야 폴백 시도를 시작한다. */
@@ -62,15 +78,27 @@ public final class UpdateCheck {
   /**
    * v0.3.3: 한 홉의 타임아웃 — {@code wait}를 남은 예산으로 축소한다. 예산이 다했으면 0,
    * 남은 시간이 1ms 미만이어도 1ms(0 타임아웃으로 잘못 해석되지 않게)로 올림한다.
+   * v0.3.4 교차 패치(PayCal v0.5.6·NextStop v0.1.30): {@code deadline - now} 뺄셈이 넘쳐 음수가 되면
+   * ({@code deadline > now}) 예산이 충분한 것으로 본다.
    */
   public static int hopTimeout(int wait, long deadlineNanos, long nowNanos) {
     if (wait <= 0) return 0;
     if (deadlineNanos == NO_DEADLINE) return wait;
     final long leftNanos = deadlineNanos - nowNanos;
-    if (leftNanos <= 0L) return 0;
-    // v0.3.3 audit: 올림 나눗셈을 몫과 나머지로 계산해 leftNanos + 999999 오버플로를 막는다
-    // (마감이 Long.MAX_VALUE에 가까우면 예전 식은 음수로 넘쳐 1ms로 잘못 축소했다).
-    final long leftMs = leftNanos / 1_000_000L + (leftNanos % 1_000_000L == 0L ? 0L : 1L);
+    long leftMs;
+    if (leftNanos <= 0L) {
+      // v0.3.4: deadline > now 인데 뺄셈이 넘쳤다면 예산이 충분하다.
+      if (deadlineNanos > nowNanos) {
+        leftMs = Long.MAX_VALUE / 1_000_000L;
+      } else {
+        return 0;
+      }
+    } else {
+      // v0.3.3 audit: 올림 나눗셈을 몫과 나머지로 계산해 leftNanos + 999999 오버플로를 막는다
+      // (마감이 Long.MAX_VALUE에 가까우면 예전 식은 음수로 넘쳐 1ms로 잘못 축소했다).
+      leftMs = leftNanos / 1_000_000L + (leftNanos % 1_000_000L == 0L ? 0L : 1L);
+    }
+    if (leftMs <= 0L) return 1;
     final long capped = Math.min(wait, leftMs);
     return (int) Math.max(1L, Math.min(capped, Integer.MAX_VALUE));
   }
