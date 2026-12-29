@@ -222,7 +222,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v029_1", "whatsnew_v029_2", "whatsnew_v029_3", "whatsnew_v029_4", "whatsnew_v029_5"
+    "whatsnew_v0210_1", "whatsnew_v0210_2", "whatsnew_v0210_3", "whatsnew_v0210_4", "whatsnew_v0210_5"
   };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
@@ -284,6 +284,8 @@ public final class MainActivity extends Activity {
   private final Map<String, ScoreReading.Reading> scoreReadings = new LinkedHashMap<>();
   /** v0.2.7: encoded per-app protection score history (ScoreHistory codec). */
   private String scoreHistoryRaw = "";
+  /** v0.2.10: one decoded history map per render (rows look up by package, never re-decode). */
+  private Map<String, List<ScoreHistory.Entry>> scoreHistoryIndex = new LinkedHashMap<>();
   /** v0.2.8: one render right after a history clear does not immediately re-record a baseline. */
   private boolean scoreHistorySkipNextRecord;
   /** v0.2.9: tracked packages missing at the previous render (reserved tracking snapshot). */
@@ -338,6 +340,8 @@ public final class MainActivity extends Activity {
   private static final String P_UPDATE_HTML = "update_html_url";
   /** v0.2.8: whether the long release notes are expanded on the update card ("ui" prefs). */
   private static final String P_UPDATE_NOTES_OPEN = "update_notes_open";
+  /** v0.2.10: remembered pending-SHA toggle state ("ui" prefs) — pruned when no pending APK. */
+  private static final String P_UPDATE_SHA_OPEN = "update_sha_open";
   /** v0.2.7: longest one-line release-notes summary shown on the update card. */
   private static final int UPDATE_NOTES_MAX_CHARS = 220;
   /** v0.2.7: most recent score-history entries listed in the score dialog. */
@@ -386,6 +390,8 @@ public final class MainActivity extends Activity {
   private static String parkedBackupToast = "";
   private static boolean parkedBackupToastLong = false;
   private static String parkedBackupImportText;
+  /** v0.2.10 audit: a score-history file read finishing across a rotation is parked like a backup. */
+  private static String parkedHistoryImportText;
   /** v0.0.4: read-only ColorOS Athena fast-freeze status (활성 / 비활성화됨 / 미확인). */
   private int athenaStatus = PhantomProcess.ATHENA_UNKNOWN;
   private boolean athenaLoading;
@@ -556,6 +562,14 @@ public final class MainActivity extends Activity {
     out.putLong("guardCheckMs", lastGuardCheckMs);
     out.putLong("doctorCheckMs", doctorLastCheckMs);
     out.putBoolean("doctorOnlyAttention", doctorOnlyAttention);
+    // v0.2.10 audit: the SAF save payloads are captured before the picker opens; saving them
+    // here keeps a screen rotation while the system file picker is up from losing the export
+    // (pendingHistoryJson was silently empty on the recreated activity).
+    out.putString("pendingHistoryJson", pendingHistoryJson);
+    out.putInt("pendingHistoryApps", pendingHistoryApps);
+    out.putInt("pendingHistoryEntries", pendingHistoryEntries);
+    out.putString("pendingSelectionJson", pendingSelectionJson);
+    out.putInt("pendingSelectionCount", pendingSelectionCount);
     // v0.1.4: keep the last successful Guard state across rotation, so the status card does not
     // fall back to "확인 필요" while the fresh post-rotation read (su, up to 8 s) is still running.
     if (guardState != null) {
@@ -596,6 +610,13 @@ public final class MainActivity extends Activity {
     lastGuardCheckMs = state.getLong("guardCheckMs", 0L);
     doctorLastCheckMs = ServiceDoctor.clampCheckedAt(state.getLong("doctorCheckMs", doctorLastCheckMs));
     doctorOnlyAttention = state.getBoolean("doctorOnlyAttention", false);
+    String phj = state.getString("pendingHistoryJson");
+    pendingHistoryJson = phj == null ? "" : phj;
+    pendingHistoryApps = state.getInt("pendingHistoryApps", 0);
+    pendingHistoryEntries = state.getInt("pendingHistoryEntries", 0);
+    String psj = state.getString("pendingSelectionJson");
+    pendingSelectionJson = psj == null ? "" : psj;
+    pendingSelectionCount = state.getInt("pendingSelectionCount", 0);
     if (state.getBoolean("guardStateSaved", false)) {
       guardState =
           new PhantomProcess.State(
@@ -1402,15 +1423,7 @@ public final class MainActivity extends Activity {
    * clipboard.
    */
   private boolean copyText(String text, String toastMessage) {
-    boolean copied = false;
-    try {
-      ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-      if (cm != null && text != null) {
-        cm.setPrimaryClip(ClipData.newPlainText("PadGuard", text));
-        copied = true;
-      }
-    } catch (RuntimeException ignored) {
-    }
+    boolean copied = copyToClipboard(text);
     if (copied) {
       if (toastMessage != null) Toast.makeText(this, toastMessage, Toast.LENGTH_SHORT).show();
     } else {
@@ -1419,8 +1432,31 @@ public final class MainActivity extends Activity {
     return copied;
   }
 
+  /**
+   * v0.2.10 (PadCTS v1.3.5 · PayCal v0.4.9 cross-patch): copies plain text to the system clipboard
+   * and returns whether it really reached it. A null or empty text is refused before touching the
+   * clipboard (the old code wrote an empty clip and returned true, so callers showed a "copied"
+   * toast for nothing); a missing ClipboardManager, a null ClipData or any RuntimeException returns
+   * false. Shows no toast — callers pick the message from the return value.
+   */
   private boolean copyToClipboard(String text) {
-    return copyText(text, null);
+    if (text == null || text.isEmpty()) return false;
+    try {
+      ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+      if (cm == null) return false;
+      ClipData clip = ClipData.newPlainText("PadGuard", text);
+      if (clip == null) return false;
+      cm.setPrimaryClip(clip);
+      return true;
+    } catch (RuntimeException e) {
+      return false;
+    }
+  }
+
+  /** v0.2.10: copies text and shows the success or failure toast the copy result actually earned. */
+  private void copyWithToast(String text, String successKey, String failedKey) {
+    boolean copied = copyToClipboard(text);
+    Toast.makeText(this, Lang.t(copied ? successKey : failedKey), Toast.LENGTH_LONG).show();
   }
 
   /**
@@ -3832,14 +3868,21 @@ public final class MainActivity extends Activity {
       // v0.2.8: score history manage — export as a standalone JSON or clear (all / per app).
       // v0.2.9: the section is always drawn so a cleared history can be restored from an exported
       // JSON file again (the import button stays available with zero entries).
-      int historyEntries = ScoreHistory.count(scoreHistoryRaw);
+      // v0.2.10: decode the history ONCE per render — the tracked rows below look each package up
+      // in this map (O(1)) instead of re-decoding the whole string for every row on every render
+      // and search keystroke (previously O(apps × encoded characters)).
+      final LinkedHashMap<String, List<ScoreHistory.Entry>> historyByPkg =
+          ScoreHistory.decode(scoreHistoryRaw);
+      // one decoded map per render shared by every tracked row and search keystroke
+      scoreHistoryIndex = historyByPkg;
+      int historyEntries = ScoreHistory.countDecoded(historyByPkg);
       Views.divider(card);
       if (historyEntries > 0) {
         Views.caption(
             card,
             Lang.f(
                 "protect_history_manage_caption",
-                ScoreHistory.appCount(scoreHistoryRaw),
+                ScoreHistory.appCountDecoded(historyByPkg),
                 historyEntries));
         LinearLayout historyRow = pairRow(card);
         Views.button(historyRow, Lang.t("protect_history_export_btn"), this::exportScoreHistoryFile);
@@ -4236,8 +4279,9 @@ public final class MainActivity extends Activity {
     if (installed && snap != null && snap.protect != null) {
       Views.caption(block, ProtectionScore.factorLine(snap.protect));
       // v0.2.7: score trend from the light history (only when at least one entry exists) —
-      // with two or more entries it reads like "62 → 87 (+25)".
-      List<ScoreHistory.Entry> hist = ScoreHistory.entries(scoreHistoryRaw, pkg);
+      // with two or more entries it reads like "62 → 87 (+25)". v0.2.10: the render's single
+      // decoded history map is looked up, never re-decoded per row.
+      List<ScoreHistory.Entry> hist = ScoreHistory.entriesOf(scoreHistoryIndex, pkg);
       if (!hist.isEmpty()) {
         Views.caption(block, Lang.f("protect_history_trend", ScoreHistory.shortTrend(hist)));
       }
@@ -4460,9 +4504,11 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * v0.2.9: validates the picked score-history JSON ({@link ScoreHistory#importJson}) and merges
-   * it into the stored history ({@link ScoreHistory#merge}: exact duplicates dropped, the 6 per
-   * app / 60 apps / 6,000 char caps kept). Runs on the UI thread.
+   * v0.2.9: validates the picked score-history JSON ({@link ScoreHistory#importJson}).
+   * v0.2.10: instead of merging right away and showing a toast, the merge is previewed first
+   * ({@link ScoreHistory#merge} has no side effects) and a confirmation dialog shows
+   * "앱 N개 · 기록 M개 · 새로 K개 · 중복 D개"; only [병합] saves it. Cancel changes nothing.
+   * Runs on the UI thread.
    */
   private void applyImportedScoreHistory(String text) {
     if (isDestroyed() || isFinishing()) return;
@@ -4473,22 +4519,98 @@ public final class MainActivity extends Activity {
       Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
       return;
     }
-    ScoreHistory.MergeResult merged = ScoreHistory.merge(scoreHistoryRaw, imported.history);
-    if (merged.added <= 0) {
+    ScoreHistory.MergeResult preview = ScoreHistory.merge(scoreHistoryRaw, imported.history);
+    // v0.2.10 audit: keptNew counts the imported entries that actually survive the caps — an
+    // entry older than the stored 6 is "added" and dropped at once, so the old added>0 check
+    // opened a confirm that changed nothing.
+    if (preview.keptNew <= 0) {
       Toast.makeText(
               this,
-              Lang.f("protect_history_import_none", imported.apps, imported.entries, merged.duplicates),
+              Lang.f("protect_history_import_none", imported.apps, imported.entries, preview.duplicates),
               Toast.LENGTH_LONG)
           .show();
       return;
     }
+    showImportScoreHistoryConfirmDialog(imported, preview);
+  }
+
+  /**
+   * v0.2.10: the pre-merge confirmation dialog — "앱 N개 · 기록 M개 · 새로 K개 · 중복 D개" (the
+   * totals after merging, the new entries and the exact duplicates already saved). Only [병합]
+   * applies the merge; [취소] leaves the stored history untouched. On confirm the merge is
+   * recomputed against the current stored history, so a render that changed it while the dialog
+   * was open can never be overwritten with a stale preview.
+   */
+  private void showImportScoreHistoryConfirmDialog(
+      final ScoreHistory.ImportResult imported, final ScoreHistory.MergeResult preview) {
+    if (isDestroyed() || isFinishing() || imported == null || preview == null) return;
+    LinearLayout box = dialogBox();
+    dialogText(Views.overline(box, Lang.t("notify_overline")), R.color.op_primary);
+    dialogText(Views.title(box, Lang.t("protect_history_import_confirm_title")), R.color.op_text);
+    TextView body = new TextView(this);
+    body.setText(
+        Lang.f(
+            "protect_history_import_confirm_body",
+            preview.apps,
+            preview.entries,
+            preview.keptNew,
+            preview.duplicates));
+    Views.textSize(body, UiMetrics.DIALOG_BODY_SP);
+    dialogText(body, R.color.op_text_secondary);
+    body.setLineSpacing(0, 1.18f);
+    body.setPadding(0, dp(4), 0, dp(4));
+    box.addView(body);
+    if (preview.dropped > 0) {
+      Views.caption(box, Lang.f("protect_history_import_confirm_dropped", preview.dropped));
+    }
+    if (imported.ignored > 0) {
+      Views.caption(box, Lang.f("protect_history_import_confirm_ignored", imported.ignored));
+    }
+    final AlertDialog[] holder = new AlertDialog[1];
+    LinearLayout buttons = dialogButtons();
+    dialogButton(
+        buttons,
+        Lang.t("protect_history_import_confirm_ok"),
+        true,
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+          ScoreHistory.MergeResult merged = ScoreHistory.merge(scoreHistoryRaw, imported.history);
+          if (merged.keptNew <= 0) {
+            Toast.makeText(
+                    this,
+                    Lang.f("protect_history_import_none", imported.apps, imported.entries, merged.duplicates),
+                    Toast.LENGTH_LONG)
+                .show();
+            return;
+          }
+          applyMergedScoreHistory(merged);
+        });
+    dialogButton(
+        buttons,
+        Lang.t("btn_cancel"),
+        false,
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+        });
+    AlertDialog dialog = buildDialog(box, buttons);
+    holder[0] = dialog;
+    if (!presentDialog(dialog)) return;
+    applyDialogWindow(dialog);
+  }
+
+  /**
+   * v0.2.10: saves a confirmed merge — the merged history is already capped (6 per app / 60 apps /
+   * 6,000 chars), and one render right after does not append a fresh baseline.
+   */
+  private void applyMergedScoreHistory(ScoreHistory.MergeResult merged) {
+    if (merged == null || merged.keptNew <= 0) return;
     scoreHistoryRaw = merged.encoded;
     saveScoreHistory();
     // do not immediately append a fresh baseline on the render this import triggers
     scoreHistorySkipNextRecord = true;
     Toast.makeText(
             this,
-            Lang.f("protect_history_imported", merged.apps, merged.entries, merged.added),
+            Lang.f("protect_history_imported", merged.apps, merged.entries, merged.keptNew),
             Toast.LENGTH_LONG)
         .show();
     render();
@@ -5878,7 +6000,7 @@ public final class MainActivity extends Activity {
                   if (in == null) throw new IOException("no input stream");
                   text = BackupFile.readText(in, BackupFile.MAX_BYTES);
                 }
-                postUi(() -> applyImportedScoreHistory(text));
+                postHistoryImportText(text);
               } catch (Throwable t) {
                 final String toastText =
                     BackupFile.isTooLarge(t)
@@ -6088,6 +6210,26 @@ public final class MainActivity extends Activity {
         });
   }
 
+  /**
+   * v0.2.10 audit: posts a picked score-history JSON to the current activity and parks it when
+   * the screen is being recreated while the file is read — the old postUi lambda dropped the
+   * import on the destroyed instance.
+   */
+  private static void postHistoryImportText(final String text) {
+    BACKUP_MAIN.post(
+        () -> {
+          MainActivity host;
+          synchronized (BACKUP_FEEDBACK_LOCK) {
+            host = backupHost;
+            if (host == null || host.isDestroyed() || host.isFinishing()) {
+              parkedHistoryImportText = text;
+              return;
+            }
+          }
+          host.applyImportedScoreHistory(text);
+        });
+  }
+
   /** Posts a backup failure message to the current activity (parks it across a rotation). */
   private static void postBackupToast(final String toast, final boolean longDuration) {
     BACKUP_MAIN.post(
@@ -6124,18 +6266,22 @@ public final class MainActivity extends Activity {
     String toast;
     boolean toastLong;
     String importText;
+    String historyImportText;
     synchronized (BACKUP_FEEDBACK_LOCK) {
       notice = parkedBackupNotice;
       toast = parkedBackupToast;
       toastLong = parkedBackupToastLong;
       importText = parkedBackupImportText;
+      historyImportText = parkedHistoryImportText;
       parkedBackupNotice = "";
       parkedBackupToast = "";
       parkedBackupToastLong = false;
       parkedBackupImportText = null;
+      parkedHistoryImportText = null;
     }
     if (!recreated) return;
     if (importText != null) onRestoreBackupClick(importText);
+    if (historyImportText != null) applyImportedScoreHistory(historyImportText);
     if (notice != null && !notice.isEmpty()) {
       backupExportNotice = notice;
       loadLastBackup();
@@ -6857,6 +7003,13 @@ public final class MainActivity extends Activity {
 
   private void buildUpdateCard(LinearLayout page) {
     LinearLayout upCard = Views.card(page);
+    // v0.2.10 (PadCTS v1.3.5 cross-patch): pref hygiene — a remembered toggle state only means
+    // something while its control is on the card. No newer release -> drop update_notes_open so
+    // the next release starts collapsed; no pending APK -> drop update_sha_open too.
+    pruneStaleUpdatePrefs(
+        getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE),
+        lastUpdateHadNewer && !lastUpdateTag.isEmpty(),
+        pendingInstall != null);
     Views.cardHeader(
         upCard, Lang.t("update_overline"), Lang.t("update_title"), Lang.t("update_summary"));
     Views.caption(upCard, Lang.f("update_current", versionLabel()));
@@ -6974,10 +7127,26 @@ public final class MainActivity extends Activity {
         Views.caption(upCard, Lang.f("update_signer_fingerprint", signerFp));
       }
       final String releasePage = AppUpdater.releasePageUrl(lastUpdateHtmlUrl);
+      // v0.2.10 (PadCTS v1.3.4 · PayCal v0.4.9 cross-patch): [릴리스 페이지 열기] stays alone on
+      // its own row and [주소 복사] · [공유] share the next row. Three buttons in one 600 dp row
+      // (or stacking the two tools) cuts long Russian labels; the two-up pair row keeps each
+      // label inside its own cell at 360 dp / 1.15× font without pushing a neighbour off-screen.
       Views.button(
           Views.actions(upCard),
           Lang.t("update_open_release_page"),
           () -> openUrl(releasePage));
+      LinearLayout releaseTools = pairRow(upCard);
+      Views.button(
+          releaseTools,
+          Lang.t("update_copy_url_btn"),
+          () -> {
+            if (!AppUpdater.isAllowedReleasePageUrl(releasePage)) return;
+            copyWithToast(releasePage, "update_url_copied_toast", "copy_failed_toast");
+          });
+      Views.button(
+          releaseTools,
+          Lang.t("update_share_btn"),
+          () -> shareReleasePage(releasePage));
     }
     if (pendingInstall != null) {
       AppUpdater.PendingMeta meta = readPendingMeta(pendingInstall);
@@ -8190,9 +8359,53 @@ public final class MainActivity extends Activity {
       view.addCategory(Intent.CATEGORY_BROWSABLE);
       startActivity(view);
     } catch (RuntimeException e) {
-      copyToClipboard(url);
-      Toast.makeText(this, Lang.t("guide_link_copied"), Toast.LENGTH_LONG).show();
+      // v0.2.10 audit: show the copied-link toast only when the copy really succeeded; before,
+      // a failed copy still claimed "링크를 복사했어요".
+      copyWithToast(url, "guide_link_copied", "copy_failed_toast");
     }
+  }
+
+  /**
+   * v0.2.10 (PadCTS v1.3.4 · PayCal v0.4.9 cross-patch): shares the verified release page address
+   * through the system share sheet (ACTION_SEND chooser). Only this repository's https release
+   * page passes (the same rule [릴리스 페이지 열기] obeys); when no share target can be opened,
+   * the address falls back to the clipboard and the copy result picks the toast.
+   */
+  private void shareReleasePage(final String url) {
+    if (!GuideLinks.isWebUrl(url) || !AppUpdater.isAllowedReleasePageUrl(url)) return;
+    try {
+      Intent send = new Intent(Intent.ACTION_SEND);
+      send.setType("text/plain");
+      send.putExtra(Intent.EXTRA_SUBJECT, Lang.t("update_share_chooser"));
+      send.putExtra(Intent.EXTRA_TEXT, url);
+      // With no share target, copy the address instead of opening an empty chooser (the
+      // manifest <queries> declares ACTION_SEND text/plain so this check is accurate on 11+).
+      if (send.resolveActivity(getPackageManager()) == null) {
+        copyWithToast(url, "update_url_copied_toast", "copy_failed_toast");
+        return;
+      }
+      startActivity(Intent.createChooser(send, Lang.t("update_share_chooser")));
+    } catch (RuntimeException e) {
+      copyWithToast(url, "update_url_copied_toast", "copy_failed_toast");
+    }
+  }
+
+  /**
+   * v0.2.10 (PadCTS v1.3.5 cross-patch): removes remembered update toggle states whose control is
+   * no longer on the card — the release-notes expansion when no newer release is known, and the
+   * pending-SHA state when there is no pending APK.
+   */
+  static void pruneStaleUpdatePrefs(
+      SharedPreferences prefs, boolean hasNewerRelease, boolean hasPendingApk) {
+    if (prefs == null) return;
+    SharedPreferences.Editor ed = null;
+    if (!hasNewerRelease && SafePrefs.bool(prefs, P_UPDATE_NOTES_OPEN, false)) {
+      ed = prefs.edit().remove(P_UPDATE_NOTES_OPEN);
+    }
+    if (!hasPendingApk && SafePrefs.bool(prefs, P_UPDATE_SHA_OPEN, false)) {
+      ed = (ed == null ? prefs.edit() : ed).remove(P_UPDATE_SHA_OPEN);
+    }
+    if (ed != null) ed.apply();
   }
 
   private void launchInstaller(File apk) {

@@ -1850,7 +1850,7 @@ public final class TrackerTest {
     // --- 7. MainActivity SAF export/import + check-stamp source contracts ---
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionName=\"0.2.9\"") && manifest.contains("android:versionCode=\"39\""),
+    check(manifest.contains("android:versionName=\"0.2.10\"") && manifest.contains("android:versionCode=\"40\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
     check(!manifest.contains("WRITE_EXTERNAL_STORAGE") && !manifest.contains("READ_EXTERNAL_STORAGE")
             && !manifest.contains("MANAGE_EXTERNAL_STORAGE"),
@@ -2375,15 +2375,21 @@ public final class TrackerTest {
     String main = read("src/dev/warage/padguard/MainActivity.java");
     check(main.contains("private static final long COPY_FEEDBACK_MS = 1800L;"), "COPY_FEEDBACK_MS is 1800 ms");
     String copyText = methodBody(main, "private boolean copyText(String text, String toastMessage)");
-    check(copyText.contains("boolean copied = false;")
-            && copyText.contains("if (cm != null && text != null) {")
-            && copyText.contains("copied = true;")
+    check(copyText.contains("boolean copied = copyToClipboard(text);")
             && copyText.contains("if (copied) {")
             && copyText.indexOf("if (copied) {") < copyText.indexOf("Toast.makeText(this, toastMessage")
             && copyText.indexOf("} else {") > copyText.indexOf("if (copied) {")
             && copyText.indexOf("Lang.t(\"copy_failed_toast\")") > copyText.indexOf("} else {")
             && copyText.contains("return copied;"),
         "copyText returns whether the clipboard write succeeded and shows the success toast only then");
+    String copyTo = methodBody(main, "private boolean copyToClipboard(String text)");
+    check(copyTo.contains("if (text == null || text.isEmpty()) return false;")
+            && copyTo.contains("if (cm == null) return false;")
+            && copyTo.contains("if (clip == null) return false;")
+            && copyTo.contains("cm.setPrimaryClip(clip);")
+            && copyTo.contains("return true;")
+            && copyTo.contains("catch (RuntimeException e) {") && copyTo.contains("return false;"),
+        "v0.2.10: copyToClipboard refuses null/empty text before touching the clipboard and returns false on failure");
     check(!copyText.contains("catch (RuntimeException ignored) {\n    }\n    if (toastMessage != null)"),
         "the old unconditional success toast is gone");
     String fromButton = methodBody(main, "private void copyFromButton(final Button b, final String text, final String toastMessage)");
@@ -2866,7 +2872,7 @@ public final class TrackerTest {
     check(okEsc.valid && okEsc.packages.equals(Collections.singletonList("com.a.b")), "an ASCII \\u0063 escape still decodes");
 
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"39\"") && manifest.contains("android:versionName=\"0.2.9\""),
+    check(manifest.contains("android:versionCode=\"40\"") && manifest.contains("android:versionName=\"0.2.10\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3035,7 +3041,7 @@ public final class TrackerTest {
           code + " last-backup caption still fits 360 dp and ends with the change hint (same wording)");
     }
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"39\"") && manifest.contains("android:versionName=\"0.2.9\""),
+    check(manifest.contains("android:versionCode=\"40\"") && manifest.contains("android:versionName=\"0.2.10\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3181,9 +3187,9 @@ public final class TrackerTest {
             code + " active chip description is the short description plus the selected suffix (" + active.length() + "): " + active);
       }
     }
-    eq(952, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
+    eq(966, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"39\"") && manifest.contains("android:versionName=\"0.2.9\""),
+    check(manifest.contains("android:versionCode=\"40\"") && manifest.contains("android:versionName=\"0.2.10\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3192,7 +3198,7 @@ public final class TrackerTest {
    * check label/caption/copy), the updated toggle/verify captions and their 360 dp budgets.
    */
   private static void v019Audit() throws Exception {
-    eq(952, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
+    eq(966, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
     String[] added = {"guard_note_max32", "guard_note_adb_ready", "guard_cmd_check_label",
         "guard_cmd_check_caption", "guard_cmd_copy_check"};
     for (String key : added) {
@@ -3234,7 +3240,7 @@ public final class TrackerTest {
     check(Lang.t("ko", "guard_note_adb_ready").startsWith("기본 사용 준비 완료"),
         "ko ADB-only note leads with '기본 사용 준비 완료'");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"39\"") && manifest.contains("android:versionName=\"0.2.9\""),
+    check(manifest.contains("android:versionCode=\"40\"") && manifest.contains("android:versionName=\"0.2.10\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3411,7 +3417,7 @@ public final class TrackerTest {
             && !TrackerBackup.isIsoTimestamp("2026-12-27T10:30:00+0900:00"),
         "isIsoTimestamp accepts real ISO-8601 dates/times and rejects junk dates");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"39\"") && manifest.contains("android:versionName=\"0.2.9\""),
+    check(manifest.contains("android:versionCode=\"40\"") && manifest.contains("android:versionName=\"0.2.10\""),
         "manifest is versionCode 23 / versionName 0.1.13");
   }
 

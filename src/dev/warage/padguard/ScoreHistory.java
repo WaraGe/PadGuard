@@ -283,6 +283,33 @@ public final class ScoreHistory {
     return list == null ? new ArrayList<>() : list;
   }
 
+  /**
+   * v0.2.10: entries of one app from an already decoded history ({@link #decode(String)}), never
+   * null. Looking a row up in the map is O(1) instead of decoding the whole string again for
+   * every tracked-app row on every render and search keystroke.
+   */
+  public static List<Entry> entriesOf(Map<String, List<Entry>> decoded, String pkg) {
+    if (decoded == null || pkg == null) return Collections.emptyList();
+    List<Entry> list = decoded.get(pkg);
+    return list == null ? Collections.emptyList() : list;
+  }
+
+  /** v0.2.10: number of apps with history in an already decoded history (no re-decode). */
+  public static int appCountDecoded(Map<String, List<Entry>> decoded) {
+    return decoded == null ? 0 : decoded.size();
+  }
+
+  /** v0.2.10: total entries of an already decoded history (no re-decode). */
+  public static int countDecoded(Map<String, List<Entry>> decoded) {
+    int n = 0;
+    if (decoded != null) {
+      for (List<Entry> list : decoded.values()) {
+        if (list != null) n += list.size();
+      }
+    }
+    return n;
+  }
+
   /** Latest recorded score of an app, or null when it has no history. */
   public static Integer latestScore(String encoded, String pkg) {
     List<Entry> list = entries(encoded, pkg);
@@ -485,6 +512,16 @@ public final class ScoreHistory {
     if (t.length() > IMPORT_MAX_CHARS) return ImportResult.invalid(REASON_TOO_LARGE, 0);
     if (t.charAt(0) != '{') return ImportResult.invalid(REASON_NOT_SCORE_HISTORY, 0);
     if (!TrackerBackup.objectClosed(t)) return ImportResult.invalid(REASON_BAD_JSON, 0);
+    // v0.2.10 audit: the shared object scanners ignore anything after the closing brace, so a
+    // file holding two concatenated objects (or a truncated object plus junk) used to import
+    // silently. Only JSON whitespace may follow the top-level object.
+    int topEnd = objectEnd(t);
+    if (topEnd < 0) return ImportResult.invalid(REASON_BAD_JSON, 0);
+    for (int k = topEnd; k < t.length(); k++) {
+      if (!TrackerBackup.isJsonWs(t.charAt(k))) {
+        return ImportResult.invalid(REASON_BAD_JSON, 0);
+      }
+    }
     int struct = TrackerBackup.strictObjectStructure(t);
     if (struct == TrackerBackup.FIELD_TOO_DEEP) return ImportResult.invalid(REASON_TOO_DEEP, 0);
     if (struct != 0) return ImportResult.invalid(REASON_BAD_JSON, 0);
@@ -640,6 +677,36 @@ public final class ScoreHistory {
   }
 
   /**
+   * v0.2.10: index just after the top-level object's closing brace, or -1 when it is never closed
+   * or dips below depth 0. Braces inside strings and escaped characters are skipped.
+   */
+  private static int objectEnd(String t) {
+    int depth = 0;
+    boolean inString = false;
+    for (int i = 0; i < t.length(); i++) {
+      char c = t.charAt(i);
+      if (inString) {
+        if (c == '\\') {
+          i++;
+          continue;
+        }
+        if (c == '"') inString = false;
+        continue;
+      }
+      if (c == '"') {
+        inString = true;
+      } else if (c == '{') {
+        depth++;
+      } else if (c == '}') {
+        depth--;
+        if (depth == 0) return i + 1;
+        if (depth < 0) return -1;
+      }
+    }
+    return -1;
+  }
+
+  /**
    * v0.2.9: parses the entries array at {@code open} inside one app object. Returns one slot per
    * element (null = invalid entry), or null when the array structure itself is malformed.
    */
@@ -728,14 +795,33 @@ public final class ScoreHistory {
     public final int apps;
     public final int entries;
     public final int dropped;
+    /**
+     * v0.2.10: imported new entries that actually survive the caps in {@link #encoded} — the
+     * number the pre-merge confirmation shows as "새로". {@link #added} counts every new imported
+     * entry before the caps, so an entry older than the stored 6 could be counted as added and
+     * dropped at once (nothing would change but the old toast still said "새로 1개").
+     */
+    public final int keptNew;
 
     MergeResult(String encoded, int added, int duplicates, int apps, int entries, int dropped) {
+      this(encoded, added, duplicates, apps, entries, dropped, 0);
+    }
+
+    MergeResult(
+        String encoded,
+        int added,
+        int duplicates,
+        int apps,
+        int entries,
+        int dropped,
+        int keptNew) {
       this.encoded = encoded == null ? "" : encoded;
       this.added = added;
       this.duplicates = duplicates;
       this.apps = apps;
       this.entries = entries;
       this.dropped = dropped;
+      this.keptNew = Math.max(0, keptNew);
     }
   }
 
@@ -754,6 +840,12 @@ public final class ScoreHistory {
       List<Entry> cleaned = dedupeSorted(e.getValue());
       e.setValue(cleaned);
       before += cleaned.size();
+    }
+    // v0.2.10: snapshot of the deduped history before importing, so keptNew can count only
+    // entries that were not already stored and survived the caps.
+    LinkedHashMap<String, List<Entry>> original = new LinkedHashMap<>();
+    for (Map.Entry<String, List<Entry>> e : map.entrySet()) {
+      original.put(e.getKey(), new ArrayList<>(e.getValue()));
     }
     int added = 0;
     int duplicates = 0;
@@ -781,10 +873,21 @@ public final class ScoreHistory {
       }
     }
     String out = encode(map);
-    int finalEntries = count(out);
-    int finalApps = appCount(out);
+    LinkedHashMap<String, List<Entry>> after = decode(out);
+    int finalEntries = 0;
+    int keptNew = 0;
+    for (Map.Entry<String, List<Entry>> e : after.entrySet()) {
+      List<Entry> list = e.getValue();
+      if (list == null) continue;
+      finalEntries += list.size();
+      List<Entry> old = original.get(e.getKey());
+      for (Entry en : list) {
+        if (old == null || !old.contains(en)) keptNew++;
+      }
+    }
+    int finalApps = after.size();
     int dropped = Math.max(0, before + added - finalEntries);
-    return new MergeResult(out, added, duplicates, finalApps, finalEntries, dropped);
+    return new MergeResult(out, added, duplicates, finalApps, finalEntries, dropped, keptNew);
   }
 
   /** Exact-duplicate-free, time-ordered copy with the newest {@link #MAX_PER_APP} entries kept. */

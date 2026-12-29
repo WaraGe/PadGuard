@@ -23,6 +23,7 @@ public final class ProtectionScoreTest {
     v027ReadingsAndHistory();
     v028HistoryAndSelection();
     v029ImportTrendAndReserved();
+    v0210HistoryIndexAndImport();
     System.out.println("PASS: ProtectionScore + ColorOsState JVM tests (" + checks + " checks)");
   }
 
@@ -1193,6 +1194,141 @@ public final class ProtectionScoreTest {
         "an app still missing is not reported");
     eq(Arrays.asList(), TrackerApps.newlyInstalledReserved(null, Arrays.asList("com.miss.one")),
         "no previous snapshot reports nothing (first run baseline)");
+  }
+
+  /**
+   * v0.2.10: one decoded history map per render (entriesOf / countDecoded / appCountDecoded),
+   * pre-merge preview counts (keptNew vs caps) and the trailing-garbage import rejection.
+   */
+  private static void v0210HistoryIndexAndImport() {
+    long t0 = 1_798_469_400_000L;
+    List<String> tracked =
+        Arrays.asList("com.kakao.talk", "com.android.chrome", "com.example.notes");
+    Map<String, Integer> scores = new java.util.LinkedHashMap<>();
+    scores.put("com.kakao.talk", 62);
+    scores.put("com.android.chrome", 75);
+    scores.put("com.example.notes", 88);
+    long day = ScoreHistory.dayNumber(t0);
+    String h1 = ScoreHistory.record("", tracked, scores, t0, day);
+    scores.put("com.kakao.talk", 87);
+    String h2 = ScoreHistory.record(h1, tracked, scores, t0 + 3_600_000L, day);
+
+    // ---- 1. decoded index helpers agree with the string-based API
+    java.util.LinkedHashMap<String, List<ScoreHistory.Entry>> decoded = ScoreHistory.decode(h2);
+    eq(3, decoded.size(), "decoded map holds the three apps");
+    eq(ScoreHistory.count(h2), ScoreHistory.countDecoded(decoded), "countDecoded equals count");
+    eq(ScoreHistory.appCount(h2), ScoreHistory.appCountDecoded(decoded),
+        "appCountDecoded equals appCount");
+    for (String pkg : tracked) {
+      eq(ScoreHistory.entries(h2, pkg), ScoreHistory.entriesOf(decoded, pkg),
+          "entriesOf equals entries for " + pkg);
+    }
+    check(ScoreHistory.entriesOf(decoded, "com.not.there").isEmpty()
+            && ScoreHistory.entriesOf(null, "com.kakao.talk").isEmpty()
+            && ScoreHistory.entriesOf(decoded, null).isEmpty(),
+        "entriesOf returns an empty list for a missing package or null map/package");
+    eq(0, ScoreHistory.countDecoded(null), "countDecoded(null) is 0");
+    eq(0, ScoreHistory.appCountDecoded(null), "appCountDecoded(null) is 0");
+    // a 20-app, 6-entry history (2,400+ chars) decoded once: every entry found by lookup
+    StringBuilder big = new StringBuilder("v1");
+    for (int a = 0; a < 20; a++) {
+      for (int e = 0; e < ScoreHistory.MAX_PER_APP; e++) {
+        big.append('\n')
+            .append("com.ex.a")
+            .append(a)
+            .append('|')
+            .append(50 + e)
+            .append('|')
+            .append(t0 + e * 1000L);
+      }
+    }
+    check(big.length() <= ScoreHistory.MAX_ENCODED_CHARS, "the test history fits the 6,000-char cap");
+    java.util.LinkedHashMap<String, List<ScoreHistory.Entry>> bigMap =
+        ScoreHistory.decode(big.toString());
+    eq(20, ScoreHistory.appCountDecoded(bigMap), "20-app history decoded once");
+    eq(20 * ScoreHistory.MAX_PER_APP, ScoreHistory.countDecoded(bigMap),
+        "120 entries are indexed in one decode");
+    for (int a = 0; a < 20; a++) {
+      List<ScoreHistory.Entry> got = ScoreHistory.entriesOf(bigMap, "com.ex.a" + a);
+      check(got.size() == ScoreHistory.MAX_PER_APP && got.get(got.size() - 1).score == 55,
+          "index lookup returns the 6 entries of app " + a);
+    }
+    // a stored string longer than 6,000 chars is still cut at the cap (never reads past it)
+    StringBuilder over = new StringBuilder(big.toString());
+    while (over.length() <= ScoreHistory.MAX_ENCODED_CHARS) {
+      over.append('\n').append("com.ex.b0|50|").append(t0);
+    }
+    int overCount = ScoreHistory.countDecoded(ScoreHistory.decode(over.toString()));
+    check(overCount >= 0 && overCount <= ScoreHistory.MAX_APPS * ScoreHistory.MAX_PER_APP,
+        "an over-cap stored string stays bounded by MAX_ENCODED_CHARS and the caps (never reads past it)");
+
+    // ---- 2. pre-merge preview: keptNew counts only entries that survive the caps
+    StringBuilder six = new StringBuilder();
+    for (int i = 0; i < 6; i++) {
+      if (i > 0) six.append('\n');
+      six.append("com.example.full|").append(50 + i).append('|').append(t0 + i * 1000L);
+    }
+    String fullStored = "v1\n" + six;
+    java.util.LinkedHashMap<String, List<ScoreHistory.Entry>> older = new java.util.LinkedHashMap<>();
+    older.put(
+        "com.example.full", Arrays.asList(new ScoreHistory.Entry("com.example.full", 99, t0 - 5_000L)));
+    ScoreHistory.MergeResult stale = ScoreHistory.merge(fullStored, older);
+    check(stale.added == 1 && stale.dropped == 1 && stale.keptNew == 0
+            && stale.encoded.equals(fullStored),
+        "an imported entry older than the stored 6 is added+dropped but keptNew is 0 (nothing to confirm)");
+    java.util.LinkedHashMap<String, List<ScoreHistory.Entry>> newer = new java.util.LinkedHashMap<>();
+    newer.put(
+        "com.example.full", Arrays.asList(new ScoreHistory.Entry("com.example.full", 99, t0 + 9_000L)));
+    ScoreHistory.MergeResult kept = ScoreHistory.merge(fullStored, newer);
+    check(kept.added == 1 && kept.dropped == 1 && kept.keptNew == 1
+            && kept.encoded.contains("com.example.full|99|"),
+        "a newer imported entry survives the cap and is counted as keptNew 1");
+
+    // ---- 3. preview counts for the confirmation dialog and idempotence
+    String json = ScoreHistory.exportJson(h2, null, "2026-12-29T08:00:00Z");
+    ScoreHistory.ImportResult imported = ScoreHistory.importJson(json);
+    check(imported.ok() && imported.apps == 3 && imported.entries == 4,
+        "exported h2 imports as 3 apps / 4 entries");
+    ScoreHistory.MergeResult preview = ScoreHistory.merge(h1, imported.history);
+    check(preview.apps == 3 && preview.entries == 4 && preview.keptNew == 1 && preview.duplicates == 3
+            && preview.dropped == 0,
+        "preview shows apps 3 · entries 4 · new 1 · duplicates 3 (got apps="
+            + preview.apps + " entries=" + preview.entries + " new=" + preview.keptNew
+            + " dup=" + preview.duplicates + ")");
+    eq(h2, preview.encoded, "the previewed merge result equals the exported history");
+    eq(h1, ScoreHistory.merge(h1, null).encoded, "a null import leaves the stored history untouched");
+    ScoreHistory.MergeResult again = ScoreHistory.merge(preview.encoded, imported.history);
+    check(again.duplicates == 4 && again.keptNew == 0 && again.encoded.equals(h2),
+        "merging the same file twice counts 4 duplicates, 0 new and keeps the history");
+    for (String code : Lang.CODES) {
+      String line = Lang.format(code, "protect_history_import_confirm_body", 3, 4, 1, 3);
+      check(line.contains("3") && line.contains("4") && line.contains("1") && !line.contains("%"),
+          code + " confirm body formats apps · entries · new · duplicates: " + line);
+      String droppedLine = Lang.format(code, "protect_history_import_confirm_dropped", 2);
+      check(droppedLine.contains("2") && !droppedLine.contains("%"),
+          code + " confirm dropped caption formats the count");
+      String ignoredLine = Lang.format(code, "protect_history_import_confirm_ignored", 5);
+      check(ignoredLine.contains("5") && !ignoredLine.contains("%"),
+          code + " confirm ignored caption formats the count");
+    }
+
+    // ---- 4. trailing garbage after the top-level object is refused (v0.2.10 audit)
+    check(ScoreHistory.importJson(json).ok(), "a clean exported JSON imports");
+    eq(ScoreHistory.REASON_BAD_JSON, ScoreHistory.importJson(json + "{}").reason,
+        "a second concatenated object after the score history is refused");
+    eq(ScoreHistory.REASON_BAD_JSON, ScoreHistory.importJson(json + " 1").reason,
+        "trailing garbage after the object is refused");
+    eq(ScoreHistory.REASON_BAD_JSON, ScoreHistory.importJson(json + "\n{}").reason,
+        "a newline-separated second object is refused");
+    check(ScoreHistory.importJson("\n" + json + " \n\t").ok(),
+        "surrounding JSON whitespace stays accepted");
+    String withBrace = json.replace("\"apps\":[", "\"note\":\"} not closed {\",\"apps\":[");
+    check(ScoreHistory.importJson(withBrace).ok(),
+        "braces inside a JSON string do not confuse the trailing-garbage check");
+    String withEscapedQuote =
+        json.replace("\"apps\":[", "\"note\":\"a \\\" } \\\" b\",\"apps\":[");
+    check(ScoreHistory.importJson(withEscapedQuote).ok(),
+        "an escaped quote before a brace inside a string does not confuse the trailing check");
   }
 
   private static String rep(char c, int n) {

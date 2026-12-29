@@ -28,7 +28,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.2.9}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.2.10}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -49,7 +49,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.2.9";
+  public static final String USER_AGENT = "PadGuard/0.2.10";
   public static final int TIMEOUT_MS = 8000;
   /**
    * v0.2.8 (PadCTS v1.3.2 / SmoothOS v0.4.2 cross-patch): maximum redirect hops followed by the
@@ -67,6 +67,21 @@ public final class AppUpdater {
   public static final int MAX_DOWNLOAD_BYTES = 4 * 1024 * 1024;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
   public static final long MAX_APK_BYTES = 64L * 1024L * 1024L;
+
+  /**
+   * v0.2.10 (PadCTS v1.3.5 · SmoothOS v0.4.4 · PayCal v0.4.9 cross-patch): true for a plausible
+   * APK asset size — strictly positive and within {@link #MAX_APK_BYTES}. 0 (unknown / API-less
+   * fallback), negative values and huge or overflowing numbers from remote release JSON are all
+   * rejected instead of being printed as a bogus "TB" size on the update card.
+   */
+  public static boolean isValidAssetSize(long size) {
+    return size > 0L && size <= MAX_APK_BYTES;
+  }
+
+  /** v0.2.10: returns {@code size} when {@link #isValidAssetSize(long)} accepts it, else 0 (unknown). */
+  public static long cleanAssetSize(long size) {
+    return isValidAssetSize(size) ? size : 0L;
+  }
   /**
    * v0.0.6: largest 200-response HTML page scanned for a release tag. The old fallback read the
    * whole page into memory and rejected anything over 512 KB, which failed on real GitHub release
@@ -103,7 +118,9 @@ public final class AppUpdater {
       this.name = name;
       this.url = url;
       this.digest = digest;
-      this.size = size;
+      // v0.2.10: remote release JSON is untrusted — 0, negative, overflowing or over-cap sizes
+      // are refused and stored as 0 (unknown).
+      this.size = cleanAssetSize(size);
     }
   }
 
@@ -2466,8 +2483,17 @@ public final class AppUpdater {
         if (szRaw != null) {
           if (!(szRaw instanceof Number)) continue;
           double d = ((Number) szRaw).doubleValue();
-          if (!isFiniteNonNegative(d) || d > (double) Long.MAX_VALUE) continue;
-          sz = (long) d;
+          // v0.2.10 (PadCTS v1.3.5 · SmoothOS v0.4.4 cross-patch): a finite but negative or huge
+          // size no longer discards the whole asset (which would hide a real update) — it is
+          // clamped and then cleaned to 0 (unknown) by Asset / cleanAssetSize. A non-finite
+          // number is already rejected by the strict JSON number parser.
+          if (!isFiniteNonNegative(d)) {
+            sz = -1L;
+          } else if (d > (double) Long.MAX_VALUE) {
+            sz = Long.MAX_VALUE;
+          } else {
+            sz = (long) d;
+          }
         }
         assets.add(new Asset((String) anRaw, (String) auRaw, (String) dgRaw, sz));
       }
