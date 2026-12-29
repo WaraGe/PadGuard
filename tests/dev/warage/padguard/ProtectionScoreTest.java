@@ -18,6 +18,7 @@ public final class ProtectionScoreTest {
     colorOsState();
     protectionScore();
     adbCommands();
+    v026ScoreAndActions();
     System.out.println("PASS: ProtectionScore + ColorOsState JVM tests (" + checks + " checks)");
   }
 
@@ -328,6 +329,184 @@ public final class ProtectionScoreTest {
     eq(3, count(manifest, "<uses-permission "), "still exactly three permissions (no new one)");
     check(!manifest.contains("<receiver"), "no receiver added for v0.2.4");
     eq(1, count(manifest, "<service"), "still the single tile service");
+  }
+
+  /**
+   * v0.2.6: "75점 미만" filter / "점수 낮은 순" sort rules and the per-factor action plan behind
+   * the tapped score badge (battery / app-op / standby bucket / alert — commands copy-only).
+   */
+  private static void v026ScoreAndActions() {
+    Lang.setActive("ko");
+    eq(75, ProtectionScore.LOW_SCORE_THRESHOLD, "low-score threshold is 75");
+    check(!ProtectionScore.isLowScore(null) && !ProtectionScore.isLowScore(-1),
+        "null / negative scores are never low");
+    check(ProtectionScore.isLowScore(0) && ProtectionScore.isLowScore(74),
+        "0 and 74 are below the threshold");
+    check(!ProtectionScore.isLowScore(75) && !ProtectionScore.isLowScore(100),
+        "75 and 100 are not below the threshold");
+
+    ProtectionScore.Score ok =
+        ProtectionScore.evaluate(true, ServiceDoctor.APPOP_ALLOWED, ServiceDoctor.BUCKET_ACTIVE,
+            TrackerApps.NOTIF_ALLOWED, null);
+    ProtectionScore.Score low =
+        ProtectionScore.evaluate(false, ServiceDoctor.APPOP_IGNORED, ServiceDoctor.BUCKET_UNKNOWN,
+            TrackerApps.NOTIF_ALLOWED, null);
+    check(!ProtectionScore.belowOk(ok) && ProtectionScore.belowOk(low) && !ProtectionScore.belowOk(null),
+        "belowOk matches the 75 threshold and is null-safe");
+    check(low.score < 75, "a battery-limited, restricted app scores under 75 (" + low.score + ")");
+
+    // ---- lowScoreFirst: ascending score, unscored last, tie by name then package
+    List<String> pkgs = Arrays.asList("com.a.high", "com.b.none", "com.c.low1", "com.d.mid",
+        "com.e.low2", "com.f.low1");
+    java.util.Map<String, Integer> scores = new java.util.HashMap<>();
+    scores.put("com.a.high", 100);
+    scores.put("com.c.low1", 50);
+    scores.put("com.d.mid", 75);
+    scores.put("com.e.low2", 50);
+    scores.put("com.f.low1", 25);
+    // com.b.none has no score entry (not installed) -> last
+    java.util.Map<String, String> labels = new java.util.HashMap<>();
+    labels.put("com.a.high", "Alpha");
+    labels.put("com.d.mid", "Delta");
+    labels.put("com.c.low1", "Zulu");
+    labels.put("com.e.low2", "Bravo");
+    labels.put("com.f.low1", "Charlie");
+    eq(Arrays.asList("com.f.low1", "com.e.low2", "com.c.low1", "com.d.mid", "com.a.high", "com.b.none"),
+        ProtectionScore.lowScoreFirst(pkgs, scores, labels),
+        "lowScoreFirst sorts by score then name, unscored last");
+    // same score, same label -> package name decides; null labels -> package name
+    java.util.Map<String, Integer> tie = new java.util.HashMap<>();
+    tie.put("com.z.one", 40);
+    tie.put("com.a.two", 40);
+    eq(Arrays.asList("com.a.two", "com.z.one"),
+        ProtectionScore.lowScoreFirst(Arrays.asList("com.z.one", "com.a.two"), tie, null),
+        "tie without labels falls back to package name");
+    check(ProtectionScore.lowScoreFirst(null, scores, labels).isEmpty(), "null list -> empty");
+    eq(Arrays.asList("com.a.high", "com.b.none"),
+        ProtectionScore.lowScoreFirst(Arrays.asList("com.a.high", null, "com.b.none"), null, null),
+        "null scores/labels keep order and skip null entries");
+    // negative stored score is treated as unscored, never as the lowest
+    java.util.Map<String, Integer> neg = new java.util.HashMap<>();
+    neg.put("com.a.one", -5);
+    neg.put("com.b.two", 60);
+    eq(Arrays.asList("com.b.two", "com.a.one"),
+        ProtectionScore.lowScoreFirst(Arrays.asList("com.a.one", "com.b.two"), neg, null),
+        "negative score counts as unscored");
+
+    // ---- filterLowScore / countBelowOk
+    eq(Arrays.asList("com.c.low1", "com.e.low2", "com.f.low1"),
+        ProtectionScore.filterLowScore(pkgs, scores, true),
+        "75점 미만 filter keeps only real scores under 75 (unscored hidden)");
+    eq(6, ProtectionScore.filterLowScore(pkgs, scores, false).size(),
+        "filter off keeps every non-null row");
+    eq(3, ProtectionScore.filterLowScore(pkgs, scores, true).size(), "low filter count");
+    check(ProtectionScore.filterLowScore(null, scores, true).isEmpty(), "null ordered -> empty");
+    check(ProtectionScore.filterLowScore(pkgs, null, true).isEmpty(), "null scores -> nothing low");
+    eq(3, ProtectionScore.countBelowOk(Arrays.asList("com.c.low1", "com.e.low2", "com.f.low1", "com.c.low1", "com.a.high"), scores),
+        "countBelowOk dedupes and counts only under 75");
+    eq(0, ProtectionScore.countBelowOk(null, scores), "countBelowOk null -> 0");
+
+    // ---- actionPlan: full pass -> four ✓ factors and no buttons
+    List<ProtectionScore.Factor> fullPlan = ProtectionScore.actionPlan(ok, "com.kakao.talk");
+    eq(4, fullPlan.size(), "four factors in order");
+    eq("protect_factor_battery", fullPlan.get(0).key, "factor 1 battery");
+    eq("protect_factor_appop", fullPlan.get(1).key, "factor 2 app-op");
+    eq("protect_factor_bucket", fullPlan.get(2).key, "factor 3 bucket");
+    eq("protect_factor_alert", fullPlan.get(3).key, "factor 4 alert");
+    for (ProtectionScore.Factor f : fullPlan) {
+      check(f.ok && f.known && "✓".equals(f.glyph()) && "protect_state_ok".equals(f.stateKey) && f.actions.isEmpty(),
+          "full pass has no action: " + f.key);
+    }
+
+    // ---- low score: battery fail -> jump battery; app-op fail -> allow copy; bucket unknown ->
+    //      read + active copy; alert allowed -> none
+    List<ProtectionScore.Factor> lowPlan = ProtectionScore.actionPlan(low, "com.kakao.talk");
+    ProtectionScore.Factor battery = lowPlan.get(0);
+    check(!battery.ok && "protect_state_fail".equals(battery.stateKey) && battery.actions.size() == 1
+            && ProtectionScore.ACTION_JUMP_BATTERY.equals(battery.actions.get(0).kind)
+            && "protect_action_battery".equals(battery.actions.get(0).labelKey),
+        "battery failure leads to the battery settings screen");
+    ProtectionScore.Factor appOp = lowPlan.get(1);
+    check(!appOp.ok && appOp.known && appOp.actions.size() == 1
+            && ProtectionScore.ACTION_COPY.equals(appOp.actions.get(0).kind)
+            && "adb shell cmd appops set com.kakao.talk RUN_ANY_IN_BACKGROUND allow".equals(appOp.actions.get(0).command),
+        "app-op failure copies the exact allow line");
+    ProtectionScore.Factor bucket = lowPlan.get(2);
+    check(!bucket.ok && !bucket.known && "?".equals(bucket.glyph())
+            && "protect_state_unknown".equals(bucket.stateKey) && bucket.actions.size() == 2
+            && "adb shell am get-standby-bucket com.kakao.talk".equals(bucket.actions.get(0).command)
+            && "adb shell am set-standby-bucket com.kakao.talk active".equals(bucket.actions.get(1).command),
+        "unknown bucket offers the read and active-bucket copy lines");
+    check(lowPlan.get(3).ok && lowPlan.get(3).actions.isEmpty(), "allowed alert has no action");
+
+    // ---- unknown app-op: read line first, then allow; blocked alert -> notification settings
+    ProtectionScore.Score unknownOp =
+        ProtectionScore.evaluate(true, ServiceDoctor.APPOP_UNKNOWN, ServiceDoctor.BUCKET_ACTIVE,
+            TrackerApps.NOTIF_BLOCKED, null);
+    List<ProtectionScore.Factor> unknownPlan = ProtectionScore.actionPlan(unknownOp, "com.a.b");
+    ProtectionScore.Factor uOp = unknownPlan.get(1);
+    check(!uOp.known && uOp.actions.size() == 2
+            && "adb shell cmd appops get com.a.b RUN_ANY_IN_BACKGROUND".equals(uOp.actions.get(0).command)
+            && "protect_action_read".equals(uOp.actions.get(0).labelKey)
+            && uOp.actions.get(1).command.endsWith("RUN_ANY_IN_BACKGROUND allow"),
+        "unknown app-op offers read then allow");
+    ProtectionScore.Factor alert = unknownPlan.get(3);
+    check(!alert.ok && alert.known && alert.actions.size() == 1
+            && ProtectionScore.ACTION_JUMP_NOTIF.equals(alert.actions.get(0).kind),
+        "blocked alert leads to the notification settings screen");
+
+    // ---- delayed alert measurement: alert is a known fail and still offers notification settings
+    AlertCompare.Record delayed = new AlertCompare.Record(AlertCompare.STATE_DELAYED, 1000L, 5, "", "");
+    ProtectionScore.Score delayedScore =
+        ProtectionScore.evaluate(true, ServiceDoctor.APPOP_ALLOWED, ServiceDoctor.BUCKET_UNKNOWN,
+            TrackerApps.NOTIF_ALLOWED, delayed);
+    ProtectionScore.Factor delayedAlert = ProtectionScore.actionPlan(delayedScore, "com.a.b").get(3);
+    check(!delayedAlert.ok && delayedAlert.known
+            && ProtectionScore.ACTION_JUMP_NOTIF.equals(delayedAlert.actions.get(0).kind),
+        "a delayed alert is a known fail with the alert-settings step");
+
+    // ---- invalid package: copy commands are blank (no injection), buttons are disabled in UI
+    List<ProtectionScore.Factor> badPlan = ProtectionScore.actionPlan(low, "com.a.b;rm -rf /");
+    for (ProtectionScore.Factor f : badPlan) {
+      for (ProtectionScore.FactorAction a : f.actions) {
+        if (ProtectionScore.ACTION_COPY.equals(a.kind)) {
+          eq("", a.command, "invalid package yields no copy command");
+        }
+      }
+    }
+    check(ProtectionScore.actionPlan(null, "com.a.b").isEmpty(), "null score -> no plan");
+    eq("", BatteryWhitelist.appOpAllowLine("bad;rm"), "appOpAllowLine rejects injection");
+    eq("", BatteryWhitelist.standbyBucketActiveLine("bad;rm"), "standbyBucketActiveLine rejects injection");
+    eq("adb shell cmd appops set com.a.b RUN_ANY_IN_BACKGROUND allow",
+        BatteryWhitelist.appOpAllowLine("com.a.b"), "appOpAllowLine builds the allow line");
+    eq("adb shell am set-standby-bucket com.a.b active",
+        BatteryWhitelist.standbyBucketActiveLine("com.a.b"), "standbyBucketActiveLine builds the active line");
+    eq(BatteryWhitelist.keepAliveScript(java.util.Collections.singletonList("com.a.b")),
+        BatteryWhitelist.appOpAllowLine("com.a.b") + "\n" + BatteryWhitelist.standbyBucketActiveLine("com.a.b")
+            + "\n" + BatteryWhitelist.ADB_ADD_PREFIX + "com.a.b",
+        "keepAliveScript reuses the per-package line helpers (same text)");
+
+    // ---- six languages: every score dialog string exists and formats
+    for (String code : Lang.CODES) {
+      for (String k : new String[] {"protect_badge_desc", "protect_dialog_title", "protect_dialog_caption",
+          "protect_state_ok", "protect_state_fail", "protect_state_unknown", "protect_action_battery",
+          "protect_action_notif", "protect_action_allow", "protect_action_read", "protect_action_bucket",
+          "protect_action_copied", "protect_score_tap_caption", "notify_sort_low", "notify_sort_low_desc",
+          "notify_filter_low", "notify_filter_low_desc", "notify_zero_low_cause"}) {
+        check(Lang.hasKey(k) && !Lang.t(code, k).equals(k) && !Lang.t(code, k).trim().isEmpty(),
+            code + " translates " + k);
+      }
+      String badge = Lang.format(code, "protect_badge_desc", "Kakao", 62);
+      check(badge.contains("Kakao") && badge.contains("62"), code + " badge desc formats name + score");
+      String title = Lang.format(code, "protect_dialog_title", "Kakao", 62);
+      check(title.contains("Kakao") && title.contains("62"), code + " dialog title formats name + score");
+      String lowChip = Lang.format(code, "notify_filter_low", 3);
+      check(lowChip.contains("3") && lowChip.contains("75"), code + " filter chip shows 75 and count " + lowChip);
+      String lowCause = Lang.format(code, "notify_zero_low_cause", 5);
+      check(lowCause.contains("5"), code + " low zero cause formats the total");
+    }
+    Lang.setActive("ko");
+    eq("보호 62점", Lang.f("protect_score_badge", 62), "existing badge wording unchanged");
   }
 
   private static String readQuiet(String path) {

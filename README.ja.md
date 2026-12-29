@@ -4,11 +4,11 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | 日本語 | [Русский](README.ru.md) | [ไทย](README.th.md)
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [変更履歴](CHANGELOG.md) · [v0.2.5 リリースノート](docs/releases/v0.2.5.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[最新 APK](https://github.com/WaraGe/PadGuard/releases/latest) · [変更履歴](CHANGELOG.md) · [v0.2.6 リリースノート](docs/releases/v0.2.6.md)
 
 クイック設定で子プロセス制限を切り替え、通知が遅れる原因を調べます。対象アプリを追加して電池と通知の設定を確認し、自動起動と履歴画面でのロックは手動で確認してください。Service Doctor で要対応の項目を絞り込み、実行前に ADB コマンドを確認できます。
 
-**v0.2.5** · クリスタルガラスのアルファ倍率（`UiTokens.scaleAlpha` · `setAlpha`）· アップデート検証（`isAllowedCheckUrl` · `isAllowedTagLocation` · `Diagnostic.clean` · 手動 API リダイレクト）· 横向き上部バーの整列（`NarrowLayout.contentLeftDp`）· アプリ別の待機バケット・app-op 読み取り（`trackedBatteryReadScript`）· ColorOS 17 GMS プッシュ確認（`colorosGmsPushReadScript`）· ハートビート自動連携（`heartbeatLinkState`）· 数値入力の統一（`NumberField` · `numberControl`: タップでキーパッド入力 + −/+ ステップ + 範囲エラー）· テスト `v025Features` · `v025Audit` · **843 キー** · 614,372 bytes（600.0 KB · 0.59 MB）（`sh tests/run-tests.sh`）。既存機能を維持: `UiTokens.scaleAlpha` · `isAllowedCheckUrl` · `isAllowedTagLocation` · `Diagnostic.clean` · `NarrowLayout.contentLeftDp` · `trackedBatteryReadScript` · `colorosGmsPushReadScript` · `heartbeatLinkState` · `NumberField` · `numberControl` · `ProtectionScore` · `ColorOsState` · `google_restric_info` · `AlertCompare.withHeartbeat` · `heroStats` · `onAttachedToWindow` · `v024Features` · `v024Heartbeat` · `ProtectionScoreTest` · `LiquidGlassTabBar` · `TabBarMath` · `UiTokens` · `Views.hero` · `BottomHairline` · `v023UiOverhaul` · `v023Audit` · `AlertCompare.stored` · `trustedReleaseAssetUrl` · `AdbDoctor.colorosReadScript` · `AdbDoctor.colorosScript` · `deepsleep_switch_state` · `cmd package unstop` · `adb_coloros_label` · `adb_coloros_copy` · `AlertCompare.shareSummary` · `MAX_ENCODED_CHARS` · `DozeTest` · `AlertCompareTest` · `v022Features` · `v022Audit` · `run-tests.sh` · `v025Features` · `v025Audit`.
+**v0.2.6** · 保護スコアの並び替え・フィルターと要素別アクションダイアログ（`ProtectionScore.lowScoreFirst` · `filterLowScore` · `actionPlan` · `protect_badge_desc`: 75点未満フィルター · スコアの低い順 · バッジをタップしてバッテリー/app-op/待機バケット/通知の手順へ）· イシュー #1 第3弾 選択アプリ一覧のみのエクスポート/インポート（`TrackerBackup.exportSelectionJson` · `SelectionPreview` · `classify` · `selected_preview_added`: パッケージと名前のみ、新規追加 / 追跡済み / この端末に無い をプレビュー）· 下部バーのタップ境界・マルチタッチ矢印・ピルの切り取り・NaN 防御（`TabBarMath.isTapWithin` · `scaleRectInside` · `ACTION_POINTER_UP` · `gestureCancelled`）· 更新アセット URL の読み込み時検証・リダイレクトのホップ検証・200 本文タグのリポジトリ限定（`isAllowedDownloadUrl` · `openAllowedDownload` · `tagFromLatestPageBody`）· テスト `v026Features` · `v026Audit` · **886 キー** · 634,852 bytes（634.9 KB · 0.63 MB）· 64,166 チェック（`sh tests/run-tests.sh`）。 既存機能を維持: `UiTokens.scaleAlpha` · `isAllowedCheckUrl` · `isAllowedTagLocation` · `Diagnostic.clean` · `NarrowLayout.contentLeftDp` · `trackedBatteryReadScript` · `colorosGmsPushReadScript` · `heartbeatLinkState` · `NumberField` · `numberControl` · `ProtectionScore` · `ColorOsState` · `google_restric_info` · `AlertCompare.withHeartbeat` · `heroStats` · `onAttachedToWindow` · `v024Features` · `v024Heartbeat` · `ProtectionScoreTest` · `LiquidGlassTabBar` · `TabBarMath` · `UiTokens` · `Views.hero` · `BottomHairline` · `v023UiOverhaul` · `v023Audit` · `AlertCompare.stored` · `trustedReleaseAssetUrl` · `AdbDoctor.colorosReadScript` · `AdbDoctor.colorosScript` · `deepsleep_switch_state` · `cmd package unstop` · `adb_coloros_label` · `adb_coloros_copy` · `AlertCompare.shareSummary` · `MAX_ENCODED_CHARS` · `DozeTest` · `AlertCompareTest` · `v022Features` · `v022Audit` · `run-tests.sh` · `v025Features` · `v025Audit` · ProtectionScore.lowScoreFirst · filterLowScore · actionPlan · protect_badge_desc · TrackerBackup.exportSelectionJson · SelectionPreview · classify · selected_preview_added · TabBarMath.isTapWithin · scaleRectInside · ACTION_POINTER_UP · gestureCancelled · isAllowedDownloadUrl · openAllowedDownload · tagFromLatestPageBody · v026Features · v026Audit · 886 · 843.
 
 **v0.2.2** · 通知の比較と Doze 終了確認を深く監査し、32 KB の設定値境界（`MAX_ENCODED_CHARS`）・破損状態のデコード・時計の巻き戻しを修正しました。共有要約（`AlertCompare.shareSummary`）は改行・Unicode 空白・大文字小文字・接頭辞付きの秘密キーも隠します。ADB カードにはコピーのみの **ColorOS の隠れたプッシュ遮断チェック** ブロック（`AdbDoctor.colorosScript` · `adb_coloros_label` · `adb_coloros_copy`）を追加：ColorOS のスリープ待機の最適化（`deepsleep_switch_state`）と、停止したアプリの `cmd package unstop` です。Doze テスト（`DozeTest`）の終了確認はそのままです。テスト：`AlertCompareTest`（`v022Audit` · `v022Features`）を `run-tests.sh` で実行。
 
@@ -18,7 +18,7 @@
 
 <div align="left">
 
-1. [最新リリース](https://github.com/WaraGe/PadGuard/releases/latest) から `PadGuard-0.2.5.apk` をダウンロードしてインストール（`.sha256` で検証可）。
+1. [最新リリース](https://github.com/WaraGe/PadGuard/releases/latest) から `PadGuard-0.2.6.apk` をダウンロードしてインストール（`.sha256` で検証可）。
 2. アプリを開き **[ガード · タイル]** で方法を選びます。
    - **ADB 権限（root 不要・一度だけ）**
      ```bash
@@ -79,7 +79,7 @@ sh tests/run-tests.sh      # ALL TESTS PASSED
 
 <div align="left">
 
-- パッケージ `dev.warage.padguard` · `versionName 0.2.5` · `versionCode 35` · minSdk 28 · targetSdk 35 · 純 Java。
+- パッケージ `dev.warage.padguard` · `versionName 0.2.6` · `versionCode 36` · minSdk 28 · targetSdk 35 · 純 Java。
 - テストには v0.2.2 の ColorOS プッシュ遮断チェック、監査の回帰、Doze 終了確認（`AlertCompareTest` · `v022Features` · `v022Audit`）も含まれます。
 
 </div>

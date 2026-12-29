@@ -28,7 +28,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.2.5}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.2.6}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -49,7 +49,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.2.5";
+  public static final String USER_AGENT = "PadGuard/0.2.6";
   public static final int TIMEOUT_MS = 8000;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
   public static final long MAX_APK_BYTES = 64L * 1024L * 1024L;
@@ -359,12 +359,22 @@ public final class AppUpdater {
    * v0.2.5 audit: true for a root-relative Location or an https GitHub release/tag Location.
    * The old fallback accepted a release tag from any host/scheme that merely contained
    * {@code /releases/tag/} (e.g. {@code https://evil.example/x/releases/tag/v1.2.8}).
+   * v0.2.6 (PadFont v1.2.9 cross-patch): the path must also belong to THIS repository —
+   * {@code /WaraGe/PadGuard/releases/tag/} — not another GitHub repository's tag.
    */
   static boolean isAllowedTagLocation(String location) {
     if (location == null) return false;
     String l = location.trim();
-    if (l.startsWith("/")) return true;
-    return isAllowedCheckUrl(l) && l.indexOf("/releases/tag/") >= 0;
+    String repoPath = "/" + REPO + "/releases/tag/";
+    if (l.startsWith("/")) return l.startsWith(repoPath);
+    if (!isAllowedCheckUrl(l)) return false;
+    try {
+      URL u = new URL(l);
+      String path = u.getPath();
+      return path != null && path.startsWith(repoPath);
+    } catch (Exception e) {
+      return false;
+    }
   }
 
   /**
@@ -392,9 +402,12 @@ public final class AppUpdater {
         // delimiter (the old code rejected every real HTML page as "invalid character").
         // v0.0.6: read incrementally and stop at the first tag — a real release page can be larger
         // than the old 512 KB whole-body cap even though the canonical link is in <head>.
+        // v0.2.6 (PadFont v1.2.9 cross-patch): the scanner only accepts THIS repository's
+        // /WaraGe/PadGuard/releases/tag/ path and checks the tag is version-like before using it,
+        // so a page linking another repository's release or a bogus tag can never be taken.
         try (InputStream in = c.getInputStream()) {
           String t = readHtmlTag(in, MAX_HTML_BYTES);
-          if (t != null) return t;
+          if (t != null && isVersionLike(normalizeVersion(t))) return t;
         }
         throw new IOException("latest release tag not found in page");
       }
@@ -405,7 +418,7 @@ public final class AppUpdater {
   }
 
   private static final byte[] RELEASE_TAG_MARKER =
-      "/releases/tag/".getBytes(StandardCharsets.US_ASCII);
+      ("/" + REPO + "/releases/tag/").getBytes(StandardCharsets.US_ASCII);
 
   /**
    * v0.0.8: the longest HTML element header ({@code <link …>} / {@code <meta …>}) whose attributes
@@ -1634,14 +1647,58 @@ public final class AppUpdater {
   }
 
   /**
+   * v0.2.6 (PadFont v1.2.9 cross-patch): finds the latest tag inside a 200 {@code /releases/latest}
+   * HTML body. Only links of THIS repository's {@code /WaraGe/PadGuard/releases/tag/<tag>} path
+   * are accepted; the tag ends at the first non-tag character (a closing quote, '>', '?', '#',
+   * '/', whitespace …) and must be version-like. A link to another repository's release or a bogus
+   * tag is skipped; null when nothing valid is found.
+   */
+  public static String tagFromLatestPageBody(String body) {
+    if (body == null) return null;
+    final String marker = "/" + REPO + "/releases/tag/";
+    int from = 0;
+    while (true) {
+      int i = body.indexOf(marker, from);
+      if (i < 0) return null;
+      int start = i + marker.length();
+      int end = start;
+      while (end < body.length() && isTagChar(body.charAt(end))) end++;
+      if (end > start) {
+        // v0.2.6 audit: a tag must end at a real delimiter — an opaque segment such as
+        // v0.2%206 or v0.2.6.foo%20bad is skipped as a whole instead of yielding its prefix.
+        char next = end < body.length() ? body.charAt(end) : '\0';
+        boolean delimiter =
+            next == '\0'
+                || next == '"'
+                || next == '\''
+                || next == '<'
+                || next == '>'
+                || next == ')'
+                || next == '?'
+                || next == '#'
+                || next == '/'
+                || next == '&'
+                || Character.isWhitespace(next);
+        if (delimiter) {
+          String t = body.substring(start, end);
+          if (!t.isEmpty() && isVersionLike(normalizeVersion(t))) return t;
+        }
+      }
+      // advance past this marker only (a later valid link may still follow)
+      from = start;
+    }
+  }
+
+  /**
    * v0.0.5: finds the latest release tag inside an HTML page (the 200-response fallback path used
    * when a proxy already resolved {@code /releases/latest}). A real href ends at a delimiter
    * (quote, angle bracket, '?', '#', '/', whitespace…); an opaque path such as
    * {@code /releases/tag/v1%20bad} is skipped and the scan continues to the next link.
+   * v0.2.6: only this repository's /WaraGe/PadGuard/releases/tag/ path counts.
    */
   public static String tagFromHtml(String body) {
     if (body == null) return null;
-    final String marker = "/releases/tag/";
+    final String marker = "/" + REPO + "/releases/tag/";
     int from = 0;
     while (true) {
       int i = body.indexOf(marker, from);
@@ -1729,6 +1786,103 @@ public final class AppUpdater {
     }
   }
 
+  /**
+   * v0.2.6 (PadFont v1.2.9 cross-patch): GETs a small text resource (the .sha256 asset) from a
+   * GitHub release download URL with every redirect hop validated by
+   * {@link #isAllowedDownloadUrl(String)} — https GitHub hosts only, at most
+   * {@link #MAX_DOWNLOAD_REDIRECTS} hops. Used by the in-app update flow.
+   */
+  public static String httpGetAllowedString(String url, int connectTimeoutMs, int readTimeoutMs)
+      throws IOException {
+    HttpURLConnection c = openAllowedDownload(url, connectTimeoutMs, readTimeoutMs);
+    try {
+      int code = c.getResponseCode();
+      if (code != 200) throw new IOException("HTTP " + code);
+      try (InputStream in = c.getInputStream()) {
+        return readUtf8(in, 1024 * 1024);
+      }
+    } finally {
+      c.disconnect();
+    }
+  }
+
+  /** Maximum redirect hops followed by an update download / .sha256 read (v0.2.6). */
+  public static final int MAX_DOWNLOAD_REDIRECTS = 5;
+
+  /**
+   * v0.2.6 (PadFont v1.2.8/v1.2.9 cross-patch): update downloads and every redirect hop must be
+   * https on GitHub's release hosts only — the asset URL comes from GitHub's API JSON / the
+   * release naming rule, and GitHub redirects release downloads to objects.githubusercontent.com.
+   * A tampered redirect (other scheme, host, {@code user@host} or non-standard port) is refused
+   * before any byte is written.
+   */
+  public static boolean isAllowedDownloadUrl(String url) {
+    if (url == null) return false;
+    try {
+      URL u = new URL(url);
+      if (u.getUserInfo() != null) return false;
+      String host = u.getHost();
+      if (host == null || host.isEmpty()) return false;
+      host = host.toLowerCase(Locale.ROOT);
+      // Loopback HTTP is only the local test server seam (a release asset never points there:
+      // parse-time trustedReleaseAssetUrl accepts only this repo's https github.com URLs).
+      boolean loopback = host.equals("127.0.0.1") || host.equals("localhost") || host.equals("[::1]");
+      if (loopback) return "http".equalsIgnoreCase(u.getProtocol()) || "https".equalsIgnoreCase(u.getProtocol());
+      int port = u.getPort();
+      if (port != -1 && port != 443) return false;
+      if (!"https".equalsIgnoreCase(u.getProtocol())) return false;
+      return host.equals("github.com")
+          || host.equals("api.github.com")
+          || host.equals("objects.githubusercontent.com")
+          || host.equals("release-assets.githubusercontent.com")
+          || host.endsWith(".githubusercontent.com");
+    } catch (Exception e) {
+      return false;
+    }
+  }
+
+  /**
+   * v0.2.6: opens a connection to a validated GitHub release download URL, following redirects
+   * manually (never the JDK's built-in follower) and re-validating every hop with
+   * {@link #isAllowedDownloadUrl(String)}. Returns the final 200 connection (redirects already
+   * consumed); the caller must disconnect it.
+   */
+  private static HttpURLConnection openAllowedDownload(
+      String url, int connectTimeoutMs, int readTimeoutMs) throws IOException {
+    String target = url;
+    for (int hop = 0; hop <= MAX_DOWNLOAD_REDIRECTS; hop++) {
+      if (!isAllowedDownloadUrl(target)) throw new IOException("disallowed download url");
+      HttpURLConnection c = (HttpURLConnection) new URL(target).openConnection();
+      c.setConnectTimeout(connectTimeoutMs);
+      c.setReadTimeout(readTimeoutMs);
+      c.setInstanceFollowRedirects(false);
+      c.setRequestProperty("User-Agent", USER_AGENT);
+      c.setRequestProperty("Accept", "application/vnd.github+json");
+      int code = c.getResponseCode();
+      if (isRedirect(code)) {
+        String loc = c.getHeaderField("Location");
+        if (loc == null) loc = c.getHeaderField("location");
+        c.disconnect();
+        if (loc == null || loc.trim().isEmpty()) throw new IOException("HTTP " + code + " redirect rejected");
+        String next;
+        try {
+          next = new URL(new URL(target), loc.trim()).toString();
+        } catch (Exception e) {
+          throw new IOException("bad redirect location");
+        }
+        if (!isAllowedDownloadUrl(next)) throw new IOException("blocked redirect");
+        target = next;
+        continue;
+      }
+      if (code != 200) {
+        c.disconnect();
+        throw new IOException("HTTP " + code);
+      }
+      return c;
+    }
+    throw new IOException("too many redirects");
+  }
+
   private static HttpURLConnection open(String url, int connectTimeoutMs, int readTimeoutMs)
       throws IOException {
     HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
@@ -1784,8 +1938,14 @@ public final class AppUpdater {
   public static long downloadVerified(
       String url, File dst, String expectedSha256, long expectedSize, ProgressListener listener)
       throws IOException {
+    // v0.2.6 cross-patch: the download and every redirect hop are validated with
+    // isAllowedDownloadUrl (GitHub https release hosts only) before any byte is written.
     return downloadToFile(
-        open(url, TIMEOUT_MS, DOWNLOAD_READ_TIMEOUT_MS), dst, expectedSha256, expectedSize, listener);
+        openAllowedDownload(url, TIMEOUT_MS, DOWNLOAD_READ_TIMEOUT_MS),
+        dst,
+        expectedSha256,
+        expectedSize,
+        listener);
   }
 
   /**
@@ -2044,6 +2204,11 @@ public final class AppUpdater {
         Object szRaw = am.get("size");
         if (!(anRaw instanceof String) || !(auRaw instanceof String)) continue;
         if (dgRaw != null && !(dgRaw instanceof String)) continue;
+        // v0.2.6 (PadFont v1.2.9 cross-patch — load-time asset URL check): the asset URL comes
+        // from remote JSON and is handed to the downloader verbatim. Only THIS repository's own
+        // https release-download origin is accepted; any other host, scheme, repo or whitespace
+        // discards the asset here so a tampered document can never carry an untrusted URL forward.
+        if (!trustedReleaseAssetUrl((String) auRaw)) continue;
         long sz = 0L;
         if (szRaw != null) {
           if (!(szRaw instanceof Number)) continue;
@@ -2200,6 +2365,12 @@ public final class AppUpdater {
     if (url == null) return false;
     if (!url.startsWith(TRUSTED_DOWNLOAD_PREFIX)) return false;
     if (url.length() > 512) return false;
+    // v0.2.6 audit: the path after the prefix must be a plain relative asset path — no empty
+    // segment ("/"), no "//" and no ".." traversal segment.
+    String rest = url.substring(TRUSTED_DOWNLOAD_PREFIX.length());
+    if (rest.isEmpty() || rest.startsWith("/") || rest.contains("//") || rest.contains("..")) {
+      return false;
+    }
     for (int i = 0; i < url.length(); i++) {
       char c = url.charAt(i);
       if (c <= 0x20 || c == 0x7F || c == '\\' || c == '?' || c == '#') return false;

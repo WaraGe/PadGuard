@@ -39,6 +39,8 @@ public final class BackupFile {
   /** MIME types offered to the open-document picker (JSON files, plus plain text exports). */
   public static final String[] MIME_TYPES = {MIME_JSON, "text/plain"};
   public static final String PREFIX = "PadGuard-backup-";
+  /** v0.2.6: default name prefix of a saved selected-app list (package + name only). */
+  public static final String SELECTION_PREFIX = "PadGuard-selection-";
   public static final String SUFFIX = ".json";
   /** Largest backup file read from a picked document, in bytes (4 MB). */
   public static final int MAX_BYTES = 4 * 1024 * 1024;
@@ -63,6 +65,22 @@ public final class BackupFile {
   /** Same as {@link #suggestedName(long, TimeZone)} in the device time zone. */
   public static String suggestedName(long epochMs) {
     return suggestedName(epochMs, TimeZone.getDefault());
+  }
+
+  /**
+   * v0.2.6: default save-picker name for a selected-app list:
+   * {@code PadGuard-selection-20261229-1530.json} (same timestamp rule, no path separators).
+   */
+  public static String suggestedSelectionName(long epochMs, TimeZone tz) {
+    TimeZone zone = tz == null ? TimeZone.getTimeZone("UTC") : tz;
+    SimpleDateFormat fmt = new SimpleDateFormat("yyyyMMdd-HHmm", Locale.ROOT);
+    fmt.setTimeZone(zone);
+    return SELECTION_PREFIX + fmt.format(new Date(epochMs)) + SUFFIX;
+  }
+
+  /** Same as {@link #suggestedSelectionName(long, TimeZone)} in the device time zone. */
+  public static String suggestedSelectionName(long epochMs) {
+    return suggestedSelectionName(epochMs, TimeZone.getDefault());
   }
 
   /** UTF-8 bytes of the backup JSON ("" for null); no BOM is written. */

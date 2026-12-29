@@ -4,7 +4,10 @@
 // one-line badge / factor line are covered by the desktop JVM tests.
 package dev.warage.padguard;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 /**
  * One protected app's score out of 100 from the four readings PadGuard can honestly see:
@@ -265,5 +268,192 @@ public final class ProtectionScore {
       StringBuilder sb, boolean ok, boolean known, String labelKey) {
     if (sb.length() > 0) sb.append(" · ");
     sb.append(factorGlyph(ok, known)).append(' ').append(Lang.t(labelKey));
+  }
+
+  // ------------------------------------- v0.2.6 sort · filter · factor action plan
+
+  /** v0.2.6: "75점 미만만" filter threshold — the same lowest OK score ({@link #OK_SCORE}). */
+  public static final int LOW_SCORE_THRESHOLD = OK_SCORE;
+
+  /** True when a real score is below the OK threshold (0..74); a missing/null score is not low. */
+  public static boolean isLowScore(Integer score) {
+    return score != null && score >= 0 && score < LOW_SCORE_THRESHOLD;
+  }
+
+  /** True when this app's score is below the OK threshold (75). */
+  public static boolean belowOk(Score s) {
+    return s != null && isLowScore(s.score);
+  }
+
+  /** Number of apps among {@code pkgs} whose score is below 75 (missing scores don't count). */
+  public static int countBelowOk(List<String> pkgs, Map<String, Integer> scores) {
+    if (pkgs == null || scores == null) return 0;
+    int n = 0;
+    java.util.HashSet<String> seen = new java.util.HashSet<>();
+    for (String p : pkgs) {
+      if (p == null || !seen.add(p)) continue;
+      if (isLowScore(scores.get(p))) n++;
+    }
+    return n;
+  }
+
+  /**
+   * v0.2.6: "점수 낮은 순" display order — ascending score, with apps whose score could not be
+   * read (null/absent, e.g. not installed) after every scored app. Ties break by display label
+   * (case-insensitive), then package name, so the drawn order is deterministic. The saved list
+   * order is never changed. Null entries are skipped.
+   */
+  public static List<String> lowScoreFirst(
+      List<String> pkgs, Map<String, Integer> scores, Map<String, String> labels) {
+    List<String> out = new ArrayList<>();
+    if (pkgs == null) return out;
+    for (String p : pkgs) {
+      if (p != null) out.add(p);
+    }
+    Collections.sort(
+        out,
+        (a, b) -> {
+          Integer sa = scores == null ? null : scores.get(a);
+          Integer sb = scores == null ? null : scores.get(b);
+          boolean ka = sa != null && sa >= 0;
+          boolean kb = sb != null && sb >= 0;
+          if (ka != kb) return ka ? -1 : 1;
+          if (ka) {
+            int c = Integer.compare(sa, sb);
+            if (c != 0) return c;
+          }
+          String la = labelOrPkg(a, labels);
+          String lb = labelOrPkg(b, labels);
+          int c = String.CASE_INSENSITIVE_ORDER.compare(la, lb);
+          if (c != 0) return c;
+          c = la.compareTo(lb);
+          if (c != 0) return c;
+          return a.compareTo(b);
+        });
+    return out;
+  }
+
+  private static String labelOrPkg(String pkg, Map<String, String> labels) {
+    String l = labels == null ? null : labels.get(pkg);
+    if (l == null) return pkg;
+    String t = l.trim();
+    return t.isEmpty() ? pkg : t;
+  }
+
+  /**
+   * v0.2.6: "75점 미만만" filter — when {@code onlyLow} is true only rows with a real score below
+   * 75 stay; a row without a score (uninstalled app) or at 75+ is hidden. Null entries are skipped.
+   */
+  public static List<String> filterLowScore(
+      List<String> ordered, Map<String, Integer> scores, boolean onlyLow) {
+    List<String> out = new ArrayList<>();
+    if (ordered == null) return out;
+    for (String p : ordered) {
+      if (p == null) continue;
+      if (!onlyLow || isLowScore(scores == null ? null : scores.get(p))) out.add(p);
+    }
+    return out;
+  }
+
+  /** Action kinds of {@link Factor#actions}. */
+  public static final String ACTION_JUMP_BATTERY = "jump_battery";
+
+  public static final String ACTION_JUMP_NOTIF = "jump_notif";
+  public static final String ACTION_COPY = "copy";
+
+  /** One button of a factor row in the score action dialog. */
+  public static final class FactorAction {
+    public final String kind;
+    public final String labelKey;
+    /** Copy-only command for {@link #ACTION_COPY}; "" for a jump action or invalid package. */
+    public final String command;
+
+    FactorAction(String kind, String labelKey, String command) {
+      this.kind = kind;
+      this.labelKey = labelKey;
+      this.command = command == null ? "" : command;
+    }
+  }
+
+  /** One factor of the score with its state and the next steps toward fixing / reading it. */
+  public static final class Factor {
+    /** Lang key of the factor name ({@code protect_factor_*}). */
+    public final String key;
+    public final boolean ok;
+    public final boolean known;
+    /** Lang key of the state line ({@code protect_state_ok / _fail / _unknown}). */
+    public final String stateKey;
+    public final List<FactorAction> actions;
+
+    Factor(String key, boolean ok, boolean known, List<FactorAction> actions) {
+      this.key = key;
+      this.ok = ok;
+      this.known = known;
+      this.stateKey = ok ? "protect_state_ok" : (known ? "protect_state_fail" : "protect_state_unknown");
+      this.actions = Collections.unmodifiableList(actions);
+    }
+
+    public String glyph() {
+      return factorGlyph(ok, known);
+    }
+  }
+
+  /**
+   * v0.2.6: the per-factor action plan behind the score badge dialog — battery, background
+   * app-op, standby bucket and alert, in that order, each with an honest state glyph (✓ / ✕ / ?)
+   * and the next step: opening the battery / notification settings screen, or copying the
+   * read-only / allow ADB line for the factor Android does not let PadGuard change. Every command
+   * is built by {@link AdbDoctor} / {@link BatteryWhitelist} from the validated package name, so
+   * an invalid package yields no command; PadGuard never runs any of them.
+   */
+  public static List<Factor> actionPlan(Score s, String pkg) {
+    List<Factor> out = new ArrayList<>();
+    if (s == null) return out;
+    boolean validPkg = TrackerApps.isValidPackage(pkg);
+
+    List<FactorAction> battery = new ArrayList<>();
+    if (!s.batteryOk) {
+      battery.add(new FactorAction(ACTION_JUMP_BATTERY, "protect_action_battery", ""));
+    }
+    out.add(new Factor("protect_factor_battery", s.batteryOk, s.batteryKnown, battery));
+
+    List<FactorAction> appOp = new ArrayList<>();
+    if (!s.appOpOk) {
+      if (!s.appOpKnown) {
+        appOp.add(
+            new FactorAction(
+                ACTION_COPY,
+                "protect_action_read",
+                validPkg ? AdbDoctor.appOpRead(pkg) : ""));
+      }
+      appOp.add(
+          new FactorAction(
+              ACTION_COPY,
+              "protect_action_allow",
+              validPkg ? BatteryWhitelist.appOpAllowLine(pkg) : ""));
+    }
+    out.add(new Factor("protect_factor_appop", s.appOpOk, s.appOpKnown, appOp));
+
+    List<FactorAction> bucket = new ArrayList<>();
+    if (!s.bucketOk) {
+      bucket.add(
+          new FactorAction(
+              ACTION_COPY,
+              "protect_action_read",
+              validPkg ? AdbDoctor.appStandbyRead(pkg) : ""));
+      bucket.add(
+          new FactorAction(
+              ACTION_COPY,
+              "protect_action_bucket",
+              validPkg ? BatteryWhitelist.standbyBucketActiveLine(pkg) : ""));
+    }
+    out.add(new Factor("protect_factor_bucket", s.bucketOk, s.bucketKnown, bucket));
+
+    List<FactorAction> alert = new ArrayList<>();
+    if (!s.alertOk) {
+      alert.add(new FactorAction(ACTION_JUMP_NOTIF, "protect_action_notif", ""));
+    }
+    out.add(new Factor("protect_factor_alert", s.alertOk, s.alertKnown, alert));
+    return out;
   }
 }

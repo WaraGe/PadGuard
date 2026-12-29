@@ -41,7 +41,7 @@ public final class AppUpdaterTest {
         "https://api.github.com/repos/WaraGe/PadGuard/releases/latest"
             .equals(AppUpdater.RELEASES_LATEST_API),
         "latest release API URL");
-    check("PadGuard/0.2.5".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.2.5");
+    check("PadGuard/0.2.6".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.2.6");
     // v1.1.9: only a manual check / check-then-install shows the busy state (busy line +
     // disabled update buttons); the silent daily auto check must not touch the UI state.
     check(!AppUpdater.checkShowsBusy(false, false),
@@ -101,7 +101,7 @@ public final class AppUpdaterTest {
         "non-tag location -> null");
     check(AppUpdater.tagFromReleaseLocation("https://github.com/WaraGe/PadGuard/releases/tag/") == null,
         "empty tag -> null");
-    check(AppUpdater.tagFromReleaseLocation("https://x/releases/tag/v1%20bad") == null,
+    check(AppUpdater.tagFromReleaseLocation("https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/WaraGe/PadGuard/releases/tag/v1%20bad") == null,
         "invalid characters rejected");
     check(AppUpdater.tagFromReleaseLocation(null) == null, "null location -> null");
     // v0.0.5: the 200-response HTML fallback (proxy already resolved the redirect)
@@ -118,11 +118,11 @@ public final class AppUpdaterTest {
             "href=\"/WaraGe/PadGuard/releases/tag/v2.0.0-beta.1/\"")),
         "tagFromHtml keeps version characters and a trailing slash");
     check("v0.0.5".equals(AppUpdater.tagFromHtml(
-            "<a href=\"/releases/tag/v1%20bad\">bad</a><a href=\"/releases/tag/v0.0.5\">good</a>")),
+            "<a href=\"/WaraGe/PadGuard/releases/tag/v1%20bad\">bad</a><a href=\"/WaraGe/PadGuard/releases/tag/v0.0.5\">good</a>")),
         "tagFromHtml skips an opaque percent-encoded path and finds the next tag");
     check(AppUpdater.tagFromHtml("<html><body>no release here</body></html>") == null,
         "tagFromHtml without a release link -> null");
-    check(AppUpdater.tagFromHtml("href=\"/releases/tag/v1%20bad\"") == null,
+    check(AppUpdater.tagFromHtml("href=\"/WaraGe/PadGuard/releases/tag/v1%20bad\"") == null,
         "tagFromHtml rejects an opaque tag path when nothing else matches");
     check(AppUpdater.tagFromHtml(null) == null, "tagFromHtml null -> null");
     check(AppUpdater.TIMEOUT_MS == 8000, "check timeout is 8 seconds");
@@ -303,8 +303,8 @@ public final class AppUpdaterTest {
     String compact =
         "{\"tag_name\":\"v2.0.0\",\"name\":\"N\",\"body\":\"line1\\nline2\\u0021\","
             + "\"draft\":false,\"prerelease\":true,\"assets\":["
-            + "{\"name\":\"PadGuard-9.9.9.apk.sha256\",\"size\":84,\"browser_download_url\":\"https://x/y.sha256\"},"
-            + "{\"name\":\"PadGuard-9.9.9.apk\",\"size\":100,\"browser_download_url\":\"https://x/y.apk\",\"digest\":\"sha256:" + abcSha + "\"}"
+            + "{\"name\":\"PadGuard-9.9.9.apk.sha256\",\"size\":84,\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/y.sha256\"},"
+            + "{\"name\":\"PadGuard-9.9.9.apk\",\"size\":100,\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/y.apk\",\"digest\":\"sha256:" + abcSha + "\"}"
             + "]}";
     AppUpdater.Release c = AppUpdater.parseLatestRelease(compact);
     check("2.0.0".equals(c.version), "compact JSON version");
@@ -314,22 +314,22 @@ public final class AppUpdaterTest {
     check(abcSha.equals(c.digestSha256), "digest parsed without sha asset");
     // v0.0.6: only a SHA-256 digest is kept; another algorithm is not cut down to 64 hex chars.
     String sha512Json = "{\"tag_name\":\"v2.1.0\",\"assets\":[{\"name\":\"PadGuard-2.1.0.apk\","
-        + "\"browser_download_url\":\"https://x/a.apk\",\"digest\":\"sha512:" + abcSha + abcSha + "\"},"
-        + "{\"name\":\"PadGuard-2.1.0.apk.sha256\",\"browser_download_url\":\"https://x/a.sha256\"}]}";
+        + "\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/a.apk\",\"digest\":\"sha512:" + abcSha + abcSha + "\"},"
+        + "{\"name\":\"PadGuard-2.1.0.apk.sha256\",\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/a.sha256\"}]}";
     AppUpdater.Release s512 = AppUpdater.parseLatestRelease(sha512Json);
     check(s512.digestSha256 == null, "sha512 digest is ignored instead of being cut to 64 hex chars");
     check(s512.shaUrl != null && "PadGuard-2.1.0.apk.sha256".equals(s512.shaName),
         "the .sha256 asset stays available when the API digest uses another algorithm");
     String bareDigestJson = "{\"tag_name\":\"v2.1.1\",\"assets\":[{\"name\":\"PadGuard-2.1.1.apk\","
-        + "\"browser_download_url\":\"https://x/b.apk\",\"digest\":\"" + abcSha + "\"}]}";
+        + "\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/b.apk\",\"digest\":\"" + abcSha + "\"}]}";
     check(abcSha.equals(AppUpdater.parseLatestRelease(bareDigestJson).digestSha256),
         "a bare 64-hex digest (no algorithm prefix) is still accepted as SHA-256");
     String badDigestJson = "{\"tag_name\":\"v2.1.2\",\"assets\":[{\"name\":\"PadGuard-2.1.2.apk\","
-        + "\"browser_download_url\":\"https://x/c.apk\",\"digest\":\"sha256:" + abcSha + "ff\"}]}";
+        + "\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/c.apk\",\"digest\":\"sha256:" + abcSha + "ff\"}]}";
     check(AppUpdater.parseLatestRelease(badDigestJson).digestSha256 == null,
         "a malformed sha256 digest (66 hex chars) is rejected");
     check("PadGuard-9.9.9.apk.sha256".equals(c.shaName)
-            && "https://x/y.sha256".equals(c.shaUrl),
+            && "https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/y.sha256".equals(c.shaUrl),
         "sha asset matched to the chosen apk");
 
     String noAssets = "{\"tag_name\":\"v3.0.0\",\"assets\":[]}";
@@ -371,7 +371,7 @@ public final class AppUpdaterTest {
     // ---- 6. Static source checks: timeouts, User-Agent, no cleartext ----
     String updaterSrc = read("src/dev/warage/padguard/AppUpdater.java");
     for (String needle : new String[] {
-      "https://api.github.com/repos/", "PadGuard/0.2.5", "setConnectTimeout(connectTimeoutMs)",
+      "https://api.github.com/repos/", "PadGuard/0.2.6", "setConnectTimeout(connectTimeoutMs)",
       "setReadTimeout(readTimeoutMs)", "MessageDigest.getInstance(\"SHA-256\")",
       "setRequestProperty(\"User-Agent\", USER_AGENT)", "MAX_NOTES_LINES = 6", "TIMEOUT_MS = 8000",
       "MAX_JSON_DEPTH = 64", "private void enter() throws IOException", "JSON nesting too deep"
@@ -467,14 +467,14 @@ public final class AppUpdaterTest {
             } else if (r.startsWith("GET /apipre ")) {
               // v0.0.8: an API document flagged prerelease:true must never be offered.
               String preJson = "{\"tag_name\":\"v9.0.0\",\"name\":\"Pre\",\"draft\":false,\"prerelease\":true,"
-                  + "\"assets\":[{\"name\":\"PadGuard-9.0.0.apk\",\"browser_download_url\":\"https://x/pre.apk\"}]}";
+                  + "\"assets\":[{\"name\":\"PadGuard-9.0.0.apk\",\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/pre.apk\"}]}";
               byte[] jb = preJson.getBytes(StandardCharsets.UTF_8);
               out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
                   + jb.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
               out.write(jb);
             } else if (r.startsWith("GET /apidraft ")) {
               String draftJson = "{\"tag_name\":\"v9.1.0\",\"name\":\"Draft\",\"draft\":true,\"prerelease\":false,"
-                  + "\"assets\":[{\"name\":\"PadGuard-9.1.0.apk\",\"browser_download_url\":\"https://x/draft.apk\"}]}";
+                  + "\"assets\":[{\"name\":\"PadGuard-9.1.0.apk\",\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/draft.apk\"}]}";
               byte[] jb = draftJson.getBytes(StandardCharsets.UTF_8);
               out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
                   + jb.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
@@ -492,9 +492,9 @@ public final class AppUpdaterTest {
             } else if (r.startsWith("GET /pagecanon ")) {
               // v0.0.8: an earlier link points at an old release; the canonical link wins.
               String html = "<!doctype html><html><body><nav><a href=\"/WaraGe/PadGuard/releases/tag/v0.0.1\">old</a></nav>"
-                  + "<a href=\"/releases/tag/v0.0.2\">older</a>"
+                  + "<a href=\"/WaraGe/PadGuard/releases/tag/v0.0.2\">older</a>"
                   + "<link rel=\"canonical\" href=\"https://github.com/WaraGe/PadGuard/releases/tag/v1.5.0\">"
-                  + "<a href=\"/releases/tag/v0.0.3\">oldest</a></body></html>";
+                  + "<a href=\"/WaraGe/PadGuard/releases/tag/v0.0.3\">oldest</a></body></html>";
               byte[] hb = html.getBytes(StandardCharsets.UTF_8);
               out.write(("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: "
                   + hb.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
@@ -629,7 +629,7 @@ public final class AppUpdaterTest {
     // v0.0.6: readHtmlTag stops at the first tag; a tagless body over the cap is still bounded.
     {
       StringBuilder htmlBody = new StringBuilder();
-      htmlBody.append("<html><head><link href=\"/releases/tag/v2.0.0\"></head><body>");
+      htmlBody.append("<html><head><link href=\"/WaraGe/PadGuard/releases/tag/v2.0.0\"></head><body>");
       for (int k = 0; k < 400; k++) htmlBody.append(repeat('y', 1000));
       String tag = AppUpdater.readHtmlTag(
           new ByteArrayInputStream(htmlBody.toString().getBytes(StandardCharsets.UTF_8)), 1024 * 1024);
@@ -681,7 +681,7 @@ public final class AppUpdaterTest {
       }
       check(badCuts == 0, "readHtmlTag returns the full tag for every chunk boundary (bad=" + badCuts + ")");
       // A marker split across chunks is also reassembled.
-      byte[] dripBytes = "xx/releases/tag/v0.0.7>".getBytes(StandardCharsets.UTF_8);
+      byte[] dripBytes = "xx/WaraGe/PadGuard/releases/tag/v0.0.7>".getBytes(StandardCharsets.UTF_8);
       InputStream drip =
           new InputStream() {
             int pos = 0;
@@ -702,21 +702,21 @@ public final class AppUpdaterTest {
           "a marker and tag split into one-byte reads are reassembled");
       // Delimiters and end-of-stream follow the String parser's rules.
       check("v0.0.7".equals(AppUpdater.readHtmlTag(
-              new ByteArrayInputStream("/releases/tag/v0.0.7>".getBytes(StandardCharsets.UTF_8)), 4096)),
+              new ByteArrayInputStream("/WaraGe/PadGuard/releases/tag/v0.0.7>".getBytes(StandardCharsets.UTF_8)), 4096)),
           "unquoted href ends at '>'");
       check("v0.0.7".equals(AppUpdater.readHtmlTag(
-              new ByteArrayInputStream("x /releases/tag/v0.0.7".getBytes(StandardCharsets.UTF_8)), 4096)),
+              new ByteArrayInputStream("x /WaraGe/PadGuard/releases/tag/v0.0.7".getBytes(StandardCharsets.UTF_8)), 4096)),
           "a tag that ends exactly at end of stream is accepted at EOF");
       check("v0.0.7".equals(AppUpdater.readHtmlTag(
-              new ByteArrayInputStream("/releases/tag/v0.0.7 ".getBytes(StandardCharsets.UTF_8)), 4096)),
+              new ByteArrayInputStream("/WaraGe/PadGuard/releases/tag/v0.0.7 ".getBytes(StandardCharsets.UTF_8)), 4096)),
           "whitespace ends a tag");
       check(AppUpdater.readHtmlTag(
-              new ByteArrayInputStream("/releases/tag/v0.0.7%20bad".getBytes(StandardCharsets.UTF_8)), 4096)
+              new ByteArrayInputStream("/WaraGe/PadGuard/releases/tag/v0.0.7%20bad".getBytes(StandardCharsets.UTF_8)), 4096)
           == null,
           "a non-delimiter after the run (opaque path) is not a tag");
       check("v0.0.7".equals(AppUpdater.readHtmlTag(
               new ByteArrayInputStream(
-                  "/releases/tag/v1%20bad\"></a><a href=\"/releases/tag/v0.0.7\">"
+                  "/WaraGe/PadGuard/releases/tag/v1%20bad\"></a><a href=\"/WaraGe/PadGuard/releases/tag/v0.0.7\">"
                       .getBytes(StandardCharsets.UTF_8)), 4096)),
           "the scan continues past an invalid candidate to the next real tag");
       // The String helper keeps the same answers.
@@ -724,13 +724,13 @@ public final class AppUpdaterTest {
     }
 
     // v0.0.8 audit: readHtmlTag prefers the page's canonical release link over an earlier
-    // /releases/tag/ link (navigation / related releases), and stays chunk-safe.
+    // /WaraGe/PadGuard/releases/tag/ link (navigation / related releases), and stays chunk-safe.
     {
       String earlier =
           "<html><body><nav><a href=\"https://github.com/WaraGe/PadGuard/releases/tag/v0.0.1\">old</a></nav>"
-              + "<a href=\"/releases/tag/v0.0.2\">older</a>";
+              + "<a href=\"/WaraGe/PadGuard/releases/tag/v0.0.2\">older</a>";
       String canonical = "<link rel=\"canonical\" href=\"https://github.com/WaraGe/PadGuard/releases/tag/v0.0.8\">";
-      String later = "<a href=\"/releases/tag/v0.0.3\">oldest</a></body></html>";
+      String later = "<a href=\"/WaraGe/PadGuard/releases/tag/v0.0.3\">oldest</a></body></html>";
       String canonAfter = earlier + canonical + later;
       check("v0.0.8".equals(rt(canonAfter)),
           "canonical link after an earlier release link wins (v0.0.8 canonical priority)");
@@ -791,11 +791,11 @@ public final class AppUpdaterTest {
       StringBuilder bigCanon = new StringBuilder();
       bigCanon.append("<html><body>");
       for (int k = 0; k < 300; k++) bigCanon.append("<p>").append(repeat('x', 1000)).append("</p>");
-      bigCanon.append("<a href=\"/releases/tag/v0.0.1\">old</a>");
-      bigCanon.append("<link rel=\"canonical\" href=\"/releases/tag/v1.6.0\">");
+      bigCanon.append("<a href=\"/WaraGe/PadGuard/releases/tag/v0.0.1\">old</a>");
+      bigCanon.append("<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v1.6.0\">");
       check("v1.6.0".equals(rt(bigCanon.toString())),
           "a large page finds the canonical link even when it is not near the top");
-      check(rt("<link rel=\"canonical\" href=\"/releases/tag/\">") == null,
+      check(rt("<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/\">") == null,
           "an empty canonical tag is not returned");
       // A lone-surrogate byte sequence in the HTML must not break attribute decoding.
       byte[] lone = {0x3C, 'l', 'i', 'n', 'k', ' ', 'r', 'e', 'l', '=', '\"', 'c', 'a', 'n', 'o', 'n', 'i', 'c', 'a', 'l', '\"', ' ',
@@ -1113,8 +1113,8 @@ public final class AppUpdaterTest {
         "no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission");
     check(!manifest.contains("READ_LOGS") && !manifest.contains("BIND_ACCESSIBILITY_SERVICE"),
         "no log or accessibility permissions");
-    check(manifest.contains("android:versionName=\"0.2.5\""), "manifest versionName 0.1.11");
-    check(manifest.contains("android:versionCode=\"35\""), "manifest versionCode 21");
+    check(manifest.contains("android:versionName=\"0.2.6\""), "manifest versionName 0.1.11");
+    check(manifest.contains("android:versionCode=\"36\""), "manifest versionCode 21");
     check(manifest.contains("android:name=\".UpdateFileProvider\""), "UpdateFileProvider declared");
     check(manifest.contains("android:authorities=\"dev.warage.padguard.updates\""),
         "UpdateFileProvider authority");
@@ -1244,6 +1244,7 @@ public final class AppUpdaterTest {
     v0119Audit();
     v020Audit();
     v025Audit();
+    v026Audit();
     System.out.println("PASS: AppUpdater + manifest JVM tests (" + checks + " checks)");
   }
 
@@ -1256,14 +1257,14 @@ public final class AppUpdaterTest {
             && !AppUpdater.isNewer("v0.1.14", "v0.1.14") && !AppUpdater.isNewer("v0.1.15", "0.1.14"),
         "semver: 0.1.14 is newer than 0.1.13 and equal to its own tag");
     String manifest = readText("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
+    check(manifest.contains("android:versionCode=\"36\"") && manifest.contains("android:versionName=\"0.2.6\""),
         "manifest is versionCode 24 / versionName 0.1.14");
-    eq("PadGuard/0.2.5", AppUpdater.USER_AGENT, "User-Agent is PadGuard/0.2.5");
+    eq("PadGuard/0.2.6", AppUpdater.USER_AGENT, "User-Agent is PadGuard/0.2.6");
     String notes = readText("docs/releases/v0.1.14.md");
     String json = "{\"tag_name\":\"v0.1.14\",\"name\":\"PadGuard v0.1.14\",\"body\":\""
         + notes.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
-        + "\",\"assets\":[{\"name\":\"PadGuard-0.1.14.apk.sha256\",\"size\":84,\"browser_download_url\":\"https://x/PadGuard-0.1.14.apk.sha256\"},"
-        + "{\"name\":\"PadGuard-0.1.14.apk\",\"size\":487323,\"browser_download_url\":\"https://x/PadGuard-0.1.14.apk\"}]}";
+        + "\",\"assets\":[{\"name\":\"PadGuard-0.1.14.apk.sha256\",\"size\":84,\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/PadGuard-0.1.14.apk.sha256\"},"
+        + "{\"name\":\"PadGuard-0.1.14.apk\",\"size\":487323,\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/PadGuard-0.1.14.apk\"}]}";
     AppUpdater.Release rel = AppUpdater.parseLatestRelease(json);
     eq("0.1.14", rel.version, "parses version 0.1.14");
     eq("PadGuard-0.1.14.apk", rel.apkName, "picks PadGuard-0.1.14.apk as the APK asset");
@@ -1290,16 +1291,16 @@ public final class AppUpdaterTest {
             && !AppUpdater.isNewer("0.1.15", "0.1.14"),
         "semver: 0.1.15 is newer than 0.1.14 and equal to its own tag");
     String manifest = readText("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
+    check(manifest.contains("android:versionCode=\"36\"") && manifest.contains("android:versionName=\"0.2.6\""),
         "manifest is versionCode 25 / versionName 0.1.15");
-    eq("PadGuard/0.2.5", AppUpdater.USER_AGENT, "User-Agent is PadGuard/0.2.5");
+    eq("PadGuard/0.2.6", AppUpdater.USER_AGENT, "User-Agent is PadGuard/0.2.6");
     String updater = readText("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("User-Agent: PadGuard/0.2.5"), "AppUpdater javadoc names PadGuard/0.2.5");
+    check(updater.contains("User-Agent: PadGuard/0.2.6"), "AppUpdater javadoc names PadGuard/0.2.6");
     String notes = readText("docs/releases/v0.1.15.md");
     String json = "{\"tag_name\":\"v0.1.15\",\"name\":\"PadGuard v0.1.15\",\"body\":\""
         + notes.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
-        + "\",\"assets\":[{\"name\":\"PadGuard-0.1.15.apk.sha256\",\"size\":86,\"browser_download_url\":\"https://x/PadGuard-0.1.15.apk.sha256\"},"
-        + "{\"name\":\"PadGuard-0.1.15.apk\",\"size\":511972,\"browser_download_url\":\"https://x/PadGuard-0.1.15.apk\"}]}";
+        + "\",\"assets\":[{\"name\":\"PadGuard-0.1.15.apk.sha256\",\"size\":86,\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/PadGuard-0.1.15.apk.sha256\"},"
+        + "{\"name\":\"PadGuard-0.1.15.apk\",\"size\":511972,\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/PadGuard-0.1.15.apk\"}]}";
     AppUpdater.Release rel = AppUpdater.parseLatestRelease(json);
     eq("0.1.15", rel.version, "parses version 0.1.15");
     eq("PadGuard-0.1.15.apk", rel.apkName, "picks PadGuard-0.1.15.apk as the APK asset");
@@ -1330,7 +1331,7 @@ public final class AppUpdaterTest {
    */
   private static void v0116Audit() throws Exception {
     String head = "{\"tag_name\":\"v0.2.0\",\"assets\":[{\"name\":\"PadGuard-0.2.0.apk\",\"size\":";
-    String tail = ",\"browser_download_url\":\"https://x/PadGuard-0.2.0.apk\"}]}";
+    String tail = ",\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/PadGuard-0.2.0.apk\"}]}";
     String[] badNumbers = {"01", "-01", "00", "1.", "-.5", ".5", "1.e2", "1e", "1e+", "1e-", "+1",
         "--1", "-", "1.2.3", "1-2", "0x10", "1_000", "NaN", "Infinity"};
     for (String n : badNumbers) {
@@ -1366,13 +1367,13 @@ public final class AppUpdaterTest {
     }
     boolean arrThrew = false;
     try {
-      AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.2.0\",\"assets\":[{\"name\":\"PadGuard-0.2.0.apk\",\"size\":01,\"browser_download_url\":\"https://x/a\"}]}");
+      AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.2.0\",\"assets\":[{\"name\":\"PadGuard-0.2.0.apk\",\"size\":01,\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/a\"}]}");
     } catch (IOException expected) {
       arrThrew = true;
     }
     check(arrThrew, "an asset size 01 inside the array is rejected");
     AppUpdater.Release edge = AppUpdater.parseLatestRelease(
-        "{\"tag_name\":\"v0.2.0\",\"assets\":[{\"name\":\"PadGuard-0.2.0.apk\",\"size\":0,\"browser_download_url\":\"https://x/a\"}]}");
+        "{\"tag_name\":\"v0.2.0\",\"assets\":[{\"name\":\"PadGuard-0.2.0.apk\",\"size\":0,\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/a\"}]}");
     check(edge.apkSize == 0 && "PadGuard-0.2.0.apk".equals(edge.apkName), "size 0 is a valid JSON number");
   }
   /**
@@ -1384,10 +1385,10 @@ public final class AppUpdaterTest {
    * chunk boundary and on a 2 MB hostile page for linear time.
    */
   private static void v011Audit() throws Exception {
-    String real = "<link rel=\"canonical\" href=\"/releases/tag/v0.1.1\">";
-    String fake = "<link rel=\"canonical\" href=\"/releases/tag/v9.9.9\">";
-    String linkReal = "<a href=\"/releases/tag/v0.1.1\">x</a>";
-    String linkFake = "<a href=\"/releases/tag/v9.9.9\">x</a>";
+    String real = "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.1\">";
+    String fake = "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v9.9.9\">";
+    String linkReal = "<a href=\"/WaraGe/PadGuard/releases/tag/v0.1.1\">x</a>";
+    String linkFake = "<a href=\"/WaraGe/PadGuard/releases/tag/v9.9.9\">x</a>";
 
     // --- 1. HTML5 empty comments: <!--> and <!---> close at once (v0.1.1 bug fix) ---
     eq("v0.1.1", rt("<!-->" + real), "<!--> closes at once so the canonical link after it is read");
@@ -1419,7 +1420,7 @@ public final class AppUpdaterTest {
         "a canonical link inside CDATA is skipped");
     eq("v0.1.1", rt("<![CDATA[ a > b " + fake + " ]]>" + real),
         "a '>' inside CDATA does not end the section early (v0.1.1 fix)");
-    eq("v0.1.1", rt("<![CDATA[ /releases/tag/v9.9.9 ]]>" + linkReal),
+    eq("v0.1.1", rt("<![CDATA[ /WaraGe/PadGuard/releases/tag/v9.9.9 ]]>" + linkReal),
         "a fallback link inside CDATA is skipped");
     eq("v0.1.1", rt("<![CDATA[ x ]]]>" + real), "']]]>' closes CDATA at the first ']]>'");
     eq("v0.1.1", rt("<![CDATA[ a ] b ]]>" + real), "a single ']' inside CDATA is not the end");
@@ -1432,9 +1433,9 @@ public final class AppUpdaterTest {
     check(badCdataCuts == 0, "CDATA skipping holds for every chunk boundary (bad=" + badCdataCuts + ")");
 
     // --- 3. DOCTYPE internal subsets and the fallback scan skipping declarations/PI/CDATA ---
-    eq("v0.1.1", rt("<!DOCTYPE html SYSTEM \"/releases/tag/v9.9.9\">" + linkReal),
+    eq("v0.1.1", rt("<!DOCTYPE html SYSTEM \"/WaraGe/PadGuard/releases/tag/v9.9.9\">" + linkReal),
         "the fallback scan skips a DOCTYPE instead of reading the link inside it (v0.1.1 fix)");
-    eq("v0.1.1", rt("<?php /releases/tag/v9.9.9 ?>" + linkReal),
+    eq("v0.1.1", rt("<?php /WaraGe/PadGuard/releases/tag/v9.9.9 ?>" + linkReal),
         "the fallback scan skips a processing instruction");
     eq("v0.1.1", rt("<?x " + fake + " ?>" + real),
         "a canonical element inside a processing instruction is skipped");
@@ -1474,14 +1475,14 @@ public final class AppUpdaterTest {
     check("v0.1.1".equals(bigCdataGot) && bigCdataMs < 2000L,
         "a 1.5 MB CDATA section is skipped in linear time (" + bigCdataMs + " ms)");
     StringBuilder markersNoTag = new StringBuilder(2_000_100);
-    for (int i = 0; i < 130_000; i++) markersNoTag.append("x/releases/tag/");
+    for (int i = 0; i < 60_000; i++) markersNoTag.append("x/WaraGe/PadGuard/releases/tag/");
     markersNoTag.append(real);
     byte[] markersBytes = markersNoTag.toString().getBytes(StandardCharsets.US_ASCII);
     long t2 = System.nanoTime();
     String markersGot = AppUpdater.readHtmlTag(new ByteArrayInputStream(markersBytes), 2 * 1024 * 1024);
     long markersMs = (System.nanoTime() - t2) / 1_000_000L;
     check("v0.1.1".equals(markersGot) && markersMs < 2000L,
-        "130k empty tag markers without any '<' stay linear before the canonical link ("
+        "60k empty tag markers without any '<' stay linear before the canonical link ("
             + markersMs + " ms)");
 
     // --- 5. source contract of the shared construct skipper ---
@@ -1502,9 +1503,9 @@ public final class AppUpdaterTest {
    * and the pending-install slot refusing links and damaged archives.
    */
   private static void v012Audit() throws Exception {
-    String real = "<link rel=\"canonical\" href=\"/releases/tag/v0.1.2\">";
-    String fake = "<link rel=\"canonical\" href=\"/releases/tag/v9.9.9\">";
-    String linkReal = "<a href=\"/releases/tag/v0.1.2\">x</a>";
+    String real = "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.2\">";
+    String fake = "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v9.9.9\">";
+    String linkReal = "<a href=\"/WaraGe/PadGuard/releases/tag/v0.1.2\">x</a>";
 
     // --- 1. HTML5 comment end bang state: a comment ending with "--!>" closes (v0.1.2 fix) ---
     eq("v0.1.2", rt("<!-- a --!>" + real), "--!> closes the comment so the canonical after it is read");
@@ -1689,9 +1690,9 @@ public final class AppUpdaterTest {
    * and orphaned partial downloads cleaned only past the six-hour boundary.
    */
   private static void v013Audit() throws Exception {
-    String real = "<link rel=\"canonical\" href=\"/releases/tag/v0.1.3\">";
-    String fake = "<link rel=\"canonical\" href=\"/releases/tag/v9.9.9\">";
-    String linkReal = "<a href=\"/releases/tag/v0.1.3\">x</a>";
+    String real = "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.3\">";
+    String fake = "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v9.9.9\">";
+    String linkReal = "<a href=\"/WaraGe/PadGuard/releases/tag/v0.1.3\">x</a>";
 
     // --- 1. HTML5 construct boundaries re-verified as a mixed matrix at every chunk boundary ---
     assertEqualsHtml("v0.1.3", "<!-- a --!>" + real, "--!> closes the comment before the link");
@@ -1708,7 +1709,7 @@ public final class AppUpdaterTest {
     assertEqualsHtml("v0.1.3", "<!-- <!-- -->" + real,
         "a nested-looking <!-- ... --> closes at the first -->");
     assertEqualsHtml("v0.1.3",
-        "<!--><!---><!-- x --!><![CDATA[ /releases/tag/v9.9.9 ]]><!DOCTYPE html [ <!ENTITY x \"a>b\"> /releases/tag/v9.9.9 ]>"
+        "<!--><!---><!-- x --!><![CDATA[ /WaraGe/PadGuard/releases/tag/v9.9.9 ]]><!DOCTYPE html [ <!ENTITY x \"a>b\"> /WaraGe/PadGuard/releases/tag/v9.9.9 ]>"
             + linkReal,
         "the fallback scan skips the whole construct mix before the real link");
     assertEqualsHtml(null, "<!-- x --!->" + real, "--!-> stays open (HTML5) and hides the link");
@@ -1721,7 +1722,7 @@ public final class AppUpdaterTest {
       "<!-- a --!><![CDATA[ " + fake + " ]]]>" + real,
       "<!doctype html [ <!ENTITY x \"] >\"> " + fake + " ]>" + real,
       "<!-- <!-- -->" + real,
-      "<!--><!---><![CDATA[ /releases/tag/v9.9.9 ]]>" + linkReal
+      "<!--><!---><![CDATA[ /WaraGe/PadGuard/releases/tag/v9.9.9 ]]>" + linkReal
     };
     int badMatrixCuts = 0;
     for (String page : matrix) {
@@ -1964,16 +1965,16 @@ public final class AppUpdaterTest {
     eq(h, AppUpdater.parseSha256File("\uFEFF" + h + "  PadGuard-0.1.4.apk"), "leading BOM is still ignored");
 
     // --- 4. HTML5 boundary matrix re-checked at every chunk boundary (v0.1.4) ---
-    String real = "<link rel=\"canonical\" href=\"/releases/tag/v0.1.4\">";
-    String fake = "<link rel=\"canonical\" href=\"/releases/tag/v9.9.9\">";
-    String linkReal = "<a href=\"/releases/tag/v0.1.4\">x</a>";
+    String real = "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.4\">";
+    String fake = "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v9.9.9\">";
+    String linkReal = "<a href=\"/WaraGe/PadGuard/releases/tag/v0.1.4\">x</a>";
     String[] pages = {
       "<!-- c1 --!><!--><!--->" + real,
       "<!--><!---><!-- x --!><![CDATA[ a > " + fake + " ]]]><!DOCTYPE html [ <!ENTITY e \"a]>\"> " + fake + " ]>" + real,
       "<!doctype HTML [ <!ELEMENT x (#PCDATA) > " + fake + " ]>" + real,
       "<!-- <!--> -->" + real,
       "<!-- <!-- -->" + real,
-      "<!--><!---><![CDATA[ /releases/tag/v9.9.9 ]]>" + linkReal
+      "<!--><!---><![CDATA[ /WaraGe/PadGuard/releases/tag/v9.9.9 ]]>" + linkReal
     };
     int badCuts = 0;
     for (String page : pages) {
@@ -1998,14 +1999,14 @@ public final class AppUpdaterTest {
 
     // --- 5. source contracts ---
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.5\";"), "User-Agent is PadGuard/0.2.5");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.6\";"), "User-Agent is PadGuard/0.2.6");
     check(updater.contains("private static boolean isShaLineBreak(char c)")
             && updater.contains("c == '\\n' || c == '\\r' || c == '\\u2028' || c == '\\u2029'")
             && updater.contains("if (ch <= 0x1F || (ch >= 0x7F && ch <= 0x9F)) return null;")
             && updater.contains("if (ch == '\\u2028' || ch == '\\u2029' || ch == '\\u3000' || ch == '\\uFEFF') {"),
         "parseSha256File uses the shared line-break helper and rejects control/invisible filename characters (v0.1.5 widened to C1)");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
+    check(manifest.contains("android:versionCode=\"36\"") && manifest.contains("android:versionName=\"0.2.6\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -2020,57 +2021,57 @@ public final class AppUpdaterTest {
     // --- 1. HTML5 attribute state machine (attrStep) ---
     String h = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     assertEqualsHtml("v0.1.5",
-        "<link rel=canonical data-x=a\"b href=\"/releases/tag/v0.1.5\">",
+        "<link rel=canonical data-x=a\"b href=\"/WaraGe/PadGuard/releases/tag/v0.1.5\">",
         "a quote inside an unquoted value is data, not a quote opener (the element still ends at its '>')");
     assertEqualsHtml("v0.1.5",
-        "<link rel=alternate data-x=a\"b href=\"/releases/tag/v9.9.9\"><meta property=\"og:url\" content=\"/releases/tag/v0.1.5\">",
+        "<link rel=alternate data-x=a\"b href=\"/WaraGe/PadGuard/releases/tag/v9.9.9\"><meta property=\"og:url\" content=\"/WaraGe/PadGuard/releases/tag/v0.1.5\">",
         "the same stray quote cannot hide a later canonical element either");
-    assertEqualsHtml("v0.1.5", "<link rel='canonical' href='/releases/tag/v0.1.5'>",
+    assertEqualsHtml("v0.1.5", "<link rel='canonical' href='/WaraGe/PadGuard/releases/tag/v0.1.5'>",
         "single-quoted rel and href are read as attributes");
-    assertEqualsHtml("v0.1.5", "<link rel = \"canonical\" href = \"/releases/tag/v0.1.5\">",
+    assertEqualsHtml("v0.1.5", "<link rel = \"canonical\" href = \"/WaraGe/PadGuard/releases/tag/v0.1.5\">",
         "whitespace around '=' and a quote right after '=' still open the quoted value");
-    assertEqualsHtml("v0.1.5", "<link rel= 'canonical' href= '/releases/tag/v0.1.5'>",
+    assertEqualsHtml("v0.1.5", "<link rel= 'canonical' href= '/WaraGe/PadGuard/releases/tag/v0.1.5'>",
         "single-quoted value after '=' + whitespace");
-    assertEqualsHtml("v0.1.5", "<link rel=\"canonical\"href=\"/releases/tag/v0.1.5\">",
+    assertEqualsHtml("v0.1.5", "<link rel=\"canonical\"href=\"/WaraGe/PadGuard/releases/tag/v0.1.5\">",
         "a closed quote ends the value; the next attribute starts immediately (no space needed)");
-    assertEqualsHtml("v0.1.5", "<link rel=\"canonical\"\" href=\"/releases/tag/v0.1.5\">",
+    assertEqualsHtml("v0.1.5", "<link rel=\"canonical\"\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.5\">",
         "a quote after a closed quote never re-opens a value");
-    assertEqualsHtml("v0.1.5", "<link rel=\"canonical\" title=\"a>b\" href=\"/releases/tag/v0.1.5\">",
+    assertEqualsHtml("v0.1.5", "<link rel=\"canonical\" title=\"a>b\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.5\">",
         "'>' inside a quoted value still stays inside it");
-    assertEqualsHtml("v0.1.5", "<link rel=canonical href=/releases/tag/v0.1.5>",
+    assertEqualsHtml("v0.1.5", "<link rel=canonical href=/WaraGe/PadGuard/releases/tag/v0.1.5>",
         "unquoted values run to whitespace / '>'");
-    assertEqualsHtml("v0.1.5", "<link data-x rel=\"canonical\" href=\"/releases/tag/v0.1.5\">",
+    assertEqualsHtml("v0.1.5", "<link data-x rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.5\">",
         "a value-less attribute before rel is skipped cleanly");
     assertEqualsHtml("v0.1.5",
-        "<link rel href=\"/releases/tag/v9.9.9\"><link rel=\"canonical\" href=\"/releases/tag/v0.1.5\">",
+        "<link rel href=\"/WaraGe/PadGuard/releases/tag/v9.9.9\"><link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.5\">",
         "a value-less rel (empty string, HTML5) is not canonical; the next element's rel is");
     assertEqualsHtml("v0.1.5",
-        "<link rel=\"nofollow\" rel=\"canonical\" href=\"/releases/tag/v9.9.9\"><meta property=\"og:url\" content=\"/releases/tag/v0.1.5\">",
+        "<link rel=\"nofollow\" rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v9.9.9\"><meta property=\"og:url\" content=\"/WaraGe/PadGuard/releases/tag/v0.1.5\">",
         "a duplicate rel keeps its first occurrence (HTML5 drops later duplicates), so og:url wins");
     assertEqualsHtml("v0.1.5",
-        "<link =rel=\"canonical\" href=\"/releases/tag/v9.9.9\"><meta property=\"og:url\" content=\"/releases/tag/v0.1.5\">",
+        "<link =rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v9.9.9\"><meta property=\"og:url\" content=\"/WaraGe/PadGuard/releases/tag/v0.1.5\">",
         "an attribute name starting with '=' (HTML5 parse error) never equals rel");
-    assertEqualsHtml("v0.1.5", "<link rel=\"canonical\" href=\"/releases/tag/v0.1.5\"/>",
+    assertEqualsHtml("v0.1.5", "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.5\"/>",
         "a self-closing slash before '>' does not break the element");
-    assertEqualsHtml("v0.1.5", "<link rel=\"canonical\" href=\"/releases/tag/v0.1.5\" />",
+    assertEqualsHtml("v0.1.5", "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.5\" />",
         "a spaced self-closing slash before '>' does not break the element");
-    assertEqualsHtml("v0.1.5", "<meta property = 'og:url' content = '/releases/tag/v0.1.5'>",
+    assertEqualsHtml("v0.1.5", "<meta property = 'og:url' content = '/WaraGe/PadGuard/releases/tag/v0.1.5'>",
         "meta og:url with single quotes and spaced '='");
     assertEqualsHtml("v0.1.5",
-        "<link rel=\"canonical\" title=\"href='/releases/tag/v9.9.9'\" href=\"/releases/tag/v0.1.5\">",
+        "<link rel=\"canonical\" title=\"href='/WaraGe/PadGuard/releases/tag/v9.9.9'\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.5\">",
         "a release-tag URL inside another attribute's value is not this element's href");
-    assertEqualsHtml("v0.1.5", "<link rel=\"canonical\" href=\"/releases/tag/v0.1.5\"",
+    assertEqualsHtml("v0.1.5", "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.5\"",
         "an element without its closing '>' never becomes the canonical element (the fallback link scan answers)");
     assertEqualsHtml("v9.9.9",
-        "<link rel=\"canonical\" href=\"/releases/tag/v9.9.9\"><a href=\"/releases/tag/v0.1.5\">x</a>",
+        "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v9.9.9\"><a href=\"/WaraGe/PadGuard/releases/tag/v0.1.5\">x</a>",
         "a complete canonical element still takes priority over a later fallback link");
 
     // every chunk boundary of the tricky attribute pages
     String[] attrPages = {
-      "<link rel=canonical data-x=a\"b href=\"/releases/tag/v0.1.5\">",
-      "<link rel=\"canonical\"href=\"/releases/tag/v0.1.5\">",
-      "<link rel = 'canonical' href = '/releases/tag/v0.1.5'>",
-      "<link rel=canonical title='a\"b' href=/releases/tag/v0.1.5>"
+      "<link rel=canonical data-x=a\"b href=\"/WaraGe/PadGuard/releases/tag/v0.1.5\">",
+      "<link rel=\"canonical\"href=\"/WaraGe/PadGuard/releases/tag/v0.1.5\">",
+      "<link rel = 'canonical' href = '/WaraGe/PadGuard/releases/tag/v0.1.5'>",
+      "<link rel=canonical title='a\"b' href=/WaraGe/PadGuard/releases/tag/v0.1.5>"
     };
     int badAttrCuts = 0;
     for (String page : attrPages) {
@@ -2205,9 +2206,9 @@ public final class AppUpdaterTest {
 
     // manifest / User-Agent pins for v0.1.5
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
+    check(manifest.contains("android:versionCode=\"36\"") && manifest.contains("android:versionName=\"0.2.6\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.5\";"), "User-Agent is PadGuard/0.2.5");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.6\";"), "User-Agent is PadGuard/0.2.6");
   }
 
   /**
@@ -2220,20 +2221,20 @@ public final class AppUpdaterTest {
    * rel/meta ASCII-only token matching (HTML5 whitespace, U+FFFD, dotless ı / İ lookalikes).
    */
   private static void v016Audit() throws Exception {
-    String real = "<link rel=\"canonical\" href=\"/releases/tag/v0.1.6\">";
-    String fake = "<link rel=\"canonical\" href=\"/releases/tag/v9.9.9\">";
-    String linkReal = "<a href=\"/releases/tag/v0.1.6\">x</a>";
-    String linkFake = "<a href=\"/releases/tag/v9.9.9\">x</a>";
-    String earlier = "<a href=\"/releases/tag/v9.9.9\">x</a>";
+    String real = "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.6\">";
+    String fake = "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v9.9.9\">";
+    String linkReal = "<a href=\"/WaraGe/PadGuard/releases/tag/v0.1.6\">x</a>";
+    String linkFake = "<a href=\"/WaraGe/PadGuard/releases/tag/v9.9.9\">x</a>";
+    String earlier = "<a href=\"/WaraGe/PadGuard/releases/tag/v9.9.9\">x</a>";
 
     // --- 1. constructs inside attribute values are data (v0.1.6 fix) ---
     assertEqualsHtml("v0.1.6", "<div title=\"<!--\">" + real,
         "an attribute value containing <!-- no longer opens a comment that swallows the canonical link");
-    assertEqualsHtml("v0.1.6", "<div title='<!-- <link rel=\"canonical\" href=\"/releases/tag/v9.9.9\">'>" + real,
+    assertEqualsHtml("v0.1.6", "<div title='<!-- <link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v9.9.9\">'>" + real,
         "a commented-out canonical inside a single-quoted attribute value is data; the real canonical after it is read");
     assertEqualsHtml("v0.1.6", "<div data-x=\"<![CDATA[\">" + real,
         "an attribute value containing <![CDATA[ no longer opens a CDATA section that swallows the link");
-    assertEqualsHtml("v0.1.6", "<div data-x=\"<![CDATA[ <link rel='canonical' href='/releases/tag/v9.9.9'>\">" + real,
+    assertEqualsHtml("v0.1.6", "<div data-x=\"<![CDATA[ <link rel='canonical' href='/WaraGe/PadGuard/releases/tag/v9.9.9'>\">" + real,
         "CDATA-like text (no ]]>) inside an attribute value is data; the real canonical after the element is read");
     assertEqualsHtml("v0.1.6", "<div title=\"<?php\">" + real,
         "an attribute value containing <? no longer opens a bogus declaration that swallows the link");
@@ -2248,11 +2249,11 @@ public final class AppUpdaterTest {
         "a quoted '>' before a <!-- in the same attribute keeps both inside the quoted value");
     assertEqualsHtml("v0.1.6", earlier + "<div title=\"<!--\">" + real,
         "the canonical link after an element with <!-- in an attribute still wins over an earlier link");
-    assertEqualsHtml("v0.1.6", "<div title=\"<!--\"><link rel=\"canonical\" href=\"/releases/tag/v0.1.6\"></div>" + earlier,
+    assertEqualsHtml("v0.1.6", "<div title=\"<!--\"><link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.6\"></div>" + earlier,
         "the canonical link after an element with a construct-like attribute is read even with its end tag");
     assertEqualsHtml("v0.1.6", "</div title=\"<!--\">" + real,
         "an end tag with an attribute containing <!-- is skipped whole");
-    assertEqualsHtml("v0.1.6", "<link rel=\"canonical\" href=\"/releases/tag/v0.1.6\" title=\"<!--\">" + earlier,
+    assertEqualsHtml("v0.1.6", "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.6\" title=\"<!--\">" + earlier,
         "a canonical element's own quoted <!-- value stays inside the element");
     assertEqualsHtml("v0.1.6", "<div title=\"<!--\">" + linkReal,
         "the fallback link after an element with <!-- in an attribute is read");
@@ -2262,9 +2263,9 @@ public final class AppUpdaterTest {
         "the fallback link after an element with <? in an attribute is read");
     assertEqualsHtml("v0.1.6", "<p data-t=<!-->" + linkReal,
         "the fallback link after an unquoted <!-- attribute value is read");
-    assertEqualsHtml("v0.1.6", "<div title=\"<!--\"><a href=\"/releases/tag/v0.1.6\">x</a></div>",
+    assertEqualsHtml("v0.1.6", "<div title=\"<!--\"><a href=\"/WaraGe/PadGuard/releases/tag/v0.1.6\">x</a></div>",
         "a fallback link nested between an element with <!-- in an attribute and its end tag is read");
-    assertEqualsHtml("v0.1.6", "<div data-u=\"/releases/tag/v0.1.6\">",
+    assertEqualsHtml("v0.1.6", "<div data-u=\"/WaraGe/PadGuard/releases/tag/v0.1.6\">",
         "a release marker inside an ordinary element's attribute is still visible to the fallback scan");
     assertEqualsHtml("v9.9.9", "<div title=\"<!--\">" + earlier,
         "a page whose only release link follows a construct-like attribute still answers with that link");
@@ -2286,9 +2287,9 @@ public final class AppUpdaterTest {
     eq(null, rt("<!-x \"" + real), "an unclosed bogus comment (no '>' before the link) still swallows the link");
     eq(null, rt("<?x \"" + real), "an unclosed <? bogus comment swallow the link after it");
     eq(null, rt("</ " + real), "an unclosed '</' bogus comment swallows the link after it");
-    eq("v0.1.6", rt("<!DOCTYPE html SYSTEM \"a><link rel='canonical' href='/releases/tag/v9.9.9'>b\">" + real),
+    eq("v0.1.6", rt("<!DOCTYPE html SYSTEM \"a><link rel='canonical' href='/WaraGe/PadGuard/releases/tag/v9.9.9'>b\">" + real),
         "DOCTYPE quotes are still honoured: a '>' and link inside the quoted system id are skipped");
-    eq("v0.1.6", rt("<?php /releases/tag/v9.9.9 ?>" + linkReal), "a <?php bogus comment before a fallback link ends at '?>'");
+    eq("v0.1.6", rt("<?php /WaraGe/PadGuard/releases/tag/v9.9.9 ?>" + linkReal), "a <?php bogus comment before a fallback link ends at '?>'");
     eq("v0.1.6", rt("<?x " + fake + " ?>" + real), "a canonical element inside a <? bogus comment is skipped");
     eq("v0.1.6", rt("<!x " + fake + " " + real), "a bogus <! declaration before the real canonical is skipped");
 
@@ -2300,11 +2301,11 @@ public final class AppUpdaterTest {
     };
     for (String rel : relMatch) {
       assertEqualsHtml("v0.1.6",
-          earlier + "<link rel=\"" + rel + "\" href=\"/releases/tag/v0.1.6\">",
+          earlier + "<link rel=\"" + rel + "\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.6\">",
           "rel multi-token list with canonical wins: " + rel.replace("\t", "<TAB>").replace("\n", "<LF>").replace("\f", "<FF>").replace("\r", "<CR>"));
     }
     assertEqualsHtml("v0.1.6",
-        earlier + "<link href=\"/releases/tag/v0.1.6\" rel=\"alternate canonical\">",
+        earlier + "<link href=\"/WaraGe/PadGuard/releases/tag/v0.1.6\" rel=\"alternate canonical\">",
         "href before rel with a multi-token rel is read");
     String[] relNoMatch = {
       "canonical\u00A0alternate", "canonical\u000Balt", "canonical,alternate",
@@ -2316,30 +2317,30 @@ public final class AppUpdaterTest {
           .replace("\u0130", "<dotted-I>").replace("\uFFFD", "<FFFD>").replace("\u3000", "<ideographic-space>")
           .replace("\u0085", "<NEL>").replace("\u00AD", "<soft-hyphen>");
       assertEqualsHtml("v9.9.9",
-          earlier + "<link rel=\"" + rel + "\" href=\"/releases/tag/v0.1.6\">",
+          earlier + "<link rel=\"" + rel + "\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.6\">",
           "rel token does not match canonical (HTML5 whitespace + ASCII fold only): " + label);
     }
-    assertEqualsHtml("v0.1.6", earlier + "<meta property=\"og:url\" content=\"/releases/tag/v0.1.6\">", "meta og:url");
-    assertEqualsHtml("v0.1.6", earlier + "<meta property=\"OG:URL\" content=\"/releases/tag/v0.1.6\">",
+    assertEqualsHtml("v0.1.6", earlier + "<meta property=\"og:url\" content=\"/WaraGe/PadGuard/releases/tag/v0.1.6\">", "meta og:url");
+    assertEqualsHtml("v0.1.6", earlier + "<meta property=\"OG:URL\" content=\"/WaraGe/PadGuard/releases/tag/v0.1.6\">",
         "meta property og:url is ASCII case-insensitive");
-    assertEqualsHtml("v0.1.6", earlier + "<meta name=\"twitter:url\" content=\"/releases/tag/v0.1.6\">", "meta twitter:url");
-    assertEqualsHtml("v9.9.9", earlier + "<meta property=\"tw\u0131tter:url\" content=\"/releases/tag/v0.1.6\">",
+    assertEqualsHtml("v0.1.6", earlier + "<meta name=\"twitter:url\" content=\"/WaraGe/PadGuard/releases/tag/v0.1.6\">", "meta twitter:url");
+    assertEqualsHtml("v9.9.9", earlier + "<meta property=\"tw\u0131tter:url\" content=\"/WaraGe/PadGuard/releases/tag/v0.1.6\">",
         "a dotless-ı lookalike in twitter:url is not accepted as the meta property (ASCII-only fold)");
-    assertEqualsHtml("v9.9.9", earlier + "<meta property=\"og:ur\u0131\" content=\"/releases/tag/v0.1.6\">",
+    assertEqualsHtml("v9.9.9", earlier + "<meta property=\"og:ur\u0131\" content=\"/WaraGe/PadGuard/releases/tag/v0.1.6\">",
         "a dotless-ı lookalike in og:url is not accepted");
-    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical\" href=\"/releases/tag/v0.1.6\uFFFD\">",
+    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.6\uFFFD\">",
         "a U+FFFD in the href tag is not a release tag (falls back to the earlier valid link)");
-    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical\" href=\"/releases/tag/v0.1\u212A\">",
+    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1\u212A\">",
         "a Kelvin sign lookalike in the tag is not an ASCII tag character");
     // Invalid UTF-8 bytes decode to U+FFFD: neither rel nor href may match after that.
     byte[] relHead = (earlier + "<link rel=\"canon").getBytes(StandardCharsets.UTF_8);
-    byte[] relTail = "ical\" href=\"/releases/tag/v0.1.6\">".getBytes(StandardCharsets.UTF_8);
+    byte[] relTail = "ical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.6\">".getBytes(StandardCharsets.UTF_8);
     byte[] badRel = new byte[relHead.length + 1 + relTail.length];
     System.arraycopy(relHead, 0, badRel, 0, relHead.length);
     badRel[relHead.length] = (byte) 0xFF;
     System.arraycopy(relTail, 0, badRel, relHead.length + 1, relTail.length);
     eq("v9.9.9", rtBytes(badRel), "an invalid UTF-8 byte in rel (decoded U+FFFD) is not canonical");
-    byte[] hrefHead = (earlier + "<link rel=\"canonical\" href=\"/releases/tag/v0.1.6").getBytes(StandardCharsets.UTF_8);
+    byte[] hrefHead = (earlier + "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.6").getBytes(StandardCharsets.UTF_8);
     byte[] hrefTail = "\">".getBytes(StandardCharsets.UTF_8);
     byte[] badHref = new byte[hrefHead.length + 1 + hrefTail.length];
     System.arraycopy(hrefHead, 0, badHref, 0, hrefHead.length);
@@ -2350,8 +2351,8 @@ public final class AppUpdaterTest {
     // --- 4. every rule holds at every chunk boundary ---
     String[][] pages = {
       {"<div title=\"<!--\">" + real, "v0.1.6"},
-      {"<div title='<!-- <link rel=\"canonical\" href=\"/releases/tag/v9.9.9\">'>" + real, "v0.1.6"},
-      {"<div data-x=\"<![CDATA[ <link rel='canonical' href='/releases/tag/v9.9.9'>\">" + real, "v0.1.6"},
+      {"<div title='<!-- <link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v9.9.9\">'>" + real, "v0.1.6"},
+      {"<div data-x=\"<![CDATA[ <link rel='canonical' href='/WaraGe/PadGuard/releases/tag/v9.9.9'>\">" + real, "v0.1.6"},
       {"<div title=\"<?php\">" + real, "v0.1.6"},
       {"<div title=<!-->" + real, "v0.1.6"},
       {"<div title=\"a> <!--\">" + real, "v0.1.6"},
@@ -2360,10 +2361,10 @@ public final class AppUpdaterTest {
       {"<?x \"a>" + real, "v0.1.6"},
       {"</ \"a>" + real, "v0.1.6"},
       {"<!>" + linkReal, "v0.1.6"},
-      {earlier + "<link rel=\"canonical\u000Balt\" href=\"/releases/tag/v0.1.6\">", "v9.9.9"},
-      {earlier + "<link rel=\"canonical\u00A0alternate\" href=\"/releases/tag/v0.1.6\">", "v9.9.9"},
-      {earlier + "<link rel=\"canon\u0131cal\" href=\"/releases/tag/v0.1.6\">", "v9.9.9"},
-      {earlier + "<link rel=\"alternate canonical\" href=\"/releases/tag/v0.1.6\">", "v0.1.6"}
+      {earlier + "<link rel=\"canonical\u000Balt\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.6\">", "v9.9.9"},
+      {earlier + "<link rel=\"canonical\u00A0alternate\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.6\">", "v9.9.9"},
+      {earlier + "<link rel=\"canon\u0131cal\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.6\">", "v9.9.9"},
+      {earlier + "<link rel=\"alternate canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.6\">", "v0.1.6"}
     };
     int badCuts = 0;
     for (String[] entry : pages) {
@@ -2431,9 +2432,9 @@ public final class AppUpdaterTest {
 
     // manifest / User-Agent pins for v0.1.6
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
+    check(manifest.contains("android:versionCode=\"36\"") && manifest.contains("android:versionName=\"0.2.6\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.5\";"), "User-Agent is PadGuard/0.2.5");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.6\";"), "User-Agent is PadGuard/0.2.6");
   }
 
   /**
@@ -2493,63 +2494,63 @@ public final class AppUpdaterTest {
     eq("\uFFFD\uFFFD\uFFFD", AppUpdater.decodeNumericRefs("&#x110000;&#0;&#xD800;"), "every invalid reference maps to U+FFFD");
 
     // --- 2. readHtmlTag decodes rel / href / meta property+content ---
-    String real = "<link rel=\"canonical\" href=\"/releases/tag/v0.1.7\">";
-    String earlier = "<a href=\"/releases/tag/v9.9.9\">x</a>";
-    assertEqualsHtml("v0.1.7", earlier + "<link rel=\"canon&#105;cal\" href=\"/releases/tag/v0.1.7\">",
+    String real = "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.7\">";
+    String earlier = "<a href=\"/WaraGe/PadGuard/releases/tag/v9.9.9\">x</a>";
+    assertEqualsHtml("v0.1.7", earlier + "<link rel=\"canon&#105;cal\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.7\">",
         "a decimal reference inside rel decodes before the token check (rel=canon&#105;cal -> canonical)");
-    assertEqualsHtml("v0.1.7", earlier + "<link rel=\"&#99;anonical\" href=\"/releases/tag/v0.1.7\">",
+    assertEqualsHtml("v0.1.7", earlier + "<link rel=\"&#99;anonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.7\">",
         "a reference at the start of rel decodes too");
-    assertEqualsHtml("v0.1.7", earlier + "<link rel=\"canonical\" href=\"&#47;releases&#47;tag&#47;v0.1.7\">",
-        "decimal &#47; references build the /releases/tag/ href");
-    assertEqualsHtml("v0.1.7", earlier + "<link rel=\"canonical\" href=\"&#x2F;releases&#x2f;tag&#x2f;v0.1.7\">",
+    assertEqualsHtml("v0.1.7", earlier + "<link rel=\"canonical\" href=\"&#47;WaraGe&#47;PadGuard&#47;releases&#47;tag&#47;v0.1.7\">",
+        "decimal &#47; references build the /WaraGe/PadGuard/releases/tag/ href");
+    assertEqualsHtml("v0.1.7", earlier + "<link rel=\"canonical\" href=\"&#x2F;WaraGe&#x2F;PadGuard&#x2F;releases&#x2f;tag&#x2f;v0.1.7\">",
         "hex &#x2F; references build the href");
-    assertEqualsHtml("v0.1.7", earlier + "<link rel=canonical href=&#47;releases/tag/v0.1.7>",
+    assertEqualsHtml("v0.1.7", earlier + "<link rel=canonical href=&#47;WaraGe&#47;PadGuard&#47;releases/tag/v0.1.7>",
         "an unquoted attribute value with a numeric reference decodes too");
-    assertEqualsHtml("v0.1.7", earlier + "<meta property=\"og&#58;url\" content=\"&#47;releases/tag/v0.1.7\">",
+    assertEqualsHtml("v0.1.7", earlier + "<meta property=\"og&#58;url\" content=\"&#47;WaraGe&#47;PadGuard&#47;releases/tag/v0.1.7\">",
         "meta og:url with &#58; (colon) and an encoded content URL is canonical");
-    assertEqualsHtml("v0.1.7", earlier + "<meta name=\"twitter&#58;url\" content=\"/releases/tag/v0.1.7\">",
+    assertEqualsHtml("v0.1.7", earlier + "<meta name=\"twitter&#58;url\" content=\"/WaraGe/PadGuard/releases/tag/v0.1.7\">",
         "meta twitter:url with an encoded colon is canonical");
-    assertEqualsHtml("v0.1.7", earlier + "<link rel=\"canonical&#32;alternate\" href=\"/releases/tag/v0.1.7\">",
+    assertEqualsHtml("v0.1.7", earlier + "<link rel=\"canonical&#32;alternate\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.7\">",
         "&#32; decodes to an HTML5 space and separates rel tokens");
-    assertEqualsHtml("v0.1.7", earlier + "<link rel=\"canonical&#32\" href=\"/releases/tag/v0.1.7\">",
+    assertEqualsHtml("v0.1.7", earlier + "<link rel=\"canonical&#32\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.7\">",
         "a missing ';' before the closing quote still decodes (quote is not = or alnum)");
-    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical&#32x\" href=\"/releases/tag/v0.1.7\">",
+    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical&#32x\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.7\">",
         "attribute rule: &#32 before a letter without ';' stays literal, so the token is not canonical");
-    assertEqualsHtml("v0.1.7", earlier + "<link rel=\"alternate&#9;canonical\" href=\"/releases/tag/v0.1.7\">",
+    assertEqualsHtml("v0.1.7", earlier + "<link rel=\"alternate&#9;canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.7\">",
         "&#9; (TAB) is an HTML5 space between rel tokens");
-    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"alternate&#11;canonical\" href=\"/releases/tag/v0.1.7\">",
+    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"alternate&#11;canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.7\">",
         "&#11; (vertical tab) is NOT an HTML5 space, so the token list is not canonical");
-    assertEqualsHtml("v0.1.7", earlier + "<link rel=\"CANON&#73;CAL\" href=\"/releases/tag/v0.1.7\">",
+    assertEqualsHtml("v0.1.7", earlier + "<link rel=\"CANON&#73;CAL\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.7\">",
         "decoded rel still folds ASCII case only (CANONICAL)");
-    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canon&#305;cal\" href=\"/releases/tag/v0.1.7\">",
+    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canon&#305;cal\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.7\">",
         "&#305; decodes to dotless ı which is not i (no Unicode fold)");
-    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canon&#x130;cal\" href=\"/releases/tag/v0.1.7\">",
+    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canon&#x130;cal\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.7\">",
         "&#x130; decodes to İ which is not I");
-    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical&#128;\" href=\"/releases/tag/v0.1.7\">",
+    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical&#128;\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.7\">",
         "&#128; decodes to the windows-1252 € so the token is not canonical");
-    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical&#x2028;alternate\" href=\"/releases/tag/v0.1.7\">",
+    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical&#x2028;alternate\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.7\">",
         "&#x2028; (line separator) is not an HTML5 rel-token space");
-    assertEqualsHtml("v0.1.7", earlier + "<link rel=\"canonical\" href=\"/releases/tag/v0.1&#46;7\">",
+    assertEqualsHtml("v0.1.7", earlier + "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1&#46;7\">",
         "&#46; decodes to '.' inside the tag");
-    assertEqualsHtml("v0.1.7", earlier + "<link rel=\"canonical\" href=\"/releases/tag/v0.1.7&#63;x=1\">",
+    assertEqualsHtml("v0.1.7", earlier + "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.7&#63;x=1\">",
         "&#63; decodes to '?' so the query is cut from the tag");
-    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical\" href=\"/releases/tag/v0.1.7&#0;\">",
+    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.7&#0;\">",
         "&#0; -> U+FFFD inside the tag is rejected (canonical falls back to the earlier valid link)");
-    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical\" href=\"/releases/tag/v0.1.7&#x110000;\">",
+    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.7&#x110000;\">",
         "&#x110000; -> U+FFFD inside the tag is rejected");
-    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical\" href=\"/releases/tag/v0.1.7&#xD800;\">",
+    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.7&#xD800;\">",
         "a surrogate reference inside the tag is rejected");
-    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical\" href=\"/releases/tag/v0.1.7&#128;\">",
+    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.7&#128;\">",
         "€ (windows-1252 from &#128;) inside the tag is rejected");
-    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical\" href=\"/releases/tag/v0.1.7&#x212A;\">",
+    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.7&#x212A;\">",
         "Kelvin sign from &#x212A; inside the tag is rejected (ASCII tag only)");
-    assertEqualsHtml("v0.1.7A", earlier + "<link rel=\"canonical\" href=\"/releases/tag/v0.1.7&#65\">",
+    assertEqualsHtml("v0.1.7A", earlier + "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.7&#65\">",
         "&#65 without ';' before the closing quote decodes to 'A' (the URL really has that letter)");
-    assertEqualsHtml("v0.1.7", "<link rel=\"canonical\" href=\"/releases/tag/v0.1.7&#0;\">",
+    assertEqualsHtml("v0.1.7", "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.7&#0;\">",
         "with no earlier link, the invalid canonical falls through to the raw fallback marker (documented fallback)");
     // invalid UTF-8 next to a numeric reference: the replacement char stays, no match
     byte[] badHead = (earlier + "<link rel=\"canon").getBytes(StandardCharsets.UTF_8);
-    byte[] badTail = "&#105;cal\" href=\"/releases/tag/v0.1.7\">".getBytes(StandardCharsets.UTF_8);
+    byte[] badTail = "&#105;cal\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.7\">".getBytes(StandardCharsets.UTF_8);
     byte[] badMixed = new byte[badHead.length + 1 + badTail.length];
     System.arraycopy(badHead, 0, badMixed, 0, badHead.length);
     badMixed[badHead.length] = (byte) 0xFF;
@@ -2558,7 +2559,7 @@ public final class AppUpdaterTest {
 
     // --- 3. boundaries re-check: entities do not change tokenizing ---
     assertEqualsHtml("v0.1.7",
-        "<div title=\"&#34;><link rel='canonical' href='/releases/tag/v9.9.9'>&#34;\">" + real,
+        "<div title=\"&#34;><link rel='canonical' href='/WaraGe/PadGuard/releases/tag/v9.9.9'>&#34;\">" + real,
         "a quote written as &#34; is not attribute syntax: the element ends at the raw quote and the real canonical is read");
     assertEqualsHtml("v0.1.7", "<div title=\"&#62;\">" + real,
         "a '>' written as &#62; inside a quoted value stays attribute data");
@@ -2566,19 +2567,19 @@ public final class AppUpdaterTest {
         "a bogus declaration still ends at the first raw '>' even when an entity looks like a quote");
     assertEqualsHtml("v0.1.7", "<?xml &#62;?>" + real, "a <? bogus comment ends at its raw '>' and the canonical after it is read");
     assertEqualsHtml("v0.1.7", "<div data-x=\"<![CDATA[\">" + real, "tagEnd still treats <![CDATA[ in a quoted value as data");
-    assertEqualsHtml("v0.1.7", earlier + "<a href=\"/releases/tag/v0.1.7\">" + real,
+    assertEqualsHtml("v0.1.7", earlier + "<a href=\"/WaraGe/PadGuard/releases/tag/v0.1.7\">" + real,
         "the fallback link is still found before a canonical element");
 
     // --- 4. every rule holds at every chunk boundary ---
     String[][] pages = {
-      {earlier + "<link rel=\"canon&#105;cal\" href=\"/releases/tag/v0.1.7\">", "v0.1.7"},
-      {earlier + "<link rel=\"canonical\" href=\"&#47;releases&#x2F;tag&#47;v0.1.7\">", "v0.1.7"},
-      {earlier + "<link rel=\"canonical&#32;alternate\" href=\"/releases/tag/v0.1.7\">", "v0.1.7"},
-      {earlier + "<link rel=\"canonical&#32x\" href=\"/releases/tag/v0.1.7\">", "v9.9.9"},
-      {earlier + "<link rel=\"canonical\" href=\"/releases/tag/v0.1.7&#0;\">", "v9.9.9"},
-      {earlier + "<meta property=\"og&#58;url\" content=\"/releases/tag/v0.1.7\">", "v0.1.7"},
-      {earlier + "<link rel=\"canonical\" href=\"/releases/tag/v0.1&#46;7&#63;q=1\">", "v0.1.7"},
-      {"<div title=\"&#34;><link rel='canonical' href='/releases/tag/v9.9.9'>&#34;\">" + real, "v0.1.7"}
+      {earlier + "<link rel=\"canon&#105;cal\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.7\">", "v0.1.7"},
+      {earlier + "<link rel=\"canonical\" href=\"&#47;WaraGe&#47;PadGuard&#47;releases&#x2F;tag&#47;v0.1.7\">", "v0.1.7"},
+      {earlier + "<link rel=\"canonical&#32;alternate\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.7\">", "v0.1.7"},
+      {earlier + "<link rel=\"canonical&#32x\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.7\">", "v9.9.9"},
+      {earlier + "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.7&#0;\">", "v9.9.9"},
+      {earlier + "<meta property=\"og&#58;url\" content=\"/WaraGe/PadGuard/releases/tag/v0.1.7\">", "v0.1.7"},
+      {earlier + "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1&#46;7&#63;q=1\">", "v0.1.7"},
+      {"<div title=\"&#34;><link rel='canonical' href='/WaraGe/PadGuard/releases/tag/v9.9.9'>&#34;\">" + real, "v0.1.7"}
     };
     int badCuts = 0;
     for (String[] entry : pages) {
@@ -2598,7 +2599,7 @@ public final class AppUpdaterTest {
     check("\uFFFD".equals(hugeRef) && hugeRefMs < 500L,
         "500k-digit reference saturates to U+FFFD in linear time (" + hugeRefMs + " ms)");
     StringBuilder manyRefs = new StringBuilder(1_700_000);
-    String refLead = "<link rel=\"canonical\" href=\"/releases/tag/v0.1.7&#";
+    String refLead = "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.7&#";
     String refTail = ";\">";
     int refPad = 3800;
     while (manyRefs.length() + refLead.length() + refPad + refTail.length() + real.length() < 1_700_000) {
@@ -2662,9 +2663,9 @@ public final class AppUpdaterTest {
           "sha256Hex / verifySha256 / apkFileIntact still refuse a symbolic link through NOFOLLOW_LINKS");
     }
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
+    check(manifest.contains("android:versionCode=\"36\"") && manifest.contains("android:versionName=\"0.2.6\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.5\";"), "User-Agent is PadGuard/0.2.5");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.6\";"), "User-Agent is PadGuard/0.2.6");
   }
 
   /**
@@ -2676,8 +2677,8 @@ public final class AppUpdaterTest {
    * Os.open + fstat S_ISREG + ParcelFileDescriptor.dup.
    */
   private static void v018Audit() throws Exception {
-    String real = "<link rel=\"canonical\" href=\"/releases/tag/v0.1.8\">";
-    String earlier = "<a href=\"/releases/tag/v9.9.9\">x</a>";
+    String real = "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.8\">";
+    String earlier = "<a href=\"/WaraGe/PadGuard/releases/tag/v9.9.9\">x</a>";
 
     // --- 1. HTML5 tag-name state: '=', '"', '\'' and '<' are tag-name characters ---
     assertEqualsHtml("v0.1.8", earlier + "<a=\"x>" + real,
@@ -2694,19 +2695,19 @@ public final class AppUpdaterTest {
     assertEqualsHtml("v0.1.8", earlier + "<3 " + real,
         "<3 is plain text (not a tag opener) and the canonical link after it is read");
     assertEqualsHtml("v0.1.8", "<3 " + earlier + real, "the fallback also skips the '<3 ' text");
-    assertEqualsHtml("v9.9.9", earlier + "<link<link rel=\"canonical\" href=\"/releases/tag/v0.1.8\">",
+    assertEqualsHtml("v9.9.9", earlier + "<link<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.8\">",
         "<link<link ...> is one tag named link<link (not a <link> element) — HTML5 full tag-name range");
-    assertEqualsHtml("v9.9.9", earlier + "<linked rel=\"canonical\" href=\"/releases/tag/v0.1.8\">",
+    assertEqualsHtml("v9.9.9", earlier + "<linked rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.8\">",
         "<linked ...> is not a <link> element");
-    assertEqualsHtml("v9.9.9", earlier + "<link= rel=\"canonical\" href=\"/releases/tag/v0.1.8\">",
+    assertEqualsHtml("v9.9.9", earlier + "<link= rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.8\">",
         "<link= ...> is a tag named link= (not a <link> element)");
-    assertEqualsHtml("v0.1.8", earlier + "<link\trel=\"canonical\" href=\"/releases/tag/v0.1.8\">",
+    assertEqualsHtml("v0.1.8", earlier + "<link\trel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.8\">",
         "TAB is HTML5 whitespace after the tag name");
-    assertEqualsHtml("v0.1.8", earlier + "<link/rel=\"canonical\" href=\"/releases/tag/v0.1.8\">",
+    assertEqualsHtml("v0.1.8", earlier + "<link/rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.8\">",
         "'/' after the tag name self-closes the start tag and its attributes still parse");
-    assertEqualsHtml("v0.1.8", earlier + "<LINK REL=\"CANONICAL\" HREF=\"/releases/tag/v0.1.8\">",
+    assertEqualsHtml("v0.1.8", earlier + "<LINK REL=\"CANONICAL\" HREF=\"/WaraGe/PadGuard/releases/tag/v0.1.8\">",
         "tag and attribute names still fold ASCII case only");
-    assertEqualsHtml("v0.1.8", earlier + "<link = rel=\"canonical\" href=\"/releases/tag/v0.1.8\">",
+    assertEqualsHtml("v0.1.8", earlier + "<link = rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.8\">",
         "elementAttr skips the tag name with the tag-name state: '=' starts an attribute name, rel still parses");
     // every rule holds at every chunk boundary
     String[][] pages = {
@@ -2715,8 +2716,8 @@ public final class AppUpdaterTest {
       {earlier + "</a=\"x>" + real, "v0.1.8"},
       {earlier + "<a title=\"x>" + real, "v9.9.9"},
       {earlier + "<3 " + real, "v0.1.8"},
-      {earlier + "<link<link rel=\"canonical\" href=\"/releases/tag/v0.1.8\">", "v9.9.9"},
-      {earlier + "<link = rel=\"canonical\" href=\"/releases/tag/v0.1.8\">", "v0.1.8"},
+      {earlier + "<link<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.8\">", "v9.9.9"},
+      {earlier + "<link = rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.8\">", "v0.1.8"},
       {earlier + "<a=<x>" + real, "v0.1.8"}
     };
     int badCuts = 0;
@@ -2740,17 +2741,17 @@ public final class AppUpdaterTest {
         "100k unclosed <a=\"x tag names (~600 KB) are skipped in linear time and the link after them is read (" + tagHostileMs + " ms)");
 
     // --- 2. decodeNumericRefs / asciiEqualsIgnoreCase / rel canonical / tagEnd / DECL_BOGUS re-check ---
-    eq("/releases/tag/v0.1.8", AppUpdater.decodeNumericRefs("&#47;releases&#x2F;tag&#47;v0.1.8"),
+    eq("/WaraGe/PadGuard/releases/tag/v0.1.8", AppUpdater.decodeNumericRefs("&#47;WaraGe&#47;PadGuard&#47;releases&#x2F;tag&#47;v0.1.8"),
         "decimal/hex numeric references still decode");
     eq("\uFFFD", AppUpdater.decodeNumericRefs("&#x110000;"), "above U+10FFFF still maps to U+FFFD");
     eq("\uFFFD", AppUpdater.decodeNumericRefs("&#0;"), "&#0; still maps to U+FFFD");
     eq("€", AppUpdater.decodeNumericRefs("&#128;"), "C1 still maps through windows-1252 (&#128; -> €)");
     eq("&#65x", AppUpdater.decodeNumericRefs("&#65x"), "an unterminated reference before a letter stays literal");
-    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canon\u0131cal\" href=\"/releases/tag/v0.1.8\">",
+    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canon\u0131cal\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.8\">",
         "dotless ı still never folds to i in rel");
-    assertEqualsHtml("v0.1.8", earlier + "<link rel=\"\tcanonical\n\" href=\"/releases/tag/v0.1.8\">",
+    assertEqualsHtml("v0.1.8", earlier + "<link rel=\"\tcanonical\n\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.8\">",
         "HTML5 whitespace (TAB/LF) splits rel tokens into canonical");
-    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical\u000B\" href=\"/releases/tag/v0.1.8\">",
+    assertEqualsHtml("v9.9.9", earlier + "<link rel=\"canonical\u000B\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.8\">",
         "vertical tab is not HTML5 whitespace, so the token is not canonical");
     assertEqualsHtml("v0.1.8", earlier + "<!-x \"a>" + real,
         "a bogus declaration ends at the first raw '>' with quotes ignored");
@@ -2873,9 +2874,9 @@ public final class AppUpdaterTest {
 
     // --- 6. version pins ---
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
+    check(manifest.contains("android:versionCode=\"36\"") && manifest.contains("android:versionName=\"0.2.6\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.5\";"), "User-Agent is PadGuard/0.2.5");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.6\";"), "User-Agent is PadGuard/0.2.6");
   }
 
   /**
@@ -2916,14 +2917,14 @@ public final class AppUpdaterTest {
     eq("PadGuard-0.1.9.apk", fb.apkName, "web fallback names PadGuard-0.1.9.apk");
     eq("https://github.com/WaraGe/PadGuard/releases/download/v0.1.9/PadGuard-0.1.9.apk",
         fb.apkUrl, "web fallback download URL points at the v0.1.9 tag");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.2.5"), "User-Agent is PadGuard/0.2.5");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.2.6"), "User-Agent is PadGuard/0.2.6");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
+    check(manifest.contains("android:versionCode=\"36\"") && manifest.contains("android:versionName=\"0.2.6\""),
         "manifest is versionCode 23 / versionName 0.1.13");
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.5\";"),
-        "USER_AGENT constant is PadGuard/0.2.5");
-    check(updater.contains("User-Agent: PadGuard/0.2.5"), "AppUpdater javadoc names PadGuard/0.2.5");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.6\";"),
+        "USER_AGENT constant is PadGuard/0.2.6");
+    check(updater.contains("User-Agent: PadGuard/0.2.6"), "AppUpdater javadoc names PadGuard/0.2.6");
   }
 
   /**
@@ -2966,15 +2967,15 @@ public final class AppUpdaterTest {
     eq("PadGuard-0.1.10.apk", fb.apkName, "web fallback names PadGuard-0.1.10.apk");
     eq("https://github.com/WaraGe/PadGuard/releases/download/v0.1.10/PadGuard-0.1.10.apk",
         fb.apkUrl, "web fallback download URL points at the v0.1.10 tag");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.2.5"), "User-Agent is PadGuard/0.2.5");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.2.6"), "User-Agent is PadGuard/0.2.6");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
+    check(manifest.contains("android:versionCode=\"36\"") && manifest.contains("android:versionName=\"0.2.6\""),
         "manifest is versionCode 23 / versionName 0.1.13");
     check(eq3(manifest, 3), "manifest still declares exactly three permissions");
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.5\";"),
-        "USER_AGENT constant is PadGuard/0.2.5");
-    check(updater.contains("User-Agent: PadGuard/0.2.5"), "AppUpdater javadoc names PadGuard/0.2.5");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.6\";"),
+        "USER_AGENT constant is PadGuard/0.2.6");
+    check(updater.contains("User-Agent: PadGuard/0.2.6"), "AppUpdater javadoc names PadGuard/0.2.6");
   }
 
   private static boolean eq3(String manifest, int want) {
@@ -3279,7 +3280,7 @@ public final class AppUpdaterTest {
     eq("PadGuard-0.1.12.apk", fb12.apkName, "web fallback names PadGuard-0.1.12.apk");
     eq("https://github.com/WaraGe/PadGuard/releases/download/v0.1.12/PadGuard-0.1.12.apk",
         fb12.apkUrl, "web fallback download URL points at the v0.1.12 tag");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.2.5"), "User-Agent is PadGuard/0.2.5");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.2.6"), "User-Agent is PadGuard/0.2.6");
   }
 
   /**
@@ -3339,9 +3340,9 @@ public final class AppUpdaterTest {
 
     // ---- 3. manifest + User-Agent + version pins
     String manifest = readText("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
+    check(manifest.contains("android:versionCode=\"36\"") && manifest.contains("android:versionName=\"0.2.6\""),
         "manifest is versionCode 23 / versionName 0.1.13");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.2.5"), "User-Agent is PadGuard/0.2.5");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.2.6"), "User-Agent is PadGuard/0.2.6");
   }
 
   /**
@@ -3553,9 +3554,9 @@ public final class AppUpdaterTest {
     check(AppUpdater.isNewer("0.1.12", rel13.tagName) && !AppUpdater.isNewer("0.1.13", rel13.tagName),
         "v0.1.13 is newer than v0.1.12 and not newer than itself");
     String manifest = readText("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
+    check(manifest.contains("android:versionCode=\"36\"") && manifest.contains("android:versionName=\"0.2.6\""),
         "manifest is versionCode 23 / versionName 0.1.13");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.2.5"), "User-Agent is PadGuard/0.2.5");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.2.6"), "User-Agent is PadGuard/0.2.6");
     eq(3, count(manifest, "uses-permission"), "the manifest still declares exactly three permissions");
   }
 
@@ -3587,7 +3588,7 @@ public final class AppUpdaterTest {
 
   private static void v010Audit() throws Exception {
     // --- 1. a budget that stops inside a tag never yields a truncated tag (NextStop v0.0.9 bug) ---
-    String page = "<html><body><a href=\"/releases/tag/v0.1.0\">x</a></body></html>";
+    String page = "<html><body><a href=\"/WaraGe/PadGuard/releases/tag/v0.1.0\">x</a></body></html>";
     final byte[] pb = page.getBytes(StandardCharsets.UTF_8);
     final int tagStart = page.indexOf("v0.1.0");
     final int delim = tagStart + "v0.1.0".length();
@@ -3642,9 +3643,9 @@ public final class AppUpdaterTest {
     check(!canonFragment, "a budget ending inside the canonical href never returns a truncated tag");
     // The production 2 MB budget cutting a tag in its middle: still an error, never a fragment.
     StringBuilder twoMb = new StringBuilder(AppUpdater.MAX_HTML_BYTES + 64);
-    int pad = AppUpdater.MAX_HTML_BYTES - "/releases/tag/".length() - 4;
+    int pad = AppUpdater.MAX_HTML_BYTES - "/WaraGe/PadGuard/releases/tag/".length() - 4;
     for (int i = 0; i < pad; i++) twoMb.append('a');
-    twoMb.append("/releases/tag/v0.1.0\"><a href=\"/releases/tag/v0.2.0\">");
+    twoMb.append("/WaraGe/PadGuard/releases/tag/v0.1.0\"><a href=\"/WaraGe/PadGuard/releases/tag/v0.2.0\">");
     byte[] twoMbBytes = twoMb.toString().getBytes(StandardCharsets.US_ASCII);
     check(twoMbBytes.length > AppUpdater.MAX_HTML_BYTES, "2 MB fixture exceeds the budget");
     boolean twoMbThrew = false;
@@ -3659,30 +3660,30 @@ public final class AppUpdaterTest {
         "the production 2 MB budget ending mid-tag throws 'too large' instead of returning the 'v0.1' fragment");
 
     // --- 2. canonical priority vs comments / declarations / processing instructions ---
-    String earlier = "<a href=\"/releases/tag/v0.0.1\">old</a>";
-    check("v0.1.0".equals(rt("<!-- <link rel=\"canonical\" href=\"/releases/tag/v9.9.9\"> -->"
-            + "<link rel=\"canonical\" href=\"/releases/tag/v0.1.0\">" + earlier)),
+    String earlier = "<a href=\"/WaraGe/PadGuard/releases/tag/v0.0.1\">old</a>";
+    check("v0.1.0".equals(rt("<!-- <link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v9.9.9\"> -->"
+            + "<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.0\">" + earlier)),
         "a commented-out canonical link no longer beats the page's real canonical link (v0.1.0)");
-    check("v0.1.0".equals(rt("<!DOCTYPE html><link rel=\"canonical\" href=\"/releases/tag/v0.1.0\">" + earlier)),
+    check("v0.1.0".equals(rt("<!DOCTYPE html><link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.0\">" + earlier)),
         "a DOCTYPE before the canonical element is skipped, not parsed as an element");
-    check("v0.1.0".equals(rt("<?xml version=\"1.0\"?><link rel=\"canonical\" href=\"/releases/tag/v0.1.0\">" + earlier)),
+    check("v0.1.0".equals(rt("<?xml version=\"1.0\"?><link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.0\">" + earlier)),
         "a processing instruction before the canonical element is skipped");
-    check("v0.1.0".equals(rt("<!-- a > b <link rel=\"canonical\" href=\"/releases/tag/v9\"> -->"
-            + "<meta property=\"og:url\" content=\"/releases/tag/v0.1.0\">" + earlier)),
+    check("v0.1.0".equals(rt("<!-- a > b <link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v9\"> -->"
+            + "<meta property=\"og:url\" content=\"/WaraGe/PadGuard/releases/tag/v0.1.0\">" + earlier)),
         "'>' inside a comment does not end the comment early");
-    check("v0.0.1".equals(rt("<!-- <link rel=\"canonical\" href=\"/releases/tag/v9.9.9\"> -->" + earlier)),
+    check("v0.0.1".equals(rt("<!-- <link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v9.9.9\"> -->" + earlier)),
         "a commented-out canonical link is not canonical; the fallback link (also skipping comments) answers");
-    check(rt("<!-- <link rel=\"canonical\" href=\"/releases/tag/v9\"> <link rel=\"canonical\" href=\"/releases/tag/v0.1.0\">") == null,
+    check(rt("<!-- <link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v9\"> <link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.0\">") == null,
         "an unclosed comment swallows the rest of the document (no tag is invented)");
-    check("v0.1.0".equals(rt("<!--x--><link rel=\"canonical\" href=\"/releases/tag/v0.1.0\">")),
+    check("v0.1.0".equals(rt("<!--x--><link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.0\">")),
         "a short comment closes at its first -->");
-    check("v0.1.0".equals(rt("<!----><link rel=\"canonical\" href=\"/releases/tag/v0.1.0\">")),
+    check("v0.1.0".equals(rt("<!----><link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.0\">")),
         "an empty comment is skipped");
-    check("v0.1.0".equals(rt("<!DOCTYPE html SYSTEM \"a>b\"><link rel=\"canonical\" href=\"/releases/tag/v0.1.0\">")),
+    check("v0.1.0".equals(rt("<!DOCTYPE html SYSTEM \"a>b\"><link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.0\">")),
         "a declaration with '>' inside quotes is skipped as one declaration");
     // Every chunk boundary of a commented page still finds the real canonical link.
     final byte[] commentPage = ("<!-- " + repeat('z', 20)
-            + " --><link rel=\"canonical\" href=\"/releases/tag/v0.1.0\">" + earlier)
+            + " --><link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.0\">" + earlier)
         .getBytes(StandardCharsets.UTF_8);
     int badCommentCuts = 0;
     for (int cut = 1; cut < commentPage.length; cut++) {
@@ -3692,15 +3693,15 @@ public final class AppUpdaterTest {
     check(badCommentCuts == 0, "comment skipping holds for every chunk boundary (bad=" + badCommentCuts + ")");
 
     // --- 3. quoted '>' inside an attribute does not end the element early (v0.1.0) ---
-    check("v0.1.0".equals(rt("<link rel=\"canonical\" href=\"/releases/tag/v0.1.0\" title=\"a>b\">" + earlier)),
+    check("v0.1.0".equals(rt("<link rel=\"canonical\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.0\" title=\"a>b\">" + earlier)),
         "'>' inside a later quoted attribute does not cut the canonical element short");
-    check("v0.1.0".equals(rt("<link rel=\"canonical\" title=\"a>b\" href=\"/releases/tag/v0.1.0\">" + earlier)),
+    check("v0.1.0".equals(rt("<link rel=\"canonical\" title=\"a>b\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.0\">" + earlier)),
         "'>' inside an earlier quoted attribute does not cut the canonical element short");
-    check("v0.1.0".equals(rt("<link rel='canonical' data-x='a>b' href='/releases/tag/v0.1.0'>" + earlier)),
+    check("v0.1.0".equals(rt("<link rel='canonical' data-x='a>b' href='/WaraGe/PadGuard/releases/tag/v0.1.0'>" + earlier)),
         "single-quoted attributes with '>' are handled the same way");
-    check("v0.1.0".equals(rt("<meta property=\"og:url\" content=\"/releases/tag/v0.1.0\" data-x=\"a>b\">" + earlier)),
+    check("v0.1.0".equals(rt("<meta property=\"og:url\" content=\"/WaraGe/PadGuard/releases/tag/v0.1.0\" data-x=\"a>b\">" + earlier)),
         "meta og:url after a quoted '>' still counts as the canonical URL");
-    final byte[] quotedPage = ("<link rel=\"canonical\" title=\"a>b\" href=\"/releases/tag/v0.1.0\">" + earlier)
+    final byte[] quotedPage = ("<link rel=\"canonical\" title=\"a>b\" href=\"/WaraGe/PadGuard/releases/tag/v0.1.0\">" + earlier)
         .getBytes(StandardCharsets.UTF_8);
     int badQuotedCuts = 0;
     for (int cut = 1; cut < quotedPage.length; cut++) {
@@ -3712,19 +3713,19 @@ public final class AppUpdaterTest {
     // --- 4. absurd tag runs are skipped (MAX_TAG_BYTES) and hostile pages stay linear ---
     String tag256 = repeat('a', 256);
     check(tag256.equals(AppUpdater.readHtmlTag(
-            new ByteArrayInputStream(("/releases/tag/" + tag256 + "\"").getBytes(StandardCharsets.US_ASCII)), 4096)),
+            new ByteArrayInputStream(("/WaraGe/PadGuard/releases/tag/" + tag256 + "\"").getBytes(StandardCharsets.US_ASCII)), 4096)),
         "a 256-byte tag run is still accepted");
     check(AppUpdater.readHtmlTag(
-            new ByteArrayInputStream(("/releases/tag/" + repeat('a', 257) + "\"").getBytes(StandardCharsets.US_ASCII)), 4096)
+            new ByteArrayInputStream(("/WaraGe/PadGuard/releases/tag/" + repeat('a', 257) + "\"").getBytes(StandardCharsets.US_ASCII)), 4096)
         == null,
         "a 257-byte tag run is not a release tag (MAX_TAG_BYTES 256)");
     check("v0.1.0".equals(AppUpdater.readHtmlTag(
-            new ByteArrayInputStream(("/releases/tag/" + repeat('a', 300) + "\"><a href=\"/releases/tag/v0.1.0\">")
+            new ByteArrayInputStream(("/WaraGe/PadGuard/releases/tag/" + repeat('a', 300) + "\"><a href=\"/WaraGe/PadGuard/releases/tag/v0.1.0\">")
                 .getBytes(StandardCharsets.US_ASCII)), 4096)),
         "an oversized run is skipped in one step and the next real tag is found");
     StringBuilder huge = new StringBuilder(1_600_000);
-    huge.append("<html>/releases/tag/").append(repeat('v', 1_500_000))
-        .append("\"><a href=\"/releases/tag/v0.1.0\">");
+    huge.append("<html>/WaraGe/PadGuard/releases/tag/").append(repeat('v', 1_500_000))
+        .append("\"><a href=\"/WaraGe/PadGuard/releases/tag/v0.1.0\">");
     byte[] hugeBytes = huge.toString().getBytes(StandardCharsets.US_ASCII);
     long t0 = System.nanoTime();
     String hugeGot = AppUpdater.readHtmlTag(new ByteArrayInputStream(hugeBytes), 2 * 1024 * 1024);
@@ -3733,7 +3734,7 @@ public final class AppUpdaterTest {
         "a 1.5 MB tag run is skipped quickly and the next tag is found (" + hugeMs + " ms)");
     StringBuilder manyComments = new StringBuilder(2_100_000);
     for (int i = 0; i < 290_000; i++) manyComments.append("<!---->");
-    manyComments.append("/releases/tag/v0.1.0\"");
+    manyComments.append("/WaraGe/PadGuard/releases/tag/v0.1.0\"");
     byte[] commentsBytes = manyComments.toString().getBytes(StandardCharsets.US_ASCII);
     long tc = System.nanoTime();
     String commentsGot = AppUpdater.readHtmlTag(new ByteArrayInputStream(commentsBytes), 2 * 1024 * 1024);
@@ -3741,13 +3742,13 @@ public final class AppUpdaterTest {
     check("v0.1.0".equals(commentsGot) && commentsMs < 2000L,
         "290k comments (2 MB) are skipped in linear time (" + commentsMs + " ms)");
     StringBuilder manyTags = new StringBuilder(2_000_000);
-    for (int i = 0; i < 130_000; i++) manyTags.append("/releases/tag/");
+    for (int i = 0; i < 60_000; i++) manyTags.append("/WaraGe/PadGuard/releases/tag/");
     byte[] manyTagsBytes = manyTags.toString().getBytes(StandardCharsets.US_ASCII);
     long tt = System.nanoTime();
     String manyTagsGot = AppUpdater.readHtmlTag(new ByteArrayInputStream(manyTagsBytes), 2 * 1024 * 1024);
     long manyTagsMs = (System.nanoTime() - tt) / 1_000_000L;
     check(manyTagsGot == null && manyTagsMs < 2000L,
-        "130k empty tag markers stay linear (" + manyTagsMs + " ms)");
+        "60k empty tag markers stay linear (" + manyTagsMs + " ms)");
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
     check(updater.contains("private static final int MAX_TAG_BYTES = 256;"), "MAX_TAG_BYTES is 256");
     check(updater.contains("private static int skipComment(") && updater.contains("private static int skipDeclaration(")
@@ -3907,7 +3908,7 @@ public final class AppUpdaterTest {
   private static void v0117Audit() throws Exception {
     String obj = "{\"tag_name\":\"v0.2.0\",\"name\":\"PadGuard v0.2.0\",\"draft\":false,"
         + "\"prerelease\":false,\"assets\":[{\"name\":\"PadGuard-0.2.0.apk\","
-        + "\"browser_download_url\":\"https://x/PadGuard-0.2.0.apk\",\"size\":10}]}";
+        + "\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/PadGuard-0.2.0.apk\",\"size\":10}]}";
     AppUpdater.Release ok = AppUpdater.parseLatestRelease(obj);
     check("v0.2.0".equals(ok.tagName) && "0.2.0".equals(ok.version) && "PadGuard-0.2.0.apk".equals(ok.apkName),
         "the clean release JSON still parses");
@@ -3972,7 +3973,7 @@ public final class AppUpdaterTest {
   private static void v0118Audit() throws Exception {
     String ok = "{\"tag_name\":\"v0.2.0\",\"name\":\"PadGuard v0.2.0\",\"draft\":false,"
         + "\"prerelease\":false,\"assets\":[{\"name\":\"PadGuard-0.2.0.apk\","
-        + "\"browser_download_url\":\"https://x/PadGuard-0.2.0.apk\",\"size\":10,"
+        + "\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/PadGuard-0.2.0.apk\",\"size\":10,"
         + "\"digest\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}";
     AppUpdater.Release r = AppUpdater.parseLatestRelease(ok);
     check("v0.2.0".equals(r.tagName) && "0.2.0".equals(r.version) && "PadGuard-0.2.0.apk".equals(r.apkName)
@@ -4062,8 +4063,8 @@ public final class AppUpdaterTest {
     check(noAssets.apkName == null, "assets:null is treated as absent");
 
     // ---- 5. asset fields keep their JSON types; a wrong type discards the whole asset
-    String apkTail = ",\"browser_download_url\":\"https://x/a.apk\"}]}";
-    String okAsset = "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://x/a.apk\",\"size\":123}";
+    String apkTail = ",\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/a.apk\"}]}";
+    String okAsset = "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/a.apk\",\"size\":123}";
     AppUpdater.Release base = AppUpdater.parseLatestRelease(
         "{\"tag_name\":\"v0.2.0\",\"assets\":[" + okAsset + "]}");
     check("PadGuard-0.2.0.apk".equals(base.apkName) && base.apkSize == 123L, "a clean asset still parses");
@@ -4071,15 +4072,15 @@ public final class AppUpdaterTest {
       "{\"name\":1" + apkTail, "{\"name\":[\"PadGuard-0.2.0.apk\"]" + apkTail,
       "{\"name\":true" + apkTail, "{\"name\":null" + apkTail,
       "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":1}",
-      "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":[\"https://x/a.apk\"]}",
+      "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":[\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/a.apk\"]}",
       "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":null}",
-      "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://x/a.apk\",\"digest\":123}",
-      "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://x/a.apk\",\"digest\":[\"sha256:x\"]}",
-      "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://x/a.apk\",\"size\":\"123\"}",
-      "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://x/a.apk\",\"size\":true}",
-      "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://x/a.apk\",\"size\":-1}",
-      "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://x/a.apk\",\"size\":1e308}",
-      "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://x/a.apk\",\"size\":1e999}"}; 
+      "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/a.apk\",\"digest\":123}",
+      "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/a.apk\",\"digest\":[\"sha256:x\"]}",
+      "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/a.apk\",\"size\":\"123\"}",
+      "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/a.apk\",\"size\":true}",
+      "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/a.apk\",\"size\":-1}",
+      "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/a.apk\",\"size\":1e308}",
+      "{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/a.apk\",\"size\":1e999}"}; 
     for (String asset : badAssets) {
       boolean threw = false;
       AppUpdater.Release rr = null;
@@ -4094,18 +4095,18 @@ public final class AppUpdaterTest {
     // 1e999 is not JSON-representable as a finite double -> the document itself is rejected
     boolean infThrew = false;
     try {
-      AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.2.0\",\"assets\":[{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://x/a.apk\",\"size\":1e999}]}");
+      AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.2.0\",\"assets\":[{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/a.apk\",\"size\":1e999}]}");
     } catch (IOException e) {
       infThrew = true;
     }
     check(infThrew, "size 1e999 (Infinity) rejects the document instead of casting to Long.MAX_VALUE");
     // a wrong-typed extra asset does not take the good asset down with it
     AppUpdater.Release mixed = AppUpdater.parseLatestRelease(
-        "{\"tag_name\":\"v0.2.0\",\"assets\":[{\"name\":7,\"browser_download_url\":\"https://x/bad.apk\"}," + okAsset + "]}");
+        "{\"tag_name\":\"v0.2.0\",\"assets\":[{\"name\":7,\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/bad.apk\"}," + okAsset + "]}");
     check("PadGuard-0.2.0.apk".equals(mixed.apkName), "a bad sibling asset is discarded while the good asset stays");
     // digest null / size null are allowed (GitHub can omit them)
     AppUpdater.Release nulls = AppUpdater.parseLatestRelease(
-        "{\"tag_name\":\"v0.2.0\",\"assets\":[{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://x/a.apk\",\"digest\":null,\"size\":null}]}");
+        "{\"tag_name\":\"v0.2.0\",\"assets\":[{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/a.apk\",\"digest\":null,\"size\":null}]}");
     check("PadGuard-0.2.0.apk".equals(nulls.apkName) && nulls.apkSize == 0L && nulls.digestSha256 == null,
         "nullable digest / size stay allowed");
 
@@ -4122,7 +4123,7 @@ public final class AppUpdaterTest {
     AppUpdater.Release big = AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.2.0\",\"id\":1e308}");
     check("v0.2.0".equals(big.tagName), "a large but finite number (1e308) is still valid JSON");
     AppUpdater.Release frac = AppUpdater.parseLatestRelease(
-        "{\"tag_name\":\"v0.2.0\",\"assets\":[{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://x/a.apk\",\"size\":1.5e2}]}");
+        "{\"tag_name\":\"v0.2.0\",\"assets\":[{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/a.apk\",\"size\":1.5e2}]}");
     check(frac.apkSize == 150L, "finite exponent size parses (1.5e2 -> 150)");
 
     // ---- 7. source contract: no String.valueOf / Boolean.parseBoolean coercion left
@@ -4158,7 +4159,7 @@ public final class AppUpdaterTest {
     for (String bad : new String[] {"v", "V", " v ", "vv", "v-", "v.", "V.", "release-1.0", "nightly"}) {
       boolean threw = false;
       try {
-        AppUpdater.parseLatestRelease("{\"tag_name\":\"" + bad + "\",\"assets\":[{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://x/a.apk\",\"size\":1}]}");
+        AppUpdater.parseLatestRelease("{\"tag_name\":\"" + bad + "\",\"assets\":[{\"name\":\"PadGuard-0.2.0.apk\",\"browser_download_url\":\"https://github.com/WaraGe/PadGuard/releases/download/v0.2.0/a.apk\",\"size\":1}]}");
       } catch (IOException e) {
         threw = e.getMessage() != null && e.getMessage().contains("bad release tag");
       }
@@ -4400,6 +4401,205 @@ public final class AppUpdaterTest {
       check(!blocked.ok && blocked.error.contains("blocked redirect"),
           "API redirect to another host is blocked: " + blocked.error);
     }
+  }
+
+  /**
+   * v0.2.6 cross-patch audit (PadFont v1.2.9 / PayCal v0.4.5): load-time asset URL validation,
+   * redirect-hop validation for downloads and .sha256 reads, repo-scoped 200-body tag parsing.
+   */
+  private static void v026Audit() throws Exception {
+    // ---- 1. isAllowedDownloadUrl
+    String good = "https://github.com/WaraGe/PadGuard/releases/download/v0.2.6/PadGuard-0.2.6.apk";
+    String[] allowed = {good,
+        "https://objects.githubusercontent.com/github-production-release-asset-2e65be/1/x",
+        "https://release-assets.githubusercontent.com/github-production-release-asset/1/x",
+        "https://raw.githubusercontent.com/WaraGe/PadGuard/main/README.md",
+        "https://api.github.com/repos/WaraGe/PadGuard/releases/assets/1",
+        "http://127.0.0.1:43210/apk", "https://localhost:8443/x"};
+    for (String u : allowed) check(AppUpdater.isAllowedDownloadUrl(u), "isAllowedDownloadUrl allows " + u);
+    String[] denied = {null, "", "http://github.com/WaraGe/PadGuard/releases/download/v0.2.6/PadGuard-0.2.6.apk",
+        "https://evil.example/WaraGe/PadGuard/releases/download/v0.2.6/PadGuard-0.2.6.apk",
+        "https://github.com@evil.example/a", "https://user:pw@github.com/a",
+        "https://github.com:8443/a", "https://evil.githubusercontent.com.evil.example/a",
+        "https://notgithubusercontent.com/a", "file:///tmp/a", "javascript:alert(1)",
+        "https://github.com\\@evil.example/a", "https://github.com./a"};
+    for (String u : denied) check(!AppUpdater.isAllowedDownloadUrl(u), "isAllowedDownloadUrl refuses " + u);
+
+    // ---- 2. parse-time asset URL validation (load time): untrusted URL discards the asset
+    String okAsset = "{\"name\":\"PadGuard-0.2.6.apk\",\"browser_download_url\":\"" + good + "\",\"size\":10}";
+    String okSha = "{\"name\":\"PadGuard-0.2.6.apk.sha256\",\"browser_download_url\":\"" + good + ".sha256\",\"size\":4}";
+    AppUpdater.Release okRel = AppUpdater.parseLatestRelease(
+        "{\"tag_name\":\"v0.2.6\",\"assets\":[" + okAsset + "," + okSha + "]}");
+    check(good.equals(okRel.apkUrl) && (good + ".sha256").equals(okRel.shaUrl),
+        "trusted release assets still parse");
+    String[] badUrls = {"https://evil.example/PadGuard-0.2.6.apk",
+        "http://github.com/WaraGe/PadGuard/releases/download/v0.2.6/PadGuard-0.2.6.apk",
+        "https://github.com/WaraGe/PadGuard/releases/download/v0.2.6/PadGuard-0.2.6.apk?x=1",
+        "https://github.com/WaraGe/PadGuard/releases/download/v0.2.6/PadGuard-0.2.6.apk#frag",
+        "https://github.com/Other/PadGuard/releases/download/v0.2.6/PadGuard-0.2.6.apk",
+        "https://github.com/WaraGe/PadGuard/releases/download/v0.2.6/../evil.apk",
+        "https://github.com/WaraGe/PadGuard/releases/download/v0.2.6/PadGuard-0.2.6.apk\\x",
+        " https://github.com/WaraGe/PadGuard/releases/download/v0.2.6/PadGuard-0.2.6.apk",
+        "https://github.com/WaraGe/PadGuard/releases/download/v0.2.6/PadGuard-0.2.6.apk ",
+        "https://objects.githubusercontent.com/x/PadGuard-0.2.6.apk"};
+    for (String bad : badUrls) {
+      String doc = "{\"tag_name\":\"v0.2.6\",\"assets\":[{\"name\":\"PadGuard-0.2.6.apk\",\"browser_download_url\":\""
+          + bad.replace("\\", "\\\\") + "\"}]}";
+      AppUpdater.Release r = AppUpdater.parseLatestRelease(doc);
+      check(r.apkName == null && r.apkUrl == null,
+          "untrusted asset URL is discarded at parse time: " + bad);
+    }
+    // a bad .sha256 URL is dropped while the trusted APK stays
+    String mixedSha = "{\"tag_name\":\"v0.2.6\",\"assets\":[" + okAsset
+        + ",{\"name\":\"PadGuard-0.2.6.apk.sha256\",\"browser_download_url\":\"https://evil.example/sha\"}]}";
+    AppUpdater.Release mixedRel = AppUpdater.parseLatestRelease(mixedSha);
+    check(good.equals(mixedRel.apkUrl) && mixedRel.shaName == null && mixedRel.shaUrl == null,
+        "a bad checksum asset URL is dropped while the trusted APK asset remains");
+    String updater = read("src/dev/warage/padguard/AppUpdater.java");
+    check(updater.contains("if (!trustedReleaseAssetUrl((String) auRaw)) continue;"),
+        "parseLatestRelease applies trustedReleaseAssetUrl while loading assets");
+
+    // ---- 3. 200-body tag parsing: repo path + version-like tag + quote termination
+    eq("v0.2.6", AppUpdater.tagFromLatestPageBody(
+            "<link rel=\"canonical\" href=\"https://github.com/WaraGe/PadGuard/releases/tag/v0.2.6\">page"),
+        "quoted repo release tag ends at the closing quote");
+    eq("v0.2.6", AppUpdater.tagFromLatestPageBody(
+            "<a href=\"/WaraGe/PadGuard/releases/tag/v0.2.6\">x</a>"),
+        "root-relative repo tag is read");
+    eq("v0.3.0", AppUpdater.tagFromLatestPageBody(
+            "<a href=\"/OtherUser/PadGuard/releases/tag/v9.9.9\">other</a>"
+                + "<a href=\"/WaraGe/PadGuard/releases/tag/v0.3.0\">ours</a>"),
+        "another repository's tag is skipped and this repository's tag is used");
+    check(AppUpdater.tagFromLatestPageBody(
+            "<a href=\"https://github.com/OtherUser/Fork/releases/tag/v1.0.0\">o</a>") == null,
+        "only another repository's tag -> null");
+    check(AppUpdater.tagFromLatestPageBody(
+            "<a href=\"/WaraGe/PadGuard/releases/tag/latest\">bad</a>") == null,
+        "non-version-like tag in the page -> null");
+    check(AppUpdater.tagFromLatestPageBody(
+            "<a href=\"/WaraGe/PadGuard/releases/tag/v0.2%206\">bad</a>") == null,
+        "percent-encoded tag is skipped");
+    check(AppUpdater.tagFromLatestPageBody(null) == null, "null body -> null");
+    check(AppUpdater.tagFromHtml("<a href=\"/Other/releases/tag/v1.0.0\">other repo</a>") == null,
+        "tagFromHtml also requires this repository's path");
+    try (java.io.InputStream in = new ByteArrayInputStream(
+        "<a href=\"/OtherRepo/Other/releases/tag/v9.9.9\">o</a>".getBytes(StandardCharsets.UTF_8))) {
+      check(AppUpdater.readHtmlTag(in, 4096) == null, "readHtmlTag ignores another repository's tag link");
+    }
+
+    // ---- 4. fetchLatestTag over real local HTTP: 200 body / other-repo / bogus / Location
+    final String[] responses = new String[4];
+    responses[0] = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n"
+        + "<html><head><link rel=\"canonical\" href=\"https://github.com/WaraGe/PadGuard/releases/tag/v0.2.6\"></head></html>";
+    responses[1] = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n"
+        + "<html><a href=\"/OtherUser/Fork/releases/tag/v9.9.9\">other</a></html>";
+    responses[2] = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n"
+        + "<html><a href=\"/WaraGe/PadGuard/releases/tag/latest\">bad</a></html>";
+    responses[3] = "HTTP/1.1 302 Found\r\nLocation: https://github.com/SomeoneElse/PadGuard/releases/tag/v9.9.9\r\nConnection: close\r\n\r\n";
+    try (ServerSocket ss = new ServerSocket(0)) {
+      final int port = ss.getLocalPort();
+      Thread server = new Thread(() -> {
+        for (int i = 0; i < responses.length; i++) {
+          try (Socket sock = ss.accept()) {
+            InputStream in = sock.getInputStream();
+            byte[] buf = new byte[1024];
+            StringBuilder req = new StringBuilder();
+            int n;
+            while ((n = in.read(buf)) != -1) {
+              req.append(new String(buf, 0, n, StandardCharsets.ISO_8859_1));
+              if (req.indexOf("\r\n\r\n") >= 0) break;
+            }
+            OutputStream out = sock.getOutputStream();
+            out.write(responses[i].getBytes(StandardCharsets.ISO_8859_1));
+            out.flush();
+          } catch (IOException ignored) {
+          }
+        }
+      });
+      server.setDaemon(true);
+      server.start();
+      String base = "http://127.0.0.1:" + port + "/latest";
+      eq("v0.2.6", AppUpdater.fetchLatestTag(base), "fetchLatestTag reads a repo tag from a 200 page");
+      for (int i = 1; i <= 3; i++) {
+        boolean threw = false;
+        try {
+          AppUpdater.fetchLatestTag(base);
+        } catch (IOException e) {
+          threw = true;
+        }
+        check(threw, i == 1 ? "200 page with only another repo's tag throws"
+            : i == 2 ? "200 page with a bogus tag throws"
+            : "302 Location to another repo's tag is rejected");
+      }
+    }
+
+    // ---- 5. downloadVerified / httpGetAllowedString: off-host redirect blocked before writing
+    File dir = new File(System.getProperty("java.io.tmpdir"), "padguard-v026-audit-" + System.nanoTime());
+    check(dir.mkdirs() || dir.isDirectory(), "temp audit dir");
+    File dst = new File(dir, "PadGuard-0.2.6.apk");
+    try (ServerSocket ss = new ServerSocket(0)) {
+      final int port = ss.getLocalPort();
+      Thread server = new Thread(() -> {
+        try (Socket sock = ss.accept()) {
+          InputStream in = sock.getInputStream();
+          byte[] buf = new byte[1024];
+          StringBuilder req = new StringBuilder();
+          int n;
+          while ((n = in.read(buf)) != -1) {
+            req.append(new String(buf, 0, n, StandardCharsets.ISO_8859_1));
+            if (req.indexOf("\r\n\r\n") >= 0) break;
+          }
+          OutputStream out = sock.getOutputStream();
+          out.write(("HTTP/1.1 302 Found\r\nLocation: https://evil.example/PadGuard-0.2.6.apk\r\nConnection: close\r\n\r\n")
+              .getBytes(StandardCharsets.ISO_8859_1));
+          out.flush();
+        } catch (IOException ignored) {
+        }
+      });
+      server.setDaemon(true);
+      server.start();
+      boolean blocked = false;
+      try {
+        AppUpdater.downloadVerified("http://127.0.0.1:" + port + "/apk", dst, null, 0, null);
+      } catch (IOException e) {
+        blocked = e.getMessage() != null && e.getMessage().contains("blocked redirect");
+      }
+      check(blocked, "downloadVerified rejects a redirect to an untrusted host (blocked redirect)");
+      check(!dst.exists() && !new File(dst.getAbsolutePath() + ".part").exists(),
+          "a blocked redirect writes nothing (no APK, no .part)");
+    }
+    boolean preBlocked = false;
+    try {
+      AppUpdater.httpGetAllowedString("http://evil.example/PadGuard-0.2.6.apk.sha256", 500, 500);
+    } catch (IOException e) {
+      preBlocked = e.getMessage() != null && e.getMessage().contains("disallowed download url");
+    }
+    check(preBlocked, "httpGetAllowedString refuses a non-GitHub URL before connecting");
+    boolean dlBlocked = false;
+    try {
+      AppUpdater.downloadVerified("https://evil.example/a.apk", dst, null, 0, null);
+    } catch (IOException e) {
+      dlBlocked = e.getMessage() != null && e.getMessage().contains("disallowed download url");
+    }
+    check(dlBlocked, "downloadVerified refuses a non-GitHub asset URL before connecting");
+    writeText(dst, "X");
+    check(dst.delete() && dir.delete(), "temp audit files cleaned");
+
+    // ---- 6. source contracts
+    check(updater.contains("MAX_DOWNLOAD_REDIRECTS = 5;")
+            && updater.contains("private static HttpURLConnection openAllowedDownload(")
+            && updater.contains("if (!isAllowedDownloadUrl(next)) throw new IOException(\"blocked redirect\");")
+            && updater.contains("openAllowedDownload(url, TIMEOUT_MS, DOWNLOAD_READ_TIMEOUT_MS)")
+            && updater.contains("public static String httpGetAllowedString(")
+            && updater.contains("public static String tagFromLatestPageBody(String body)"),
+        "AppUpdater implements hop-validated downloads, .sha256 fetch and the repo-scoped page tag parser");
+    String mainSrc = read("src/dev/warage/padguard/MainActivity.java");
+    check(mainSrc.contains("AppUpdater.httpGetAllowedString(rel.shaUrl, AppUpdater.TIMEOUT_MS, AppUpdater.TIMEOUT_MS)"),
+        "MainActivity reads the .sha256 asset through the hop-validated fetch");
+    check(AppUpdater.isAllowedTagLocation("/WaraGe/PadGuard/releases/tag/v0.2.6")
+            && !AppUpdater.isAllowedTagLocation("https://github.com/SomeoneElse/Fork/releases/tag/v9.9.9")
+            && !AppUpdater.isAllowedTagLocation("/SomeoneElse/PadGuard/releases/tag/v9.9.9"),
+        "isAllowedTagLocation restricts Location tags to this repository's path");
   }
 
   private static void eq(Object want, Object got, String label) {

@@ -323,6 +323,10 @@ public final class TrackerApps {
     public final int attention;
     public final int afterFilter;
     public final boolean filterOn;
+    /** v0.2.6: the "75점 미만만" filter was on for this summary. */
+    public final boolean lowScoreOn;
+    /** v0.2.6: the 점검 필요만 filter was on for this summary. */
+    public final boolean attentionOn;
     public final boolean queryOn;
     /** Trimmed search text ("" when the query is blank). */
     public final String query;
@@ -333,6 +337,8 @@ public final class TrackerApps {
         int attention,
         int afterFilter,
         boolean filterOn,
+        boolean lowScoreOn,
+        boolean attentionOn,
         boolean queryOn,
         String query) {
       this.rows = Collections.unmodifiableList(rows);
@@ -340,6 +346,8 @@ public final class TrackerApps {
       this.attention = attention;
       this.afterFilter = afterFilter;
       this.filterOn = filterOn;
+      this.lowScoreOn = lowScoreOn;
+      this.attentionOn = attentionOn;
       this.queryOn = queryOn;
       this.query = query;
     }
@@ -389,6 +397,22 @@ public final class TrackerApps {
       boolean onlyAttention,
       Map<String, String> labels,
       String query) {
+    return summarize(ordered, needsAttention, onlyAttention, false, null, labels, query);
+  }
+
+  /**
+   * v0.2.6: same summary with the optional "75점 미만만" filter ({@code onlyLowScore} + per-app
+   * score map). Both filters are ANDed; the 0-row block's numbers and reset stay consistent with
+   * what the list card actually drew.
+   */
+  public static FilterSummary summarize(
+      List<String> ordered,
+      Collection<String> needsAttention,
+      boolean onlyAttention,
+      boolean onlyLowScore,
+      Map<String, Integer> scores,
+      Map<String, String> labels,
+      String query) {
     List<String> all = new ArrayList<>();
     if (ordered != null) {
       for (String p : ordered) {
@@ -402,10 +426,19 @@ public final class TrackerApps {
       if (attention.contains(p)) attentionCount++;
     }
     List<String> filtered = filterAttention(all, attention, onlyAttention);
+    if (onlyLowScore) filtered = ProtectionScore.filterLowScore(filtered, scores, true);
     List<String> matched = filterQuery(filtered, labels, query);
     String q = searchQuery(query);
     return new FilterSummary(
-        matched, all.size(), attentionCount, filtered.size(), onlyAttention, !q.isEmpty(), q);
+        matched,
+        all.size(),
+        attentionCount,
+        filtered.size(),
+        onlyAttention || onlyLowScore,
+        onlyLowScore,
+        onlyAttention,
+        !q.isEmpty(),
+        q);
   }
 
   /** v0.1.17: longest search text quoted in the 0-row cause sentence (cut with an ellipsis). */
@@ -494,7 +527,10 @@ public final class TrackerApps {
    */
   public static String zeroCauseText(FilterSummary s) {
     if (s == null || !s.zero()) return "";
-    if (s.filterCause()) return Lang.f("notify_zero_filter_cause", s.total);
+    if (s.filterCause()) {
+      if (s.lowScoreOn && !s.attentionOn) return Lang.f("notify_zero_low_cause", s.total);
+      return Lang.f("notify_zero_filter_cause", s.total);
+    }
     if (s.queryCause()) {
       String q = quoteQuery(s.query);
       if (q.isEmpty()) return Lang.t("notify_zero_cause_other");

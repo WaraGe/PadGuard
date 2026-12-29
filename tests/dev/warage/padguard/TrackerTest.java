@@ -56,6 +56,7 @@ public final class TrackerTest {
     jumpPlans();
     jumpComponents();
     sourceContracts();
+    v026SelectionList();
     System.out.println("PASS: Tracker + SettingsJumps JVM tests (" + checks + " checks)");
   }
 
@@ -1295,7 +1296,7 @@ public final class TrackerTest {
       "notify_list_search_hint",
       "listSearch.setMinHeight(dp(UiMetrics.SEARCH_FIELD_HEIGHT_DP))",
       "listSearch.addTextChangedListener(",
-      "populateTrackedList(\n            listBox, listSearchInfo, baseOrdered, attention, searchLabels, notifyListQuery)"
+      "populateTrackedList(\n            listBox,\n            listSearchInfo,\n            baseOrdered,\n            attention,\n            searchScores,\n            searchLabels,\n            notifyListQuery)"
     }) {
       check(trackedCard.contains(needle), "tracked list card v0.0.7 has: " + needle);
     }
@@ -1305,7 +1306,7 @@ public final class TrackerTest {
             && main.contains("notifyListQuery = s == null ? \"\" : s.toString();"),
         "tracked-list search text survives a recreate and follows typing");
     String pop = methodBody(main, "private void populateTrackedList(");
-    check(pop.contains("TrackerApps.summarize(base, attention, notifyOnlyAttention, labels, query);")
+    check(pop.contains("TrackerApps.summarize(\n            base, attention, notifyOnlyAttention, notifyOnlyLowScore, scores, labels, query);")
             && pop.contains("addTrackedAppRow(card, s.rows.get(i), i == 0)")
             && pop.contains("card.removeAllViews();")
             && pop.contains("notify_list_search_count")
@@ -1514,7 +1515,7 @@ public final class TrackerTest {
       "Lang.t(\"notify_sort_name\")",
       "() -> setNotifySort(false)",
       "() -> setNotifySort(true)",
-      "Views.chipState(attnSort, Lang.t(\"notify_sort_attention_desc\"), !notifySortByName)",
+      "Views.chipState(attnSort, Lang.t(\"notify_sort_attention_desc\"), !notifySortByName && !notifySortLowScore)",
       "Views.chipState(nameSort, Lang.t(\"notify_sort_name_desc\"), notifySortByName)",
       "TrackerApps.sortedForDisplay(tracked, attention, labels, notifySortByName)",
       "TrackerApps.filterAttention(ordered, attention, notifyOnlyAttention)"
@@ -1530,8 +1531,10 @@ public final class TrackerTest {
             && trackedCard.contains("Views.caption(card, Lang.t(\"notify_sort_caption\"))"),
         "sort toggle row is only shown for more than one tracked app and keeps the display-only caption");
     String setSort = methodBody(main, "private void setNotifySort(boolean byName)");
-    check(setSort.contains("if (notifySortByName == byName) return;")
-            && setSort.contains("notifySortByName = byName;") && setSort.contains("render();"),
+    check(setSort.contains("if (notifySortByName == byName && !notifySortLowScore) return;")
+            && setSort.contains("notifySortByName = byName;")
+            && setSort.contains("notifySortLowScore = false;")
+            && setSort.contains("render();"),
         "setNotifySort is a no-op for the current mode and re-renders otherwise");
     check(main.contains("private boolean notifySortByName;"),
         "sort mode is an instance field (kept across onConfigurationChanged re-renders)");
@@ -1847,7 +1850,7 @@ public final class TrackerTest {
     // --- 7. MainActivity SAF export/import + check-stamp source contracts ---
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionName=\"0.2.5\"") && manifest.contains("android:versionCode=\"35\""),
+    check(manifest.contains("android:versionName=\"0.2.6\"") && manifest.contains("android:versionCode=\"36\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
     check(!manifest.contains("WRITE_EXTERNAL_STORAGE") && !manifest.contains("READ_EXTERNAL_STORAGE")
             && !manifest.contains("MANAGE_EXTERNAL_STORAGE"),
@@ -1877,8 +1880,8 @@ public final class TrackerTest {
             && imp.contains("startActivityForResult(intent, REQ_BACKUP_IMPORT)"),
         "import opens ACTION_OPEN_DOCUMENT filtered to JSON/text MIME types");
     String result = methodBody(main, "protected void onActivityResult(int requestCode, int resultCode, Intent data)");
-    check(result.contains("if (requestCode != REQ_BACKUP_EXPORT && requestCode != REQ_BACKUP_IMPORT) return;")
-            && result.contains("if (resultCode != RESULT_OK || data == null || data.getData() == null) return;"),
+    check(result.contains("&& requestCode != REQ_SELECTION_EXPORT) return;")
+            && result.contains("if (resultCode != RESULT_OK || data == null || data.getData() == null) {"),
         "onActivityResult ignores other requests and treats a cancel as a quiet no-op");
     check(result.contains("getContentResolver().openOutputStream(uri, \"wt\")")
             && result.contains("out.write(BackupFile.encodeUtf8(json))")
@@ -1892,7 +1895,7 @@ public final class TrackerTest {
             && result.contains("Lang.t(\"backup_invalid_too_large\")")
             && result.contains("postBackupImportText(text)"),
         "import reads the picked file bounded to 4 MB, refuses an oversized one and reuses the confirm flow");
-    check(count(result, "catch (RejectedExecutionException ignored)") == 2,
+    check(count(result, "catch (RejectedExecutionException ignored)") == 3,
         "a picker result arriving after onDestroy is dropped instead of crashing the shut-down worker");
     // v0.1.4: every file result goes through the process-wide backup delivery (shows on the
     // current activity, or parks for the recreated one across a rotation).
@@ -2072,19 +2075,22 @@ public final class TrackerTest {
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String manifest = readQuiet("AndroidManifest.xml");
     String result = methodBody(main, "protected void onActivityResult(int requestCode, int resultCode, Intent data)");
-    int cancelReturn = result.indexOf("if (resultCode != RESULT_OK || data == null || data.getData() == null) return;");
+    int cancelReturn = result.indexOf("if (resultCode != RESULT_OK || data == null || data.getData() == null) {");
     int firstSubmit = result.indexOf("worker.submit(");
     check(cancelReturn > 0 && firstSubmit > cancelReturn,
         "a canceled picker result (RESULT_CANCELED / null data) returns before any worker work is queued");
-    check(result.indexOf("if (requestCode != REQ_BACKUP_EXPORT && requestCode != REQ_BACKUP_IMPORT) return;") > 0,
-        "only the two SAF request codes are handled");
+    check(result.indexOf("&& requestCode != REQ_SELECTION_EXPORT) return;") > 0,
+        "only the SAF request codes are handled");
     check(!result.contains("takePersistableUriPermission") && !main.contains("takePersistableUriPermission"),
         "the picked document Uri is used once; no persistable URI permission is taken");
     int firstCatch = result.indexOf("catch (RejectedExecutionException ignored)");
     int secondSubmit = result.indexOf("worker.submit(", firstSubmit + 1);
     int secondCatch = result.indexOf("catch (RejectedExecutionException ignored)", firstCatch + 1);
-    check(firstCatch > firstSubmit && secondSubmit > firstCatch && secondCatch > secondSubmit,
-        "both export and import worker submissions are guarded against a destroyed activity (RejectedExecutionException)");
+    int thirdSubmit = result.indexOf("worker.submit(", secondSubmit + 1);
+    int thirdCatch = result.indexOf("catch (RejectedExecutionException ignored)", secondCatch + 1);
+    check(firstCatch > firstSubmit && secondSubmit > firstCatch && secondCatch > secondSubmit
+            && thirdSubmit > secondCatch && thirdCatch > thirdSubmit,
+        "all three export / selection / import worker submissions are guarded against a destroyed activity (RejectedExecutionException)");
     check(manifest.contains("uiMode|orientation|screenSize") && manifest.contains("keyboardHidden"),
         "rotation and night mode are handled in place, so a picker return reaches the same activity state");
     check(main.contains("out.putString(\"backupExportNotice\", backupExportNotice);")
@@ -2856,7 +2862,7 @@ public final class TrackerTest {
     check(okEsc.valid && okEsc.packages.equals(Collections.singletonList("com.a.b")), "an ASCII \\u0063 escape still decodes");
 
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
+    check(manifest.contains("android:versionCode=\"36\"") && manifest.contains("android:versionName=\"0.2.6\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -2995,7 +3001,9 @@ public final class TrackerTest {
     int flushAt = result.indexOf("out.flush();");
     int saveAt = result.indexOf("saveLastBackup(app, new BackupStamp(System.currentTimeMillis(), exported, signature));");
     int postAt = result.indexOf("postBackupExportResult(saved);");
-    check(sigAt > 0 && sigAt < result.indexOf("worker.submit(")
+    int backupExportStart = result.indexOf("if (requestCode == REQ_BACKUP_EXPORT) {");
+    int exportSubmit = result.indexOf("worker.submit(", backupExportStart);
+    check(backupExportStart > 0 && sigAt > backupExportStart && sigAt < exportSubmit
             && flushAt > 0 && saveAt > flushAt && saveAt < postAt,
         "file export captures the fingerprint on the UI thread and saves the stamp after the write, before delivering the result");
     String load = methodBody(main, "private void loadLastBackup()");
@@ -3023,7 +3031,7 @@ public final class TrackerTest {
           code + " last-backup caption still fits 360 dp and ends with the change hint (same wording)");
     }
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
+    check(manifest.contains("android:versionCode=\"36\"") && manifest.contains("android:versionName=\"0.2.6\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3150,7 +3158,7 @@ public final class TrackerTest {
     String trackedCard = methodBody(main, "private void buildTrackedListCard(LinearLayout page)");
     check(trackedCard.contains("Views.chipState(allBtn, Lang.t(\"notify_filter_all_desc\"), !notifyOnlyAttention);")
             && trackedCard.contains("Views.chipState(attnBtn, Lang.t(\"notify_filter_attention_desc\"), notifyOnlyAttention);")
-            && trackedCard.contains("Views.chipState(attnSort, Lang.t(\"notify_sort_attention_desc\"), !notifySortByName);")
+            && trackedCard.contains("Views.chipState(attnSort, Lang.t(\"notify_sort_attention_desc\"), !notifySortByName && !notifySortLowScore);")
             && trackedCard.contains("Views.chipState(nameSort, Lang.t(\"notify_sort_name_desc\"), notifySortByName);"),
         "all four filter/sort chips report their selected state through chipState");
     check(count(trackedCard, "setContentDescription(") == 0,
@@ -3169,9 +3177,9 @@ public final class TrackerTest {
             code + " active chip description is the short description plus the selected suffix (" + active.length() + "): " + active);
       }
     }
-    eq(843, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
+    eq(886, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
+    check(manifest.contains("android:versionCode=\"36\"") && manifest.contains("android:versionName=\"0.2.6\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3180,7 +3188,7 @@ public final class TrackerTest {
    * check label/caption/copy), the updated toggle/verify captions and their 360 dp budgets.
    */
   private static void v019Audit() throws Exception {
-    eq(843, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
+    eq(886, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
     String[] added = {"guard_note_max32", "guard_note_adb_ready", "guard_cmd_check_label",
         "guard_cmd_check_caption", "guard_cmd_copy_check"};
     for (String key : added) {
@@ -3222,7 +3230,7 @@ public final class TrackerTest {
     check(Lang.t("ko", "guard_note_adb_ready").startsWith("기본 사용 준비 완료"),
         "ko ADB-only note leads with '기본 사용 준비 완료'");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
+    check(manifest.contains("android:versionCode=\"36\"") && manifest.contains("android:versionName=\"0.2.6\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3399,7 +3407,7 @@ public final class TrackerTest {
             && !TrackerBackup.isIsoTimestamp("2026-12-27T10:30:00+0900:00"),
         "isIsoTimestamp accepts real ISO-8601 dates/times and rejects junk dates");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
+    check(manifest.contains("android:versionCode=\"36\"") && manifest.contains("android:versionName=\"0.2.6\""),
         "manifest is versionCode 23 / versionName 0.1.13");
   }
 
@@ -3944,14 +3952,14 @@ public final class TrackerTest {
     // ---- 3. MainActivity wiring: zero block + reset + restore diff
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String trackedCard = methodBody(main, "private void buildTrackedListCard(LinearLayout page)");
-    check(trackedCard.contains("TrackerApps.summarize(allOrdered, attention, notifyOnlyAttention, labels, \"\")")
+    check(trackedCard.contains("TrackerApps.summarize(\n                allOrdered,\n                attention,\n                notifyOnlyAttention,\n                notifyOnlyLowScore,\n                scoreMap,\n                labels,\n                \"\")")
             && trackedCard.indexOf("addZeroResultBlock(") > trackedCard.indexOf("notify_filter_empty"),
         "the filter-empty screen adds the zero-result block after the all-set callout");
     check(trackedCard.contains("Views.chipState(allBtn, Lang.t(\"notify_filter_all_desc\"), !notifyOnlyAttention)")
             && trackedCard.contains("Views.chipState(attnBtn, Lang.t(\"notify_filter_attention_desc\"), notifyOnlyAttention)"),
         "TalkBack (선택됨) chip state is kept for both filter chips");
     String pop2 = methodBody(main, "private void populateTrackedList(");
-    check(pop2.contains("TrackerApps.summarize(base, attention, notifyOnlyAttention, labels, query)")
+    check(pop2.contains("TrackerApps.summarize(\n            base, attention, notifyOnlyAttention, notifyOnlyLowScore, scores, labels, query);")
             && pop2.contains("if (s.zero()) {\n      addZeroResultBlock(card, s);\n      return;\n    }"),
         "a zero-row search draws the same zero-result block in place (no full re-render)");
     String zero = methodBody(main, "private void addZeroResultBlock(LinearLayout parent, TrackerApps.FilterSummary s)");
@@ -4163,6 +4171,252 @@ public final class TrackerTest {
     String keep = BatteryWhitelist.keepAliveScript(Arrays.asList("com.kakao.talk", "com.kakao.talk", "x;y"));
     eq(3, keep.split("\n").length, "keepAliveScript = 3 lines for the one valid package");
     Lang.setActive("ko");
+  }
+
+  /**
+   * v0.2.6 (issue #1 round 3): selected-app list — package + name only export/import, the
+   * 새로 추가 / 이미 추적 중 / 이 기기에 없음 preview, idempotent apply and full-backup compatibility.
+   */
+  private static void v026SelectionList() throws Exception {
+    Lang.setActive("ko");
+    List<String> tracked = Arrays.asList("com.a.one", "com.b.two");
+    Map<String, String> labels = new HashMap<>();
+    labels.put("com.a.one", "A 앱");
+    labels.put("com.b.two", "B 앱");
+    labels.put("com.c.three", "C 앱");
+    labels.put("com.d.four", "D 앱");
+
+    // ---- export: package + name only, selected_apps document, no settings/results
+    String json = TrackerBackup.exportSelectionJson(
+        Arrays.asList("com.b.two", "com.c.three", "com.b.two", "bad;id", null),
+        labels, "2026-12-29T15:30:00+09:00");
+    check(json.startsWith("{\"app\":\"PadGuard\",\"type\":\"selected_apps\",\"schema\":1,"),
+        "selection export type/schema: " + json);
+    check(!json.contains("\\\"settings\\\"") && !json.contains("\\\"exports\\\""),
+        "selection export has no settings/exports fields");
+    check(json.contains("\"exportedAt\":\"2026-12-29T15:30:00+09:00\""), "exportedAt written");
+    check(json.contains("{\"package\":\"com.b.two\",\"name\":\"B 앱\"}")
+            && json.contains("{\"package\":\"com.c.three\",\"name\":\"C 앱\"}"),
+        "selection export carries package + name: " + json);
+    check(!json.contains("bad;id") && json.indexOf("com.b.two") == json.lastIndexOf("com.b.two"),
+        "invalid and duplicate packages are dropped from the selection export");
+    for (String forbidden : new String[] {"battery", "alert", "result", "command", "device", "os\"",
+        "tracked_apps", "packages"}) {
+      check(!json.contains(forbidden), "selection export has no settings/result field: " + forbidden);
+    }
+
+    // ---- parse round-trip
+    TrackerBackup.Result rt = TrackerBackup.parse(json);
+    check(rt.valid && rt.selection && rt.ignored == 0, "selection JSON parses as a selection list");
+    eq(Arrays.asList("com.b.two", "com.c.three"), rt.packages, "round-trip packages");
+    eq(Arrays.asList("B 앱", "C 앱"), rt.names, "round-trip names");
+    eq("2026-12-29T15:30:00+09:00", rt.exportedAt, "round-trip exportedAt");
+    eq("B 앱", rt.nameAt(0), "nameAt(0)");
+    eq("", rt.nameAt(99), "nameAt out of range -> empty");
+    eq("", rt.nameAt(-1), "nameAt negative -> empty");
+
+    // ---- names: fallback, quote/backslash escaping, control/bidi stripping, length cap, seed masking
+    Map<String, String> odd = new HashMap<>();
+    odd.put("com.q.one", "Quo\"te\\Back");
+    odd.put("com.r.two", "line1\nline2\r\u0007\u202Eevil");
+    odd.put("com.s.three", "access_token=abc123");
+    odd.put("com.t.four", rep('가', 200));
+    String oddJson = TrackerBackup.exportSelectionJson(
+        Arrays.asList("com.q.one", "com.r.two", "com.s.three", "com.t.four", "com.u.five"), odd,
+        "2026-12-29T15:30:00+09:00");
+    check(!oddJson.contains("line1\nline2") && !oddJson.contains("\u202E") && !oddJson.contains("\u0007"),
+        "names never keep raw line breaks / bidi / control characters");
+    check(!oddJson.contains("abc123"), "secret-looking name value is masked in the export");
+    TrackerBackup.Result oddRt = TrackerBackup.parse(oddJson);
+    check(oddRt.valid && oddRt.selection && oddRt.packages.size() == 5, "odd names still parse");
+    check(oddRt.names.get(0).contains("\"") && oddRt.names.get(0).contains("\\"),
+        "quote and backslash survive the JSON round trip: " + oddRt.names.get(0));
+    check(!oddRt.names.get(1).contains("\n") && !oddRt.names.get(1).contains("\u202E"),
+        "parsed name is one clean line: " + oddRt.names.get(1));
+    check(oddRt.names.get(2).contains("[redacted]") && !oddRt.names.get(2).contains("abc123"),
+        "masked name stays masked: " + oddRt.names.get(2));
+    check(oddRt.names.get(3).length() <= TrackerBackup.MAX_SELECTION_NAME_CHARS + 1,
+        "long name capped (" + oddRt.names.get(3).length() + ")");
+    eq("com.u.five", oddRt.names.get(4), "missing label falls back to the package name");
+    eq("", TrackerBackup.cleanSelectionName(null), "cleanSelectionName null -> empty");
+    eq("", TrackerBackup.cleanSelectionName("  \n\t "), "cleanSelectionName blank -> empty");
+    List<String> selNames = TrackerBackup.selectionNames(
+        Arrays.asList("com.c.three", "com.x.none", "com.c.three"), Collections.singletonMap("com.c.three", "C 앱"));
+    eq(Arrays.asList("C 앱", "com.x.none"), selNames, "selectionNames dedupes and falls back to package");
+
+    // ---- tolerance: invalid / wrong-typed entries skipped, extra fields ignored
+    String mixed = "{\"app\":\"PadGuard\",\"type\":\"selected_apps\",\"schema\":1,\"apps\":["
+        + "{\"package\":\"com.c.three\",\"name\":\"C 앱\",\"battery\":true,\"command\":\"rm -rf\"},"
+        + "{\"package\":123,\"name\":\"bad\"},"
+        + "{\"name\":\"no pkg\"},"
+        + "{\"package\":\"bad;id\"},"
+        + "{\"package\":\"com.e.five\"}]}";
+    TrackerBackup.Result mixedRt = TrackerBackup.parse(mixed);
+    check(mixedRt.valid && mixedRt.selection && mixedRt.ignored == 3,
+        "selection parser skips wrong-typed / missing / invalid entries and counts them (" + mixedRt.ignored + ")");
+    eq(Arrays.asList("com.c.three", "com.e.five"), mixedRt.packages, "valid entries kept in order");
+    eq(Arrays.asList("C 앱", ""), mixedRt.names, "only package and name are read (extra fields ignored)");
+    check(!mixedRt.names.toString().contains("rm -rf") && !mixedRt.names.toString().contains("true"),
+        "extra fields never reach the parsed result");
+
+    // structural / schema rejections
+    check(!TrackerBackup.parse("{\"app\":\"PadGuard\",\"type\":\"selected_apps\",\"schema\":2,\"apps\":[{\"package\":\"com.a.one\"}]}").valid,
+        "selection schema 2 is rejected as unsupported");
+    check(TrackerBackup.REASON_UNSUPPORTED_SCHEMA.equals(TrackerBackup.parse(
+            "{\"app\":\"PadGuard\",\"type\":\"selected_apps\",\"schema\":2,\"apps\":[{\"package\":\"com.a.one\"}]}").reason),
+        "selection schema reason is unsupported_schema");
+    TrackerBackup.Result noApps = TrackerBackup.parse("{\"app\":\"PadGuard\",\"type\":\"selected_apps\",\"schema\":1}");
+    check(!noApps.valid && TrackerBackup.REASON_NO_APPS.equals(noApps.reason) && "apps".equals(noApps.field),
+        "selection document without apps is no_apps on field apps");
+    check(TrackerBackup.REASON_EMPTY_LIST.equals(TrackerBackup.parse(
+            "{\"app\":\"PadGuard\",\"type\":\"selected_apps\",\"apps\":[]}").reason),
+        "empty apps array is empty_list");
+    check(TrackerBackup.REASON_NO_VALID_PACKAGES.equals(TrackerBackup.parse(
+            "{\"app\":\"PadGuard\",\"type\":\"selected_apps\",\"apps\":[{\"package\":\"bad;id\"}]}").reason),
+        "all-invalid apps array is no_valid_packages");
+    TrackerBackup.Result wrongType = TrackerBackup.parse(
+        "{\"app\":\"PadGuard\",\"type\":\"selected_apps\",\"apps\":[\"com.a.one\"]}");
+    check(!wrongType.valid && TrackerBackup.REASON_FIELD_TYPE.equals(wrongType.reason)
+            && "apps[0]".equals(wrongType.field),
+        "a non-object apps entry is a field_type rejection naming apps[0]");
+    check(!TrackerBackup.parse("{\"app\":\"PadGuard\",\"type\":\"selected_apps\",\"apps\":[{\"package\":\"com.a.one\"} {\"package\":\"com.b.two\"}]}").valid,
+        "missing comma in apps array is bad_json");
+    check(!TrackerBackup.parse("{\"app\":\"PadGuard\",\"type\":\"selected_apps\",\"apps\":[{\"package\":\"com.a.one\"}]}").packages.isEmpty(),
+            "valid single-entry document parses");
+    TrackerBackup.Result bare = TrackerBackup.parse("[{\"package\":\"com.a.one\",\"name\":\"A\"}]");
+    check(bare.valid && bare.selection && bare.packages.equals(Collections.singletonList("com.a.one")),
+        "bare array of package objects is accepted as a selection list");
+    check(TrackerBackup.reasonKey(TrackerBackup.REASON_NO_APPS).equals("backup_invalid_no_apps")
+            && Lang.hasKey("backup_invalid_no_apps"), "no_apps has its own rejection message key");
+    StringBuilder hugeNames = new StringBuilder("{\"app\":\"PadGuard\",\"type\":\"selected_apps\",\"apps\":[");
+    for (int i = 0; i <= TrackerBackup.MAX_PACKAGES; i++) {
+      if (i > 0) hugeNames.append(',');
+      hugeNames.append("{\"package\":\"com.ex.a" + i + "\"}");
+    }
+    hugeNames.append("]}");
+    check(TrackerBackup.REASON_TOO_MANY.equals(TrackerBackup.parse(hugeNames.toString()).reason),
+        "selection list over MAX_PACKAGES is rejected as too_many");
+
+    // ---- full backup compatibility (existing files still open as before)
+    String full = TrackerBackup.exportJson(tracked, "2026-12-29T15:30:00+09:00");
+    TrackerBackup.Result fullRt = TrackerBackup.parse(full);
+    check(fullRt.valid && !fullRt.selection && fullRt.names.isEmpty() && fullRt.packages.equals(tracked),
+        "full tracked_apps backup still parses as a full backup (selection false)");
+    check(TrackerBackup.parse("{\"app\":\"PadGuard\",\"version\":1,\"packages\":[\"com.a.one\"]}").valid
+            && !TrackerBackup.parse("com.a.one\ncom.b.two").selection,
+        "legacy v1 backup and plain list stay full-list imports");
+
+    // ---- classify preview: scenario A·B tracked, importing B·C·uninstalled D -> only C is new
+    String list = TrackerBackup.exportSelectionJson(Arrays.asList("com.b.two", "com.c.three", "com.d.four"), labels);
+    TrackerBackup.Result imported = TrackerBackup.parse(list);
+    List<String> installed = Arrays.asList("com.a.one", "com.b.two", "com.c.three");
+    TrackerBackup.SelectionPreview p = TrackerBackup.classify(tracked, imported, installed);
+    eq(Collections.singletonList("com.c.three"), p.newlyAdded, "scenario: only C is newly added");
+    eq(Collections.singletonList("com.b.two"), p.alreadyTracked, "scenario: B is already tracked");
+    eq(Collections.singletonList("com.d.four"), p.notInstalled, "scenario: D is not on this device");
+    eq(3, p.total, "preview total counts all valid entries");
+    check(p.changesList() && p.defaultAdditions().equals(Collections.singletonList("com.c.three")),
+        "default addition candidates are the newly added apps only");
+    List<String> applied = TrackerBackup.applySelection(tracked, p);
+    eq(Arrays.asList("com.a.one", "com.b.two", "com.c.three"), applied,
+        "applying adds only C to the current list");
+    TrackerBackup.SelectionPreview again = TrackerBackup.classify(applied, imported, installed);
+    check(!again.changesList() && again.newlyAdded.isEmpty() && again.alreadyTracked.size() == 2,
+        "applying the same list twice adds nothing (no duplicate)");
+    eq(applied, TrackerBackup.applySelection(applied, again), "second apply keeps the list identical");
+    // cancel: nothing was applied -> tracked unchanged
+    eq(Arrays.asList("com.a.one", "com.b.two"), tracked, "cancelling leaves the tracked list untouched");
+    // tracked-but-uninstalled is already tracked, not missing
+    TrackerBackup.SelectionPreview trackedMissing = TrackerBackup.classify(
+        Arrays.asList("com.b.two"), imported, Collections.<String>emptyList());
+    eq(Collections.singletonList("com.b.two"), trackedMissing.alreadyTracked, "tracked app stays already tracked even if uninstalled");
+    check(trackedMissing.newlyAdded.isEmpty() && trackedMissing.notInstalled.size() == 2,
+        "with nothing installed untracked entries are not-installed");
+    // null installed list -> untracked are missing, never auto-added
+    TrackerBackup.SelectionPreview nullInstalled = TrackerBackup.classify(tracked, imported, null);
+    check(nullInstalled.newlyAdded.isEmpty() && nullInstalled.notInstalled.size() == 2,
+        "null installed list never marks apps as newly added");
+    check(!nullInstalled.changesList(), "nothing to change when nothing is installed");
+    // ignored count rides along
+    TrackerBackup.Result mixedPreview = TrackerBackup.parse(mixed);
+    eq(3, TrackerBackup.classify(tracked, mixedPreview, installed).ignored, "preview carries the skipped count");
+
+    // ---- preview lines (localized, 6 languages, counts + examples + ignored)
+    List<String> lines = TrackerBackup.previewLines(p);
+    check(lines.size() >= 6 && lines.get(0).contains("1") && lines.get(2).contains("1") && lines.get(4).contains("1"),
+        "preview lines give 새로 추가 / 이미 추적 중 / 이 기기에 없음 counts: " + lines);
+    check(TrackerBackup.previewLines(null).isEmpty(), "previewLines null-safe");
+    TrackerBackup.SelectionPreview withIgnored = TrackerBackup.classify(tracked, mixedPreview, installed);
+    check(TrackerBackup.previewLines(withIgnored).contains(Lang.f("backup_diff_ignored", 3)),
+        "invalid entries add the excluded count line");
+    for (String code : Lang.CODES) {
+      for (String k : new String[] {"selected_sub_title", "selected_caption", "selected_export_btn",
+          "selected_dialog_title", "selected_dialog_caption", "selected_preview_label", "selected_preview_empty",
+          "selected_copy_btn", "selected_file_btn", "selected_copied", "selected_file_saved",
+          "selected_import_title", "selected_import_body", "selected_preview_added", "selected_preview_tracked",
+          "selected_preview_missing", "selected_add_btn", "selected_added_toast", "selected_nothing_to_add",
+          "backup_invalid_no_apps"}) {
+        check(Lang.hasKey(k) && !Lang.t(code, k).equals(k) && !Lang.t(code, k).trim().isEmpty(),
+            code + " translates " + k);
+      }
+      check(Lang.format(code, "selected_preview_added", 2).contains("2"), code + " added line formats");
+      check(Lang.format(code, "selected_add_btn", 2).contains("2"), code + " add button formats");
+      check(Lang.format(code, "selected_copied", 3).contains("3"), code + " copied toast formats");
+    }
+    Lang.setActive("ko");
+
+    // ---- BackupFile selection suggested name
+    java.util.TimeZone kst = java.util.TimeZone.getTimeZone("GMT+09:00");
+    java.util.Calendar cal = java.util.Calendar.getInstance(kst, java.util.Locale.ROOT);
+    cal.clear();
+    cal.set(2026, java.util.Calendar.DECEMBER, 31, 23, 59, 30);
+    eq("PadGuard-selection-20261231-2359.json",
+        BackupFile.suggestedSelectionName(cal.getTimeInMillis(), kst), "selection suggested name shape");
+    check(BackupFile.suggestedSelectionName(cal.getTimeInMillis()).matches("PadGuard-selection-\\d{8}-\\d{4}\\.json"),
+        "selection suggested name uses the same timestamp rule");
+    check(!BackupFile.suggestedSelectionName(0L, kst).contains("/"), "selection name has no path separators");
+
+    // ---- MainActivity wiring: export dialog, preview on import, selection branch, 48dp rows
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    String backupSec = methodBody(main, "private void buildBackupSection(LinearLayout card)");
+    check(backupSec.contains("selected_sub_title") && backupSec.contains("selected_caption")
+            && backupSec.contains("selected_export_btn") && backupSec.contains("this::showSelectionExportDialog"),
+        "backup section wires the selection export button and caption");
+    String exportDlg = methodBody(main, "private void showSelectionExportDialog()");
+    check(exportDlg.contains("TrackerBackup.exportSelectionJson(chosen, labelMap)")
+            && exportDlg.contains("TrackerBackup.selectionNames(chosen, labelMap)")
+            && exportDlg.contains("selected_preview_label") && exportDlg.contains("selected_preview_empty")
+            && exportDlg.contains("selected_copy_btn") && exportDlg.contains("selected_file_btn")
+            && exportDlg.contains("CheckBox") && exportDlg.contains("setMinHeight(dp(48))")
+            && exportDlg.contains("REQ_SELECTION_EXPORT")
+            && exportDlg.contains("BackupFile.suggestedSelectionName(System.currentTimeMillis())"),
+        "export dialog checks apps, previews included names, copies or saves the selection JSON");
+    check(exportDlg.contains("cb.setChecked(checked[i])") && exportDlg.contains("refresh.run();")
+            && exportDlg.contains("checked[idx] = isChecked;"),
+        "export dialog pre-checks tracked apps and refreshes the preview on every check");
+    String importDlg = methodBody(main, "private void showSelectionImportDialog(final TrackerBackup.Result result)");
+    check(importDlg.contains("TrackerBackup.classify(tracked, result, installed)")
+            && importDlg.contains("TrackerBackup.previewLines(preview)")
+            && importDlg.contains("selected_import_title") && importDlg.contains("selected_import_body")
+            && importDlg.contains("preview.changesList()") && importDlg.contains("selected_add_btn")
+            && importDlg.contains("selected_nothing_to_add") && importDlg.contains("applySelectionPreview(preview)"),
+        "import dialog previews the three groups and adds only the new candidates");
+    String confirmDlg = methodBody(main, "private void showRestoreConfirmDialog(final TrackerBackup.Result result)");
+    check(confirmDlg.contains("if (result.selection) {\n      showSelectionImportDialog(result);\n      return;\n    }"),
+        "selection lists take the selection preview branch before the full backup dialog");
+    String apply = methodBody(main, "private void applySelectionPreview(TrackerBackup.SelectionPreview preview)");
+    check(apply.contains("TrackerBackup.applySelection(tracked, preview)")
+            && apply.contains("TrackingStore.save(this, tracked);")
+            && apply.contains("selected_added_toast"),
+        "apply merges the new candidates, saves the tracked list and reports the added count");
+    String resultHandler = methodBody(main, "protected void onActivityResult(int requestCode, int resultCode, Intent data)");
+    check(resultHandler.indexOf("requestCode == REQ_SELECTION_EXPORT") > 0
+            && resultHandler.contains("postBackupExportResult(Lang.f(\"selected_file_saved\", selectionCount))")
+            && resultHandler.contains("pendingSelectionJson = \"\";"),
+        "SAF selection file export writes the captured selection JSON and clears the pending payload");
+    check(count(main, "REQ_SELECTION_EXPORT") >= 4, "selection request code is declared and handled");
+    eq(3, count(readQuiet("AndroidManifest.xml"), "<uses-permission "),
+        "selection export/import adds no permission (SAF only)");
   }
 
   private static String rep(char c, int n) {

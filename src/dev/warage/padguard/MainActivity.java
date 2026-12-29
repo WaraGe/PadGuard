@@ -42,6 +42,7 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
@@ -85,6 +86,8 @@ public final class MainActivity extends Activity {
    */
   private static final int REQ_BACKUP_EXPORT = 4101;
   private static final int REQ_BACKUP_IMPORT = 4102;
+  /** v0.2.6: SAF save of the selected-app list (package + name only). */
+  private static final int REQ_SELECTION_EXPORT = 4103;
 
   // Update SharedPreferences (file "ui", alongside Lang / Theme / Icon / Glass keys).
   private static final String P_UPDATE_AUTO = "update_auto";
@@ -212,7 +215,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v025_1", "whatsnew_v025_2", "whatsnew_v025_3", "whatsnew_v025_4", "whatsnew_v025_5"
+    "whatsnew_v026_1", "whatsnew_v026_2", "whatsnew_v026_3", "whatsnew_v026_4", "whatsnew_v026_5"
   };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
@@ -225,12 +228,19 @@ public final class MainActivity extends Activity {
   private boolean notifyLoading;
   /** v0.0.4: tracked-list quick filter — false = 전체, true = 점검 필요만. */
   private boolean notifyOnlyAttention;
+  /** v0.2.6: tracked-list score filter — true = 75점 미만만. */
+  private boolean notifyOnlyLowScore;
   /** v0.0.6: battery-whitelist block shows the restore (-) commands instead of the add (+) ones. */
   private boolean whitelistRestore;
   /** v0.0.7: tracked-list quick search text (matches app name or package name). */
   private String notifyListQuery = "";
   /** v0.0.8: tracked-list sort toggle — false = 점검 필요 우선, true = 이름순. */
   private boolean notifySortByName;
+  /** v0.2.6: tracked-list score sort — true = 점수 낮은 순 (takes over from the two chips above). */
+  private boolean notifySortLowScore;
+  /** v0.2.6: SAF save payload of the selected-app list captured when the picker opens. */
+  private String pendingSelectionJson = "";
+  private int pendingSelectionCount = 0;
   /**
    * v0.0.9: when the tracked apps' live battery/notification states were last read for the card
    * ("방금 점검 · 06:30"). Every render of the NOTIFY tab re-reads them, so the caption is the
@@ -457,10 +467,12 @@ public final class MainActivity extends Activity {
     out.putString("guardProblem", guardProblem);
     out.putString("notifyQuery", notifyQuery);
     out.putBoolean("notifyOnlyAttention", notifyOnlyAttention);
+    out.putBoolean("notifyOnlyLowScore", notifyOnlyLowScore);
     out.putBoolean("whitelistRestore", whitelistRestore);
     out.putString("backupInput", backupInput);
     out.putString("notifyListQuery", notifyListQuery);
     out.putBoolean("notifySortByName", notifySortByName);
+    out.putBoolean("notifySortLowScore", notifySortLowScore);
     out.putString("backupExportNotice", backupExportNotice);
     out.putString("settingsExpanded", settingsExpanded);
     out.putLong("guardCheckMs", lastGuardCheckMs);
@@ -487,12 +499,14 @@ public final class MainActivity extends Activity {
     String q = state.getString("notifyQuery");
     notifyQuery = q == null ? "" : q;
     notifyOnlyAttention = state.getBoolean("notifyOnlyAttention", false);
+    notifyOnlyLowScore = state.getBoolean("notifyOnlyLowScore", false);
     whitelistRestore = state.getBoolean("whitelistRestore", false);
     String b = state.getString("backupInput");
     backupInput = b == null ? "" : b;
     String lq = state.getString("notifyListQuery");
     notifyListQuery = lq == null ? "" : lq;
     notifySortByName = state.getBoolean("notifySortByName", false);
+    notifySortLowScore = state.getBoolean("notifySortLowScore", false);
     String notice = state.getString("backupExportNotice");
     backupExportNotice = notice == null ? "" : notice;
     settingsExpanded = SettingsGroups.normalize(state.getString("settingsExpanded"));
@@ -3597,6 +3611,14 @@ public final class MainActivity extends Activity {
       trackedRows = rows;
       lastNotifyCheckMs = System.currentTimeMillis();
       int needs = attention.size();
+      // v0.2.6: per-app scores read from the same snapshot — the "75점 미만" filter,
+      // "점수 낮은 순" sort and the score-badge dialog all reuse them (no extra binder call).
+      Map<String, Integer> scoreMap = new HashMap<>();
+      for (String pkg : tracked) {
+        TrackedRow r = rows.get(pkg);
+        if (r != null && r.installed && r.protect != null) scoreMap.put(pkg, r.protect.score);
+      }
+      int lowScoreCount = ProtectionScore.countBelowOk(tracked, scoreMap);
       pillRow(
           card,
           Lang.t(needs > 0 ? "notify_summary_attention_label" : "notify_summary_ok_label"),
@@ -3618,7 +3640,10 @@ public final class MainActivity extends Activity {
                 breakdown.notifUnknown));
       }
       // v0.2.4: explain the per-app composite protection score shown on every row.
-      if (installedCount > 0) Views.caption(card, Lang.t("protect_score_caption"));
+      if (installedCount > 0) {
+        Views.caption(card, Lang.t("protect_score_caption"));
+        Views.caption(card, Lang.t("protect_score_tap_caption"));
+      }
       LinearLayout filterRow = pairRow(card);
       Button allBtn =
           notifyOnlyAttention
@@ -3639,17 +3664,41 @@ public final class MainActivity extends Activity {
               : Views.button(
                   filterRow, Lang.f("notify_filter_attention", needs), () -> setNotifyFilter(true));
       Views.chipState(attnBtn, Lang.t("notify_filter_attention_desc"), notifyOnlyAttention);
+      if (installedCount > 0) {
+        // v0.2.6: score chips — "75점 미만만" filter left, "점수 낮은 순" sort right.
+        LinearLayout scoreRow = pairRow(card);
+        Button lowFilter =
+            notifyOnlyLowScore
+                ? Views.primaryButton(
+                    scoreRow,
+                    "✓ " + Lang.f("notify_filter_low", lowScoreCount),
+                    () -> setNotifyLowFilter(false))
+                : Views.button(
+                    scoreRow,
+                    Lang.f("notify_filter_low", lowScoreCount),
+                    () -> setNotifyLowFilter(true));
+        Views.chipState(lowFilter, Lang.t("notify_filter_low_desc"), notifyOnlyLowScore);
+        if (tracked.size() > 1) {
+          Button lowSort =
+              notifySortLowScore
+                  ? Views.primaryButton(
+                      scoreRow, "✓ " + Lang.t("notify_sort_low"), () -> setNotifySortLowScore(false))
+                  : Views.button(
+                      scoreRow, Lang.t("notify_sort_low"), () -> setNotifySortLowScore(true));
+          Views.chipState(lowSort, Lang.t("notify_sort_low_desc"), notifySortLowScore);
+        }
+      }
       if (tracked.size() > 1) {
         // v0.0.8: one-line sort toggle — 점검 필요 우선 (attention first, the v0.0.2 order) or
         // 이름순 (by app name). Display only: the saved list order never changes.
         LinearLayout sortRow = pairRow(card);
         Button attnSort =
-            notifySortByName
+            notifySortByName || notifySortLowScore
                 ? Views.button(
                     sortRow, Lang.t("notify_sort_attention"), () -> setNotifySort(false))
                 : Views.primaryButton(
                     sortRow, "✓ " + Lang.t("notify_sort_attention"), () -> setNotifySort(false));
-        Views.chipState(attnSort, Lang.t("notify_sort_attention_desc"), !notifySortByName);
+        Views.chipState(attnSort, Lang.t("notify_sort_attention_desc"), !notifySortByName && !notifySortLowScore);
         Button nameSort =
             notifySortByName
                 ? Views.primaryButton(
@@ -3659,18 +3708,35 @@ public final class MainActivity extends Activity {
       }
       List<String> ordered =
           TrackerApps.sortedForDisplay(tracked, attention, labels, notifySortByName);
+      if (notifySortLowScore) {
+        // v0.2.6: "점수 낮은 순" — ascending score, unscored apps last (display only).
+        ordered = ProtectionScore.lowScoreFirst(ordered, scoreMap, labels);
+      }
       final List<String> allOrdered = ordered;
       ordered = TrackerApps.filterAttention(ordered, attention, notifyOnlyAttention);
+      if (notifyOnlyLowScore) {
+        ordered = ProtectionScore.filterLowScore(ordered, scoreMap, true);
+      }
       if (ordered.isEmpty()) {
         Views.callout(
             card,
             Views.Tone.SUCCESS,
             Lang.t("notify_summary_ok_label"),
-            Lang.t("notify_filter_empty"));
+            notifyOnlyLowScore && !notifyOnlyAttention
+                ? Lang.f("notify_zero_low_cause", tracked.size())
+                : Lang.t("notify_filter_empty"));
         // v0.1.17: a 0-row screen says why (per-cause counts + one cause line) and clears the
         // filter/search in one tap instead of leaving the user stuck on an empty list.
         addZeroResultBlock(
-            card, TrackerApps.summarize(allOrdered, attention, notifyOnlyAttention, labels, ""));
+            card,
+            TrackerApps.summarize(
+                allOrdered,
+                attention,
+                notifyOnlyAttention,
+                notifyOnlyLowScore,
+                scoreMap,
+                labels,
+                ""));
       } else {
         // v0.0.7: quick search of the tracked list (app name or package substring), combined
         // with 전체 / 점검 필요만. Typing filters the rows in place — no full re-render, so the
@@ -3701,8 +3767,15 @@ public final class MainActivity extends Activity {
         card.addView(listBox, new LinearLayout.LayoutParams(-1, -2));
         final List<String> baseOrdered = allOrdered;
         final Map<String, String> searchLabels = labels;
+        final Map<String, Integer> searchScores = scoreMap;
         populateTrackedList(
-            listBox, listSearchInfo, baseOrdered, attention, searchLabels, notifyListQuery);
+            listBox,
+            listSearchInfo,
+            baseOrdered,
+            attention,
+            searchScores,
+            searchLabels,
+            notifyListQuery);
         listSearch.addTextChangedListener(
             new TextWatcher() {
               @Override
@@ -3719,6 +3792,7 @@ public final class MainActivity extends Activity {
                     listSearchInfo,
                     baseOrdered,
                     attention,
+                    searchScores,
                     searchLabels,
                     notifyListQuery);
               }
@@ -3766,10 +3840,12 @@ public final class MainActivity extends Activity {
       TextView info,
       List<String> base,
       Set<String> attention,
+      Map<String, Integer> scores,
       Map<String, String> labels,
       String query) {
     TrackerApps.FilterSummary s =
-        TrackerApps.summarize(base, attention, notifyOnlyAttention, labels, query);
+        TrackerApps.summarize(
+            base, attention, notifyOnlyAttention, notifyOnlyLowScore, scores, labels, query);
     card.removeAllViews();
     if (s.queryOn && !s.zero()) {
       info.setVisibility(View.VISIBLE);
@@ -3911,14 +3987,33 @@ public final class MainActivity extends Activity {
                 this, Lang.t("notify_notif_unknown"), R.color.op_warning, R.color.op_warning_container));
       }
       // v0.2.4: one-line composite protection score badge (DontKillMyApp / Shizuku+ style).
+      // v0.2.6: tapping the badge opens the per-factor action dialog (48dp touch wrapper).
       ProtectionScore.Score protect = snap == null ? null : snap.protect;
       if (protect != null) {
-        chips.addView(
+        final String badgePkg = pkg;
+        final String badgeLabel = label;
+        final ProtectionScore.Score badgeScore = protect;
+        TextView badge =
             Views.chip(
                 this,
                 ProtectionScore.badge(protect),
                 levelFgRes(protect.level),
-                levelBgRes(protect.level)));
+                levelBgRes(protect.level));
+        badge.setLayoutParams(new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        // TalkBack reads the wrapper's full description; the inner chip text stays visual only.
+        badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        FrameLayout badgeTouch = new FrameLayout(this);
+        badgeTouch.setMinimumHeight(dp(48));
+        badgeTouch.setMinimumWidth(dp(48));
+        badgeTouch.setClickable(true);
+        badgeTouch.setFocusable(true);
+        badgeTouch.setContentDescription(Lang.f("protect_badge_desc", label, protect.score));
+        badgeTouch.addView(badge);
+        badgeTouch.setOnClickListener(
+            v -> showProtectScoreDialog(badgePkg, badgeLabel, badgeScore));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
+        blp.setMargins(0, 0, dp(6), 0);
+        chips.addView(badgeTouch, blp);
       }
     }
     block.addView(chips);
@@ -3998,6 +4093,280 @@ public final class MainActivity extends Activity {
     } else if (fellBack && SettingsJumps.KIND_AUTOSTART.equals(kind)) {
       Toast.makeText(this, Lang.t("notify_jump_fallback"), Toast.LENGTH_LONG).show();
     }
+  }
+
+  // ---------------------------------------------------------------- v0.2.6 protection score actions + selected-app list
+
+  /**
+   * v0.2.6: the per-factor action dialog behind a tapped score badge. Each factor shows its
+   * honest glyph + state (✓ 통과 / ✕ 조치 필요 / ? 확인 필요) and the next step: open the battery /
+   * alert settings screen, or copy the read-only / allow ADB line for app-op and standby bucket.
+   * Copy-only — PadGuard never runs a command.
+   */
+  private void showProtectScoreDialog(
+      final String pkg, final String label, final ProtectionScore.Score protect) {
+    if (protect == null) return;
+    LinearLayout box = dialogBox();
+    dialogText(Views.overline(box, Lang.t("notify_overline")), R.color.op_primary);
+    dialogText(Views.title(box, Lang.f("protect_dialog_title", label, protect.score)), R.color.op_text);
+    Views.caption(box, Lang.t("protect_dialog_caption"));
+    final AlertDialog[] holder = new AlertDialog[1];
+    for (final ProtectionScore.Factor f : ProtectionScore.actionPlan(protect, pkg)) {
+      Views.divider(box);
+      TextView head = new TextView(this);
+      head.setText(f.glyph() + " " + Lang.t(f.key) + " · " + Lang.t(f.stateKey));
+      Views.textSize(head, UiMetrics.DIALOG_BODY_SP);
+      head.setTypeface(Views.medium());
+      dialogText(
+          head, f.ok ? R.color.op_success : (f.known ? R.color.op_danger : R.color.op_warning));
+      if (!f.actions.isEmpty()) {
+        // factor action buttons live with their factor row (Views.actions: stacked on phones)
+        LinearLayout row = Views.actions(box);
+        for (final ProtectionScore.FactorAction a : f.actions) {
+          if (ProtectionScore.ACTION_COPY.equals(a.kind)) {
+            final Button[] self = new Button[1];
+            Button b =
+                Views.button(
+                    row,
+                    Lang.t(a.labelKey),
+                    () -> copyFromButton(self[0], a.command, Lang.t("protect_action_copied")));
+            b.setEnabled(!a.command.isEmpty());
+            self[0] = b;
+          } else {
+            Views.button(
+                row,
+                Lang.t(a.labelKey),
+                () -> {
+                  if (holder[0] != null) holder[0].dismiss();
+                  runJump(
+                      ProtectionScore.ACTION_JUMP_BATTERY.equals(a.kind)
+                          ? SettingsJumps.KIND_BATTERY
+                          : SettingsJumps.KIND_NOTIFICATION,
+                      pkg,
+                      label);
+                });
+          }
+        }
+      }
+    }
+    LinearLayout buttons = dialogButtons();
+    dialogButton(
+        buttons,
+        Lang.t("update_close"),
+        false,
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+        });
+    AlertDialog dialog = buildDialog(box, buttons);
+    holder[0] = dialog;
+    if (!presentDialog(dialog)) return;
+    applyDialogWindow(dialog);
+  }
+
+  /** v0.2.6: checked packages of the selection export dialog, in list order. */
+  private static List<String> checkedSelectionPackages(boolean[] checked, String[] pkgs) {
+    List<String> out = new ArrayList<>();
+    if (checked == null || pkgs == null) return out;
+    for (int i = 0; i < pkgs.length && i < checked.length; i++) {
+      if (checked[i] && pkgs[i] != null) out.add(pkgs[i]);
+    }
+    return out;
+  }
+
+  /**
+   * v0.2.6 (issue #1 round 3): pick apps and export a selected list of package + name only —
+   * the included app names are visible before exporting, and the list holds nothing else.
+   */
+  private void showSelectionExportDialog() {
+    if (isDestroyed() || isFinishing()) return;
+    List<AppCatalog.App> candidates = new ArrayList<>();
+    Set<String> seen = new HashSet<>();
+    for (AppCatalog.App a : AppCatalog.installed(this)) {
+      if (a != null && a.pkg != null && seen.add(a.pkg)) candidates.add(a);
+    }
+    for (String pkg : tracked) {
+      if (pkg == null || !seen.add(pkg)) continue;
+      if (AppCatalog.isInstalled(this, pkg)) {
+        candidates.add(new AppCatalog.App(pkg, AppCatalog.labelOf(this, pkg)));
+      }
+    }
+    java.util.Collections.sort(
+        candidates,
+        (a, b) -> {
+          int c = a.label.compareToIgnoreCase(b.label);
+          return c != 0 ? c : a.pkg.compareTo(b.pkg);
+        });
+    final int n = candidates.size();
+    final String[] pkgs = new String[n];
+    final String[] labels = new String[n];
+    final boolean[] checked = new boolean[n];
+    final Map<String, String> labelMap = new HashMap<>();
+    for (int i = 0; i < n; i++) {
+      pkgs[i] = candidates.get(i).pkg;
+      labels[i] = candidates.get(i).label;
+      labelMap.put(pkgs[i], labels[i]);
+      checked[i] = tracked.contains(pkgs[i]);
+    }
+    LinearLayout box = dialogBox();
+    dialogText(Views.overline(box, Lang.t("notify_overline")), R.color.op_primary);
+    dialogText(Views.title(box, Lang.t("selected_dialog_title")), R.color.op_text);
+    Views.caption(box, Lang.t("selected_dialog_caption"));
+    final TextView preview = Views.caption(box, "");
+    final AlertDialog[] holder = new AlertDialog[1];
+    final Button[] actionButtons = new Button[2];
+    final Runnable refresh =
+        () -> {
+          List<String> chosen = checkedSelectionPackages(checked, pkgs);
+          if (chosen.isEmpty()) {
+            preview.setText(Lang.t("selected_preview_empty"));
+          } else {
+            preview.setText(
+                Lang.f(
+                    "selected_preview_label",
+                    chosen.size(),
+                    TrackerBackup.examples(
+                        TrackerBackup.selectionNames(chosen, labelMap), 5)));
+          }
+          if (actionButtons[0] != null) actionButtons[0].setEnabled(!chosen.isEmpty());
+          if (actionButtons[1] != null) actionButtons[1].setEnabled(!chosen.isEmpty());
+        };
+    if (n == 0) {
+      Views.caption(box, Lang.t("selected_preview_empty"));
+    }
+    for (int i = 0; i < n; i++) {
+      final int idx = i;
+      CheckBox cb = new CheckBox(this);
+      cb.setText(labels[i] + " — " + pkgs[i]);
+      Views.textSize(cb, Views.BODY - 1);
+      cb.setTextColor(ink(R.color.op_text));
+      cb.setMinHeight(dp(48));
+      cb.setPadding(0, dp(4), 0, dp(4));
+      cb.setChecked(checked[i]);
+      cb.setOnCheckedChangeListener(
+          (buttonView, isChecked) -> {
+            checked[idx] = isChecked;
+            refresh.run();
+          });
+      box.addView(cb, new LinearLayout.LayoutParams(-1, -2));
+    }
+    LinearLayout buttons = dialogButtons();
+    Button copyBtn =
+        Views.primaryButton(
+            buttons,
+            Lang.t("selected_copy_btn"),
+            () -> {
+              List<String> chosen = checkedSelectionPackages(checked, pkgs);
+              if (chosen.isEmpty()) return;
+              copyFromButton(
+                  actionButtons[0],
+                  TrackerBackup.exportSelectionJson(chosen, labelMap),
+                  Lang.f("selected_copied", chosen.size()));
+            });
+    actionButtons[0] = copyBtn;
+    Button fileBtn =
+        Views.button(
+            buttons,
+            Lang.t("selected_file_btn"),
+            () -> {
+              List<String> chosen = checkedSelectionPackages(checked, pkgs);
+              if (chosen.isEmpty()) return;
+              pendingSelectionJson = TrackerBackup.exportSelectionJson(chosen, labelMap);
+              pendingSelectionCount = chosen.size();
+              Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+              intent.addCategory(Intent.CATEGORY_OPENABLE);
+              intent.setType(BackupFile.MIME_JSON);
+              intent.putExtra(
+                  Intent.EXTRA_TITLE,
+                  BackupFile.suggestedSelectionName(System.currentTimeMillis()));
+              try {
+                startActivityForResult(intent, REQ_SELECTION_EXPORT);
+              } catch (RuntimeException e) {
+                pendingSelectionJson = "";
+                pendingSelectionCount = 0;
+                Toast.makeText(this, Lang.t("backup_file_unavailable"), Toast.LENGTH_LONG).show();
+              }
+            });
+    actionButtons[1] = fileBtn;
+    dialogButton(
+        buttons,
+        Lang.t("update_close"),
+        false,
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+        });
+    refresh.run();
+    AlertDialog dialog = buildDialog(box, buttons);
+    holder[0] = dialog;
+    if (!presentDialog(dialog)) return;
+    applyDialogWindow(dialog);
+  }
+
+  /**
+   * v0.2.6 (issue #1 round 3): import preview of a selected list — 새로 추가 / 이미 추적 중 /
+   * 이 기기에 없음. Only newly added (installed, not tracked) apps are added; cancelling changes
+   * nothing and applying the same list twice adds no duplicate. No settings or results move over.
+   */
+  private void showSelectionImportDialog(final TrackerBackup.Result result) {
+    final List<String> installed = AppCatalog.installedPackages(this);
+    final TrackerBackup.SelectionPreview preview =
+        TrackerBackup.classify(tracked, result, installed);
+    LinearLayout box = dialogBox();
+    dialogText(Views.overline(box, Lang.t("notify_overline")), R.color.op_primary);
+    dialogText(Views.title(box, Lang.t("selected_import_title")), R.color.op_text);
+    TextView body = new TextView(this);
+    body.setText(
+        Lang.f("selected_import_body", result.packages.size(), result.ignored, tracked.size()));
+    Views.textSize(body, UiMetrics.DIALOG_BODY_SP);
+    dialogText(body, R.color.op_text_secondary);
+    body.setLineSpacing(0, 1.18f);
+    body.setPadding(0, dp(4), 0, dp(4));
+    box.addView(body);
+    if (result.exportedAt != null && !result.exportedAt.isEmpty()) {
+      dialogText(
+          Views.caption(box, Lang.f("backup_dialog_exported", result.exportedAt)),
+          R.color.op_text_muted);
+    }
+    for (String line : TrackerBackup.previewLines(preview)) {
+      dialogText(Views.caption(box, line), R.color.op_text_secondary);
+    }
+    if (!preview.changesList()) {
+      dialogText(Views.caption(box, Lang.t("selected_nothing_to_add")), R.color.op_text_muted);
+    }
+    final AlertDialog[] holder = new AlertDialog[1];
+    LinearLayout buttons = dialogButtons();
+    if (preview.changesList()) {
+      dialogButton(
+          buttons,
+          Lang.f("selected_add_btn", preview.newlyAdded.size()),
+          true,
+          () -> {
+            if (holder[0] != null) holder[0].dismiss();
+            applySelectionPreview(preview);
+          });
+    }
+    dialogButton(
+        buttons,
+        Lang.t("update_close"),
+        false,
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+        });
+    AlertDialog dialog = buildDialog(box, buttons);
+    holder[0] = dialog;
+    if (!presentDialog(dialog)) return;
+    applyDialogWindow(dialog);
+  }
+
+  /** v0.2.6: applies only the 새로 추가 candidates of a selection preview (idempotent merge). */
+  private void applySelectionPreview(TrackerBackup.SelectionPreview preview) {
+    List<String> merged = TrackerBackup.applySelection(tracked, preview);
+    int added = merged.size() - tracked.size();
+    tracked = merged;
+    TrackingStore.save(this, tracked);
+    backupInput = "";
+    backupExportNotice = "";
+    Toast.makeText(this, Lang.f("selected_added_toast", added), Toast.LENGTH_SHORT).show();
+    render();
   }
 
   // ---------------------------------------------------------------- v0.2.1 alert arrival comparison (issue #1)
@@ -4584,21 +4953,39 @@ public final class MainActivity extends Activity {
     render();
   }
 
+  /** v0.2.6: tracked-list "75점 미만만" filter toggle (display only). */
+  private void setNotifyLowFilter(boolean onlyLowScore) {
+    if (notifyOnlyLowScore == onlyLowScore) return;
+    notifyOnlyLowScore = onlyLowScore;
+    render();
+  }
+
   /**
    * v0.0.8: tracked-list sort toggle (attention first ↔ by name); display-only order.
+   * v0.2.6: either choice also leaves the "점수 낮은 순" mode.
    */
   private void setNotifySort(boolean byName) {
-    if (notifySortByName == byName) return;
+    if (notifySortByName == byName && !notifySortLowScore) return;
     notifySortByName = byName;
+    notifySortLowScore = false;
+    render();
+  }
+
+  /** v0.2.6: tracked-list "점수 낮은 순" sort toggle; takes over from the other two chips. */
+  private void setNotifySortLowScore(boolean lowScore) {
+    if (notifySortLowScore == lowScore) return;
+    notifySortLowScore = lowScore;
+    if (lowScore) notifySortByName = false;
     render();
   }
 
   /**
    * v0.1.17: one-tap reset of the tracked-list filter (전체) and the list search text, used by
-   * the 0-row [필터·검색 초기화] button on the Notify tab.
+   * the 0-row [필터·검색 초기화] button on the Notify tab. v0.2.6: also clears "75점 미만만".
    */
   private void resetNotifyFilters() {
     notifyOnlyAttention = false;
+    notifyOnlyLowScore = false;
     notifyListQuery = "";
     render();
   }
@@ -4712,6 +5099,13 @@ public final class MainActivity extends Activity {
     if (backupExportNotice != null && !backupExportNotice.isEmpty()) {
       Views.caption(card, backupExportNotice);
     }
+    // v0.2.6 (issue #1 round 3): selected-app list — package + name only, separate from the full
+    // backup. Import works through the same paste / file paths (parse tells the two formats apart).
+    Views.divider(card);
+    Views.subheading(card, Lang.t("selected_sub_title"));
+    Views.caption(card, Lang.t("selected_caption"));
+    LinearLayout selectionRow = Views.actions(card);
+    Views.button(selectionRow, Lang.t("selected_export_btn"), this::showSelectionExportDialog);
   }
 
   /**
@@ -4753,9 +5147,41 @@ public final class MainActivity extends Activity {
   @Override
   protected void onActivityResult(int requestCode, int resultCode, Intent data) {
     super.onActivityResult(requestCode, resultCode, data);
-    if (requestCode != REQ_BACKUP_EXPORT && requestCode != REQ_BACKUP_IMPORT) return;
-    if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+    if (requestCode != REQ_BACKUP_EXPORT
+        && requestCode != REQ_BACKUP_IMPORT
+        && requestCode != REQ_SELECTION_EXPORT) return;
+    if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+      if (requestCode == REQ_SELECTION_EXPORT) {
+        pendingSelectionJson = "";
+        pendingSelectionCount = 0;
+      }
+      return;
+    }
     final Uri uri = data.getData();
+    if (requestCode == REQ_SELECTION_EXPORT) {
+      final String selectionJson = pendingSelectionJson;
+      final int selectionCount = pendingSelectionCount;
+      pendingSelectionJson = "";
+      pendingSelectionCount = 0;
+      if (selectionJson == null || selectionJson.isEmpty()) return;
+      try {
+        worker.submit(
+            () -> {
+              try {
+                try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                  if (out == null) throw new IOException("no output stream");
+                  out.write(BackupFile.encodeUtf8(selectionJson));
+                  out.flush();
+                }
+                postBackupExportResult(Lang.f("selected_file_saved", selectionCount));
+              } catch (Throwable t) {
+                postBackupToast(Lang.f("backup_file_export_failed", message(t)), true);
+              }
+            });
+      } catch (RejectedExecutionException ignored) {
+      }
+      return;
+    }
     if (requestCode == REQ_BACKUP_EXPORT) {
       final String json = TrackerBackup.exportJson(tracked);
       // v0.1.0: the saved-file snack and the card caption name how many tracked apps were written.
@@ -5089,6 +5515,12 @@ public final class MainActivity extends Activity {
   }
 
   private void showRestoreConfirmDialog(final TrackerBackup.Result result) {
+    // v0.2.6 (issue #1 round 3): a selected_apps list has its own preview (새로 추가 / 이미 추적 중 /
+    // 이 기기에 없음) and only adds newly added installed apps; the full backup flow stays below.
+    if (result.selection) {
+      showSelectionImportDialog(result);
+      return;
+    }
     LinearLayout box = dialogBox();
     dialogText(Views.overline(box, Lang.t("notify_overline")), R.color.op_primary);
     dialogText(Views.title(box, Lang.t("backup_dialog_title")), R.color.op_text);
@@ -6497,7 +6929,7 @@ public final class MainActivity extends Activity {
             if (rel.shaUrl != null) {
               try {
                 String shaText =
-                    AppUpdater.httpGetString(rel.shaUrl, AppUpdater.TIMEOUT_MS, AppUpdater.TIMEOUT_MS);
+                    AppUpdater.httpGetAllowedString(rel.shaUrl, AppUpdater.TIMEOUT_MS, AppUpdater.TIMEOUT_MS);
                 assetSha = AppUpdater.parseSha256File(shaText);
               } catch (IOException ignored) {
               }

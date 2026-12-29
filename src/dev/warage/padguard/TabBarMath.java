@@ -93,7 +93,69 @@ public final class TabBarMath {
 
   /** True when horizontal movement from {@code downX} exceeds the touch slop. */
   public static boolean exceedsSlop(float downX, float x, float touchSlopPx) {
+    if (Float.isNaN(downX) || Float.isNaN(x) || Float.isNaN(touchSlopPx)) return false;
     return Math.abs(x - downX) > Math.max(0f, touchSlopPx);
+  }
+
+  /**
+   * v0.2.6 (PayCal v0.4.4 / PadFont v1.2.9 cross-patch): a plain tap must start AND end inside the
+   * bar and stay within the touch slop. Pressing the bar and dragging off it (up/down or past the
+   * slop) used to still pick the tab under the release x — the old ACTION_UP path only looked at
+   * ev.getX(). NaN / non-finite coordinates never count as a tap.
+   */
+  public static boolean isTapWithin(
+      float downX, float downY, float upX, float upY, int widthPx, int heightPx, float touchSlopPx) {
+    if (widthPx <= 0 || heightPx <= 0) return false;
+    if (Float.isNaN(downX) || Float.isNaN(downY) || Float.isNaN(upX) || Float.isNaN(upY)) {
+      return false;
+    }
+    if (Float.isInfinite(downX) || Float.isInfinite(downY)
+        || Float.isInfinite(upX) || Float.isInfinite(upY)) {
+      return false;
+    }
+    if (upX < 0f || upX > widthPx || upY < 0f || upY > heightPx) return false;
+    float slop = Math.max(0f, touchSlopPx);
+    return Math.abs(upX - downX) <= slop && Math.abs(upY - downY) <= slop;
+  }
+
+  /**
+   * v0.2.6 (PayCal v0.4.4 / PadFont v1.2.9 cross-patch): grows the rect [left, top, right, bottom]
+   * in {@code rect[0..3]} around its centre by {@code scale} and clamps it inside the capsule box
+   * [minLeft, minTop, maxRight, maxBottom], in place with no allocation. Keeps the 1.07× grabbed
+   * selection pill from spilling outside the glass capsule on wide screens. A NaN / &lt; 1 scale
+   * behaves as 1 and an inverted / NaN rect never grows into garbage.
+   */
+  public static void scaleRectInside(
+      float[] rect, float scale, float minLeft, float minTop, float maxRight, float maxBottom) {
+    if (rect == null || rect.length < 4) return;
+    float s = (Float.isNaN(scale) || scale < 1f) ? 1f : scale;
+    float l0 = rect[0];
+    float t0 = rect[1];
+    float r0 = rect[2];
+    float b0 = rect[3];
+    if (Float.isNaN(l0) || Float.isNaN(t0) || Float.isNaN(r0) || Float.isNaN(b0)) {
+      rect[0] = minLeft;
+      rect[1] = minTop;
+      rect[2] = Math.max(minLeft, maxRight);
+      rect[3] = Math.max(minTop, maxBottom);
+      return;
+    }
+    float cx = (l0 + r0) / 2f;
+    float cy = (t0 + b0) / 2f;
+    float hw = Math.max(0f, r0 - l0) * s / 2f;
+    float hh = Math.max(0f, b0 - t0) * s / 2f;
+    float l = cx - hw;
+    float r = cx + hw;
+    float t = cy - hh;
+    float b = cy + hh;
+    if (l < minLeft) l = minLeft;
+    if (r > maxRight) r = maxRight;
+    if (t < minTop) t = minTop;
+    if (b > maxBottom) b = maxBottom;
+    rect[0] = l;
+    rect[1] = t;
+    rect[2] = Math.max(l, r);
+    rect[3] = Math.max(t, b);
   }
 
   /**
@@ -102,8 +164,9 @@ public final class TabBarMath {
    * with a smoothstep falloff.
    */
   public static float elasticScale(float pillPos, int tabIndex, float boost) {
+    if (Float.isNaN(pillPos)) return 1f;
     float d = Math.abs(pillPos - tabIndex);
-    if (d >= ELASTIC_RANGE_SLOTS) return 1f;
+    if (Float.isNaN(d) || d >= ELASTIC_RANGE_SLOTS) return 1f;
     float t = 1f - d / ELASTIC_RANGE_SLOTS;
     float eased = t * t * (3f - 2f * t);
     return 1f + Math.max(0f, boost) * eased;

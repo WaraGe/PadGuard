@@ -107,6 +107,8 @@ public final class LiquidGlassTabBar extends LinearLayout {
   private float pillScale = 1f;
   private boolean grabbed;
   private boolean dragging;
+  /** v0.2.6: a multi-touch / cancel gesture is dead until the next ACTION_DOWN. */
+  private boolean gestureCancelled;
   private float downX;
   private float downY;
   private final int touchSlop;
@@ -360,17 +362,21 @@ public final class LiquidGlassTabBar extends LinearLayout {
         downX = ev.getX();
         downY = ev.getY();
         dragging = false;
-        grabbed = true;
+        gestureCancelled = false;
+        grabbed = !Float.isNaN(downX) && !Float.isNaN(downY)
+            && !Float.isInfinite(downX) && !Float.isInfinite(downY);
         cancelSnap();
         performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-        animatePillScale(TabBarMath.grabScale(true));
+        animatePillScale(TabBarMath.grabScale(grabbed));
         updateCellScales();
         if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
         return true;
       case MotionEvent.ACTION_MOVE: {
+        if (gestureCancelled) return true;
         float x = ev.getX();
         float dx = x - downX;
         float dy = ev.getY() - downY;
+        if (Float.isNaN(x) || Float.isNaN(dy)) return true;
         if (!dragging
             && TabBarMath.exceedsSlop(downX, x, touchSlop)
             && Math.abs(dx) >= Math.abs(dy)) {
@@ -391,12 +397,22 @@ public final class LiquidGlassTabBar extends LinearLayout {
         grabbed = false;
         animatePillScale(TabBarMath.grabScale(false));
         int target;
-        if (dragging) {
+        if (gestureCancelled) {
+          // v0.2.6: after a second finger lifted (ACTION_POINTER_UP) the remaining pointer's UP
+          // must not pick a tab: snap back to the current tab and change nothing.
+          target = selectedIndex;
+        } else if (dragging) {
           target = TabBarMath.nearestIndex(pillPos, count);
-        } else {
+        } else if (TabBarMath.isTapWithin(
+            downX, downY, ev.getX(), ev.getY(), getWidth(), getHeight(), touchSlop)) {
+          // v0.2.6 (PayCal v0.4.4 / PadFont v1.2.9 cross-patch): only a press that started AND
+          // ended inside the bar within the touch slop selects a tab; releasing outside cancels.
           target = TabBarMath.indexAtX(ev.getX(), getWidth(), count, padPx);
+        } else {
+          target = selectedIndex;
         }
         dragging = false;
+        gestureCancelled = false;
         if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
         boolean changed = target != selectedIndex;
         selectedIndex = target;
@@ -409,7 +425,19 @@ public final class LiquidGlassTabBar extends LinearLayout {
         performClick();
         return true;
       }
+      case MotionEvent.ACTION_POINTER_UP: {
+        // v0.2.6 (cross-patch): a second finger lifting must cancel the gesture instead of
+        // feeding the remaining finger's coordinates into the tab choice.
+        gestureCancelled = true;
+        grabbed = false;
+        dragging = false;
+        animatePillScale(TabBarMath.grabScale(false));
+        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+        animateSnapTo(selectedIndex);
+        return true;
+      }
       case MotionEvent.ACTION_CANCEL: {
+        gestureCancelled = true;
         grabbed = false;
         dragging = false;
         animatePillScale(TabBarMath.grabScale(false));
@@ -540,6 +568,7 @@ public final class LiquidGlassTabBar extends LinearLayout {
     private final Paint lensPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private final RectF pillRect = new RectF();
+    private final float[] pillBox = new float[4];
     private final RectF lensRect = new RectF();
     private final Path capsulePath = new Path();
     private final Path pillPath = new Path();
@@ -651,11 +680,23 @@ public final class LiquidGlassTabBar extends LinearLayout {
       float top = padPx;
       float bottom = h - padPx;
       if (right > left && bottom > top) {
-        float cx = (left + right) / 2f;
-        float cy = (top + bottom) / 2f;
-        float halfW = (right - left) / 2f * pillScale;
-        float halfH = (bottom - top) / 2f * pillScale;
-        float pr = Math.min(pillRadiusPx * pillScale, Math.min(halfW, halfH));
+        // v0.2.6 cross-patch (scaleRectInside): grow the grabbed pill around its centre but clamp
+        // it inside the capsule [0, w] × [0, h] so the 1.07× pill never spills past the glass edge
+        // on wide screens. NaN scale / rect falls back to the idle pill instead of drawing garbage.
+        float safeScale = Float.isNaN(pillScale) || pillScale < 1f ? 1f : pillScale;
+        pillBox[0] = left;
+        pillBox[1] = top;
+        pillBox[2] = right;
+        pillBox[3] = bottom;
+        TabBarMath.scaleRectInside(pillBox, safeScale, 0f, 0f, w, h);
+        float scaledSpan = pillBox[2] - pillBox[0];
+        float idleSpan = right - left;
+        float applied = idleSpan > 0f ? scaledSpan / idleSpan : 1f;
+        float halfW = (pillBox[2] - pillBox[0]) / 2f;
+        float halfH = (pillBox[3] - pillBox[1]) / 2f;
+        float cx = (pillBox[0] + pillBox[2]) / 2f;
+        float cy = (pillBox[1] + pillBox[3]) / 2f;
+        float pr = Math.min(pillRadiusPx * applied, Math.min(halfW, halfH));
         pillRect.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH);
         pillPath.reset();
         pillPath.addRoundRect(pillRect, pr, pr, Path.Direction.CW);

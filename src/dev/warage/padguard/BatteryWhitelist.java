@@ -117,6 +117,22 @@ public final class BatteryWhitelist {
   public static final int KEEPALIVE_LINES_PER_APP = 3;
 
   /**
+   * v0.2.6: one package's background app-op allow line; "" for an invalid package name. Shared
+   * by {@link #keepAliveScript(List)} and the protection-score action dialog (root fix: one
+   * validated place builds the command).
+   */
+  public static String appOpAllowLine(String pkg) {
+    if (!TrackerApps.isValidPackage(pkg)) return "";
+    return ADB_APPOP_PREFIX + pkg + ADB_APPOP_SUFFIX;
+  }
+
+  /** v0.2.6: one package's active App Standby bucket line; "" for an invalid package name. */
+  public static String standbyBucketActiveLine(String pkg) {
+    if (!TrackerApps.isValidPackage(pkg)) return "";
+    return ADB_BUCKET_PREFIX + pkg + ADB_BUCKET_SUFFIX;
+  }
+
+  /**
    * v0.2.0: the package names that can safely go into a copied command — valid per
    * {@link TrackerApps#isValidPackage(String)} (letters, digits, underscore, dots only) and
    * without duplicates, in input order. Null entries and invalid names are dropped. Every script
@@ -148,8 +164,8 @@ public final class BatteryWhitelist {
     StringBuilder sb = new StringBuilder();
     for (String pkg : validPackages(packages)) {
       if (sb.length() > 0) sb.append('\n');
-      sb.append(ADB_APPOP_PREFIX).append(pkg).append(ADB_APPOP_SUFFIX);
-      sb.append('\n').append(ADB_BUCKET_PREFIX).append(pkg).append(ADB_BUCKET_SUFFIX);
+      sb.append(appOpAllowLine(pkg));
+      sb.append('\n').append(standbyBucketActiveLine(pkg));
       sb.append('\n').append(ADB_ADD_PREFIX).append(pkg);
     }
     return sb.toString();

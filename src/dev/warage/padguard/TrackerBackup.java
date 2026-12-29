@@ -14,6 +14,7 @@ import java.util.Date;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.TimeZone;
 import java.util.TreeSet;
@@ -41,6 +42,14 @@ public final class TrackerBackup {
 
   public static final String APP = "PadGuard";
   public static final String TYPE = "tracked_apps";
+  /** v0.2.6 (issue #1 round 3): hand-picked list of app package + name only, separate from the full backup. */
+  public static final String TYPE_SELECTION = "selected_apps";
+  /** v0.2.6: schema written into / accepted for a {@code selected_apps} document. */
+  public static final int SELECTION_VERSION = 1;
+  /** v0.2.6: key that starts the selection array ({@code [{"package":…,"name":…}]}). */
+  public static final String APPS_KEY = "\"apps\"";
+  /** v0.2.6: longest display name carried in a selection list (longer names are cut with …). */
+  public static final int MAX_SELECTION_NAME_CHARS = 80;
   /** v0.0.5: schema version written into the {@code "schema"} meta field (was {@code "version":1}). */
   public static final int VERSION = 2;
   /** Largest pasted text accepted, in chars (about 1 MB); bigger pastes are rejected up front. */
@@ -74,6 +83,8 @@ public final class TrackerBackup {
   public static final String REASON_TOO_MANY = "too_many";
   /** v0.1.11: largest number of packages one backup may restore. */
   public static final int MAX_PACKAGES = 10000;
+  /** v0.2.6: a selected_apps document has no top-level apps array. */
+  public static final String REASON_NO_APPS = "no_apps";
 
   // v0.0.9: internal results of the top-level field scanner (a non-negative value is a start index).
   private static final int FIELD_ABSENT = -1;
@@ -86,6 +97,13 @@ public final class TrackerBackup {
     public final boolean valid;
     /** Valid, de-duplicated package names in the order they appeared. */
     public final List<String> packages;
+    /**
+     * v0.2.6: display names aligned with {@link #packages} for a {@code selected_apps} list (empty
+     * string when the entry had no name); empty for a full backup or plain list.
+     */
+    public final List<String> names;
+    /** v0.2.6: true when the text was a {@code selected_apps} selection list (package + name only). */
+    public final boolean selection;
     /** Entries that looked like entries but failed package validation (or non-string JSON items). */
     public final int ignored;
     /** {@code ""} when valid, otherwise one of the {@code REASON_*} codes. */
@@ -106,16 +124,39 @@ public final class TrackerBackup {
         String reason,
         String exportedAt,
         String field) {
+      this(valid, packages, null, false, ignored, reason, exportedAt, field);
+    }
+
+    Result(
+        boolean valid,
+        List<String> packages,
+        List<String> names,
+        boolean selection,
+        int ignored,
+        String reason,
+        String exportedAt,
+        String field) {
       this.valid = valid;
       this.packages = packages;
+      this.names = names == null ? new ArrayList<String>() : names;
+      this.selection = selection;
       this.ignored = ignored;
       this.reason = reason == null ? REASON_OK : reason;
       this.exportedAt = exportedAt == null ? "" : exportedAt;
       this.field = field == null ? "" : field;
     }
 
+    /** v0.2.6: display name of the i-th valid entry ("" when none). */
+    public String nameAt(int index) {
+      return index >= 0 && index < names.size() ? names.get(index) : "";
+    }
+
     static Result ok(List<String> packages, int ignored, String exportedAt) {
       return new Result(true, packages, ignored, REASON_OK, exportedAt, "");
+    }
+
+    static Result okSelection(List<String> packages, List<String> names, int ignored, String exportedAt) {
+      return new Result(true, packages, names, true, ignored, REASON_OK, exportedAt, "");
     }
 
     static Result invalid(String reason, int ignored) {
@@ -133,6 +174,7 @@ public final class TrackerBackup {
     if (REASON_TOO_LARGE.equals(reason)) return "backup_invalid_too_large";
     if (REASON_BAD_JSON.equals(reason)) return "backup_invalid_bad_json";
     if (REASON_NO_PACKAGES.equals(reason)) return "backup_invalid_no_packages";
+    if (REASON_NO_APPS.equals(reason)) return "backup_invalid_no_apps";
     if (REASON_UNSUPPORTED_SCHEMA.equals(reason)) return "backup_invalid_schema";
     if (REASON_EMPTY_LIST.equals(reason)) return "backup_invalid_empty_list";
     if (REASON_NO_VALID_PACKAGES.equals(reason)) return "backup_invalid_no_valid";
@@ -197,6 +239,253 @@ public final class TrackerBackup {
     }
     sb.append("]}");
     return sb.toString();
+  }
+
+  // ---------------------------------------------------------------- v0.2.6 selected app list (issue #1 round 3)
+
+  /**
+   * v0.2.6: a hand-picked "selected apps" list — package name plus display name only. No
+   * settings, commands, measured results, device labels or diagnostic records travel in this
+   * document; importing it never carries another device's protection state over.
+   */
+  public static final class SelectedApp {
+    public final String pkg;
+    public final String name;
+
+    SelectedApp(String pkg, String name) {
+      this.pkg = pkg;
+      this.name = name == null ? "" : name;
+    }
+  }
+
+  /**
+   * v0.2.6: serializes the chosen packages as a compact {@code selected_apps} JSON document:
+   * {@code {"app":"PadGuard","type":"selected_apps","schema":1,"exportedAt":"…","apps":[{"package":"…","name":"…"}]}}
+   * Only valid, de-duplicated packages are written in order. Names are cleaned to one bounded
+   * line (control/bidi characters removed, secret-looking tokens masked) and fall back to the
+   * package name when empty. An empty list writes {@code "apps":[]}.
+   */
+  public static String exportSelectionJson(List<String> packages, Map<String, String> labels) {
+    return exportSelectionJson(packages, labels, isoNow());
+  }
+
+  /** Same as {@link #exportSelectionJson(List, Map)} with an explicit {@code exportedAt} value. */
+  public static String exportSelectionJson(
+      List<String> packages, Map<String, String> labels, String exportedAt) {
+    StringBuilder sb = new StringBuilder();
+    sb.append("{\"app\":\"")
+        .append(APP)
+        .append("\",\"type\":\"")
+        .append(TYPE_SELECTION)
+        .append("\",")
+        .append(SCHEMA_KEY)
+        .append(':')
+        .append(SELECTION_VERSION);
+    String at = sanitizeTimestamp(exportedAt);
+    if (!at.isEmpty()) {
+      sb.append(',').append(EXPORTED_AT_KEY).append(":\"").append(at).append('"');
+    }
+    sb.append(',').append(APPS_KEY).append(":[");
+    if (packages != null) {
+      Set<String> seen = new LinkedHashSet<>();
+      for (String p : packages) {
+        if (!TrackerApps.isValidPackage(p) || !seen.add(p)) continue;
+        if (sb.charAt(sb.length() - 1) != '[') sb.append(',');
+        String name = cleanSelectionName(labels == null ? null : labels.get(p));
+        if (name.isEmpty()) name = p;
+        sb.append("{\"package\":\"").append(p).append("\",\"name\":\"");
+        appendJsonString(sb, name);
+        sb.append("\"}");
+      }
+    }
+    sb.append("]}");
+    return sb.toString();
+  }
+
+  /**
+   * v0.2.6: one-line, bounded display name for a selection entry ("" when it has no usable text).
+   * v0.2.6 audit: runs {@link Diagnostic#clean(String)} first so every C0/C1 control, ANSI
+   * escape and Unicode FORMAT character (bidi overrides/isolates such as U+202E, zero-width
+   * joiners) is removed, then {@link Diagnostic#oneLine(String, int)} to fold, mask secret-looking
+   * tokens and cut on a surrogate-safe boundary. A name from another device can never reorder
+   * the dialog text or hide characters.
+   */
+  public static String cleanSelectionName(String raw) {
+    if (raw == null) return "";
+    String cleaned = Diagnostic.clean(raw);
+    if (cleaned.trim().isEmpty()) return "";
+    String one = Diagnostic.oneLine(cleaned, MAX_SELECTION_NAME_CHARS);
+    if (one == null) return "";
+    String trimmed = one.trim();
+    return "unknown".equals(trimmed) ? "" : trimmed;
+  }
+
+  /** v0.2.6: display names for the chosen packages, in order (package name when a label is missing). */
+  public static List<String> selectionNames(List<String> packages, Map<String, String> labels) {
+    List<String> out = new ArrayList<>();
+    if (packages == null) return out;
+    Set<String> seen = new LinkedHashSet<>();
+    for (String p : packages) {
+      if (!TrackerApps.isValidPackage(p) || !seen.add(p)) continue;
+      String name = cleanSelectionName(labels == null ? null : labels.get(p));
+      out.add(name.isEmpty() ? p : name);
+    }
+    return out;
+  }
+
+  /** JSON string body escaping: quote, backslash and every C0 control (RFC 8259). */
+  private static void appendJsonString(StringBuilder sb, String value) {
+    for (int i = 0; i < value.length(); i++) {
+      char c = value.charAt(i);
+      switch (c) {
+        case '"':
+          sb.append("\\\"");
+          break;
+        case '\\':
+          sb.append("\\\\");
+          break;
+        case '\n':
+          sb.append("\\n");
+          break;
+        case '\r':
+          sb.append("\\r");
+          break;
+        case '\t':
+          sb.append("\\t");
+          break;
+        case '\b':
+          sb.append("\\b");
+          break;
+        case '\f':
+          sb.append("\\f");
+          break;
+        default:
+          if (c < 0x20) {
+            sb.append(String.format(Locale.ROOT, "\\u%04x", (int) c));
+          } else {
+            sb.append(c);
+          }
+      }
+    }
+  }
+
+  /**
+   * v0.2.6: how an imported list splits against this device (issue #1 round 3 preview):
+   *
+   * <ul>
+   *   <li>{@link #newlyAdded} — not tracked yet AND installed here: the only default add
+   *       candidates (scenario: tracking A·B, importing B·C·uninstalled D → only C);
+   *   <li>{@link #alreadyTracked} — already in the tracked list (no duplicate is added);
+   *   <li>{@link #notInstalled} — not tracked and not installed on this device (shown, not added).
+   * </ul>
+   */
+  public static final class SelectionPreview {
+    public final List<String> newlyAdded;
+    public final List<String> alreadyTracked;
+    public final List<String> notInstalled;
+    public final List<String> names;
+    public final int ignored;
+    public final int total;
+
+    SelectionPreview(
+        List<String> newlyAdded,
+        List<String> alreadyTracked,
+        List<String> notInstalled,
+        List<String> names,
+        int ignored) {
+      this.newlyAdded = Collections.unmodifiableList(newlyAdded);
+      this.alreadyTracked = Collections.unmodifiableList(alreadyTracked);
+      this.notInstalled = Collections.unmodifiableList(notInstalled);
+      this.names = Collections.unmodifiableList(names);
+      this.ignored = Math.max(0, ignored);
+      this.total = newlyAdded.size() + alreadyTracked.size() + notInstalled.size();
+    }
+
+    /** Add candidates: the newly added apps only (already tracked / not installed stay out). */
+    public List<String> defaultAdditions() {
+      return newlyAdded;
+    }
+
+    /** True when applying would change the tracked list. */
+    public boolean changesList() {
+      return !newlyAdded.isEmpty();
+    }
+  }
+
+  /**
+   * v0.2.6: classifies the valid entries of an imported selection list (or full backup) against
+   * the current tracked list and the packages installed on this device. {@code installed} may be
+   * null (then nothing untracked counts as installed). Order follows the imported list.
+   */
+  public static SelectionPreview classify(
+      List<String> tracked, Result restored, java.util.Collection<String> installed) {
+    Set<String> trackedSet = new LinkedHashSet<>();
+    if (tracked != null) {
+      for (String p : tracked) {
+        if (TrackerApps.isValidPackage(p)) trackedSet.add(p);
+      }
+    }
+    Set<String> installedSet = new java.util.HashSet<>();
+    if (installed != null) {
+      for (String p : installed) {
+        if (TrackerApps.isValidPackage(p)) installedSet.add(p);
+      }
+    }
+    List<String> added = new ArrayList<>();
+    List<String> trackedOut = new ArrayList<>();
+    List<String> missing = new ArrayList<>();
+    List<String> names = new ArrayList<>();
+    Set<String> seen = new LinkedHashSet<>();
+    int ignored = 0;
+    if (restored != null) {
+      ignored = Math.max(0, restored.ignored);
+      if (restored.packages != null) {
+        for (int i = 0; i < restored.packages.size(); i++) {
+          String p = restored.packages.get(i);
+          if (!TrackerApps.isValidPackage(p) || !seen.add(p)) continue;
+          String name = cleanSelectionName(restored.nameAt(i));
+          names.add(name.isEmpty() ? p : name);
+          if (trackedSet.contains(p)) trackedOut.add(p);
+          else if (installedSet.contains(p)) added.add(p);
+          else missing.add(p);
+        }
+      }
+    }
+    return new SelectionPreview(added, trackedOut, missing, names, ignored);
+  }
+
+  /**
+   * v0.2.6: localized preview lines for the selection-import dialog — 새로 추가 / 이미 추적 중 /
+   * 이 기기에 없음 counts with up to {@link #DIFF_EXAMPLES} name examples each, then the excluded
+   * count when any entry was invalid.
+   */
+  public static List<String> previewLines(SelectionPreview p) {
+    List<String> out = new ArrayList<>();
+    if (p == null) return out;
+    out.add(Lang.f("selected_preview_added", p.newlyAdded.size()));
+    if (!p.newlyAdded.isEmpty()) {
+      out.add(Lang.f("backup_diff_examples", examples(p.newlyAdded, DIFF_EXAMPLES)));
+    }
+    out.add(Lang.f("selected_preview_tracked", p.alreadyTracked.size()));
+    if (!p.alreadyTracked.isEmpty()) {
+      out.add(Lang.f("backup_diff_examples", examples(p.alreadyTracked, DIFF_EXAMPLES)));
+    }
+    out.add(Lang.f("selected_preview_missing", p.notInstalled.size()));
+    if (!p.notInstalled.isEmpty()) {
+      out.add(Lang.f("backup_diff_examples", examples(p.notInstalled, DIFF_EXAMPLES)));
+    }
+    if (p.ignored > 0) out.add(Lang.f("backup_diff_ignored", p.ignored));
+    return out;
+  }
+
+  /**
+   * v0.2.6: applies a selection preview — appends only {@link SelectionPreview#defaultAdditions()}
+   * (newly added, installed, not tracked) to the current list. Idempotent: applying the same list
+   * twice adds nothing the second time. Returns the merged list.
+   */
+  public static List<String> applySelection(List<String> current, SelectionPreview preview) {
+    if (preview == null) return merge(current, null);
+    return merge(current, preview.defaultAdditions());
   }
 
   /** v0.1.6: Lang keys of the last-backup change hint shown in the backup caption. */
@@ -496,6 +785,11 @@ public final class TrackerBackup {
     int open;
     String exportedAt = "";
     if (isArray) {
+      // v0.2.6: a bare array whose first element is an object is a selected_apps list without the
+      // document wrapper ([{"package":…,"name":…}]); a string array stays the legacy format.
+      int p = 1;
+      while (p < t.length() && isJsonWs(t.charAt(p))) p++;
+      if (p < t.length() && t.charAt(p) == '{') return parseSelectionArray(t, 0, "");
       open = 0;
     } else {
       // v0.0.6 audit: a cut-off or unbalanced JSON object (for example "{" or a truncated paste
@@ -531,9 +825,15 @@ public final class TrackerBackup {
       int vType = topLevelValueStart(t, "type");
       if (vType == FIELD_TOO_DEEP) return Result.invalid(REASON_TOO_DEEP, 0, "type");
       if (vType == FIELD_MALFORMED) return Result.invalid(REASON_BAD_JSON, 0, "type");
+      boolean selection = false;
       if (vType != FIELD_ABSENT) {
         if (t.charAt(vType) != '"') return Result.invalid(REASON_FIELD_TYPE, 0, "type");
-        if (!TYPE.equals(stringFieldAt(t, vType))) {
+        String typeVal = stringFieldAt(t, vType);
+        if (TYPE.equals(typeVal)) {
+          selection = false;
+        } else if (TYPE_SELECTION.equals(typeVal)) {
+          selection = true;
+        } else {
           return Result.invalid(REASON_UNSUPPORTED_SCHEMA, 0, "type");
         }
       }
@@ -543,7 +843,8 @@ public final class TrackerBackup {
       String schemaTok = out[0];
       if (schemaTok != null) {
         int ver = parseSchemaVersion(schemaTok);
-        if (ver < 1 || ver > VERSION) return Result.invalid(REASON_UNSUPPORTED_SCHEMA, 0, "schema");
+        int maxVer = selection ? SELECTION_VERSION : VERSION;
+        if (ver < 1 || ver > maxVer) return Result.invalid(REASON_UNSUPPORTED_SCHEMA, 0, "schema");
       } else {
         scan = scanVersionField(t, "version", out);
         if (REASON_FIELD_TYPE.equals(scan)) return Result.invalid(scan, 0, "version");
@@ -560,6 +861,14 @@ public final class TrackerBackup {
       if (vAt != FIELD_ABSENT) {
         if (t.charAt(vAt) != '"') return Result.invalid(REASON_FIELD_TYPE, 0, "exportedAt");
         exportedAt = sanitizeTimestamp(stringFieldAt(t, vAt));
+      }
+      if (selection) {
+        int a = topLevelValueStart(t, "apps");
+        if (a == FIELD_TOO_DEEP) return Result.invalid(REASON_TOO_DEEP, 0, "apps");
+        if (a == FIELD_MALFORMED) return Result.invalid(REASON_BAD_JSON, 0, "apps");
+        if (a == FIELD_ABSENT) return Result.invalid(REASON_NO_APPS, 0, "apps");
+        if (t.charAt(a) != '[') return Result.invalid(REASON_FIELD_TYPE, 0, "apps");
+        return parseSelectionArray(t, a, exportedAt);
       }
       int i = topLevelValueStart(t, "packages");
       if (i == FIELD_TOO_DEEP) return Result.invalid(REASON_TOO_DEEP, 0, "packages");
@@ -675,6 +984,100 @@ public final class TrackerBackup {
           ignored > 0 ? REASON_NO_VALID_PACKAGES : REASON_EMPTY_LIST, ignored, "packages");
     }
     return Result.ok(out, ignored, exportedAt);
+  }
+
+  /**
+   * v0.2.6: strict parser for a {@code selected_apps} array — each element must be a JSON object
+   * whose {@code package} is a string passing {@link TrackerApps#isValidPackage(String)} and whose
+   * optional {@code name} is a string (cleaned to one bounded line). Invalid entries (bad package,
+   * wrong field type, non-object element) are skipped and counted in {@code ignored}; structural
+   * JSON errors reject the whole document with the failing {@code apps} field. Duplicates collapse
+   * in order. No field other than package and name is read, so settings or results cannot ride in.
+   */
+  private static Result parseSelectionArray(String t, int open, String exportedAt) {
+    List<String> packages = new ArrayList<>();
+    List<String> names = new ArrayList<>();
+    Set<String> seen = new LinkedHashSet<>();
+    int ignored = 0;
+    int itemIndex = 0;
+    boolean needValue = true;
+    boolean closed = false;
+    int i = open + 1;
+    int n = t.length();
+    while (i < n) {
+      char c = t.charAt(i);
+      if (isJsonWs(c)) {
+        i++;
+        continue;
+      }
+      if (c == ']') {
+        if (needValue && itemIndex > 0) return Result.invalid(REASON_BAD_JSON, ignored, "apps");
+        closed = true;
+        break;
+      }
+      if (c == ',') {
+        if (needValue) return Result.invalid(REASON_BAD_JSON, ignored, "apps");
+        i++;
+        needValue = true;
+        continue;
+      }
+      if (!needValue) return Result.invalid(REASON_BAD_JSON, ignored, "apps");
+      if (c != '{') {
+        // v0.2.6: a selection entry must be an object; anything else is a wrong entry type.
+        return Result.invalid(REASON_FIELD_TYPE, ignored, "apps[" + itemIndex + "]");
+      }
+      int end = skipValue(t, i, MAX_JSON_DEPTH);
+      if (end == FIELD_TOO_DEEP) {
+        return Result.invalid(REASON_TOO_DEEP, ignored, "apps[" + itemIndex + "]");
+      }
+      if (end < 0) return Result.invalid(REASON_BAD_JSON, ignored, "apps[" + itemIndex + "]");
+      String obj = t.substring(i, end);
+      if (strictObjectStructure(obj) != 0) {
+        return Result.invalid(REASON_BAD_JSON, ignored, "apps[" + itemIndex + "]");
+      }
+      String pkgRaw = "";
+      boolean pkgIsString = false;
+      int vp = topLevelValueStart(obj, "package");
+      if (vp >= 0) {
+        if (obj.charAt(vp) != '"') {
+          ignored++;
+          itemIndex++;
+          needValue = false;
+          i = end;
+          continue;
+        }
+        pkgIsString = true;
+        pkgRaw = stringFieldAt(obj, vp);
+      }
+      String nameRaw = "";
+      int vn = topLevelValueStart(obj, "name");
+      if (vn >= 0 && obj.charAt(vn) == '"') nameRaw = stringFieldAt(obj, vn);
+      itemIndex++;
+      needValue = false;
+      i = end;
+      if (!pkgIsString || hasControlChar(pkgRaw)) {
+        ignored++;
+        continue;
+      }
+      String p = trimEntry(pkgRaw);
+      if (!TrackerApps.isValidPackage(p)) {
+        ignored++;
+        continue;
+      }
+      if (seen.add(p)) {
+        packages.add(p);
+        names.add(cleanSelectionName(nameRaw));
+        if (packages.size() > MAX_PACKAGES) {
+          return Result.invalid(REASON_TOO_MANY, ignored, "apps");
+        }
+      }
+    }
+    if (!closed) return Result.invalid(REASON_BAD_JSON, ignored, "apps");
+    if (packages.isEmpty()) {
+      return Result.invalid(
+          ignored > 0 ? REASON_NO_VALID_PACKAGES : REASON_EMPTY_LIST, ignored, "apps");
+    }
+    return Result.okSelection(packages, names, ignored, exportedAt);
   }
 
   /**
