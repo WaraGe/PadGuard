@@ -390,6 +390,34 @@ public final class ScoreHistory {
     return out;
   }
 
+  /**
+   * v0.3.1: highest recorded score in the list, or -1 when the list is null / empty / only null
+   * entries. Used by the score-badge dialog's per-period high · low line.
+   */
+  public static int maxScore(List<Entry> history) {
+    int max = -1;
+    if (history != null) {
+      for (Entry e : history) {
+        if (e != null && e.score > max) max = e.score;
+      }
+    }
+    return max;
+  }
+
+  /**
+   * v0.3.1: lowest recorded score in the list, or -1 when the list is null / empty / only null
+   * entries. A real 0 score is returned as 0 (never mistaken for "no entry").
+   */
+  public static int minScore(List<Entry> history) {
+    int min = -1;
+    if (history != null) {
+      for (Entry e : history) {
+        if (e != null && (min < 0 || e.score < min)) min = e.score;
+      }
+    }
+    return min;
+  }
+
   // ------------------------------------- v0.2.8 export · delete (per app / whole)
 
   /** v0.2.8: JSON document type written by {@link #exportJson}. */

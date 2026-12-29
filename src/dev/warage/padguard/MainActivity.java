@@ -100,6 +100,8 @@ public final class MainActivity extends Activity {
   /** v0.2.9: outcome of the most recent update check (also for silent / exception failures). */
   private static final String P_UPDATE_LAST_OK = "update_last_ok";
   private static final String P_UPDATE_LAST_ERROR = "update_last_error";
+  /** v0.3.1: last three update-check results (UpdateHistory JSON) — success/failure, time, reason. */
+  private static final String P_UPDATE_HISTORY = "update_check_history";
   private static final String P_UPDATE_MSG = "update_msg";
   private static final String P_UPDATE_TAG = "update_tag";
   private static final String P_UPDATE_NEWER = "update_newer";
@@ -222,7 +224,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v030_1", "whatsnew_v030_2", "whatsnew_v030_3", "whatsnew_v030_4", "whatsnew_v030_5"
+    "whatsnew_v031_1", "whatsnew_v031_2", "whatsnew_v031_3", "whatsnew_v031_4", "whatsnew_v031_5"
   };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
@@ -423,6 +425,8 @@ public final class MainActivity extends Activity {
   private boolean lastUpdateOk = true;
 
   private String lastUpdateError = "";
+  /** v0.3.1: encoded last three update-check results ({@link UpdateHistory} JSON, "ui" prefs). */
+  private String updateCheckHistoryRaw = "";
   private boolean updateDownloading;
   /** v0.1.11: last update check/download failed; the card shows [다시 시도]. */
   private boolean updateFailed;
@@ -4867,30 +4871,84 @@ public final class MainActivity extends Activity {
             box, Lang.f("protect_paste_appop", ServiceDoctor.appOpName(pasted.appOp), when));
       }
     }
+    final AlertDialog[] holder = new AlertDialog[1];
     // v0.3.0 audit: the dialog reuses the render's decoded history map (O(1)) instead of
     // re-decoding the whole 6,000-character string every time the badge dialog opens.
     List<ScoreHistory.Entry> hist = ScoreHistory.entriesOf(scoreHistoryIndex, pkg);
     if (!hist.isEmpty()) {
-      Views.caption(box, Lang.f("protect_history_trend", ScoreHistory.shortTrend(hist)));
-      String detail = historyDetail(hist);
-      if (!detail.isEmpty()) Views.caption(box, Lang.f("protect_history_detail", detail));
-      // v0.2.9: mini line graph of the recent trend (flat solid single colour, 0% gradient).
-      if (hist.size() >= 2) {
-        ScoreTrendView trend =
-            new ScoreTrendView(
-                this, hist, ink(R.color.op_primary), ink(R.color.op_text_muted));
-        String trendDesc = ScoreTrend.describe(hist);
-        if (!trendDesc.isEmpty()) {
-          trend.setContentDescription(
-              Lang.f("protect_history_graph_desc", trendDesc, hist.size()));
+      // v0.3.1: the same 전체 · 7일 · 30일 period filter as the tracked rows — the 56 dp graph
+      // and the recent-entry list follow it. Display only: the stored history is never trimmed.
+      final String dlgPkg = pkg;
+      final String dlgLabel = label;
+      final ProtectionScore.Score dlgProtect = protect;
+      final long trendNow = System.currentTimeMillis();
+      final List<ScoreHistory.Entry> shown =
+          ScoreHistory.withinDays(hist, trendNow, notifyTrendDays);
+      LinearLayout periodRow = new LinearLayout(this);
+      periodRow.setOrientation(LinearLayout.HORIZONTAL);
+      LinearLayout.LayoutParams periodLp = new LinearLayout.LayoutParams(-1, -2);
+      periodLp.setMargins(0, dp(4), 0, 0);
+      box.addView(periodRow, periodLp);
+      final int[] periodDays = {
+        ScoreHistory.TREND_ALL, ScoreHistory.TREND_7, ScoreHistory.TREND_30
+      };
+      final String[] periodLabels = {"notify_trend_all", "notify_trend_7", "notify_trend_30"};
+      final String[] periodDescs =
+          {"notify_trend_all_desc", "notify_trend_7_desc", "notify_trend_30_desc"};
+      for (int i = 0; i < periodDays.length; i++) {
+        final int d = periodDays[i];
+        boolean active = notifyTrendDays == d;
+        Button chip =
+            active
+                ? Views.primaryButton(
+                    periodRow,
+                    "✓ " + Lang.t(periodLabels[i]),
+                    () -> {
+                      boolean changed = notifyTrendDays != ScoreHistory.sanitizeTrendDays(d);
+                      if (holder[0] != null) holder[0].dismiss();
+                      if (changed) setNotifyTrendDays(d);
+                      showProtectScoreDialog(dlgPkg, dlgLabel, dlgProtect);
+                    })
+                : Views.button(
+                    periodRow,
+                    Lang.t(periodLabels[i]),
+                    () -> {
+                      boolean changed = notifyTrendDays != ScoreHistory.sanitizeTrendDays(d);
+                      if (holder[0] != null) holder[0].dismiss();
+                      if (changed) setNotifyTrendDays(d);
+                      showProtectScoreDialog(dlgPkg, dlgLabel, dlgProtect);
+                    });
+        Views.chipState(chip, Lang.t(periodDescs[i]), active);
+      }
+      if (shown.isEmpty()) {
+        Views.caption(box, Lang.f("protect_history_trend_none_recent", notifyTrendDays));
+      } else {
+        Views.caption(box, Lang.f("protect_history_trend", ScoreHistory.shortTrend(shown)));
+        String detail = historyDetail(shown);
+        if (!detail.isEmpty()) Views.caption(box, Lang.f("protect_history_detail", detail));
+        // v0.3.1: the period's highest and lowest recorded score in one compact caption.
+        int hi = ScoreHistory.maxScore(shown);
+        int lo = ScoreHistory.minScore(shown);
+        if (hi >= 0 && lo >= 0) {
+          Views.caption(box, Lang.f("protect_history_range", hi, lo));
         }
-        LinearLayout.LayoutParams glp =
-            new LinearLayout.LayoutParams(-1, dp(ScoreTrendView.HEIGHT_DP));
-        glp.setMargins(0, dp(4), 0, dp(4));
-        box.addView(trend, glp);
+        // v0.2.9: mini line graph of the recent trend (flat solid single colour, 0% gradient).
+        if (shown.size() >= 2) {
+          ScoreTrendView trend =
+              new ScoreTrendView(
+                  this, shown, ink(R.color.op_primary), ink(R.color.op_text_muted));
+          String trendDesc = ScoreTrend.describe(shown);
+          if (!trendDesc.isEmpty()) {
+            trend.setContentDescription(
+                Lang.f("protect_history_graph_desc", trendDesc, shown.size()));
+          }
+          LinearLayout.LayoutParams glp =
+              new LinearLayout.LayoutParams(-1, dp(ScoreTrendView.HEIGHT_DP));
+          glp.setMargins(0, dp(4), 0, dp(4));
+          box.addView(trend, glp);
+        }
       }
     }
-    final AlertDialog[] holder = new AlertDialog[1];
     for (final ProtectionScore.Factor f : ProtectionScore.actionPlan(protect, pkg)) {
       Views.divider(box);
       TextView head = new TextView(this);
@@ -7185,6 +7243,25 @@ public final class MainActivity extends Activity {
     stateView.setPadding(0, dp(10), 0, 0);
     upCard.addView(stateView);
     updateStatusView = stateView;
+    // v0.3.1 (PadCTS v1.3.7 · PayCal v0.5.2 · SmoothOS v0.4.6 cross-patch): the last three
+    // update-check results — success/failure · time · classified reason (HTTP 403 · offline ·
+    // timed out …), the newest first — with a counted [기록 비우기] confirmation and
+    // [진단 복사] · [진단 공유] (no new permission, ACTION_SEND only).
+    final List<UpdateHistory.Record> checkHistory = UpdateHistory.parse(updateCheckHistoryRaw);
+    if (!checkHistory.isEmpty()) {
+      Views.caption(upCard, Lang.f("update_history_title", checkHistory.size()));
+      for (UpdateHistory.Record rec : checkHistory) {
+        Views.caption(upCard, "\u2022 " + UpdateHistory.line(rec, formatShortDate(rec.atMs)));
+      }
+      Button clearHistoryBtn =
+          Views.button(
+              Views.actions(upCard), Lang.t("update_history_clear_btn"), this::showClearUpdateHistoryDialog);
+      clearHistoryBtn.setContentDescription(
+          Lang.f("update_history_clear_a11y", checkHistory.size()));
+    }
+    LinearLayout diagTools = pairRow(upCard);
+    Views.button(diagTools, Lang.t("update_diag_copy_btn"), this::copyUpdateDiagnostics);
+    Views.button(diagTools, Lang.t("update_diag_share_btn"), this::shareUpdateDiagnostics);
     // v0.2.7, v0.2.8: release-notes summary that expands to the full cleaned notes, APK size,
     // signing-key fingerprints, the release page button, and the verified pending APK's own
     // metadata (version, version code, minSdk, size) in decimal KB/MB/GB.
@@ -7666,9 +7743,12 @@ public final class MainActivity extends Activity {
     SharedPreferences p = getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE);
     autoUpdate = prefBool(p, P_UPDATE_AUTO, true);
     launchPopup = prefBool(p, P_UPDATE_POPUP, true);
-    lastUpdateCheckMs = prefLong(p, P_UPDATE_LAST_MS, 0L);
+    // v0.3.1 audit: a hand-edited update_last_ms pref (Long.MAX_VALUE / negative) is clamped like
+    // every other stored timestamp, so the retry interval and the last-checked checks stay sane.
+    lastUpdateCheckMs = Math.min(BackupStamp.MAX_AT_MS, Math.max(0L, prefLong(p, P_UPDATE_LAST_MS, 0L)));
     lastUpdateOk = prefBool(p, P_UPDATE_LAST_OK, true);
-    lastUpdateError = prefStr(p, P_UPDATE_LAST_ERROR, "");
+    lastUpdateError = UpdateHistory.sanitizeError(prefStr(p, P_UPDATE_LAST_ERROR, ""));
+    updateCheckHistoryRaw = prefStr(p, P_UPDATE_HISTORY, "");
     updateMessage = prefStr(p, P_UPDATE_MSG, "");
     lastUpdateTag = prefStr(p, P_UPDATE_TAG, "");
     lastUpdateHadNewer = prefBool(p, P_UPDATE_NEWER, false);
@@ -7740,6 +7820,8 @@ public final class MainActivity extends Activity {
         .putLong(P_UPDATE_LAST_MS, lastUpdateCheckMs)
         .putBoolean(P_UPDATE_LAST_OK, lastUpdateOk)
         .putString(P_UPDATE_LAST_ERROR, lastUpdateError == null ? "" : lastUpdateError)
+        .putString(
+            P_UPDATE_HISTORY, updateCheckHistoryRaw == null ? "" : updateCheckHistoryRaw)
         .putString(P_UPDATE_MSG, updateMessage == null ? "" : updateMessage)
         .putString(P_UPDATE_TAG, lastUpdateTag == null ? "" : lastUpdateTag)
         .putBoolean(P_UPDATE_NEWER, lastUpdateHadNewer)
@@ -7853,6 +7935,7 @@ public final class MainActivity extends Activity {
       return;
     }
     final String current = versionLabel();
+    final Context app = getApplicationContext();
     UPDATE_CHECK_WORKER.execute(
         () -> {
           AppUpdater.Result res;
@@ -7861,6 +7944,10 @@ public final class MainActivity extends Activity {
           } catch (Throwable t) {
             res = AppUpdater.Result.failure(message(t));
           }
+          // v0.3.1: record the outcome + the 3-line UpdateHistory straight from the worker, so
+          // a screen recreated or closed between completion and delivery (silent launch checks
+          // were never adopted) can no longer lose what the check found.
+          recordUpdateCheckOutcome(app, res);
           UPDATE_CHECK.complete();
           final AppUpdater.Result result = res;
           UPDATE_CHECK_MAIN.post(
@@ -7871,11 +7958,41 @@ public final class MainActivity extends Activity {
         });
   }
 
+  /**
+   * v0.3.1: writes one finished check to "ui" prefs on the worker thread — when it ran, whether
+   * it succeeded, the cleaned failure reason and the newest three results ({@link
+   * UpdateHistory#append}). A failure to write is ignored (the in-memory delivery still updates
+   * the screen); types are read through {@link SafePrefs} so a damaged old pref cannot throw.
+   */
+  private static void recordUpdateCheckOutcome(Context app, AppUpdater.Result res) {
+    if (app == null || res == null) return;
+    long checkedAt = System.currentTimeMillis();
+    boolean ok = res.ok;
+    String err = ok ? "" : UpdateHistory.sanitizeError(res.error);
+    try {
+      SharedPreferences sp = app.getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE);
+      sp.edit()
+          .putLong(P_UPDATE_LAST_MS, checkedAt)
+          .putBoolean(P_UPDATE_LAST_OK, ok)
+          .putString(P_UPDATE_LAST_ERROR, err)
+          .putString(
+              P_UPDATE_HISTORY,
+              UpdateHistory.append(SafePrefs.text(sp, P_UPDATE_HISTORY, ""), ok, checkedAt, err))
+          .apply();
+    } catch (RuntimeException ignored) {
+    }
+  }
+
   private void adoptUpdateCheck() {
     if (!UPDATE_CHECK.isBusy()) return;
-    if (!checkManual && !checkInstallAfter) return;
-    updateChecking = true;
-    updateMessage = "";
+    // v0.3.1 audit: a silent launch / daily check that finishes while the screen is recreated
+    // used to be skipped here (never adopted), so its callback stayed on the dead activity and
+    // the result was lost. Every in-flight check now adopts its delivery; only a user-visible
+    // check (manual / check-then-install) turns on the busy state.
+    if (AppUpdater.checkShowsBusy(checkManual, checkInstallAfter)) {
+      updateChecking = true;
+      updateMessage = "";
+    }
     UPDATE_CHECK.adopt(checkDelivery(checkManual, checkInstallAfter));
   }
 
@@ -7890,9 +8007,15 @@ public final class MainActivity extends Activity {
         // (startCheck turns a Throwable into Result.failure) included — so the retry interval
         // starts and the outcome survives a process restart. The visible updateFailed state stays
         // untouched for silent checks.
+        // v0.3.1 (PadCTS v1.3.7 · PayCal v0.5.2 · SmoothOS v0.4.6 cross-patch): the reason is
+        // cleaned (ANSI/control/FORMAT dropped, 120-char cap) before it is stored or shown, and
+        // the history the worker already appended is picked up (never overwritten with a stale
+        // value by the saveUpdateState() calls below).
+        SharedPreferences p = getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE);
+        updateCheckHistoryRaw = SafePrefs.text(p, P_UPDATE_HISTORY, "");
         lastUpdateCheckMs = System.currentTimeMillis();
         lastUpdateOk = res.ok;
-        lastUpdateError = res.ok ? "" : (res.error == null ? "" : res.error);
+        lastUpdateError = res.ok ? "" : UpdateHistory.sanitizeError(res.error);
         if (!res.ok && AppUpdater.silentCheckFailure(manual, installAfter)) {
           saveUpdateState();
           return;
@@ -7923,7 +8046,7 @@ public final class MainActivity extends Activity {
                     AppUpdater.upToDateVersion(current, res.release.displayTag()));
           } else {
             updateFailed = true;
-            updateMessage = Lang.f("update_failed", res.error);
+            updateMessage = Lang.f("update_failed", lastUpdateError);
           }
           saveUpdateState();
           if (Tabs.SETTINGS.equals(tab)) render();
@@ -7945,7 +8068,7 @@ public final class MainActivity extends Activity {
                       AppUpdater.upToDateVersion(current, res.release.displayTag()));
         } else {
           updateFailed = true;
-          updateMessage = Lang.f("update_failed", res.error);
+          updateMessage = Lang.f("update_failed", lastUpdateError);
         }
         saveUpdateState();
         if (Tabs.SETTINGS.equals(tab)) render();
@@ -8200,7 +8323,7 @@ public final class MainActivity extends Activity {
             msg =
                 "SHA-256 mismatch".equals(detail)
                     ? Lang.t("update_verify_failed")
-                    : Lang.f("update_download_failed", detail);
+                    : Lang.f("update_download_failed", UpdateHistory.sanitizeError(detail));
             apk = null;
             ok = false;
           }
@@ -8472,7 +8595,7 @@ public final class MainActivity extends Activity {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         startActivity(i);
       } catch (RuntimeException e) {
-        updateMessage = Lang.f("update_install_open_failed", message(e));
+        updateMessage = Lang.f("update_install_open_failed", UpdateHistory.sanitizeError(message(e)));
         saveUpdateState();
         if (Tabs.SETTINGS.equals(tab)) render();
       }
@@ -8631,9 +8754,142 @@ public final class MainActivity extends Activity {
       saveUpdateState();
       if (Tabs.SETTINGS.equals(tab)) render();
     } catch (RuntimeException e) {
-      updateMessage = Lang.f("update_install_open_failed", message(e));
+      updateMessage = Lang.f("update_install_open_failed", UpdateHistory.sanitizeError(message(e)));
       saveUpdateState();
       if (Tabs.SETTINGS.equals(tab)) render();
+    }
+  }
+
+  /**
+   * v0.3.1: [기록 비우기] — clears only the stored update check history after a counted
+   * confirmation; the last check result, the pending release and a downloaded APK stay as they
+   * are. A failed confirmation returns without touching anything.
+   */
+  private void showClearUpdateHistoryDialog() {
+    if (isDestroyed() || isFinishing()) return;
+    final List<UpdateHistory.Record> checkHistory = UpdateHistory.parse(updateCheckHistoryRaw);
+    final int count = checkHistory.size();
+    if (count <= 0) return;
+    LinearLayout box = dialogBox();
+    dialogText(Views.overline(box, Lang.t("update_overline")), R.color.op_primary);
+    dialogText(Views.title(box, Lang.t("update_history_clear_title")), R.color.op_text);
+    TextView body = new TextView(this);
+    body.setText(Lang.f("update_history_clear_body", count));
+    Views.textSize(body, UiMetrics.DIALOG_BODY_SP);
+    dialogText(body, R.color.op_text_secondary);
+    body.setLineSpacing(0, 1.18f);
+    body.setPadding(0, dp(4), 0, dp(4));
+    box.addView(body);
+    final AlertDialog[] holder = new AlertDialog[1];
+    LinearLayout buttons = dialogButtons();
+    dialogButton(
+        buttons,
+        Lang.t("update_history_clear_positive"),
+        true,
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+          clearUpdateHistory();
+        });
+    dialogButton(
+        buttons,
+        Lang.t("btn_cancel"),
+        false,
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+        });
+    AlertDialog dialog = buildDialog(box, buttons);
+    holder[0] = dialog;
+    if (!presentDialog(dialog)) return;
+    applyDialogWindow(dialog);
+  }
+
+  /** v0.3.1: removes only the update check history (last result / pending update untouched). */
+  private void clearUpdateHistory() {
+    updateCheckHistoryRaw = "";
+    getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE).edit().remove(P_UPDATE_HISTORY).apply();
+    Toast.makeText(this, Lang.t("update_history_cleared_toast"), Toast.LENGTH_SHORT).show();
+    render();
+  }
+
+  /**
+   * v0.3.1: [진단 복사] · [진단 공유] 공통 본문 — 앱 버전, 마지막 확인 결과(성공/실패 · 정제한 사유),
+   * 최신 태그, 십진 APK 크기, 대기 APK 요약, 서명 지문, 확인 기록 3줄. 모든 줄은
+   * {@link UpdateHistory#diagnostics}를 거쳐 ANSI/제어/FORMAT 문자가 빠지고 4,000자로 제한된다.
+   */
+  private String buildUpdateDiagnostics() {
+    List<String> lines = new ArrayList<>();
+    lines.add(Lang.f("update_diag_current", versionLabel()));
+    if (lastUpdateCheckMs <= 0L) {
+      lines.add(Lang.t("update_never_checked"));
+    } else {
+      StringBuilder last = new StringBuilder(formatCheckTime(lastUpdateCheckMs));
+      last.append(" \u00b7 ").append(Lang.t(lastUpdateOk ? "update_hist_ok" : "update_hist_fail"));
+      if (!lastUpdateOk && !lastUpdateError.isEmpty()) {
+        String why = UpdateHistory.reasonLabel(lastUpdateError);
+        if (!why.isEmpty()) last.append(" \u2014 ").append(why);
+      }
+      lines.add(Lang.f("update_last_checked", last));
+    }
+    if (!lastUpdateTag.isEmpty()) {
+      lines.add(Lang.f("update_diag_latest", lastUpdateTag));
+    }
+    if (updateApkSize > 0L) {
+      lines.add(Lang.f("update_apk_size", AppUpdater.formatBytes(updateApkSize)));
+    }
+    if (pendingInstall != null) {
+      String pendingSha = pendingApkSha(pendingInstall);
+      String pendingMeta =
+          pendingInstall.getName()
+              + " \u00b7 "
+              + AppUpdater.formatBytes(pendingInstall.length())
+              + (pendingSha.isEmpty() ? "" : " \u00b7 " + AppUpdater.shortSha(pendingSha));
+      lines.add(Lang.f("update_diag_pending", pendingMeta));
+    }
+    String signerFp = installedSignerShort();
+    if (!signerFp.isEmpty()) {
+      lines.add(Lang.f("update_signer_fingerprint", signerFp));
+    }
+    List<UpdateHistory.Record> records = UpdateHistory.parse(updateCheckHistoryRaw);
+    if (records.isEmpty()) {
+      lines.add(Lang.t("update_diag_none"));
+    } else {
+      for (UpdateHistory.Record rec : records) {
+        lines.add("\u2022 " + UpdateHistory.line(rec, formatShortDate(rec.atMs)));
+      }
+    }
+    return UpdateHistory.diagnostics(Lang.t("update_diag_title"), lines);
+  }
+
+  /** v0.3.1: [진단 복사] — copies the update diagnostics; the toast follows the real copy result. */
+  private void copyUpdateDiagnostics() {
+    String report = buildUpdateDiagnostics();
+    boolean copied = copyToClipboard(report);
+    Toast.makeText(
+            this,
+            Lang.t(copied ? "update_diag_copied_toast" : "copy_failed_toast"),
+            Toast.LENGTH_LONG)
+        .show();
+  }
+
+  /**
+   * v0.3.1: [진단 공유] — sends the same diagnostics through the system share sheet
+   * (ACTION_SEND text/plain, no new permission and no <queries> change). No share target or a
+   * runtime failure falls back to the clipboard with the real copy result.
+   */
+  private void shareUpdateDiagnostics() {
+    String report = buildUpdateDiagnostics();
+    try {
+      Intent send = new Intent(Intent.ACTION_SEND);
+      send.setType("text/plain");
+      send.putExtra(Intent.EXTRA_SUBJECT, Lang.t("update_diag_title"));
+      send.putExtra(Intent.EXTRA_TEXT, report);
+      if (send.resolveActivity(getPackageManager()) == null) {
+        copyWithToast(report, "update_diag_copied_toast", "copy_failed_toast");
+        return;
+      }
+      startActivity(Intent.createChooser(send, Lang.t("update_diag_title")));
+    } catch (RuntimeException e) {
+      copyWithToast(report, "update_diag_copied_toast", "copy_failed_toast");
     }
   }
 

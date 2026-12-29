@@ -25,6 +25,7 @@ public final class ProtectionScoreTest {
     v029ImportTrendAndReserved();
     v0210HistoryIndexAndImport();
     v030SparklinePeriod();
+    v031ScoreRange();
     System.out.println("PASS: ProtectionScore + ColorOsState JVM tests (" + checks + " checks)");
   }
 
@@ -755,7 +756,7 @@ public final class ProtectionScoreTest {
             && mainSrc.contains("Lang.f(\"protect_paste_bucket\"")
             && mainSrc.contains("Lang.f(\"protect_paste_appop\"")
             && mainSrc.contains("ScoreHistory.record(")
-            && mainSrc.contains("ScoreHistory.shortTrend(hist)")
+            && mainSrc.contains("ScoreHistory.shortTrend(shown)")
             && mainSrc.contains("Lang.f(\"protect_history_trend\"")
             && mainSrc.contains("P_SCORE_READINGS = \"score_readings_v1\"")
             && mainSrc.contains("P_SCORE_HISTORY = \"score_history_v1\""),
@@ -1458,6 +1459,108 @@ public final class ProtectionScoreTest {
       check(!spark.contains(banned), "ScoreSparklineView has no " + banned + " (flat solid, 0% gradient)");
     }
     check(spark.contains("entries.size() < 2) return;"), "fewer than two entries draws nothing");
+  }
+
+  /**
+   * v0.3.1: the score badge dialog's per-period high · low helpers (ScoreHistory.maxScore /
+   * minScore) and the dialog's linked 전체 · 7일 · 30일 filter (same notifyTrendDays as the rows,
+   * display only — the stored history is never trimmed).
+   */
+  private static void v031ScoreRange() {
+    final long day = 86_400_000L;
+    final long now = 1_800_000_000_000L;
+    List<ScoreHistory.Entry> hist = new ArrayList<>();
+    hist.add(new ScoreHistory.Entry("com.ex.a", 50, now - 40 * day));
+    hist.add(null); // skipped by both range helpers
+    hist.add(new ScoreHistory.Entry("com.ex.a", 60, now - 8 * day));
+    hist.add(new ScoreHistory.Entry("com.ex.a", 70, now - day));
+    hist.add(new ScoreHistory.Entry("com.ex.a", 80, now));
+    eq(80, ScoreHistory.maxScore(hist), "maxScore skips null and finds 80");
+    eq(50, ScoreHistory.minScore(hist), "minScore skips null and finds 50");
+    List<ScoreHistory.Entry> week = ScoreHistory.withinDays(hist, now, ScoreHistory.TREND_7);
+    eq(80, ScoreHistory.maxScore(week), "7일 high is 80");
+    eq(70, ScoreHistory.minScore(week), "7일 low is 70");
+    List<ScoreHistory.Entry> month = ScoreHistory.withinDays(hist, now, ScoreHistory.TREND_30);
+    eq(80, ScoreHistory.maxScore(month), "30일 high is 80");
+    eq(60, ScoreHistory.minScore(month), "30일 low is 60");
+
+    eq(-1, ScoreHistory.maxScore(null), "maxScore(null) is -1 (no line)");
+    eq(-1, ScoreHistory.minScore(null), "minScore(null) is -1 (no line)");
+    eq(-1, ScoreHistory.maxScore(new ArrayList<>()), "maxScore(empty) is -1");
+    eq(-1, ScoreHistory.minScore(new ArrayList<>()), "minScore(empty) is -1");
+    List<ScoreHistory.Entry> nulls = new ArrayList<>();
+    nulls.add(null);
+    eq(-1, ScoreHistory.maxScore(nulls), "only null entries give -1 (max)");
+    eq(-1, ScoreHistory.minScore(nulls), "only null entries give -1 (min)");
+    List<ScoreHistory.Entry> zero = new ArrayList<>();
+    zero.add(new ScoreHistory.Entry("com.ex.a", 0, now));
+    eq(0, ScoreHistory.maxScore(zero), "a real 0 score is 0, never mistaken for missing");
+    eq(0, ScoreHistory.minScore(zero), "a real 0 score is 0 for minScore too");
+    List<ScoreHistory.Entry> single = new ArrayList<>();
+    single.add(new ScoreHistory.Entry("com.ex.a", 87, now));
+    eq(87, ScoreHistory.maxScore(single), "a single entry is its own high");
+    eq(87, ScoreHistory.minScore(single), "a single entry is its own low");
+    List<ScoreHistory.Entry> clamped = new ArrayList<>();
+    clamped.add(new ScoreHistory.Entry("com.ex.a", 150, now));
+    clamped.add(new ScoreHistory.Entry("com.ex.a", -5, now));
+    eq(100, ScoreHistory.maxScore(clamped), "Entry clamps 150 to 100");
+    eq(0, ScoreHistory.minScore(clamped), "Entry clamps -5 to 0");
+    check(ScoreHistory.maxScore(hist) >= ScoreHistory.minScore(hist),
+        "high is never below low for the same filtered list");
+
+    // ---- dialog source contract: same filter as the rows, graph/list/range follow it
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    String dlg = methodBody(main, "private void showProtectScoreDialog(");
+    check(dlg.contains("ScoreHistory.withinDays(hist, trendNow, notifyTrendDays)")
+            && dlg.contains("List<ScoreHistory.Entry> shown =")
+            && dlg.contains("historyDetail(shown)")
+            && dlg.contains("ScoreTrend.describe(shown)")
+            && dlg.contains("new ScoreTrendView(")
+            && dlg.contains("ScoreHistory.maxScore(shown)")
+            && dlg.contains("ScoreHistory.minScore(shown)")
+            && dlg.contains("Lang.f(\"protect_history_range\", hi, lo)")
+            && dlg.contains("Lang.f(\"protect_history_trend\", ScoreHistory.shortTrend(shown))")
+            && dlg.contains("protect_history_trend_none_recent")
+            && dlg.contains("\"notify_trend_all\", \"notify_trend_7\", \"notify_trend_30\"")
+            && dlg.contains("\"notify_trend_all_desc\", \"notify_trend_7_desc\", \"notify_trend_30_desc\"")
+            && dlg.contains("setNotifyTrendDays(d)")
+            && dlg.contains("showProtectScoreDialog(dlgPkg, dlgLabel, dlgProtect)")
+            && dlg.contains("boolean changed = notifyTrendDays != ScoreHistory.sanitizeTrendDays(d);")
+            && dlg.indexOf("ScoreHistory.withinDays(hist, trendNow, notifyTrendDays)")
+                < dlg.indexOf("ScoreHistory.maxScore(shown)")
+            && dlg.indexOf("ScoreHistory.maxScore(shown)") < dlg.indexOf("new ScoreTrendView("),
+        "v0.3.1: the score dialog filters the graph, recent list and high·low by the linked period");
+    check(!dlg.contains("scoreHistoryRaw =") && !dlg.contains("saveScoreHistory"),
+        "the dialog filter never modifies the stored history");
+    check(dlg.contains("if (!hist.isEmpty()) {")
+            && dlg.contains("if (shown.isEmpty()) {")
+            && dlg.contains("if (shown.size() >= 2) {")
+            && dlg.contains("\"\u2713 \" + Lang.t(periodLabels[i])")
+            && dlg.contains("Views.chipState(chip, Lang.t(periodDescs[i]), active)"),
+        "v0.3.1: dialog chips keep the check mark + TalkBack selected state; empty period shows the honest caption");
+
+    // ---- 360 dp dialog budgets (all six languages, 1.15x font)
+    final float dlgW = UiMetrics.dialogContentWidthDp(360);
+    final float dlgCell = (dlgW - 16f) / 3f;
+    for (String code : Lang.CODES) {
+      for (String k : new String[] {"notify_trend_all", "notify_trend_7", "notify_trend_30"}) {
+        float w = UiMetrics.textWidthDp("\u2713 " + Lang.t(code, k), UiMetrics.BUTTON_TEXT_SP, 1.15f);
+        check(UiMetrics.wrappedLines(w, dlgCell) <= 1,
+            code + " " + k + " (with check mark) fits one line in the 360dp dialog third cell");
+      }
+      String none = Lang.format(code, "protect_history_trend_none_recent", 7);
+      check(!none.contains("%") && none.contains("7")
+              && UiMetrics.wrappedLines(UiMetrics.textWidthDp(none, UiMetrics.DIALOG_CAPTION_SP, 1.15f), dlgW) <= 2,
+          code + " protect_history_trend_none_recent fits the dialog at 360dp");
+      String range = Lang.format(code, "protect_history_range", 95, 70);
+      check(!range.contains("%") && range.contains("95") && range.contains("70")
+              && !range.contains("MiB") && !range.contains("KiB")
+              && UiMetrics.wrappedLines(UiMetrics.textWidthDp(range, UiMetrics.DIALOG_CAPTION_SP, 1.15f), dlgW) <= 2,
+          code + " protect_history_range formats high/low within 2 dialog lines");
+    }
+    Lang.setActive("ko");
+    check(Lang.format("ko", "protect_history_range", 95, 70).equals("이 기간 최고 95점 · 최저 70점"),
+        "ko protect_history_range text");
   }
 
   private static String rep(char c, int n) {

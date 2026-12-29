@@ -1,0 +1,556 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// PadGuard v0.3.1 — last three update-check results (success/failure, time, classified reason),
+// pure Java. A cross-patch of PadCTS v1.3.7 · PayCal v0.5.2 · SmoothOS v0.4.6.
+package dev.warage.padguard;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * v0.3.1 (PadCTS v1.3.7 · PayCal v0.5.2 · SmoothOS v0.4.6 cross-patch): the last three update
+ * check results shown as three lines on the update card — success or failure, the check time and
+ * a short classified failure reason. Pure Java (only the strict JSON reader below and the
+ * pure-Java {@link Lang} table), so the desktop JVM tests pin every boundary:
+ *
+ * <ul>
+ *   <li>{@link #append(String, boolean, long, String)} puts the newest result first and keeps at
+ *       most {@link #MAX_RECORDS} (3) entries; a time of 0 or below or beyond
+ *       {@link #MAX_AT_MS} (2100-01-01, the same bound as {@link BackupStamp#MAX_AT_MS}) is not
+ *       stored, and a damaged previous value starts an empty history instead of throwing;</li>
+ *   <li>{@link #parse(String)} ignores a non-array, an over-long (over {@link #MAX_RAW_CHARS}) or
+ *       tampered value and every entry whose ok/at has the wrong shape — a fractional number or an
+ *       exponent such as {@code 1e300} is refused — never throws;</li>
+ *   <li>a failure reason goes through {@link #sanitizeError(String)}: the raw text is capped at
+ *       {@link #MAX_RAW_ERROR_CHARS}, then {@link Diagnostic#clean(String)} drops ANSI escapes,
+ *       control and FORMAT characters and folds whitespace runs; the result is clipped to
+ *       {@link #MAX_ERROR_CHARS} (surrogate safe, with an ellipsis) — remote or device text never
+ *       reaches the card or TalkBack raw;</li>
+ *   <li>{@link #failureReasonKey(String)} classifies the reason (offline · timed out · HTTP 403 ·
+ *       other HTTP code · TLS · unexpected response · blocked request) and {@link #line(Record,
+ *       String)} builds one localized card line: {@code 성공 · 12-29 17:40} or
+ *       {@code 실패 · 12-29 17:40 — HTTP 403 (한도 초과·접근 거부)}.</li>
+ * </ul>
+ */
+public final class UpdateHistory {
+  private UpdateHistory() {}
+
+  /** Entries kept for the card (three lines). */
+  public static final int MAX_RECORDS = 3;
+  /** Longest failure reason on one line (surrogate-safe clip with an ellipsis). */
+  public static final int MAX_ERROR_CHARS = 120;
+  /** Stored history text longer than this is treated as damaged and not read. */
+  public static final int MAX_RAW_CHARS = 4096;
+  /** Longest raw failure text inspected before cleaning (guards against huge exception text). */
+  static final int MAX_RAW_ERROR_CHARS = 4096;
+  /**
+   * Sane upper bound for a stored check time — 2100-01-01T00:00:00Z, the same {@link
+   * BackupStamp#MAX_AT_MS} bound every other stored timestamp uses. Anything beyond it (1e300,
+   * Long.MAX_VALUE) is a damaged value and is refused.
+   */
+  public static final long MAX_AT_MS = BackupStamp.MAX_AT_MS;
+  /** Longest diagnostics report [진단 복사]/[진단 공유] builds. */
+  public static final int MAX_DIAGNOSTICS_CHARS = 4000;
+  /** Longest single diagnostics line after cleaning. */
+  static final int MAX_DIAG_LINE_CHARS = 300;
+  /** JSON nesting cap of the small history reader. */
+  private static final int MAX_JSON_DEPTH = 16;
+
+  /** One check result. */
+  public static final class Record {
+    public final boolean ok;
+    public final long atMs;
+    public final String error;
+
+    public Record(boolean ok, long atMs, String error) {
+      this.ok = ok;
+      this.atMs = atMs;
+      this.error = error == null ? "" : error;
+    }
+
+    /** True only for a failed check with a reason. */
+    public boolean hasError() {
+      return !ok && !error.isEmpty();
+    }
+  }
+
+  /**
+   * One safe line of a failure reason: the input is capped first, then {@link
+   * Diagnostic#clean(String)} drops ANSI escapes, control/FORMAT characters and lone surrogates
+   * and folds whitespace runs into single spaces; the result is clipped to {@link
+   * #MAX_ERROR_CHARS} (surrogate safe, with an ellipsis). Never null.
+   */
+  public static String sanitizeError(String raw) {
+    if (raw == null) return "";
+    String bounded =
+        raw.length() > MAX_RAW_ERROR_CHARS ? raw.substring(0, MAX_RAW_ERROR_CHARS) : raw;
+    String clean = Diagnostic.clean(bounded);
+    if (clean.length() > MAX_ERROR_CHARS) {
+      clean = cutWithEllipsis(clean, MAX_ERROR_CHARS);
+    }
+    return clean;
+  }
+
+  /** Surrogate-safe cut to at most {@code max} UTF-16 units, ending in an ellipsis when cut. */
+  private static String cutWithEllipsis(String s, int max) {
+    if (s == null || s.length() <= max) return s == null ? "" : s;
+    if (max <= 0) return "";
+    int end = max - 1;
+    if (end > 0 && Character.isHighSurrogate(s.charAt(end - 1))) end--;
+    return s.substring(0, end).trim() + "\u2026";
+  }
+
+  /**
+   * Lang key of the short failure classification, or "" when the text matches none. HTTP codes
+   * other than 403 return {@code update_reason_http} (formatted with the code by {@link
+   * #reasonLabel(String)}).
+   */
+  public static String failureReasonKey(String rawError) {
+    String error = sanitizeError(rawError);
+    if (error.isEmpty()) return "";
+    String lower = error.toLowerCase(Locale.ROOT);
+    if (containsAny(lower, "unable to resolve host", "unknownhost", "no address associated",
+        "failed to connect", "network is unreachable", "network unreachable", "no route to host",
+        "enetcunnreach", "enetunreach", "errname not resolved", "could not resolve host")) {
+      return "update_reason_offline";
+    }
+    if (containsAny(lower, "timed out", "timeout", "time out")) return "update_reason_timeout";
+    int code = httpCode(lower);
+    if (code == 403) return "update_reason_http_403";
+    if (code > 0) return "update_reason_http";
+    if (containsAny(lower, "ssl", "handshake", "certificate", "trust anchor")) {
+      return "update_reason_tls";
+    }
+    if (containsAny(lower, "invalid release json", "bad release tag", "not found in page",
+        "release is a draft", "release is a prerelease", "draft release", "prerelease release",
+        "no release tag", "invalid json", "json")) {
+      return "update_reason_bad_response";
+    }
+    if (containsAny(lower, "blocked redirect", "disallowed download url", "disallowed check url",
+        "bad redirect", "redirect without location", "too many redirects", "redirect rejected",
+        "redirect http", "unsafe updates dir", "unsafe part file", "unsafe dest file")) {
+      return "update_reason_blocked";
+    }
+    return "";
+  }
+
+  /**
+   * Localized short reason for the card: the classified label when one matches, otherwise the
+   * cleaned error text itself (already bounded and single-line). Never null.
+   */
+  public static String reasonLabel(String rawError) {
+    String key = failureReasonKey(rawError);
+    if (key.isEmpty()) return sanitizeError(rawError);
+    if ("update_reason_http".equals(key)) {
+      int code = httpCode(sanitizeError(rawError).toLowerCase(Locale.ROOT));
+      return Lang.f(key, code);
+    }
+    return Lang.t(key);
+  }
+
+  private static boolean containsAny(String text, String... needles) {
+    for (String n : needles) {
+      if (n != null && !n.isEmpty() && text.contains(n)) return true;
+    }
+    return false;
+  }
+
+  /** First "HTTP <3 digits>" status code (400–599) in the lower-cased text, or 0. */
+  private static int httpCode(String lower) {
+    int from = 0;
+    while (from < lower.length()) {
+      int i = lower.indexOf("http ", from);
+      if (i < 0) return 0;
+      int p = i + 5;
+      if (p + 3 <= lower.length()) {
+        char a = lower.charAt(p);
+        char b = lower.charAt(p + 1);
+        char c = lower.charAt(p + 2);
+        boolean digits = a >= '0' && a <= '9' && b >= '0' && b <= '9' && c >= '0' && c <= '9';
+        boolean end = p + 3 == lower.length() || lower.charAt(p + 3) < '0' || lower.charAt(p + 3) > '9';
+        if (digits && end) {
+          int code = (a - '0') * 100 + (b - '0') * 10 + (c - '0');
+          if (code >= 400 && code <= 599) return code;
+        }
+      }
+      from = i + 5;
+    }
+    return 0;
+  }
+
+  /**
+   * One localized card line: {@code 성공 · 12-29 17:40} or {@code 실패 · 12-29 17:40 — 오프라인}.
+   * A reason that matches no classification is shown as the cleaned text. When {@code timeText}
+   * is empty the time is omitted.
+   */
+  public static String line(Record rec, String timeText) {
+    if (rec == null) return "";
+    String t = timeText == null ? "" : timeText.trim();
+    StringBuilder sb = new StringBuilder();
+    sb.append(Lang.t(rec.ok ? "update_hist_ok" : "update_hist_fail"));
+    if (!t.isEmpty()) sb.append(" \u00b7 ").append(t);
+    if (rec.hasError()) {
+      String why = reasonLabel(rec.error);
+      if (!why.isEmpty()) sb.append(" \u2014 ").append(why);
+    }
+    return sb.toString();
+  }
+
+  /** Reads the stored history (newest first, at most MAX_RECORDS). A damaged value is an empty list. */
+  public static List<Record> parse(String raw) {
+    List<Record> out = new ArrayList<>();
+    if (raw == null) return out;
+    String text = raw.trim();
+    if (text.isEmpty() || text.length() > MAX_RAW_CHARS) return out;
+    Object root;
+    try {
+      root = new Parser(text).document();
+    } catch (RuntimeException e) {
+      return out;
+    }
+    if (!(root instanceof List)) return out;
+    for (Object o : (List<?>) root) {
+      if (out.size() >= MAX_RECORDS) break;
+      if (!(o instanceof Map)) continue;
+      Map<?, ?> m = (Map<?, ?>) o;
+      Object okVal = m.get("ok");
+      Object atVal = m.get("at");
+      if (!(okVal instanceof Boolean)) continue;
+      long at = wholeNumber(atVal);
+      if (at <= 0L || at > MAX_AT_MS) continue;
+      boolean ok = (Boolean) okVal;
+      Object errVal = m.get("error");
+      String err = !ok && errVal instanceof String ? sanitizeError((String) errVal) : "";
+      out.add(new Record(ok, at, err));
+    }
+    return out;
+  }
+
+  /** An integral JSON number inside the sane time range, or -1 (booleans, strings, NaN/1e300 refused). */
+  private static long wholeNumber(Object v) {
+    if (v instanceof Long || v instanceof Integer || v instanceof Short || v instanceof Byte) {
+      return ((Number) v).longValue();
+    }
+    if (v instanceof Number) {
+      double d = ((Number) v).doubleValue();
+      if (Double.isNaN(d) || Double.isInfinite(d) || d != Math.rint(d)) return -1L;
+      if (d <= 0.0 || d > (double) MAX_AT_MS) return -1L;
+      return (long) d;
+    }
+    return -1L;
+  }
+
+  /**
+   * Puts one new result in front of the stored history and serialises the newest MAX_RECORDS
+   * entries as compact JSON. A time of 0 or below (or beyond the sane clock range) is not stored;
+   * a damaged old value is ignored.
+   */
+  public static String append(String raw, boolean ok, long atMs, String error) {
+    List<Record> prev = parse(raw);
+    List<Record> all = new ArrayList<>(MAX_RECORDS);
+    if (atMs > 0L && atMs <= MAX_AT_MS) {
+      all.add(new Record(ok, atMs, ok ? "" : sanitizeError(error)));
+    }
+    for (Record r : prev) {
+      if (all.size() >= MAX_RECORDS) break;
+      if (r != null) all.add(r);
+    }
+    if (all.isEmpty()) return "";
+    StringBuilder b = new StringBuilder("[");
+    for (int i = 0; i < all.size(); i++) {
+      Record r = all.get(i);
+      if (i > 0) b.append(',');
+      b.append("{\"ok\":").append(r.ok)
+          .append(",\"at\":").append(r.atMs)
+          .append(",\"error\":").append(jsonString(r.error)).append('}');
+    }
+    return b.append(']').toString();
+  }
+
+  /**
+   * v0.3.1: [진단 복사]/[진단 공유] report — the header and each line pass through {@link
+   * Diagnostic#clean(String)} (control/FORMAT characters never reach the clipboard or share
+   * sheet), blank lines are dropped and the whole text is capped at {@link
+   * #MAX_DIAGNOSTICS_CHARS} (surrogate safe). Never null.
+   */
+  public static String diagnostics(String header, List<String> lines) {
+    StringBuilder sb = new StringBuilder();
+    addDiagnosticsLine(sb, header);
+    if (lines != null) {
+      for (String l : lines) addDiagnosticsLine(sb, l);
+    }
+    if (sb.length() > MAX_DIAGNOSTICS_CHARS) {
+      return cutWithEllipsis(sb.toString(), MAX_DIAGNOSTICS_CHARS);
+    }
+    return sb.toString();
+  }
+
+  private static void addDiagnosticsLine(StringBuilder sb, String raw) {
+    if (raw == null) return;
+    String clean = Diagnostic.clean(raw);
+    if (clean.isEmpty()) return;
+    if (clean.length() > MAX_DIAG_LINE_CHARS) clean = cutWithEllipsis(clean, MAX_DIAG_LINE_CHARS);
+    if (sb.length() > 0) sb.append('\n');
+    sb.append(clean);
+  }
+
+  /** Minimal JSON string literal (only control / quote / backslash need escaping after sanitizeError). */
+  private static String jsonString(String s) {
+    if (s == null) return "\"\"";
+    StringBuilder b = new StringBuilder("\"");
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c == '"' || c == '\\') {
+        b.append('\\').append(c);
+      } else if (c < 0x20 || c == 0x7F) {
+        b.append(String.format(Locale.ROOT, "\\u%04x", (int) c));
+      } else {
+        b.append(c);
+      }
+    }
+    return b.append('"').toString();
+  }
+
+  // ---------------------------------------------------------------- small strict JSON reader
+
+  /**
+   * Strict RFC 8259 reader for the stored history only: array of objects with boolean / number /
+   * string / null fields. Rejects trailing data, nesting deeper than {@link #MAX_JSON_DEPTH},
+   * non-finite or malformed numbers and unescaped control characters — the same rules the release
+   * JSON parser follows, so a tampered pref can only end as an empty history, never as a throw.
+   */
+  private static final class Parser {
+    private final String s;
+    private int pos;
+    private int depth;
+
+    Parser(String s) {
+      this.s = s;
+    }
+
+    Object document() {
+      Object v = value();
+      ws();
+      if (pos != s.length()) throw new IllegalArgumentException("trailing data");
+      return v;
+    }
+
+    private void ws() {
+      while (pos < s.length()) {
+        char c = s.charAt(pos);
+        if (c == ' ' || c == '\n' || c == '\r' || c == '\t') pos++;
+        else break;
+      }
+    }
+
+    private Object value() {
+      ws();
+      if (pos >= s.length()) throw new IllegalArgumentException("unexpected end");
+      char c = s.charAt(pos);
+      switch (c) {
+        case '{':
+          return object();
+        case '[':
+          return array();
+        case '"':
+          return string();
+        case 't':
+          expect("true");
+          return Boolean.TRUE;
+        case 'f':
+          expect("false");
+          return Boolean.FALSE;
+        case 'n':
+          expect("null");
+          return null;
+        default:
+          if (c == '-' || (c >= '0' && c <= '9')) return number();
+          throw new IllegalArgumentException("unexpected character");
+      }
+    }
+
+    private void enter() {
+      if (depth >= MAX_JSON_DEPTH) throw new IllegalArgumentException("nesting too deep");
+      depth++;
+    }
+
+    private Map<String, Object> object() {
+      enter();
+      try {
+        Map<String, Object> m = new LinkedHashMap<>();
+        pos++;
+        ws();
+        if (pos < s.length() && s.charAt(pos) == '}') {
+          pos++;
+          return m;
+        }
+        while (true) {
+          ws();
+          if (pos >= s.length() || s.charAt(pos) != '"') {
+            throw new IllegalArgumentException("object key expected");
+          }
+          String k = string();
+          ws();
+          if (pos >= s.length() || s.charAt(pos) != ':') {
+            throw new IllegalArgumentException("colon expected");
+          }
+          pos++;
+          m.put(k, value());
+          ws();
+          if (pos >= s.length()) throw new IllegalArgumentException("unterminated object");
+          char c = s.charAt(pos);
+          if (c == ',') {
+            pos++;
+            continue;
+          }
+          if (c == '}') {
+            pos++;
+            return m;
+          }
+          throw new IllegalArgumentException("comma or brace expected");
+        }
+      } finally {
+        depth--;
+      }
+    }
+
+    private List<Object> array() {
+      enter();
+      try {
+        List<Object> l = new ArrayList<>();
+        pos++;
+        ws();
+        if (pos < s.length() && s.charAt(pos) == ']') {
+          pos++;
+          return l;
+        }
+        while (true) {
+          l.add(value());
+          ws();
+          if (pos >= s.length()) throw new IllegalArgumentException("unterminated array");
+          char c = s.charAt(pos);
+          if (c == ',') {
+            pos++;
+            continue;
+          }
+          if (c == ']') {
+            pos++;
+            return l;
+          }
+          throw new IllegalArgumentException("comma or bracket expected");
+        }
+      } finally {
+        depth--;
+      }
+    }
+
+    private String string() {
+      pos++;
+      StringBuilder sb = new StringBuilder();
+      while (pos < s.length()) {
+        char c = s.charAt(pos++);
+        if (c == '"') return sb.toString();
+        if (c == '\\') {
+          if (pos >= s.length()) throw new IllegalArgumentException("unterminated escape");
+          char e = s.charAt(pos++);
+          switch (e) {
+            case '"':
+            case '\\':
+            case '/':
+              sb.append(e);
+              break;
+            case 'b':
+              sb.append('\b');
+              break;
+            case 'f':
+              sb.append('\f');
+              break;
+            case 'n':
+              sb.append('\n');
+              break;
+            case 'r':
+              sb.append('\r');
+              break;
+            case 't':
+              sb.append('\t');
+              break;
+            case 'u':
+              if (pos + 4 > s.length()) throw new IllegalArgumentException("bad unicode escape");
+              String hex = s.substring(pos, pos + 4);
+              for (int i = 0; i < 4; i++) {
+                char h = hex.charAt(i);
+                boolean ok =
+                    (h >= '0' && h <= '9')
+                        || (h >= 'a' && h <= 'f')
+                        || (h >= 'A' && h <= 'F');
+                if (!ok) throw new IllegalArgumentException("bad unicode escape");
+              }
+              sb.append((char) Integer.parseInt(hex, 16));
+              pos += 4;
+              break;
+            default:
+              throw new IllegalArgumentException("bad escape");
+          }
+        } else if (c < 0x20) {
+          throw new IllegalArgumentException("control character in string");
+        } else {
+          sb.append(c);
+        }
+      }
+      throw new IllegalArgumentException("unterminated string");
+    }
+
+    private Double number() {
+      int start = pos;
+      if (pos < s.length() && s.charAt(pos) == '-') pos++;
+      if (pos >= s.length()) throw new IllegalArgumentException("bad number");
+      char first = s.charAt(pos);
+      if (first == '0') {
+        pos++;
+        if (pos < s.length() && isDigit(s.charAt(pos))) {
+          throw new IllegalArgumentException("leading zero");
+        }
+      } else if (first >= '1' && first <= '9') {
+        while (pos < s.length() && isDigit(s.charAt(pos))) pos++;
+      } else {
+        throw new IllegalArgumentException("bad number");
+      }
+      if (pos < s.length() && s.charAt(pos) == '.') {
+        pos++;
+        if (pos >= s.length() || !isDigit(s.charAt(pos))) {
+          throw new IllegalArgumentException("bad fraction");
+        }
+        while (pos < s.length() && isDigit(s.charAt(pos))) pos++;
+      }
+      if (pos < s.length() && (s.charAt(pos) == 'e' || s.charAt(pos) == 'E')) {
+        pos++;
+        if (pos < s.length() && (s.charAt(pos) == '+' || s.charAt(pos) == '-')) pos++;
+        if (pos >= s.length() || !isDigit(s.charAt(pos))) {
+          throw new IllegalArgumentException("bad exponent");
+        }
+        while (pos < s.length() && isDigit(s.charAt(pos))) pos++;
+      }
+      double d;
+      try {
+        d = Double.parseDouble(s.substring(start, pos));
+      } catch (NumberFormatException e) {
+        throw new IllegalArgumentException("bad number");
+      }
+      if (Double.isNaN(d) || Double.isInfinite(d)) {
+        throw new IllegalArgumentException("number out of range");
+      }
+      return d;
+    }
+
+    private static boolean isDigit(char c) {
+      return c >= '0' && c <= '9';
+    }
+
+    private void expect(String word) {
+      if (!s.startsWith(word, pos)) throw new IllegalArgumentException("expected " + word);
+      pos += word.length();
+    }
+  }
+}
