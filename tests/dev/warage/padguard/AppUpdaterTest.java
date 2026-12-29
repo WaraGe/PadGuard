@@ -5095,7 +5095,7 @@ public final class AppUpdaterTest {
         "https://api.github.com/repos/WaraGe/PadGuard/releases/" + rep('a', 2048)}) {
       check(!AppUpdater.isAllowedDownloadUrl(bad), "the 2,048 cap also holds for github.com / api.github.com: " + bad.length());
     }
-    // real signed GitHub 302 Location captured from the live v0.2.9 probe (see $LIVE_LOCATION_029)
+    // real signed GitHub 302 Location captured from the live v0.2.9 probe (953 chars)
     check(AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_029),
         "the live signed release-assets Location passes the exact-host policy");
     check(LIVE_LOCATION_029.length() > 900 && LIVE_LOCATION_029.length() <= AppUpdater.DOWNLOAD_URL_MAX,
@@ -5187,8 +5187,9 @@ public final class AppUpdaterTest {
   }
 
   /** Real signed GitHub 302 Location captured from the live v0.2.9 probe (see release report). */
+  /** Real signed GitHub 302 Location captured from the live v0.2.9 probe (953 chars, release-assets.githubusercontent.com). */
   private static final String LIVE_LOCATION_029 =
-      "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/a92d1419-cbee-4983-a603-25a327aaa961?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-29T08%3A20%3A46Z&rscd=attachment%3B+filename%3DPadGuard-0.2.7.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-29T07%3A20%3A05Z&ske=2026-12-29T08%3A20%3A46Z&sks=b&skv=2018-11-09&sig=AgQWpybvKxGuBDzBUcULbyF9Xi7KxfG7NEOdxQw93%2Bc%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODUyOTkwMywibmJmIjoxNzk4NTI5NjAzLCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ._ne34wvqGeZ5-dlRGbXMvN00DUBcb7-_Tgds6ofWeOQ&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.2.7.apk&response-content-type=application%2Fvnd.android.package-archive";
+      "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/f1f7288f-8253-4e2a-a928-3f450cc2bd92?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-29T09%3A08%3A59Z&rscd=attachment%3B+filename%3DPadGuard-0.2.9.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-29T08%3A08%3A50Z&ske=2026-12-29T09%3A08%3A59Z&sks=b&skv=2018-11-09&sig=RJARvM99rhi%2FQEaZ%2FmYngdu8%2BltRDyiZ%2F8I35bDmnSA%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODUzMzI5MywibmJmIjoxNzk4NTMyOTkzLCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.EE1OiohZCFsWx5OLeaZ0DUrOnWPNl5_qfHvZS65CyFA&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.2.9.apk&response-content-type=application%2Fvnd.android.package-archive";
 
   private static String rep(char c, int n) {
     StringBuilder sb = new StringBuilder(n);
