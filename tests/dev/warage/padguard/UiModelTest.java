@@ -582,7 +582,7 @@ public final class UiModelTest {
       "protect_history_import_btn", "REQ_HISTORY_IMPORT", "ScoreTrend", "ScoreTrendView",
       "protect_history_graph_desc", "notify_reserved_installed_line", "newlyInstalledReserved",
       "DOWNLOAD_URL_MAX", "v029Features", "v029Audit", "952"};
-  private static final String TEST_COUNT_0210 = "70,107";
+  private static final String TEST_COUNT_0210 = "70,108";
   private static final String KEY_COUNT_0210 = "966";
   private static final String APK_SIZE_0210 = "675,812";
   private static final String APK_SHA256_0210 = "e34466423e909aece22e31d70cc2c239366718075951e8b21992a7543ddfcad0";

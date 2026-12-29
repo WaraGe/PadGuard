@@ -5267,10 +5267,18 @@ public final class AppUpdaterTest {
             && copyTo.indexOf("if (text == null || text.isEmpty()) return false;") < copyTo.indexOf("getSystemService(CLIPBOARD_SERVICE)"),
         "copyToClipboard refuses null / empty text before touching the clipboard");
 
-    // ---- 3. the live 953-char signed 302 Location fixture still passes the download policy
+    // ---- 3. the live 953-char signed 302 Location fixture (v0.2.9) and the live 949-char
+    // v0.2.10 302 Location both pass the download policy
     check(LIVE_LOCATION_029.length() > 900 && AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_029),
         "the 953-char signed release-assets 302 Location still passes isAllowedDownloadUrl");
+    check(LIVE_LOCATION_0210.length() == 949 && AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_0210)
+            && LIVE_LOCATION_0210.contains("PadGuard-0.2.10.apk"),
+        "the live v0.2.10 signed 302 Location (949 chars) passes isAllowedDownloadUrl");
   }
+
+  /** Real signed GitHub 302 Location captured from the live v0.2.10 probe (949 chars, release-assets.githubusercontent.com). */
+  private static final String LIVE_LOCATION_0210 =
+      "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/003177cc-a077-4777-baae-42b2c3310d8d?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-29T10%3A04%3A01Z&rscd=attachment%3B+filename%3DPadGuard-0.2.10.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-29T09%3A03%3A45Z&ske=2026-12-29T10%3A04%3A01Z&sks=b&skv=2018-11-09&sig=FteEs8Sbk6SHLoh%2BHNrg6mGhBsVxEnaoIyKvJTUvmHk%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODUzNTQxMSwibmJmIjoxNzk4NTM1MTExLCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.f7VoacfSP49XtL3IqXfmHHbwp3WkO6Mok-9Avo77U70&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.2.10.apk&response-content-type=application%2Fvnd.android.package-archive";
 
   /** Real signed GitHub 302 Location captured from the live v0.2.9 probe (see release report). */
   /** Real signed GitHub 302 Location captured from the live v0.2.9 probe (953 chars, release-assets.githubusercontent.com). */
