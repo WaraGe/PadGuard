@@ -617,7 +617,7 @@ public final class UiModelTest {
       "update_reason_http_403", "protect_history_range", "maxScore", "minScore",
       "update_check_history", "MAX_AT_MS", "getAll()", "recordUpdateCheckOutcome",
       "v031Features", "v031Audit", "v031ReleaseDocs", "1016"};
-  private static final String TEST_COUNT_032 = "75,532";
+  private static final String TEST_COUNT_032 = "75,544";
   private static final String KEY_COUNT_032 = "1036";
   private static final String APK_SIZE_032 = "700,388";
   private static final String APK_SHA256_032 = "5093281a9c2d86892d85668c957dfc45d9e192a7f93464c99cab99ee0933bb23";

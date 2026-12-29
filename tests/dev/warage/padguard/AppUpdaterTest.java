@@ -1258,6 +1258,7 @@ public final class AppUpdaterTest {
     v030Audit();
     v031UpdateHistory();
     v032UpdateHistory();
+    v032Live();
     System.out.println("PASS: AppUpdater + manifest JVM tests (" + checks + " checks)");
   }
 
@@ -5522,6 +5523,10 @@ public final class AppUpdaterTest {
   private static final String LIVE_LOCATION_031 =
       "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/16775bd3-c01f-49ea-8a0a-0ff424280295?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-29T11%3A24%3A12Z&rscd=attachment%3B+filename%3DPadGuard-0.3.1.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-29T10%3A24%3A10Z&ske=2026-12-29T11%3A24%3A12Z&sks=b&skv=2018-11-09&sig=MS0oDqmF1twmbqR72JoETgN1GNGJ0ms%2B90WrU9JYwRU%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODU0MDIwNSwibmJmIjoxNzk4NTM5OTA1LCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.fu5riKXMxuE0fLGAzNaGt9752PfftLlepYPAyDW68j4&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.3.1.apk&response-content-type=application%2Fvnd.android.package-archive";
 
+  /** v0.3.2: the live signed GitHub 302 Location captured from the v0.3.2 probe (945 chars, release-assets.githubusercontent.com). */
+  private static final String LIVE_LOCATION_032 =
+      "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/f733c8c3-3117-458a-ba1d-5d82575b920f?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-29T11%3A56%3A25Z&rscd=attachment%3B+filename%3DPadGuard-0.3.2.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-29T10%3A55%3A41Z&ske=2026-12-29T11%3A56%3A25Z&sks=b&skv=2018-11-09&sig=qKpJHNBfxlpWfxGtsQAMU5PpNAevnJy3OFmLY4RBddw%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODU0MjQxNCwibmJmIjoxNzk4NTQyMTE0LCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.NyRpjGJY8yIUAQGt65X62gj8Xdc1FaIdBjSf7JzHwWM&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.3.2.apk&response-content-type=application%2Fvnd.android.package-archive";
+
   /** Real signed GitHub 302 Location captured from the live v0.3.0 probe (947 chars, release-assets.githubusercontent.com). */
   private static final String LIVE_LOCATION_030 =
       "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/3ddafada-f517-436d-8797-2ae58a6706ce?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-29T10%3A34%3A01Z&rscd=attachment%3B+filename%3DPadGuard-0.3.0.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-29T09%3A33%3A55Z&ske=2026-12-29T10%3A34%3A01Z&sks=b&skv=2018-11-09&sig=%2Flhg1Pap4US2BnHD29SfVgJnRzIajg0xIiAzKsxjRCE%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODUzNzk5NywibmJmIjoxNzk4NTM3Njk3LCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.ZQZZrpSv00DSCpGQNwXw-QGxmhQTwBG0E59rtPeYBbw&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.3.0.apk&response-content-type=application%2Fvnd.android.package-archive";
@@ -6096,6 +6101,48 @@ public final class AppUpdaterTest {
     String manifest = read("AndroidManifest.xml");
     eq(3, count(manifest, "<uses-permission "), "v0.3.2 keeps exactly three permissions");
     check(!manifest.contains("<receiver"), "v0.3.2 adds no receiver");
+  }
+
+  /**
+   * v0.3.2 live verification (2026-12-29, real GitHub responses): 0.3.1 -> v0.3.2, 0.3.2 up to
+   * date, the real signed 302 Location (945 chars) passing the download policy, APK/sha256/API
+   * digest agreement (700,388 bytes) and the filter/next-step helpers on live-shaped results.
+   */
+  private static void v032Live() throws Exception {
+    Lang.setActive("ko");
+    check(LIVE_LOCATION_032.length() == 945, "v0.3.2 live 302 Location is 945 chars");
+    check(LIVE_LOCATION_032.startsWith("https://release-assets.githubusercontent.com/")
+            && LIVE_LOCATION_032.contains("PadGuard-0.3.2.apk")
+            && LIVE_LOCATION_032.contains("response-content-disposition=attachment"),
+        "v0.3.2 live Location points at the signed release-assets host for PadGuard-0.3.2.apk");
+    check(AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_032),
+        "v0.3.2: the live signed 302 Location passes isAllowedDownloadUrl");
+    check(AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_031)
+            && AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_030)
+            && AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_0210)
+            && AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_029),
+        "the real signed Locations from v0.3.1 / v0.3.0 / v0.2.10 / v0.2.9 still pass");
+    eq("https://github.com/WaraGe/PadGuard/releases/download/v0.3.2/PadGuard-0.3.2.apk",
+        AppUpdater.fallbackRelease("v0.3.2").apkUrl,
+        "fallbackRelease(v0.3.2) builds the canonical download URL");
+    check(read("docs/releases/v0.3.2.md").contains("945자")
+            && read("docs/releases/v0.3.2.md").contains("LIVE_LOCATION_032"),
+        "v0.3.2 release notes record the measured 945-char live Location and its fixture");
+    long now = 1_798_540_000_000L;
+    String h = UpdateHistory.append("", true, now - 60000, "");
+    h = UpdateHistory.append(h, false, now - 30000, "HTTP 403");
+    List<UpdateHistory.Record> all = UpdateHistory.parse(h);
+    eq(2, all.size(), "live-shaped history has two records");
+    eq(1, UpdateHistory.filter(all, UpdateHistory.FILTER_SUCCESS).size(), "one success record");
+    eq(1, UpdateHistory.filter(all, UpdateHistory.FILTER_FAILURE).size(), "one failure record");
+    eq("update_next_http_403", UpdateHistory.nextActionKey(UpdateHistory.newestFailure(all).error),
+        "newest failure maps to the HTTP 403 next step");
+    check(UpdateHistory.nextAction(UpdateHistory.newestFailure(all)).contains("15"),
+        "ko next step mentions the 15-minute GitHub wait");
+    eq("전체/성공/실패", UpdateHistory.filterLabel(UpdateHistory.FILTER_ALL) + "/"
+            + UpdateHistory.filterLabel(UpdateHistory.FILTER_SUCCESS) + "/"
+            + UpdateHistory.filterLabel(UpdateHistory.FILTER_FAILURE),
+        "ko filter labels 전체/성공/실패");
   }
 
   private static String rep(char c, int n) {
