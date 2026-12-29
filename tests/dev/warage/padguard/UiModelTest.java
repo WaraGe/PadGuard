@@ -664,7 +664,7 @@ public final class UiModelTest {
       "RetryListener", "onRetry", "isInterruptError", "diagShareSubject", "diagShareBody",
       "update_diag_subject", "update_diag_header", "update_filter_state", "share_no_app_copied",
       "Views.detailRow", "v035Features", "v035Audit", "v035Live", "1076"};
-  private static final String TEST_COUNT_036 = "81,743";
+  private static final String TEST_COUNT_036 = "81,756";
   private static final String KEY_COUNT_036 = "1094";
   private static final String APK_SIZE_036 = "729,060";
   private static final String APK_SHA256_036 = "872a45c2170e02d0169ad93dea348cc0575d4365f397f511455306ed6e2adf0c";

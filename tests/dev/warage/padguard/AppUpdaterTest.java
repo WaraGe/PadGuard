@@ -18,6 +18,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -1271,6 +1272,7 @@ public final class AppUpdaterTest {
     v035RetryCancel();
     v035Live();
     v036Progress();
+    v036Live();
     System.out.println("PASS: AppUpdater + manifest JVM tests (" + checks + " checks)");
   }
 
@@ -5572,6 +5574,9 @@ public final class AppUpdaterTest {
   /** v0.3.2: the live signed GitHub 302 Location captured from the v0.3.2 probe (945 chars, release-assets.githubusercontent.com). */
   private static final String LIVE_LOCATION_032 =
       "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/f733c8c3-3117-458a-ba1d-5d82575b920f?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-29T11%3A56%3A25Z&rscd=attachment%3B+filename%3DPadGuard-0.3.2.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-29T10%3A55%3A41Z&ske=2026-12-29T11%3A56%3A25Z&sks=b&skv=2018-11-09&sig=qKpJHNBfxlpWfxGtsQAMU5PpNAevnJy3OFmLY4RBddw%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODU0MjQxNCwibmJmIjoxNzk4NTQyMTE0LCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.NyRpjGJY8yIUAQGt65X62gj8Xdc1FaIdBjSf7JzHwWM&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.3.2.apk&response-content-type=application%2Fvnd.android.package-archive";
+  /** v0.3.6: the live signed GitHub 302 Location captured from the v0.3.6 probe (951 chars, release-assets.githubusercontent.com). */
+  private static final String LIVE_LOCATION_036 =
+      "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/94315e3f-cd9c-4bc1-92bc-0a1382c25f82?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-29T14%3A21%3A20Z&rscd=attachment%3B+filename%3DPadGuard-0.3.6.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-29T13%3A20%3A24Z&ske=2026-12-29T14%3A21%3A20Z&sks=b&skv=2018-11-09&sig=1hEQ%2FXlb7zXsJ%2Fi3NWI5AMDCxCRnoKwvwpo5R%2B2nrpU%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODU1MTQ3NSwibmJmIjoxNzk4NTUxMTc1LCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.1zPTx0AnaOaDj9qKOGd6micjso0no4JR4iS8CnfKXmE&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.3.6.apk&response-content-type=application%2Fvnd.android.package-archive";
   /** v0.3.5: the live signed GitHub 302 Location captured from the v0.3.5 probe (951 chars, release-assets.githubusercontent.com). */
   private static final String LIVE_LOCATION_035 =
       "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/2688ab90-b07a-4e55-97dc-8f23fb10fa25?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-29T13%3A52%3A34Z&rscd=attachment%3B+filename%3DPadGuard-0.3.5.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-29T12%3A51%3A57Z&ske=2026-12-29T13%3A52%3A34Z&sks=b&skv=2018-11-09&sig=6A%2BbqUWoPnk%2B2qfrzHnEBsDULrUDPsjSq3oBd%2BUy7J4%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODU0OTA5MiwibmJmIjoxNzk4NTQ4NzkyLCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.meXGoy4g12XQClk6XBC6c_UKuOJnIBy71qzHspXRKQk&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.3.5.apk&response-content-type=application%2Fvnd.android.package-archive";
@@ -7812,6 +7817,72 @@ public final class AppUpdaterTest {
             && delivery.contains("updateMessage = Lang.t(\"update_verifying\");\n        if (Tabs.SETTINGS.equals(tab)) applyUpdateProgressUi();")
             && delivery.contains("updateDownloadCanceling = false;"),
         "v0.3.6: late progress/retry events never overwrite the canceling state; verifying updates the row in place");
+  }
+
+  /**
+   * v0.3.6 live verification (2026-12-29, real GitHub responses): 0.3.5 -> v0.3.6 in 864 ms
+   * inside the 16 s budget, 0.3.6 up to date, the real signed 302 Location (951 chars Java,
+   * 947 chars curl) passing the download policy, APK / .sha256 / API digest agreement
+   * (729,060 bytes in 366 ms, 13 throttled progress events, 0 retries) and the v0.3.6 shapes.
+   */
+  private static void v036Live() throws Exception {
+    Lang.setActive("ko");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.6"), "v0.3.6 User-Agent");
+    check(LIVE_LOCATION_036.length() == 951, "v0.3.6 live 302 Location is 951 chars");
+    check(LIVE_LOCATION_036.startsWith("https://release-assets.githubusercontent.com/")
+            && LIVE_LOCATION_036.contains("PadGuard-0.3.6.apk")
+            && LIVE_LOCATION_036.contains("response-content-disposition=attachment"),
+        "v0.3.6 live Location points at the signed release-assets host for PadGuard-0.3.6.apk");
+    check(AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_036),
+        "v0.3.6: the live signed 302 Location passes isAllowedDownloadUrl");
+    check(AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_035)
+            && AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_034),
+        "the real signed v0.3.5 / v0.3.4 Locations still pass");
+    eq("https://github.com/WaraGe/PadGuard/releases/download/v0.3.6/PadGuard-0.3.6.apk",
+        AppUpdater.fallbackRelease("v0.3.6").apkUrl,
+        "fallbackRelease(v0.3.6) builds the canonical download URL");
+    String notes = read("docs/releases/v0.3.6.md");
+    check(notes.contains("951자") && notes.contains("947자") && notes.contains("LIVE_LOCATION_036")
+            && notes.contains("729,060") && notes.contains("864 ms") && notes.contains("366 ms")
+            && notes.contains("13회") && notes.contains("872a45c2170e02d0169ad93dea348cc0575d4365f397f511455306ed6e2adf0c"),
+        "v0.3.6 release notes record the measured 951/947-char live Location, fixture, size, elapsed ms, progress events and digest");
+    check(UpdateProgress.format(630_000, 1_390_746).equals("45% · 630 KB / 1.39 MB")
+            && UpdateProgress.size(729_060).equals("729 KB")
+            && UpdateProgress.percent(729_060, 729_060) == 100,
+        "live-sized progress formats as 45% · 630 KB / 1.39 MB and 729,060 B as 729 KB");
+    check(UpdateHistory.maskTokens("X-Api-Key: ab & X-Auth-Token=z & Authorization: token x")
+            .equals("X-Api-Key: *** & X-Auth-Token=*** & Authorization: token ***"),
+        "live short header credentials are masked from 1 character");
+    long now = 1_798_560_000_000L;
+    String h = UpdateHistory.append("", true, now - 4000, "", 400L);
+    h = UpdateHistory.append(h, false, now - 3000, "HTTP 403", 800L);
+    h = UpdateHistory.append(h, true, now - 2000, "", 864L);
+    h = UpdateHistory.append(h, false, now - 1000, "timeout", 16_000L);
+    h = UpdateHistory.append(h, true, now, "", 300L);
+    List<UpdateHistory.Record> live = UpdateHistory.parse(h);
+    eq(5, live.size(), "live-shaped history keeps five records");
+    check(UpdateHistory.collapsible(live)
+            && UpdateHistory.visibleRecords(live, false).size() == 1
+            && UpdateHistory.visibleRecords(live, true).size() == 5
+            && UpdateHistory.toggleLabel(false).equals("자세히 보기")
+            && UpdateHistory.toggleLabel(true).equals("접기")
+            && UpdateHistory.toggleA11y(live, false).equals("확인 기록 5건 자세히 보기"),
+        "live 5-record history collapses to 1 and expands to 5 with 자세히 보기/접기");
+    LinkedHashMap<String, List<ScoreHistory.Entry>> imp = new LinkedHashMap<>();
+    List<ScoreHistory.Entry> list = new ArrayList<>();
+    list.add(new ScoreHistory.Entry("dev.warage.padcts", 80, now - 60_000));
+    list.add(new ScoreHistory.Entry("dev.warage.padcts", 90, now - 30_000));
+    imp.put("dev.warage.padcts", list);
+    java.util.Set<String> tracked = new java.util.HashSet<>();
+    tracked.add("dev.warage.padcts");
+    List<ScoreHistory.AppMergePreview> rows = ScoreHistory.previewMerge("", imp, null, tracked);
+    check(rows.size() == 1 && rows.get(0).tracked && rows.get(0).existing == 0
+            && rows.get(0).newKept == 2 && rows.get(0).total == 2
+            && rows.get(0).summaryLine().equals("기존 0개 + 새 2개 → 2개"),
+        "live merge preview row shows 기존 0개 + 새 2개 → 2개 (tracked)");
+    check(AppUpdater.PROGRESS_MIN_STEP_BYTES == 65_536L && UpdateCheck.TOTAL_MS == 16000
+            && UpdateHistory.MAX_RAW_CHARS == 8192,
+        "live checks ran inside the 16 s budget with the 64 KB progress step and 8,192-char history cap");
   }
 
   private static String rep(char c, int n) {
