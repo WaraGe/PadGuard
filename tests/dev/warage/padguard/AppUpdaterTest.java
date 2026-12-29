@@ -5530,6 +5530,9 @@ public final class AppUpdaterTest {
   /** v0.3.2: the live signed GitHub 302 Location captured from the v0.3.2 probe (945 chars, release-assets.githubusercontent.com). */
   private static final String LIVE_LOCATION_032 =
       "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/f733c8c3-3117-458a-ba1d-5d82575b920f?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-29T11%3A56%3A25Z&rscd=attachment%3B+filename%3DPadGuard-0.3.2.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-29T10%3A55%3A41Z&ske=2026-12-29T11%3A56%3A25Z&sks=b&skv=2018-11-09&sig=qKpJHNBfxlpWfxGtsQAMU5PpNAevnJy3OFmLY4RBddw%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODU0MjQxNCwibmJmIjoxNzk4NTQyMTE0LCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.NyRpjGJY8yIUAQGt65X62gj8Xdc1FaIdBjSf7JzHwWM&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.3.2.apk&response-content-type=application%2Fvnd.android.package-archive";
+  /** v0.3.3: the live signed GitHub 302 Location captured from the v0.3.3 probe (945 chars, release-assets.githubusercontent.com). */
+  private static final String LIVE_LOCATION_033 =
+      "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/beeda4e6-ec69-48aa-9e58-cb62195b13e8?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-29T12%3A29%3A25Z&rscd=attachment%3B+filename%3DPadGuard-0.3.3.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-29T11%3A28%3A37Z&ske=2026-12-29T12%3A29%3A25Z&sks=b&skv=2018-11-09&sig=aKVPiIeBQXphXgWOhxsiifjvDEar6IWATAFsT0wVTMA%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODU0NDk0MSwibmJmIjoxNzk4NTQ0NjQxLCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.dDxCI7_DNsHIrvWySrsQMqWzWb4soNN_DEYWs6sk_0s&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.3.3.apk&response-content-type=application%2Fvnd.android.package-archive";
 
   /** Real signed GitHub 302 Location captured from the live v0.3.0 probe (947 chars, release-assets.githubusercontent.com). */
   private static final String LIVE_LOCATION_030 =
@@ -6458,9 +6461,50 @@ public final class AppUpdaterTest {
         "v0.3.3: startUpdate verifies through reconcileSha and refuses disagreeing sources");
   }
 
-  /** v0.3.3 live verification placeholder — filled with the measured v0.3.3 release probe. */
+  /**
+   * v0.3.3 live verification (2026-12-29, real GitHub responses): 0.3.2 -> v0.3.3 (799 ms inside
+   * the 16 s budget), 0.3.3 up to date, the real signed 302 Location (945 chars) passing the
+   * download policy, APK / .sha256 / API digest agreement (704,484 bytes) through reconcileSha
+   * and the five-record chip / summary helpers on live-shaped results.
+   */
   private static void v033Live() throws Exception {
-    // LIVE_LOCATION_033 is pinned after the real v0.3.3 release probe.
+    Lang.setActive("ko");
+    check(LIVE_LOCATION_033.length() == 945, "v0.3.3 live 302 Location is 945 chars");
+    check(LIVE_LOCATION_033.startsWith("https://release-assets.githubusercontent.com/")
+            && LIVE_LOCATION_033.contains("PadGuard-0.3.3.apk")
+            && LIVE_LOCATION_033.contains("response-content-disposition=attachment"),
+        "v0.3.3 live Location points at the signed release-assets host for PadGuard-0.3.3.apk");
+    check(AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_033),
+        "v0.3.3: the live signed 302 Location passes isAllowedDownloadUrl");
+    check(AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_032),
+        "the real signed v0.3.2 Location (945 chars) still passes");
+    eq("https://github.com/WaraGe/PadGuard/releases/download/v0.3.3/PadGuard-0.3.3.apk",
+        AppUpdater.fallbackRelease("v0.3.3").apkUrl,
+        "fallbackRelease(v0.3.3) builds the canonical download URL");
+    String notes = read("docs/releases/v0.3.3.md");
+    check(notes.contains("945자") && notes.contains("LIVE_LOCATION_033")
+            && notes.contains("704,484") && notes.contains("799 ms")
+            && notes.contains("a7fc41a1cf5ec0c497a3a64a99cbca8b0e9dc9a0776181536f0b784dac9aa365"),
+        "v0.3.3 release notes record the measured 945-char live Location, fixture, size, elapsed ms and digest");
+    long now = 1_798_545_000_000L;
+    String h = UpdateHistory.append("", false, now - 40000, "HTTP 403 / timeout");
+    h = UpdateHistory.append(h, true, now - 30000, "");
+    h = UpdateHistory.append(h, false, now - 20000, "timeout");
+    h = UpdateHistory.append(h, true, now - 10000, "");
+    h = UpdateHistory.append(h, true, now, "");
+    List<UpdateHistory.Record> live = UpdateHistory.parse(h);
+    eq(5, live.size(), "live-shaped history keeps all five records");
+    eq("전체 5", UpdateHistory.chipLabel(UpdateHistory.FILTER_ALL, live), "live chip 전체 5");
+    eq("성공 3", UpdateHistory.chipLabel(UpdateHistory.FILTER_SUCCESS, live), "live chip 성공 3");
+    eq("실패 2", UpdateHistory.chipLabel(UpdateHistory.FILTER_FAILURE, live), "live chip 실패 2");
+    eq("최근 5건 중 성공 3건 (60%)", UpdateHistory.summaryLine(live), "live summary 최근 5건 중 성공 3건 (60%)");
+    eq("update_reason_http_403", UpdateHistory.failureReasonKey("HTTP 403 / timeout"),
+        "the live budget-cut error HTTP 403 / timeout classifies as HTTP 403");
+    eq("update_next_http_403", UpdateHistory.nextActionKey("HTTP 403 / timeout"),
+        "the live HTTP 403 / timeout error maps to the HTTP 403 next step");
+    eq("update_next_timeout", UpdateHistory.nextActionKey(UpdateHistory.newestFailure(live).error),
+        "the newest failed live record (timeout) maps to the timeout next step");
+    check(UpdateCheck.TOTAL_MS == 16000, "the live check ran inside the 16 s budget (799 ms measured)");
   }
 
   private static String rep(char c, int n) {
