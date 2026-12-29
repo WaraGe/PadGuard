@@ -215,7 +215,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v026_1", "whatsnew_v026_2", "whatsnew_v026_3", "whatsnew_v026_4", "whatsnew_v026_5"
+    "whatsnew_v027_1", "whatsnew_v027_2", "whatsnew_v027_3", "whatsnew_v027_4", "whatsnew_v027_5"
   };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
@@ -273,6 +273,18 @@ public final class MainActivity extends Activity {
    * command never does.
    */
   private String alertCompareRaw = "";
+  /** v0.2.7: pasted protection-score readings by package (only pkg + bucket/app-op + time). */
+  private final Map<String, ScoreReading.Reading> scoreReadings = new LinkedHashMap<>();
+  /** v0.2.7: encoded per-app protection score history (ScoreHistory codec). */
+  private String scoreHistoryRaw = "";
+  /** v0.2.7: in-progress numeric field drafts by slot id (NumberField codec), never applied by themselves. */
+  private final Map<String, String> numDrafts = new LinkedHashMap<>();
+  /** v0.2.7: numeric controls of the current render / open alert dialog, by draft slot id. */
+  private final Map<String, Views.NumberControl> numBindings = new LinkedHashMap<>();
+  private String numDraftsSavedRaw = "";
+  /** v0.2.7: newest update details shown on the update card. */
+  private String updateNotesSummary = "";
+  private long updateApkSize = 0L;
   private static final String P_ALERT_COMPARE = "alert_compare_v1";
   /** v0.2.4: saved original deepsleep_switch_state value ({@link ColorOsState} codec) in "ui" prefs. */
   private String colorOsStateRaw = "";
@@ -286,10 +298,25 @@ public final class MainActivity extends Activity {
    */
   private String dozeTestRaw = "";
   private static final String P_DOZE_TEST = "doze_test_v1";
+  /** v0.2.7: pasted score readings (pkg + two numeric readings + time only), score history, numeric drafts. */
+  private static final String P_SCORE_READINGS = "score_readings_v1";
+  private static final String P_SCORE_HISTORY = "score_history_v1";
+  private static final String P_NUM_DRAFTS = "num_drafts_v1";
+  /** v0.2.7: displayed update-card details of the latest known release (cleaned one-line summary, APK bytes). */
+  private static final String P_UPDATE_NOTES = "update_notes_summary";
+  private static final String P_UPDATE_SIZE = "update_apk_size";
+  /** v0.2.7: longest one-line release-notes summary shown on the update card. */
+  private static final int UPDATE_NOTES_MAX_CHARS = 220;
+  /** v0.2.7: most recent score-history entries listed in the score dialog. */
+  private static final int SCORE_HISTORY_DETAIL_MAX = 3;
+  /** v0.2.7: draft slot of the alert-record dialog's screen-off minutes field. */
+  private static final String DRAFT_ALERT_MIN = "alert_min";
   /** v0.0.7: one live snapshot of the tracked apps per render (search/filters reuse it). */
   private Map<String, TrackedRow> trackedRows;
   /** v0.0.7: the one custom dialog on screen — duplicates are replaced, dismissed in onDestroy. */
   private AlertDialog activeDialog;
+  /** v0.2.7: runs once after the next presented dialog closes (draft capture hook). */
+  private Runnable dialogDismissHook;
   /**
    * v0.1.0: palette stylers of the dialog being built (same idea as PadRemote v0.0.8).
    * {@link #restyleActiveDialog()} re-applies them when the system light/dark mode flips while a
@@ -397,6 +424,13 @@ public final class MainActivity extends Activity {
     // v0.2.4: saved ColorOS original value and alert heartbeat record.
     colorOsStateRaw = prefStr(uiPrefs, P_COLOROS_STATE, "");
     alertHeartbeatRaw = prefStr(uiPrefs, P_ALERT_HEARTBEAT, "");
+    // v0.2.7: pasted readings, score history and numeric input drafts.
+    scoreReadings.clear();
+    scoreReadings.putAll(ScoreReading.decode(prefStr(uiPrefs, P_SCORE_READINGS, "")));
+    scoreHistoryRaw = prefStr(uiPrefs, P_SCORE_HISTORY, "");
+    numDrafts.clear();
+    numDrafts.putAll(NumberField.decodeDrafts(prefStr(uiPrefs, P_NUM_DRAFTS, "")));
+    numDraftsSavedRaw = NumberField.encodeDrafts(numDrafts);
     reloadGuardHistory();
     adoptUpdateDownload();
     adoptUpdateCheck();
@@ -460,6 +494,8 @@ public final class MainActivity extends Activity {
   @Override
   protected void onSaveInstanceState(Bundle out) {
     super.onSaveInstanceState(out);
+    captureAllNumDrafts();
+    out.putString("numDrafts", NumberField.encodeDrafts(numDrafts));
     out.putString("tab", tab);
     out.putInt("scrollY", currentScrollY());
     out.putString("iconError", iconError);
@@ -491,6 +527,11 @@ public final class MainActivity extends Activity {
   }
 
   private void restoreState(Bundle state) {
+    String nd = state.getString("numDrafts");
+    if (nd != null) {
+      numDrafts.clear();
+      numDrafts.putAll(NumberField.decodeDrafts(nd));
+    }
     tab = Tabs.normalize(state.getString("tab"));
     pendingScrollY = state.getInt("scrollY", 0);
     iconError = state.getString("iconError");
@@ -539,12 +580,17 @@ public final class MainActivity extends Activity {
       } catch (RuntimeException ignored) {
       }
     }
+    // v0.2.7: one-shot hook that runs after this dialog closes for any reason (close button,
+    // back key, outside tap, replacement) — the alert record dialog keeps the typed minutes draft.
+    final Runnable onDismissed = dialogDismissHook;
+    dialogDismissHook = null;
     dialog.setOnDismissListener(
         d -> {
           if (activeDialog == dialog) {
             activeDialog = null;
             dialogPaletteHooks.clear();
           }
+          if (onDismissed != null) onDismissed.run();
         });
     dialog.show();
     return true;
@@ -849,6 +895,14 @@ public final class MainActivity extends Activity {
   }
 
   @Override
+  protected void onPause() {
+    super.onPause();
+    // v0.2.7: keep what the user was typing (digits + inline error) across onPause / process death.
+    captureAllNumDrafts();
+    persistNumDrafts();
+  }
+
+  @Override
   protected void onResume() {
     super.onResume();
     boolean first = firstResume;
@@ -937,6 +991,7 @@ public final class MainActivity extends Activity {
       activeDialog = null;
     }
     dialogPaletteHooks.clear();
+    dialogDismissHook = null;
     worker.shutdown();
   }
 
@@ -1059,6 +1114,10 @@ public final class MainActivity extends Activity {
   }
 
   private void render() {
+    // v0.2.7: capture any numeric text being typed (and its inline error) before the page is
+    // rebuilt, so a re-render (language / theme / resume) restores the draft instead of snapping
+    // back to the saved value.
+    captureNumDraftsForRender();
     int oldY = currentScrollY();
     pendingScrollY = oldY;
     lastRenderedDark = ThemePreference.dark(this);
@@ -3592,13 +3651,20 @@ public final class MainActivity extends Activity {
               ae == null
                   ? null
                   : (ae.after.measured() ? ae.after : (ae.before.measured() ? ae.before : null));
-          protect =
-              ProtectionScore.evaluate(
-                  exempt,
-                  appOpFor(pkg),
-                  bucketMap.getOrDefault(pkg, ServiceDoctor.BUCKET_UNKNOWN),
-                  ns,
-                  latestAlert);
+          // v0.2.7: a ? reading (another app's app-op / standby bucket) is filled by the value
+          // the user pasted from PC ADB; a live reading always wins over the pasted one.
+          int liveOp = appOpFor(pkg);
+          int liveBucket = bucketMap.getOrDefault(pkg, ServiceDoctor.BUCKET_UNKNOWN);
+          ScoreReading.Reading pasted = scoreReadings.get(pkg);
+          int effOp =
+              ServiceDoctor.appOpKnown(liveOp)
+                  ? liveOp
+                  : (pasted != null && pasted.appOpKnown() ? pasted.appOp : liveOp);
+          int effBucket =
+              ServiceDoctor.knownBucket(liveBucket)
+                  ? liveBucket
+                  : (pasted != null && pasted.bucketKnown() ? pasted.bucket : liveBucket);
+          protect = ProtectionScore.evaluate(exempt, effOp, effBucket, ns, latestAlert);
         }
         rows.put(pkg, new TrackedRow(label, isInstalled, exempt, ns, icon, protect));
         labels.put(pkg, label);
@@ -3619,6 +3685,19 @@ public final class MainActivity extends Activity {
         if (r != null && r.installed && r.protect != null) scoreMap.put(pkg, r.protect.score);
       }
       int lowScoreCount = ProtectionScore.countBelowOk(tracked, scoreMap);
+      // v0.2.7: light score history — one entry per app when its score changed or a new day began
+      // (62 → 87 trend). Only package + score + time are stored.
+      long historyNow = System.currentTimeMillis();
+      String nextHistory =
+          ScoreHistory.record(
+              scoreHistoryRaw, tracked, scoreMap, historyNow, ScoreHistory.dayNumber(historyNow));
+      if (!nextHistory.equals(scoreHistoryRaw)) {
+        scoreHistoryRaw = nextHistory;
+        getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(P_SCORE_HISTORY, scoreHistoryRaw)
+            .apply();
+      }
       pillRow(
           card,
           Lang.t(needs > 0 ? "notify_summary_attention_label" : "notify_summary_ok_label"),
@@ -4020,6 +4099,12 @@ public final class MainActivity extends Activity {
     // v0.2.4: dense one-line factor breakdown (✓ pass / ✕ fail / ? unreadable).
     if (installed && snap != null && snap.protect != null) {
       Views.caption(block, ProtectionScore.factorLine(snap.protect));
+      // v0.2.7: score trend from the light history (only when at least one entry exists) —
+      // with two or more entries it reads like "62 → 87 (+25)".
+      List<ScoreHistory.Entry> hist = ScoreHistory.entries(scoreHistoryRaw, pkg);
+      if (!hist.isEmpty()) {
+        Views.caption(block, Lang.f("protect_history_trend", ScoreHistory.shortTrend(hist)));
+      }
     }
 
     if (installed) {
@@ -4095,6 +4180,170 @@ public final class MainActivity extends Activity {
     }
   }
 
+  // ---------------------------------------------------------------- v0.2.7 score readings · history · numeric drafts
+
+  /** v0.2.7: stores the pasted readings codec (package + two numeric readings + time only). */
+  private void saveScoreReadings() {
+    getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
+        .edit()
+        .putString(P_SCORE_READINGS, ScoreReading.encode(scoreReadings))
+        .apply();
+  }
+
+  /** v0.2.7: "MM-dd HH:mm" for score history / pasted-reading captions (clamped to 2100). */
+  private static String formatShortDate(long ms) {
+    long t = Math.min(BackupStamp.MAX_AT_MS, Math.max(0L, ms));
+    try {
+      return new SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(new Date(t));
+    } catch (RuntimeException e) {
+      return String.valueOf(t);
+    }
+  }
+
+  /** v0.2.7: "MM-dd HH:mm · 62점 → …" for the newest few score-history entries. */
+  private static String historyDetail(List<ScoreHistory.Entry> hist) {
+    StringBuilder sb = new StringBuilder();
+    for (ScoreHistory.Entry e : ScoreHistory.tail(hist, SCORE_HISTORY_DETAIL_MAX)) {
+      if (sb.length() > 0) sb.append(" → ");
+      sb.append(Lang.f("protect_history_entry", formatShortDate(e.atMs), e.score));
+    }
+    return sb.toString();
+  }
+
+  /** v0.2.7: captures the text of every bound numeric field into the draft map. */
+  private void captureAllNumDrafts() {
+    for (Map.Entry<String, Views.NumberControl> e : numBindings.entrySet()) {
+      captureNumDraft(e.getKey(), e.getValue(), null);
+    }
+  }
+
+  /**
+   * v0.2.7: keeps one numeric field's typed text as a draft ("" stays — a blank box with its
+   * error is a draft too); a field showing its applied value removes the draft. {@code persisted}
+   * is the value already saved for a confirm-only dialog field (the alert minutes), otherwise
+   * the control's own last valid value is used.
+   */
+  private void captureNumDraft(String id, Views.NumberControl ctl, Integer persisted) {
+    if (id == null || ctl == null) return;
+    String d = persisted == null ? ctl.draftForStorage() : ctl.draftForStorageAgainst(persisted);
+    if (d == null) numDrafts.remove(id);
+    else numDrafts.put(id, d);
+  }
+
+  /** v0.2.7: captures drafts before a re-render drops the views; the dialog draft binding stays. */
+  private void captureNumDraftsForRender() {
+    captureAllNumDrafts();
+    java.util.Iterator<String> it = numBindings.keySet().iterator();
+    while (it.hasNext()) {
+      if (!DRAFT_ALERT_MIN.equals(it.next())) it.remove();
+    }
+  }
+
+  /** v0.2.7: binds a numeric control to its draft slot and restores a saved draft (never applies it). */
+  private void bindNumDraft(Views.NumberControl ctl, String id) {
+    if (ctl == null || id == null) return;
+    ctl.setDraftId(id);
+    numBindings.put(id, ctl);
+    String d = numDrafts.get(id);
+    if (d != null) ctl.restoreDraft(d);
+  }
+
+  /** v0.2.7: writes the draft codec to prefs only when it changed. */
+  private void persistNumDrafts() {
+    String enc = NumberField.encodeDrafts(numDrafts);
+    if (enc.equals(numDraftsSavedRaw)) return;
+    numDraftsSavedRaw = enc;
+    getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
+        .edit()
+        .putString(P_NUM_DRAFTS, enc)
+        .apply();
+  }
+
+  /**
+   * v0.2.7: the paste dialog for the protection score's ? factors. The user pastes the PC ADB
+   * output of am get-standby-bucket / cmd appops get RUN_ANY_IN_BACKGROUND; only what parses to a
+   * real bucket / app-op mode is kept (package + value + time), the pasted text is not stored.
+   */
+  private void showPasteReadingsDialog(final String pkg, final String label) {
+    if (!TrackerApps.isValidPackage(pkg)) return;
+    LinearLayout box = dialogBox();
+    dialogText(Views.overline(box, Lang.t("notify_overline")), R.color.op_primary);
+    dialogText(Views.title(box, Lang.f("protect_paste_dialog_title", label)), R.color.op_text);
+    TextView caption = Views.caption(box, Lang.t("protect_paste_dialog_caption"));
+    caption.setLineSpacing(0, 1.2f);
+    dialogText(caption, R.color.op_text_secondary);
+    final EditText input = new EditText(this);
+    input.setHint(Lang.t("protect_paste_hint"));
+    Views.textSize(input, Views.CAPTION + 1);
+    input.setTextColor(ink(R.color.op_text));
+    input.setHintTextColor(ink(R.color.op_text_muted));
+    input.setInputType(
+        android.text.InputType.TYPE_CLASS_TEXT
+            | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+    input.setSingleLine(false);
+    input.setMinLines(3);
+    input.setMaxLines(6);
+    input.setGravity(Gravity.TOP | Gravity.START);
+    GradientDrawable bg = Views.rounded(this, ink(R.color.op_surface_high), 14);
+    bg.setStroke(dp(1), ink(R.color.op_choice_stroke));
+    input.setBackground(bg);
+    input.setPadding(dp(12), dp(9), dp(12), dp(9));
+    LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(-1, -2);
+    ilp.setMargins(0, dp(8), 0, dp(4));
+    box.addView(input, ilp);
+    final AlertDialog[] holder = new AlertDialog[1];
+    LinearLayout buttons = dialogButtons();
+    dialogButton(
+        buttons,
+        Lang.t("protect_paste_apply"),
+        true,
+        () -> {
+          String text = input.getText() == null ? "" : input.getText().toString();
+          Map<String, ScoreReading.Reading> parsed =
+              ScoreReading.parse(text, pkg, System.currentTimeMillis());
+          if (parsed.isEmpty()) {
+            Toast.makeText(MainActivity.this, Lang.t("protect_paste_none"), Toast.LENGTH_LONG)
+                .show();
+            return;
+          }
+          scoreReadings.putAll(parsed);
+          saveScoreReadings();
+          if (holder[0] != null) holder[0].dismiss();
+          Toast.makeText(
+                  MainActivity.this,
+                  Lang.f("protect_paste_applied", parsed.size()),
+                  Toast.LENGTH_SHORT)
+              .show();
+          render();
+        });
+    if (scoreReadings.containsKey(pkg)) {
+      dialogButton(
+          buttons,
+          Lang.t("protect_paste_clear"),
+          false,
+          () -> {
+            scoreReadings.remove(pkg);
+            saveScoreReadings();
+            if (holder[0] != null) holder[0].dismiss();
+            Toast.makeText(MainActivity.this, Lang.t("protect_paste_cleared"), Toast.LENGTH_SHORT)
+                .show();
+            render();
+          });
+    }
+    dialogButton(
+        buttons,
+        Lang.t("update_close"),
+        false,
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+        });
+    AlertDialog dialog = buildDialog(box, buttons);
+    holder[0] = dialog;
+    if (!presentDialog(dialog)) return;
+    applyDialogWindow(dialog);
+  }
+
   // ---------------------------------------------------------------- v0.2.6 protection score actions + selected-app list
 
   /**
@@ -4110,6 +4359,25 @@ public final class MainActivity extends Activity {
     dialogText(Views.overline(box, Lang.t("notify_overline")), R.color.op_primary);
     dialogText(Views.title(box, Lang.f("protect_dialog_title", label, protect.score)), R.color.op_text);
     Views.caption(box, Lang.t("protect_dialog_caption"));
+    // v0.2.7: pasted readings that filled a ? factor (with when they were pasted) and the score trend.
+    ScoreReading.Reading pasted = scoreReadings.get(pkg);
+    if (pasted != null && pasted.hasAny()) {
+      String when = formatShortDate(pasted.atMs);
+      if (pasted.bucketKnown()) {
+        Views.caption(
+            box, Lang.f("protect_paste_bucket", ServiceDoctor.bucketName(pasted.bucket), when));
+      }
+      if (pasted.appOpKnown()) {
+        Views.caption(
+            box, Lang.f("protect_paste_appop", ServiceDoctor.appOpName(pasted.appOp), when));
+      }
+    }
+    List<ScoreHistory.Entry> hist = ScoreHistory.entries(scoreHistoryRaw, pkg);
+    if (!hist.isEmpty()) {
+      Views.caption(box, Lang.f("protect_history_trend", ScoreHistory.shortTrend(hist)));
+      String detail = historyDetail(hist);
+      if (!detail.isEmpty()) Views.caption(box, Lang.f("protect_history_detail", detail));
+    }
     final AlertDialog[] holder = new AlertDialog[1];
     for (final ProtectionScore.Factor f : ProtectionScore.actionPlan(protect, pkg)) {
       Views.divider(box);
@@ -4149,6 +4417,16 @@ public final class MainActivity extends Activity {
         }
       }
     }
+    // v0.2.7: fill the ? factors with a reading pasted from PC ADB (dialog on top of this one).
+    Views.divider(box);
+    LinearLayout pasteRow = Views.actions(box);
+    Views.button(
+        pasteRow,
+        Lang.t("protect_action_paste"),
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+          showPasteReadingsDialog(pkg, label);
+        });
     LinearLayout buttons = dialogButtons();
     dialogButton(
         buttons,
@@ -4600,6 +4878,11 @@ public final class MainActivity extends Activity {
             value -> {
               chosenMin[0] = value;
             });
+    // v0.2.7: restore typed-but-unconfirmed minutes as a draft and keep it when the dialog closes
+    // without saving (rotation, language switch, back key). Never applied by itself.
+    bindNumDraft(minControl, DRAFT_ALERT_MIN);
+    if (numDrafts.containsKey(DRAFT_ALERT_MIN)) chosenMin[0] = minControl.value();
+    final boolean[] minSaved = {false};
     TextView note = Views.caption(box, Lang.t("alert_dialog_copy_note"));
     note.setLineSpacing(0, 1.2f);
     dialogText(note, R.color.op_text_muted);
@@ -4646,6 +4929,10 @@ public final class MainActivity extends Activity {
                 .show();
             return;
           }
+          minSaved[0] = true;
+          numDrafts.remove(DRAFT_ALERT_MIN);
+          numBindings.remove(DRAFT_ALERT_MIN);
+          persistNumDrafts();
           if (holder[0] != null) holder[0].dismiss();
           Toast.makeText(
                   MainActivity.this,
@@ -4663,6 +4950,13 @@ public final class MainActivity extends Activity {
         });
     AlertDialog dialog = buildDialog(box, buttons);
     holder[0] = dialog;
+    dialogDismissHook =
+        () -> {
+          if (!minSaved[0]) {
+            captureNumDraft(DRAFT_ALERT_MIN, minControl, selMin);
+            persistNumDrafts();
+          }
+        };
     if (!presentDialog(dialog)) return;
     applyDialogWindow(dialog);
   }
@@ -5857,6 +6151,9 @@ public final class MainActivity extends Activity {
               }
               refreshSettingsGroupStatus(SettingsGroups.APPEARANCE);
             });
+    // v0.2.7: keep a blank / out-of-range entry (and its inline error) across onPause,
+    // recreation and language / theme switches; a draft is never applied by itself.
+    bindNumDraft(percentCtl, dock ? "glass_dock" : "glass_card");
     seek.setMax(GlassLevel.MAX_PERCENT);
     seek.setProgress(startPercent);
     seek.setContentDescription(Lang.t(dock ? "glass_dock_slider_desc" : "glass_card_slider_desc"));
@@ -5993,6 +6290,7 @@ public final class MainActivity extends Activity {
               DockMotion.saveSpeed(store, s);
               refreshSettingsGroupStatus(SettingsGroups.DOCK);
             });
+    bindNumDraft(speedCtl[0], "dock_speed");
     speedCaption[0] = Views.caption(card, Lang.f("dock_speed_value", DockMotion.speedLabel(speed)));
     seek.setMax(DockMotion.SLIDER_MAX);
     seek.setProgress(DockMotion.speedToSlider(speed));
@@ -6179,6 +6477,29 @@ public final class MainActivity extends Activity {
     stateView.setPadding(0, dp(10), 0, 0);
     upCard.addView(stateView);
     updateStatusView = stateView;
+    // v0.2.7: release-notes summary and APK size of the newer release, plus the verified pending
+    // APK's own metadata (version, version code, minSdk, size) in decimal KB/MB/GB.
+    if (lastUpdateHadNewer && !lastUpdateTag.isEmpty()) {
+      if (!updateNotesSummary.isEmpty()) {
+        Views.caption(upCard, Lang.f("update_notes_summary", updateNotesSummary));
+      }
+      if (updateApkSize > 0L) {
+        Views.caption(upCard, Lang.f("update_apk_size", AppUpdater.formatBytes(updateApkSize)));
+      }
+    }
+    if (pendingInstall != null) {
+      AppUpdater.PendingMeta meta = readPendingMeta(pendingInstall);
+      if (meta != null) {
+        Views.caption(
+            upCard,
+            Lang.f(
+                "update_pending_meta",
+                meta.versionLabel(),
+                meta.versionCodeLabel(),
+                meta.minSdkLabel(),
+                AppUpdater.formatBytes(meta.sizeBytes)));
+      }
+    }
   }
 
   /**
@@ -6565,6 +6886,8 @@ public final class MainActivity extends Activity {
     lastUpdateHadNewer = prefBool(p, P_UPDATE_NEWER, false);
     promptedVersion = prefStr(p, P_UPDATE_PROMPTED, "");
     updateFailed = prefBool(p, P_UPDATE_FAILED, false);
+    updateNotesSummary = prefStr(p, P_UPDATE_NOTES, "");
+    updateApkSize = Math.max(0L, prefLong(p, P_UPDATE_SIZE, 0L));
     updateProgressDone = -1L;
     updateProgressTotal = -1L;
     pendingInstall = null;
@@ -6622,6 +6945,8 @@ public final class MainActivity extends Activity {
         .putString(P_UPDATE_PROMPTED, promptedVersion == null ? "" : promptedVersion)
         .putBoolean(P_UPDATE_ACTIVE, updateDownloading)
         .putBoolean(P_UPDATE_FAILED, updateFailed)
+        .putString(P_UPDATE_NOTES, updateNotesSummary == null ? "" : updateNotesSummary)
+        .putLong(P_UPDATE_SIZE, updateApkSize)
         .apply();
   }
 
@@ -6638,6 +6963,7 @@ public final class MainActivity extends Activity {
     lastUpdateHadNewer = false;
     pendingInstall = null;
     pendingRelease = null;
+    clearUpdateDetails();
     // v0.0.4: name the newer of installed and latest release (never call an older tag "the latest
     // version you use" when the installed build is already past it).
     updateMessage = Lang.f("update_up_to_date", AppUpdater.upToDateVersion(versionLabel(), lastUpdateTag));
@@ -6759,6 +7085,7 @@ public final class MainActivity extends Activity {
             lastUpdateTag = res.release.displayTag();
             lastUpdateHadNewer = true;
             updateFailed = false;
+            setUpdateDetails(res.release);
             updateMessage = Lang.f("update_available_status", res.release.version);
             saveUpdateState();
             if (Tabs.SETTINGS.equals(tab)) render();
@@ -6770,6 +7097,7 @@ public final class MainActivity extends Activity {
             lastUpdateTag = res.release.displayTag();
             lastUpdateHadNewer = false;
             updateFailed = false;
+            clearUpdateDetails();
             clearPendingInstall();
             updateMessage =
                 Lang.f(
@@ -6788,6 +7116,8 @@ public final class MainActivity extends Activity {
           lastUpdateHadNewer = res.updateAvailable;
           pendingRelease = res.updateAvailable ? res.release : null;
           updateFailed = false;
+          if (res.updateAvailable) setUpdateDetails(res.release);
+          else clearUpdateDetails();
           if (!res.updateAvailable) clearPendingInstall();
           updateMessage =
               res.updateAvailable
@@ -6818,6 +7148,50 @@ public final class MainActivity extends Activity {
     };
   }
 
+  /** v0.2.7: keeps the cleaned one-line release-notes summary and APK size of the newer release. */
+  private void setUpdateDetails(AppUpdater.Release rel) {
+    if (rel == null) {
+      clearUpdateDetails();
+      return;
+    }
+    updateNotesSummary = AppUpdater.summarizeLine(rel.body, UPDATE_NOTES_MAX_CHARS);
+    updateApkSize = Math.max(0L, rel.apkSize);
+  }
+
+  private void clearUpdateDetails() {
+    updateNotesSummary = "";
+    updateApkSize = 0L;
+  }
+
+  /**
+   * v0.2.7: reads the verified pending APK's manifest metadata (version, version code, minSdk)
+   * and its byte size — no network, no install. Fields the platform cannot parse stay 0 / "" and
+   * are shown as "?" instead of being guessed.
+   */
+  private AppUpdater.PendingMeta readPendingMeta(File apk) {
+    if (apk == null || !apk.isFile()) return null;
+    long size = apk.length();
+    int minSdk = 0;
+    long code = 0L;
+    String versionName = "";
+    try {
+      PackageManager pm = getPackageManager();
+      android.content.pm.PackageInfo info =
+          Build.VERSION.SDK_INT >= 33
+              ? pm.getPackageArchiveInfo(
+                  apk.getAbsolutePath(), PackageManager.PackageInfoFlags.of(0))
+              : pm.getPackageArchiveInfo(apk.getAbsolutePath(), 0);
+      if (info != null) {
+        if (info.applicationInfo != null) minSdk = info.applicationInfo.minSdkVersion;
+        if (Build.VERSION.SDK_INT >= 28) code = info.getLongVersionCode();
+        else code = info.versionCode;
+        versionName = info.versionName == null ? "" : info.versionName.trim();
+      }
+    } catch (RuntimeException ignored) {
+    }
+    return new AppUpdater.PendingMeta(minSdk, code, versionName, size);
+  }
+
   private void showUpdateDialog(final AppUpdater.Release rel, String currentVersion) {
     LinearLayout box = dialogBox();
     dialogText(Views.overline(box, Lang.t("update_overline")), R.color.op_primary);
@@ -6829,6 +7203,12 @@ public final class MainActivity extends Activity {
     dialogText(versions, R.color.op_text_secondary);
     versions.setPadding(0, dp(2), 0, dp(4));
     box.addView(versions);
+    // v0.2.7: the update's APK size in decimal KB/MB/GB (only when the API supplied it).
+    if (rel.apkSize > 0L) {
+      dialogText(
+          Views.caption(box, Lang.f("update_apk_size", AppUpdater.formatBytes(rel.apkSize))),
+          R.color.op_text_muted);
+    }
     dialogText(Views.subheading(box, Lang.t("update_dialog_notes_title")), R.color.op_text);
     // v0.1.13: size the release-notes summary to the viewport and font scale (phone ≤ 320,
     // tablet ≤ 480 chars, minimum 160) instead of a fixed 6 × 140-char wall of text.
@@ -7227,9 +7607,12 @@ public final class MainActivity extends Activity {
   }
 
   private void openUrl(String url) {
-    // v0.2.5 audit: only an https GitHub URL ever reaches the system browser (guide links and
-    // the validated release page URL). A malformed value is ignored instead of opened.
-    if (!GuideLinks.isWebUrl(url) || !AppUpdater.isAllowedCheckUrl(url)) return;
+    // v0.2.5 audit, v0.2.7: only an https GitHub URL of this repository (or one of the exact
+    // official guide links listed in GuideLinks) ever reaches the system browser. The strict
+    // check URL policy no longer accepts other repositories' paths, so the official cross-link
+    // (PadCTS release page) is allowed through the explicit GuideLinks allowlist only.
+    if (!GuideLinks.isWebUrl(url)) return;
+    if (!GuideLinks.isOfficialLink(url) && !AppUpdater.isAllowedCheckUrl(url)) return;
     try {
       Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
       view.addCategory(Intent.CATEGORY_BROWSABLE);

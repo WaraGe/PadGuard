@@ -54,6 +54,8 @@ mkdir -p build/test-classes
   src/dev/warage/padguard/DozeTest.java \
   src/dev/warage/padguard/ColorOsState.java \
   src/dev/warage/padguard/ProtectionScore.java \
+  src/dev/warage/padguard/ScoreReading.java \
+  src/dev/warage/padguard/ScoreHistory.java \
   tests/dev/warage/padguard/PhantomProcessTest.java \
   tests/dev/warage/padguard/TrackerTest.java \
   tests/dev/warage/padguard/LangTest.java \

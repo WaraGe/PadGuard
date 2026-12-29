@@ -38,6 +38,19 @@ public final class GuideLinks {
   }
 
   /**
+   * v0.2.7: true only for one of the official quick links listed here (exact match). The update
+   * URL check now accepts only this repository's own GitHub paths, so the cross-linked PadCTS
+   * release page is opened through this official-link allowlist instead of widening that check.
+   */
+  public static boolean isOfficialLink(String url) {
+    if (url == null) return false;
+    for (Link l : LINKS) {
+      if (l.url.equals(url)) return true;
+    }
+    return false;
+  }
+
+  /**
    * v0.2.5 audit: true for an https URL that can be handed to the system browser. Mirrors the
    * PadCTS v1.2.8 rule: no control characters, whitespace (ASCII or Unicode space), invisible
    * FORMAT characters (bidi overrides / zero-width joiners) and no backslash — browsers treat a

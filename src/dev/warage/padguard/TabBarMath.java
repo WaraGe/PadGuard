@@ -226,6 +226,40 @@ public final class TabBarMath {
     return slotWidthDp(360, 3) >= 88f;
   }
 
+  /**
+   * v0.2.7 (PadFont v1.3.0 cross-patch): minimum gap between two drag boundary ticks (45 ms), so
+   * a fast drag across several slots stays a subtle light tick instead of a buzz.
+   */
+  public static final long BOUNDARY_HAPTIC_MIN_MS = 45L;
+
+  /**
+   * v0.2.7 (PadFont v1.3.0 cross-patch): the slot boundary a dragged pill crossed from
+   * {@code prevPos} to {@code nextPos}, or -1 when no boundary was crossed. Only an actual slot
+   * change counts (floor(prevPos) != floor(nextPos)): before, a move inside the same slot k
+   * (k >= 1) — e.g. 1.1 → 1.9 — returned k and fired a CLOCK_TICK haptic on every move, a 45 ms
+   * misfire even though no tab boundary was crossed. NaN, equal or non-finite input returns -1.
+   */
+  public static int crossedBoundary(float prevPos, float nextPos) {
+    if (Float.isNaN(prevPos) || Float.isNaN(nextPos) || prevPos == nextPos) return -1;
+    if (Float.isInfinite(prevPos) || Float.isInfinite(nextPos)) return -1;
+    int a = (int) Math.floor(prevPos);
+    int b = (int) Math.floor(nextPos);
+    if (a == b) return -1;
+    int boundary = Math.max(a, b);
+    return boundary >= 1 ? boundary : -1;
+  }
+
+  /**
+   * v0.2.7: true when a boundary tick may fire now — the first tick of a gesture (lastMs 0) or at
+   * least BOUNDARY_HAPTIC_MIN_MS after the previous one. A clock that moved backwards never
+   * fires twice in a row (negative gap is not "due").
+   */
+  public static boolean boundaryHapticDue(long lastTickMs, long nowMs) {
+    if (lastTickMs <= 0L) return true;
+    long gap = nowMs - lastTickMs;
+    return gap >= BOUNDARY_HAPTIC_MIN_MS;
+  }
+
   /** Bar height in px (56dp). */
   public static int barHeightPx(float density) {
     return Math.round(UiTokens.TAB_HEIGHT_DP * Math.max(0f, density));

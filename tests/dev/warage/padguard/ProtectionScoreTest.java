@@ -19,6 +19,7 @@ public final class ProtectionScoreTest {
     protectionScore();
     adbCommands();
     v026ScoreAndActions();
+    v027ReadingsAndHistory();
     System.out.println("PASS: ProtectionScore + ColorOsState JVM tests (" + checks + " checks)");
   }
 
@@ -507,6 +508,265 @@ public final class ProtectionScoreTest {
     }
     Lang.setActive("ko");
     eq("보호 62점", Lang.f("protect_score_badge", 62), "existing badge wording unchanged");
+  }
+
+  /**
+   * v0.2.7: honest parsing of pasted standby-bucket / app-op / GMS check readings (ScoreReading),
+   * the light per-app score history (ScoreHistory) and how a pasted reading raises the real
+   * ProtectionScore — unknown stays ?, never green.
+   */
+  private static void v027ReadingsAndHistory() {
+    final long now = 1_798_500_000_000L; // 2026-12-29
+    // ---- 1. labeled transcript (two lines from trackedBatteryReadScript)
+    String labeled = "Buckets: com.kakao.talk: 10\r\nRUN_ANY_IN_BACKGROUND: allow\r\n";
+    java.util.Map<String, ScoreReading.Reading> r1 = ScoreReading.parse(labeled, null, now);
+    eq(1, r1.size(), "labeled bucket + app-op lines make one app reading");
+    ScoreReading.Reading a = r1.get("com.kakao.talk");
+    check(a != null && a.bucket == ServiceDoctor.BUCKET_ACTIVE && a.appOp == ServiceDoctor.APPOP_ALLOWED
+            && a.atMs == now && a.bucketKnown() && a.appOpKnown(),
+        "bucket 10 (active) and app-op allow are read for the labeled package");
+
+    // ---- 2. command lines carry the package for bare values (a whole terminal transcript)
+    String transcript = "adb shell am get-standby-bucket com.kakao.talk\n10\n"
+        + "adb shell cmd appops get com.kakao.talk RUN_ANY_IN_BACKGROUND\nRUN_ANY_IN_BACKGROUND: ignore; time=+1h2m ago\n";
+    java.util.Map<String, ScoreReading.Reading> r2 = ScoreReading.parse(transcript, null, now);
+    ScoreReading.Reading b = r2.get("com.kakao.talk");
+    check(b != null && b.bucket == ServiceDoctor.BUCKET_ACTIVE && b.appOp == ServiceDoctor.APPOP_IGNORED,
+        "command lines attribute the bare bucket and the ignore app-op to the package");
+
+    String bareBucket = "adb shell am get-standby-bucket com.kakao.talk\nworking set\n";
+    ScoreReading.Reading c = ScoreReading.parse(bareBucket, null, now).get("com.kakao.talk");
+    check(c != null && c.bucket == ServiceDoctor.BUCKET_WORKING_SET && c.appOp == ServiceDoctor.APPOP_UNKNOWN,
+        "bare keyword 'working set' after the command sets only the bucket");
+
+    // ---- 3. bare values in the single-app dialog use the context package and value domain
+    ScoreReading.Reading ctxBucket = ScoreReading.parse("10", "com.kakao.talk", now).get("com.kakao.talk");
+    check(ctxBucket != null && ctxBucket.bucket == ServiceDoctor.BUCKET_ACTIVE, "bare 10 -> bucket active for the dialog app");
+    ScoreReading.Reading ctxOp = ScoreReading.parse("allow", "com.kakao.talk", now).get("com.kakao.talk");
+    check(ctxOp != null && ctxOp.appOp == ServiceDoctor.APPOP_ALLOWED, "bare allow -> app-op allowed for the dialog app");
+    check(ScoreReading.parse("10", null, now).isEmpty(), "bare value without a package is never attributed");
+    check(ScoreReading.parse("10", "not a package!", now).isEmpty(), "invalid context package is refused");
+
+    // ---- 4. GMS push-check output: whitelist dump lines are ignored, GMS bucket 40 is read
+    String gms = "adb shell \"dumpsys deviceidle whitelist\" | findstr com.google\n"
+        + "user,com.google.android.gms,10059,0\n"
+        + "adb shell am get-standby-bucket com.google.android.gms\n40\n";
+    java.util.Map<String, ScoreReading.Reading> rGms = ScoreReading.parse(gms, null, now);
+    eq(1, rGms.size(), "GMS check output yields one reading (the bucket line)");
+    ScoreReading.Reading g = rGms.get(AdbDoctor.GMS_PACKAGE);
+    check(g != null && g.bucket == ServiceDoctor.BUCKET_RARE && !g.appOpKnown(),
+        "GMS restricted bucket 40 is read; the whitelist dump line is not a reading");
+
+    // ---- 5. google_restric_info output is never misread as an app-op of the previous app
+    String gmsRestrict = "adb shell settings get secure google_restric_info\n0\n";
+    check(ScoreReading.parse(gmsRestrict, "com.kakao.talk", now).isEmpty(),
+        "google_restric_info 0 is not taken as app-op allow for the context app");
+    check(ScoreReading.parse("settings get secure deepsleep_switch_state\n0\n", "com.kakao.talk", now).isEmpty(),
+        "other settings get outputs are ignored too");
+
+    // ---- 6. honest failures: unknown bucket / mode stay unknown and are not stored
+    for (String bad : new String[] {
+        "Buckets: com.kakao.talk: 99", "Buckets: com.kakao.talk: 7", "com.kakao.talk: battery",
+        "RUN_ANY_IN_BACKGROUND: deny", "RUN_ANY_IN_BACKGROUND: errored", "RUN_ANY_IN_BACKGROUND: 2",
+        "RUN_ANY_IN_BACKGROUND: 9", "Buckets: ../evil: 10", "Buckets: a;rm -rf /: 10",
+        "Buckets: com.kakao.talk:", "RUN_ANY_IN_BACKGROUND:", "No operations."}) {
+      check(ScoreReading.parse(bad, null, now).isEmpty(), "unparseable line is ignored: " + bad);
+    }
+    ScoreReading.Reading fg = ScoreReading.parse("RUN_ANY_IN_BACKGROUND: foreground", "com.kakao.talk", now).get("com.kakao.talk");
+    check(fg != null && fg.appOp == ServiceDoctor.APPOP_FOREGROUND && !ServiceDoctor.appOpGood(fg.appOp),
+        "foreground is a real known mode that does not allow the background");
+    ScoreReading.Reading numeric = ScoreReading.parse("RUN_ANY_IN_BACKGROUND: 3", "com.kakao.talk", now).get("com.kakao.talk");
+    check(numeric != null && numeric.appOp == ServiceDoctor.APPOP_DEFAULT, "numeric app-op 3 -> default");
+    for (String[] pair : new String[][] {
+        {"exempted", "5"}, {"active", "10"}, {"working_set", "20"}, {"frequent", "30"},
+        {"rare", "40"}, {"restricted", "45"}, {"never", "50"}}) {
+      eq(Integer.parseInt(pair[1]), ScoreReading.bucketValue(pair[0]), "bucket keyword " + pair[0]);
+      eq(Integer.parseInt(pair[1]), ScoreReading.bucketValue(pair[1]), "bucket number " + pair[1]);
+    }
+    eq(ServiceDoctor.BUCKET_UNKNOWN, ScoreReading.bucketValue("0"), "0 is not a bucket");
+    eq(ServiceDoctor.APPOP_UNKNOWN, ScoreReading.appOpMode("5"), "5 is not an app-op mode");
+    eq(ServiceDoctor.APPOP_UNKNOWN, ScoreReading.appOpMode("deny"), "deny is not a readable mode");
+
+    // ---- 7. case-insensitive markers, ANSI escapes stripped, multiple apps in one paste
+    String multi = "\u001b[32mBUCKETS: com.kakao.talk: rare\u001b[0m\n"
+        + "run_any_in_background: ALLOW\n"
+        + "Buckets: com.android.chrome: 5\nRUN_ANY_IN_BACKGROUND: default\n";
+    java.util.Map<String, ScoreReading.Reading> rMulti = ScoreReading.parse(multi, null, now);
+    eq(2, rMulti.size(), "two labeled apps in one paste");
+    check(rMulti.get("com.kakao.talk").bucket == ServiceDoctor.BUCKET_RARE
+            && rMulti.get("com.kakao.talk").appOp == ServiceDoctor.APPOP_ALLOWED
+            && rMulti.get("com.android.chrome").bucket == ServiceDoctor.BUCKET_EXEMPTED
+            && rMulti.get("com.android.chrome").appOp == ServiceDoctor.APPOP_DEFAULT,
+        "case-insensitive markers + ANSI escapes parse both apps");
+    check(ScoreReading.parse(null, "com.kakao.talk", now).isEmpty()
+            && ScoreReading.parse("", null, now).isEmpty()
+            && ScoreReading.parse("   \n\n  ", null, now).isEmpty(),
+        "null / blank pastes give no reading");
+    StringBuilder huge = new StringBuilder();
+    for (int i = 0; i < ScoreReading.MAX_TEXT_CHARS + 500; i++) huge.append('x');
+    check(ScoreReading.parse(huge.toString(), null, now).isEmpty(), "oversized garbage never throws");
+
+    // ---- 8. codec: only pkg + two readings + time, validated on read
+    java.util.LinkedHashMap<String, ScoreReading.Reading> store = new java.util.LinkedHashMap<>();
+    store.put("com.kakao.talk", new ScoreReading.Reading(ServiceDoctor.BUCKET_ACTIVE, ServiceDoctor.APPOP_ALLOWED, now));
+    store.put("com.google.android.gms", new ScoreReading.Reading(ServiceDoctor.BUCKET_RESTRICTED, ServiceDoctor.APPOP_UNKNOWN, now - 1000L));
+    String encoded = ScoreReading.encode(store);
+    check(encoded.startsWith("v1\n") && encoded.contains("com.kakao.talk|10|0|" + now)
+            && encoded.contains("com.google.android.gms|45|-1|" + (now - 1000L))
+            && !encoded.contains("Buckets") && !encoded.contains("allow") && !encoded.contains("RUN_ANY"),
+        "codec holds only package | bucket | appOp | time: " + encoded);
+    java.util.LinkedHashMap<String, ScoreReading.Reading> back = ScoreReading.decode(encoded);
+    eq(store, back, "reading codec round-trips");
+    eq("", ScoreReading.encode(new java.util.LinkedHashMap<>()), "empty map encodes to blank");
+    java.util.LinkedHashMap<String, ScoreReading.Reading> emptyOnly = new java.util.LinkedHashMap<>();
+    emptyOnly.put("com.kakao.talk", new ScoreReading.Reading(ServiceDoctor.BUCKET_UNKNOWN, ServiceDoctor.APPOP_UNKNOWN, now));
+    eq("", ScoreReading.encode(emptyOnly), "a reading with no known value is not stored");
+    for (String bad : new String[] {
+        null, "", "v2\ncom.kakao.talk|10|0|1", "v1", "v1\ncom.kakao.talk|99|0|1", "v1\ncom.kakao.talk|10|2|1",
+        "v1\ncom.kakao.talk|10|0|-5", "v1\ncom.kakao.talk|10|0|" + (BackupStamp.MAX_AT_MS + 1),
+        "v1\ncom.kakao.talk|10|0|abc", "v1\ncom.kakao.talk|10|0", "v1\n../evil|10|0|1",
+        "v1\ncom.kakao.talk|-1|-1|1", "v1\nnot a package|10|0|1"}) {
+      check(ScoreReading.decode(bad).isEmpty(), "decode rejects: " + bad);
+    }
+    StringBuilder many = new StringBuilder("v1");
+    for (int i = 0; i < ScoreReading.MAX_APPS + 20; i++) many.append("\npkg").append(i).append(".app|10|-1|").append(now);
+    eq(ScoreReading.MAX_APPS, ScoreReading.decode(many.toString()).size(), "decode caps at MAX_APPS");
+    StringBuilder oversized = new StringBuilder("v1\n");
+    for (int i = oversized.length(); i < ScoreReading.MAX_ENCODED_CHARS + 200; i++) oversized.append(' ');
+    oversized.append("com.kakao.talk|10|-1|").append(now);
+    check(ScoreReading.decode(oversized.toString()).isEmpty(), "text past MAX_ENCODED_CHARS is not read");
+
+    // ---- 9. the pasted reading fills the ? factor of the REAL score (unknown stays ?, never green)
+    ProtectionScore.Score unknown = ProtectionScore.evaluate(true, ServiceDoctor.APPOP_UNKNOWN,
+        ServiceDoctor.BUCKET_UNKNOWN, TrackerApps.NOTIF_ALLOWED, null);
+    eq(50, unknown.score, "battery + alert only while app-op and bucket are ?");
+    eq(Readiness.Level.INFO, unknown.level, "unknown factors never turn green (INFO)");
+    check(!unknown.perfect() && !unknown.appOpKnown && !unknown.bucketKnown && ProtectionScore.factorLine(unknown).contains("?"),
+        "unknown app-op / bucket are shown as ?");
+    ScoreReading.Reading pasted = store.get("com.google.android.gms");
+    int effOp = pasted.appOpKnown() ? pasted.appOp : ServiceDoctor.APPOP_UNKNOWN;
+    int effBucket = pasted.bucketKnown() ? pasted.bucket : ServiceDoctor.BUCKET_UNKNOWN;
+    ProtectionScore.Score filled = ProtectionScore.evaluate(true, effOp, effBucket, TrackerApps.NOTIF_ALLOWED, null);
+    eq(50, filled.score, "pasted restricted bucket (45) is a known fail: 25 battery + 25 alert, 0 bucket");
+    eq(Readiness.Level.WARN, filled.level, "known fail is WARN, not green");
+    check(filled.bucketKnown && !filled.bucketOk && !filled.appOpKnown, "bucket filled as fail, app-op still ?");
+    ProtectionScore.Score perfect = ProtectionScore.evaluate(true, ServiceDoctor.APPOP_ALLOWED,
+        ServiceDoctor.BUCKET_ACTIVE, TrackerApps.NOTIF_ALLOWED, null);
+    eq(100, perfect.score, "pasted allow + active reach 100");
+    ez(Readiness.Level.OK, perfect.level, "all four real passes read OK");
+    check(perfect.perfect(), "perfect() true only with all four real passes");
+
+    // ---- 10. score history: record only on change or a new day, light codec
+    java.util.List<String> tracked = Arrays.asList("com.kakao.talk", "com.android.chrome");
+    java.util.Map<String, Integer> scores = new java.util.LinkedHashMap<>();
+    scores.put("com.kakao.talk", 62);
+    scores.put("com.android.chrome", 75);
+    String h1 = ScoreHistory.record("", tracked, scores, now, ScoreHistory.dayNumber(now));
+    eq(1, ScoreHistory.entries(h1, "com.kakao.talk").size(), "first record adds one entry");
+    eq(62, ScoreHistory.latestScore(h1, "com.kakao.talk"), "latest score is read back");
+    eq("62", ScoreHistory.shortTrend(ScoreHistory.entries(h1, "com.kakao.talk")), "single entry trend is its score");
+    eq(h1, ScoreHistory.record(h1, tracked, scores, now + 60_000L, ScoreHistory.dayNumber(now + 60_000L)),
+        "same score on the same day adds nothing (idempotent)");
+    scores.put("com.kakao.talk", 87);
+    long day1 = ScoreHistory.dayNumber(now);
+    String h2 = ScoreHistory.record(h1, tracked, scores, now + 120_000L, day1);
+    eq(2, ScoreHistory.entries(h2, "com.kakao.talk").size(), "a changed score appends one entry");
+    java.util.List<ScoreHistory.Entry> hist = ScoreHistory.entries(h2, "com.kakao.talk");
+    eq("62 → 87 (+25)", ScoreHistory.shortTrend(hist), "trend reads 62 → 87 (+25)");
+    eq(25, ScoreHistory.delta(hist), "delta is +25");
+    eq(h2, ScoreHistory.record(h2, tracked, scores, now + 180_000L, day1), "unchanged again adds nothing");
+    String h3 = ScoreHistory.record(h2, tracked, scores, now + 86_400_000L, day1 + 1);
+    eq(3, ScoreHistory.entries(h3, "com.kakao.talk").size(), "same score on a new day appends a dated entry");
+    eq("87 → 87 (0)", ScoreHistory.shortTrend(ScoreHistory.entries(h3, "com.kakao.talk")), "same-score new day shows 0 change");
+    scores.put("com.kakao.talk", 70);
+    String h4 = ScoreHistory.record(h3, tracked, scores, now + 2 * 86_400_000L, day1 + 2);
+    eq("87 → 70 (-17)", ScoreHistory.shortTrend(ScoreHistory.entries(h4, "com.kakao.talk")), "negative change is signed");
+    eq(3, ScoreHistory.tail(ScoreHistory.entries(h4, "com.kakao.talk"), 3).size(), "tail keeps the newest 3");
+    eq(87, ScoreHistory.tail(ScoreHistory.entries(h4, "com.kakao.talk"), 3).get(0).score, "tail is oldest first among the kept");
+
+    // ---- 11. history rules: tracked only, invalid ignored, caps
+    java.util.Map<String, Integer> badScores = new java.util.LinkedHashMap<>();
+    badScores.put("com.kakao.talk", 101);
+    badScores.put("com.android.chrome", -5);
+    badScores.put("../evil", 50);
+    eq("", ScoreHistory.record("", tracked, badScores, now, day1), "out-of-range score / invalid package is ignored");
+    java.util.List<String> oneTracked = Arrays.asList("com.kakao.talk");
+    java.util.Map<String, Integer> oneScore = new java.util.LinkedHashMap<>();
+    oneScore.put("com.kakao.talk", 90);
+    String pruned = ScoreHistory.record(h4, oneTracked, oneScore, now + 3 * 86_400_000L, day1 + 3);
+    check(ScoreHistory.entries(pruned, "com.android.chrome").isEmpty()
+            && ScoreHistory.latestScore(pruned, "com.kakao.talk") == 90,
+        "history for an app no longer tracked is dropped; tracked app gets its new score");
+    String keepUninstalled = ScoreHistory.record(h2, tracked, new java.util.LinkedHashMap<>(), now + 200_000L, day1);
+    eq(2, ScoreHistory.entries(keepUninstalled, "com.kakao.talk").size(),
+        "a tracked app with no current score (uninstalled) keeps its history");
+    // per-app cap 6: 8 changes -> newest 6 kept in ascending order
+    String capped = "";
+    for (int i = 1; i <= 8; i++) {
+      java.util.Map<String, Integer> sc = new java.util.LinkedHashMap<>();
+      sc.put("com.kakao.talk", 50 + i);
+      capped = ScoreHistory.record(capped, oneTracked, sc, now + i * 1000L, day1);
+    }
+    java.util.List<ScoreHistory.Entry> cappedList = ScoreHistory.entries(capped, "com.kakao.talk");
+    eq(ScoreHistory.MAX_PER_APP, cappedList.size(), "MAX_PER_APP entries per app");
+    eq(53, cappedList.get(0).score, "oldest kept entry is the 3rd change");
+    eq(58, cappedList.get(cappedList.size() - 1).score, "newest entry is the last change");
+    // app cap 60
+    java.util.List<String> manyTracked = new ArrayList<>();
+    java.util.Map<String, Integer> manyScores = new java.util.LinkedHashMap<>();
+    for (int i = 0; i < 65; i++) {
+      String pkg = "com.example.app" + i;
+      manyTracked.add(pkg);
+      manyScores.put(pkg, 50 + (i % 40));
+    }
+    String manyEncoded = ScoreHistory.record("", manyTracked, manyScores, now, day1);
+    eq(ScoreHistory.MAX_APPS, ScoreHistory.decode(manyEncoded).size(), "MAX_APPS apps kept");
+    check(ScoreHistory.decode(manyEncoded).containsKey("com.example.app0")
+            && !ScoreHistory.decode(manyEncoded).containsKey("com.example.app64"),
+        "with equal times the cap keeps the first 60 by package name (deterministic)");
+    check(manyEncoded.length() <= ScoreHistory.MAX_ENCODED_CHARS, "encoded history respects MAX_ENCODED_CHARS");
+    // day number: KST offset
+    eq(0L, ScoreHistory.dayNumber(86_399_999L, 0), "23:59 UTC is day 0");
+    eq(1L, ScoreHistory.dayNumber(86_400_000L, 0), "00:00 UTC is day 1");
+    eq(1L, ScoreHistory.dayNumber(15L * 3_600_000L, 9 * 3_600_000), "15:00 UTC is the next KST day");
+    // malformed history never guesses
+    for (String bad : new String[] {
+        "v2\ncom.kakao.talk|50|1", "v1", "v1\ncom.kakao.talk|101|1", "v1\ncom.kakao.talk|-1|1",
+        "v1\ncom.kakao.talk|50|-1", "v1\ncom.kakao.talk|50|" + (BackupStamp.MAX_AT_MS + 1),
+        "v1\ncom.kakao.talk|abc|1", "v1\n../evil|50|1", "v1\ncom.kakao.talk|50", "garbage"}) {
+      check(ScoreHistory.decode(bad).isEmpty(), "history decode rejects: " + bad);
+    }
+    eq("", ScoreHistory.shortTrend(null), "null history trend is blank");
+    eq("", ScoreHistory.shortTrend(new ArrayList<>()), "empty history trend is blank");
+    eq(0, ScoreHistory.delta(new ArrayList<>()), "delta of fewer than 2 entries is 0");
+    check(ScoreHistory.encode(null).isEmpty(), "null history encodes to blank");
+
+    // ---- 12. UI wiring contract (paste dialog, readings, history line)
+    String mainSrc = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    check(mainSrc.contains("private void showPasteReadingsDialog(final String pkg, final String label)")
+            && mainSrc.contains("ScoreReading.parse(text, pkg, System.currentTimeMillis())")
+            && mainSrc.contains("scoreReadings.putAll(parsed);")
+            && mainSrc.contains("Lang.t(\"protect_action_paste\")")
+            && mainSrc.contains("Lang.f(\"protect_paste_bucket\"")
+            && mainSrc.contains("Lang.f(\"protect_paste_appop\"")
+            && mainSrc.contains("ScoreHistory.record(")
+            && mainSrc.contains("ScoreHistory.shortTrend(hist)")
+            && mainSrc.contains("Lang.f(\"protect_history_trend\"")
+            && mainSrc.contains("P_SCORE_READINGS = \"score_readings_v1\"")
+            && mainSrc.contains("P_SCORE_HISTORY = \"score_history_v1\""),
+        "MainActivity wires the paste readings dialog, pasted-reading captions and score trend");
+    check(mainSrc.contains("ServiceDoctor.appOpKnown(liveOp)")
+            && mainSrc.contains("ServiceDoctor.knownBucket(liveBucket)")
+            && mainSrc.contains("pasted.appOpKnown() ? pasted.appOp : liveOp")
+            && mainSrc.contains("pasted.bucketKnown() ? pasted.bucket : liveBucket"),
+        "a live reading wins over the pasted one; the paste only fills a ? reading");
+    String runner = readQuiet("tests/run-tests.sh");
+    check(runner.contains("ScoreReading.java") && runner.contains("ScoreHistory.java"),
+        "run-tests.sh compiles the new pure-Java classes");
+  }
+
+  private static void ez(Readiness.Level want, Readiness.Level got, String label) {
+    check(want == got, label + " (want " + want + ", got " + got + ")");
   }
 
   private static String readQuiet(String path) {

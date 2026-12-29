@@ -1056,6 +1056,8 @@ final class Views {
     int value;
     boolean valid;
     private boolean silent;
+    /** v0.2.7: draft slot id (alert_min, glass_card, glass_dock, dock_speed), "" when unbound. */
+    private String draftId = "";
 
     NumberControl(
         Context c,
@@ -1207,6 +1209,67 @@ final class Views {
       String raw = edit.getText() == null ? "" : edit.getText().toString();
       validate(raw);
       return valid;
+    }
+
+    /** v0.2.7: binds this field to a draft slot id (saved across onPause / recreation / language). */
+    void setDraftId(String id) {
+      draftId = id == null ? "" : id;
+    }
+
+    String draftId() {
+      return draftId;
+    }
+
+    /** v0.2.7: current text in the field. */
+    String currentText() {
+      return edit.getText() == null ? "" : edit.getText().toString();
+    }
+
+    /**
+     * v0.2.7: the text to keep as a draft for the applied value this field shows, or null when
+     * the field simply shows its applied value (nothing to keep). A blank field returns "" — a
+     * blank box with its "enter a value" error is a draft too.
+     */
+    String draftForStorage() {
+      return draftForStorageAgainst(this.value);
+    }
+
+    /** Draft text compared with an already-persisted value (the alert dialog's saved minutes). */
+    String draftForStorageAgainst(int persistedValue) {
+      String raw = currentText();
+      String cleaned = NumberField.draftText(raw);
+      int st = NumberField.state(cleaned, min, max);
+      if (st == NumberField.STATE_VALID && cleaned.equals(String.valueOf(persistedValue))) {
+        return null;
+      }
+      return cleaned;
+    }
+
+    /**
+     * v0.2.7: restores a saved draft — puts the typed text back and shows the inline range error
+     * when it is not valid. Never fires {@link #change}: a draft can never be applied by itself.
+     */
+    boolean restoreDraft(String raw) {
+      if (raw == null) return false;
+      String t = NumberField.draftText(raw);
+      silent = true;
+      edit.setText(t);
+      edit.setSelection(edit.getText().length());
+      silent = false;
+      int st = NumberField.state(t, min, max);
+      if (st == NumberField.STATE_VALID) {
+        value = NumberField.parse(t);
+        valid = true;
+        error.setVisibility(View.GONE);
+      } else {
+        valid = false;
+        error.setText(
+            st == NumberField.STATE_EMPTY
+                ? NumberField.requiredText(label, min, max)
+                : NumberField.errorText(label, min, max));
+        error.setVisibility(View.VISIBLE);
+      }
+      return true;
     }
 
     /** Updates from a slider drag without firing the change callback or an error. */

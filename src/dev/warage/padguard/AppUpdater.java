@@ -28,7 +28,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.2.6}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.2.7}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -49,7 +49,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.2.6";
+  public static final String USER_AGENT = "PadGuard/0.2.7";
   public static final int TIMEOUT_MS = 8000;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
   public static final long MAX_APK_BYTES = 64L * 1024L * 1024L;
@@ -313,7 +313,19 @@ public final class AppUpdater {
           String loc = c.getHeaderField("Location");
           if (loc == null) loc = c.getHeaderField("location");
           if (loc == null || loc.trim().isEmpty()) throw new IOException("redirect HTTP " + code);
-          String next = new URL(new URL(target), loc).toString();
+          // v0.2.7 (PadFont v1.3.0 / PadRemote v0.1.20 cross-patch): the raw Location must be
+          // plain URL characters (no whitespace/control/bidi/backslash) before it is resolved,
+          // and the resolved hop must still be an https api.github.com / github.com URL of
+          // THIS repository. A protocol-relative "//evil.example/..." Location resolves to
+          // another host and is refused; a backslash form is refused by the character rule.
+          String rawLoc = loc.trim();
+          if (!hasUrlSafeChars(rawLoc)) throw new IOException("blocked redirect");
+          String next;
+          try {
+            next = new URL(new URL(target), rawLoc).toString();
+          } catch (Exception e) {
+            throw new IOException("bad redirect location");
+          }
           if (!isAllowedCheckUrl(next)) throw new IOException("blocked redirect");
           target = next;
           continue;
@@ -334,25 +346,84 @@ public final class AppUpdater {
   }
 
   /**
-   * v0.2.5 audit: release metadata and API redirects may only use https on GitHub's two API/web
-   * hosts ({@code api.github.com}, {@code github.com}) — no user-info, unusual port or other
-   * host/scheme.
+   * v0.2.5 audit, v0.2.7 hardened (PadFont v1.3.0 / PadCTS v1.3.0 / PadRemote v0.1.20
+   * cross-patch): release metadata and API redirects may only use https on GitHub's two API/web
+   * hosts and only on THIS repository's own paths — {@code api.github.com/repos/WaraGe/PadGuard/…}
+   * and {@code github.com/WaraGe/PadGuard/…}. No user-info, unusual port, whitespace, control or
+   * bidi FORMAT character, backslash, dot segment ({@code /../}) or non-ASCII path character is
+   * accepted. Before, any path on those two hosts passed (for example another repository's API
+   * path {@code /repos/Other/Repo/releases/latest}).
    */
   public static boolean isAllowedCheckUrl(String url) {
     if (url == null) return false;
+    String u = url.trim();
+    if (u.isEmpty() || u.length() > 2048 || !u.equals(url)) return false;
+    if (!hasUrlSafeChars(u)) return false;
     try {
-      URL u = new URL(url);
-      if (!"https".equalsIgnoreCase(u.getProtocol())) return false;
-      if (u.getUserInfo() != null) return false;
-      int port = u.getPort();
+      URL parsed = new URL(u);
+      if (!"https".equalsIgnoreCase(parsed.getProtocol())) return false;
+      if (parsed.getUserInfo() != null) return false;
+      int port = parsed.getPort();
       if (port != -1 && port != 443) return false;
-      String host = u.getHost();
+      String host = parsed.getHost();
       if (host == null || host.isEmpty()) return false;
       host = host.toLowerCase(Locale.ROOT);
-      return host.equals("api.github.com") || host.equals("github.com");
+      String path = parsed.getPath();
+      if (!hasSafePath(path)) return false;
+      if (host.equals("api.github.com")) {
+        return path.equals("/repos/" + REPO) || path.startsWith("/repos/" + REPO + "/");
+      }
+      if (host.equals("github.com")) {
+        return path.equals("/" + REPO) || path.startsWith("/" + REPO + "/");
+      }
+      return false;
     } catch (Exception e) {
       return false;
     }
+  }
+
+  /**
+   * v0.2.7: plain URL characters only — no C0/C1 control, space, DEL, backslash or invisible
+   * FORMAT character (bidi overrides, zero-width joiners). Browsers treat a backslash as a slash,
+   * so {@code https://github.com\\@evil.example} could parse as another host.
+   */
+  static boolean hasUrlSafeChars(String s) {
+    if (s == null) return false;
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c <= 0x20 || c == 0x7F || c == '\\' || (c >= 0x80 && c <= 0x9F)
+          || Character.getType(c) == Character.FORMAT) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * v0.2.7: path segments must stay literal — no "." or ".." dot segment (a path like
+   * {@code /repos/WaraGe/PadGuard/../../Other/Repo} would escape the allowed prefix once the
+   * server normalises it), and only plain URL path characters (letters, digits, '-', '_', '.',
+   * '~', '/').
+   */
+  static boolean hasSafePath(String path) {
+    if (path == null || path.isEmpty() || !path.startsWith("/")) return false;
+    for (int i = 0; i < path.length(); i++) {
+      char ch = path.charAt(i);
+      boolean ok =
+          (ch >= 'a' && ch <= 'z')
+              || (ch >= 'A' && ch <= 'Z')
+              || (ch >= '0' && ch <= '9')
+              || ch == '/'
+              || ch == '-'
+              || ch == '_'
+              || ch == '.'
+              || ch == '~';
+      if (!ok) return false;
+    }
+    for (String seg : path.split("/", -1)) {
+      if (seg.equals(".") || seg.equals("..")) return false;
+    }
+    return true;
   }
 
   /**
@@ -361,17 +432,34 @@ public final class AppUpdater {
    * {@code /releases/tag/} (e.g. {@code https://evil.example/x/releases/tag/v1.2.8}).
    * v0.2.6 (PadFont v1.2.9 cross-patch): the path must also belong to THIS repository —
    * {@code /WaraGe/PadGuard/releases/tag/} — not another GitHub repository's tag.
+   * v0.2.7 (PadFont v1.3.0 / PadRemote v0.1.20 cross-patch): a root-relative path must really be
+   * one path segment away from the repo root — a protocol-relative {@code //evil.example/...}
+   * Location is refused outright, query/fragment are cut before the check, and the path must be
+   * literal ({@link #hasSafePath}) and carry a tag ({@link #tagFromReleaseLocation}).
    */
   static boolean isAllowedTagLocation(String location) {
     if (location == null) return false;
     String l = location.trim();
+    if (l.isEmpty() || l.length() > 2048 || !l.equals(location)) return false;
+    if (!hasUrlSafeChars(l)) return false;
     String repoPath = "/" + REPO + "/releases/tag/";
-    if (l.startsWith("/")) return l.startsWith(repoPath);
+    if (l.startsWith("/")) {
+      if (l.startsWith("//")) return false;
+      String path = l;
+      int cut = path.length();
+      for (char stop : new char[] {'?', '#'}) {
+        int k = path.indexOf(stop);
+        if (k >= 0 && k < cut) cut = k;
+      }
+      path = path.substring(0, cut);
+      return hasSafePath(path) && path.startsWith(repoPath) && tagFromReleaseLocation(path) != null;
+    }
     if (!isAllowedCheckUrl(l)) return false;
     try {
       URL u = new URL(l);
       String path = u.getPath();
-      return path != null && path.startsWith(repoPath);
+      return path != null && hasSafePath(path) && path.startsWith(repoPath)
+          && tagFromReleaseLocation(path) != null;
     } catch (Exception e) {
       return false;
     }
@@ -1818,6 +1906,9 @@ public final class AppUpdater {
    */
   public static boolean isAllowedDownloadUrl(String url) {
     if (url == null) return false;
+    String raw = url.trim();
+    if (raw.isEmpty() || raw.length() > 2048 || !raw.equals(url)) return false;
+    if (!hasUrlSafeChars(raw)) return false;
     try {
       URL u = new URL(url);
       if (u.getUserInfo() != null) return false;
@@ -2475,6 +2566,84 @@ public final class AppUpdater {
       out = e < cut.length() - 1 ? cut.substring(0, e) + "…" : cut;
     }
     return out;
+  }
+
+  /**
+   * v0.2.7 (PadCTS v1.3.0 cross-patch): compact one-line form of {@link #summarizeNotes} for the
+   * update card — the cleaned lines are joined with " · " and the whole result is capped at
+   * {@code maxChars} (surrogate-safe, never a doubled ellipsis). Empty input returns "".
+   */
+  public static String summarizeLine(String body, int maxChars) {
+    if (body == null || body.isEmpty()) return "";
+    String s = summarizeNotes(body, MAX_NOTES_LINES, maxChars > 0 ? maxChars : 0);
+    if (s.isEmpty()) return "";
+    StringBuilder sb = new StringBuilder();
+    for (String raw : s.split("\n")) {
+      String line = raw.trim();
+      if (line.isEmpty()) continue;
+      if (sb.length() > 0) sb.append(" \u00b7 ");
+      sb.append(line);
+    }
+    String out = stripLoneSurrogates(sb.toString());
+    if (maxChars > 0 && out.length() > maxChars) {
+      int end = Math.max(0, maxChars - 1);
+      if (end > 0 && Character.isHighSurrogate(out.charAt(end - 1))) end--;
+      out = out.substring(0, end).trim();
+      if (!out.endsWith("\u2026")) out = out + "\u2026";
+    }
+    return out;
+  }
+
+  /**
+   * v0.2.7: decimal size label using only KB/MB/GB/TB (1,000 B = 1 KB, 1,000,000 B = 1 MB).
+   * Negative input returns "". Never emits binary units (KiB/MiB/GiB). A value that rounds to
+   * 1000.00 in its unit is promoted (999,999 B → "1.00 MB", not "1000.00 KB").
+   */
+  public static String formatBytes(long bytes) {
+    if (bytes < 0L) return "";
+    if (bytes < 1000L) return bytes + " B";
+    double v = bytes / 1000.0;
+    String[] units = {"KB", "MB", "GB", "TB"};
+    int u = 0;
+    while (u < units.length - 1 && Math.round(v * 100.0) >= 100000L) {
+      v /= 1000.0;
+      u++;
+    }
+    return String.format(Locale.ROOT, "%.2f %s", v, units[u]);
+  }
+
+  /**
+   * v0.2.7: metadata read from a verified pending APK file (no network, no install) — the
+   * version name, version code, minSdk and byte size. The Android part fills it from
+   * {@code PackageManager.getPackageArchiveInfo}; any field the platform could not parse stays
+   * 0 / "" and is shown as "?" rather than guessed.
+   */
+  public static final class PendingMeta {
+    public final int minSdk;
+    public final long versionCode;
+    public final String versionName;
+    public final long sizeBytes;
+
+    public PendingMeta(int minSdk, long versionCode, String versionName, long sizeBytes) {
+      this.minSdk = Math.max(0, minSdk);
+      this.versionCode = Math.max(0L, versionCode);
+      String vn = versionName == null ? "" : versionName.trim();
+      this.versionName = vn.length() > 32 ? vn.substring(0, 32) : vn;
+      this.sizeBytes = Math.max(0L, sizeBytes);
+    }
+
+    /** "v0.2.7" when parsed, else "?". */
+    public String versionLabel() {
+      return versionName.isEmpty() ? "?" : "v" + versionName;
+    }
+
+    public String versionCodeLabel() {
+      return versionCode > 0L ? String.valueOf(versionCode) : "?";
+    }
+
+    public String minSdkLabel() {
+      return minSdk > 0 ? String.valueOf(minSdk) : "?";
+    }
   }
 
   /** v0.1.13: longest single notes line kept in the update popup summary. */

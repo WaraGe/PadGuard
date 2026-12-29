@@ -14,6 +14,7 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
@@ -109,6 +110,8 @@ public final class LiquidGlassTabBar extends LinearLayout {
   private boolean dragging;
   /** v0.2.6: a multi-touch / cancel gesture is dead until the next ACTION_DOWN. */
   private boolean gestureCancelled;
+  /** v0.2.7: uptime of the last drag-boundary tick (0 = none yet this gesture), 45 ms throttle. */
+  private long lastBoundaryTickMs;
   private float downX;
   private float downY;
   private final int touchSlop;
@@ -363,6 +366,7 @@ public final class LiquidGlassTabBar extends LinearLayout {
         downY = ev.getY();
         dragging = false;
         gestureCancelled = false;
+        lastBoundaryTickMs = 0L;
         grabbed = !Float.isNaN(downX) && !Float.isNaN(downY)
             && !Float.isInfinite(downX) && !Float.isInfinite(downY);
         cancelSnap();
@@ -377,6 +381,7 @@ public final class LiquidGlassTabBar extends LinearLayout {
         float dx = x - downX;
         float dy = ev.getY() - downY;
         if (Float.isNaN(x) || Float.isNaN(dy)) return true;
+        boolean wasDragging = dragging;
         if (!dragging
             && TabBarMath.exceedsSlop(downX, x, touchSlop)
             && Math.abs(dx) >= Math.abs(dy)) {
@@ -384,8 +389,22 @@ public final class LiquidGlassTabBar extends LinearLayout {
           performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         }
         if (dragging) {
+          float prev = pillPos;
           float next = TabBarMath.dragPosition(x, getWidth(), count, padPx);
           if (next != pillPos) {
+            // v0.2.7 (PadFont v1.3.0 cross-patch): a light CLOCK_TICK only when the dragged
+            // pill really crosses into another tab slot (floor change), throttled to 45 ms.
+            // Moving inside the same slot no longer fires a tick on every move. The move that
+            // starts the drag already ticked once, so the first jump to the finger never adds a
+            // second CLOCK_TICK in the same frame (double-tick fix).
+            if (wasDragging) {
+              int crossed = TabBarMath.crossedBoundary(prev, next);
+              long now = SystemClock.uptimeMillis();
+              if (crossed >= 1 && TabBarMath.boundaryHapticDue(lastBoundaryTickMs, now)) {
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                lastBoundaryTickMs = now;
+              }
+            }
             pillPos = next;
             updateCellScales();
             barDrawable.invalidateSelf();
