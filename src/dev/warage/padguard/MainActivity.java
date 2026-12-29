@@ -134,6 +134,10 @@ public final class MainActivity extends Activity {
   private static final SingleFlight<UpdateDelivery> UPDATE_DOWNLOAD = new SingleFlight<>();
   private static final ExecutorService UPDATE_DOWNLOAD_WORKER = Executors.newSingleThreadExecutor();
   private static final Handler UPDATE_MAIN = new Handler(Looper.getMainLooper());
+  /** v0.3.5: the worker thread running the in-flight update download; [다운로드 취소] interrupts it. */
+  private static volatile Thread UPDATE_DOWNLOAD_THREAD;
+  /** v0.3.5: set by cancelUpdateDownload() before the worker starts so an early cancel is never lost. */
+  private static volatile boolean updateDownloadCancelRequested;
   private static final SingleFlight<CheckDelivery> UPDATE_CHECK = new SingleFlight<>();
   private static final ExecutorService UPDATE_CHECK_WORKER = Executors.newSingleThreadExecutor();
   private static final Handler UPDATE_CHECK_MAIN = new Handler(Looper.getMainLooper());
@@ -150,6 +154,21 @@ public final class MainActivity extends Activity {
     void onVerifying();
 
     void onDownloaded(boolean ok, File apk, String message, boolean toast);
+
+    /**
+     * v0.3.5: the completion callback with the user-cancel flag — a cancelled download is not a
+     * failure. The default keeps the plain 4-argument delivery.
+     */
+    default void onDownloaded(
+        boolean ok, File apk, String message, boolean toast, boolean canceled) {
+      onDownloaded(ok, apk, message, toast);
+    }
+
+    /**
+     * v0.3.5: called on the main thread before a retry pause — retry 1..totalRetries
+     * ("다시 시도 1/2"). Screens that show no retry progress keep the empty default.
+     */
+    default void onDownloadRetry(int retry, int totalRetries) {}
   }
 
   /** v0.0.7: one tracked app's live checks, read once per render and reused by rows/search. */
@@ -224,7 +243,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v034_1", "whatsnew_v034_2", "whatsnew_v034_3", "whatsnew_v034_4", "whatsnew_v034_5"
+    "whatsnew_v035_1", "whatsnew_v035_2", "whatsnew_v035_3", "whatsnew_v035_4", "whatsnew_v035_5"
   };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
@@ -7234,6 +7253,13 @@ public final class MainActivity extends Activity {
       plp.setMargins(0, dp(10), 0, 0);
       upCard.addView(progress, plp);
       updateProgressBar = progress;
+      // v0.3.5: while a download (or its retry pause) runs, [다운로드 취소] interrupts the worker.
+      // The download stops at once, removes only its .part and leaves any earlier APK untouched.
+      LinearLayout cancelRow = Views.actions(upCard);
+      Button cancelBtn =
+          Views.button(
+              cancelRow, Lang.t("update_download_cancel_btn"), this::cancelUpdateDownload);
+      cancelBtn.setContentDescription(Lang.t("update_download_cancel_btn"));
     }
     // v0.1.11: one-tap retry after a failed check / download / SHA-256 verification.
     if (updateFailed && !running) {
@@ -7304,7 +7330,19 @@ public final class MainActivity extends Activity {
         Views.caption(upCard, UpdateHistory.emptyFilterText(currentFilter));
       }
       for (UpdateHistory.Record rec : shownHistory) {
-        Views.caption(upCard, "\u2022 " + UpdateHistory.line(rec, formatShortDate(rec.atMs)));
+        // v0.3.5 (PadCTS v1.3.11 parity): tapping a failed line opens the token-masked
+        // failure-detail dialog (48 dp touch, TalkBack); successful lines stay plain captions.
+        final String recLine = "\u2022 " + UpdateHistory.line(rec, formatShortDate(rec.atMs));
+        if (rec != null && !rec.ok) {
+          final String recTime = formatShortDate(rec.atMs);
+          Views.detailRow(
+              upCard,
+              recLine,
+              UpdateHistory.detailA11y(rec, recTime),
+              () -> showUpdateHistoryDetail(rec, recTime));
+        } else {
+          Views.caption(upCard, recLine);
+        }
       }
       // v0.3.2 (PadCTS v1.3.8 cross-patch): when a failed record is in view, a one-line next
       // step for offline · HTTP 403 · timed out and a one-tap retry of the manual check.
@@ -8356,6 +8394,9 @@ public final class MainActivity extends Activity {
     pendingRelease = rel;
     final String digest = rel.digestSha256;
     final String apkName = rel.apkName;
+    // v0.3.5: clear a stale cancel request before anything can observe this download (the
+    // [다운로드 취소] button becomes visible with the render below).
+    updateDownloadCancelRequested = false;
     updateDownloading = true;
     updateFailed = false;
     updateProgressDone = -1L;
@@ -8366,9 +8407,16 @@ public final class MainActivity extends Activity {
     final Context app = getApplicationContext();
     UPDATE_DOWNLOAD_WORKER.execute(
         () -> {
+          final Thread self = Thread.currentThread();
+          UPDATE_DOWNLOAD_THREAD = self;
+          if (updateDownloadCancelRequested) {
+            updateDownloadCancelRequested = false;
+            self.interrupt();
+          }
           final File dir = new File(app.getCacheDir(), "updates");
           File apk = new File(dir, apkName);
           boolean ok = false;
+          boolean canceled = false;
           String msg;
           boolean toast = false;
           try {
@@ -8443,7 +8491,21 @@ public final class MainActivity extends Activity {
                         });
                   }
                 };
-            AppUpdater.downloadVerified(rel.apkUrl, apk, expected, rel.apkSize, progress);
+            // v0.3.5 (PadCTS v1.3.12 cross-patch): retry progress ("다시 시도 1/2") and a user
+            // cancel — the retry listener posts to whichever screen owns the download callback,
+            // and [다운로드 취소] interrupts this worker thread.
+            AppUpdater.RetryListener retryListener =
+                new AppUpdater.RetryListener() {
+                  @Override
+                  public void onRetry(final int retry, final int totalRetries) {
+                    UPDATE_MAIN.post(
+                        () -> {
+                          UpdateDelivery t = UPDATE_DOWNLOAD.peek();
+                          if (t != null) t.onDownloadRetry(retry, totalRetries);
+                        });
+                  }
+                };
+            AppUpdater.downloadVerified(rel.apkUrl, apk, expected, rel.apkSize, progress, retryListener);
             if (!AppUpdater.verifySha256(apk, expected)) {
               //noinspection ResultOfMethodCallIgnored
               apk.delete();
@@ -8457,24 +8519,60 @@ public final class MainActivity extends Activity {
             }
           } catch (Throwable t) {
             String detail = message(t);
-            msg =
-                "SHA-256 mismatch".equals(detail)
-                    ? Lang.t("update_verify_failed")
-                    : Lang.f("update_download_failed", UpdateHistory.sanitizeError(detail));
+            // v0.3.5: a user cancel is not an error, and a full cache volume gets its own
+            // storage sentence instead of the raw OS text.
+            if (AppUpdater.isInterruptError(detail)) {
+              canceled = true;
+              msg = Lang.t("update_download_canceled");
+            } else if (AppUpdater.isSpaceFailure(detail)) {
+              msg = Lang.t("update_download_space");
+            } else if ("SHA-256 mismatch".equals(detail)) {
+              msg = Lang.t("update_verify_failed");
+            } else {
+              msg = Lang.f("update_download_failed", UpdateHistory.sanitizeError(detail));
+            }
             apk = null;
             ok = false;
+          } finally {
+            // v0.3.5: clear the interrupt flag so the pooled worker thread stays reusable, and
+            // forget this thread reference unless a newer download already took it over.
+            Thread.interrupted();
+            updateDownloadCancelRequested = false;
+            if (UPDATE_DOWNLOAD_THREAD == self) UPDATE_DOWNLOAD_THREAD = null;
           }
           UPDATE_DOWNLOAD.complete();
           final boolean fOk = ok;
+          final boolean fCanceled = canceled;
           final File fApk = apk;
           final String fMessage = msg;
           final boolean fToast = toast;
           UPDATE_MAIN.post(
               () -> {
                 UpdateDelivery target = UPDATE_DOWNLOAD.take();
-                if (target != null) target.onDownloaded(fOk, fApk, fMessage, fToast);
+                if (target != null) target.onDownloaded(fOk, fApk, fMessage, fToast, fCanceled);
               });
         });
+  }
+
+  /**
+   * v0.3.5 (PadCTS v1.3.12 cross-patch): [다운로드 취소] — interrupts the download worker. The
+   * retry pause wakes up with InterruptedException and the body loop notices the flag at the
+   * next read, so the download ends as cancelled with its .part removed (regular file only) and
+   * any earlier verified APK untouched. A cancel before the worker thread starts is remembered
+   * and applied at its start.
+   */
+  private void cancelUpdateDownload() {
+    if (!UPDATE_DOWNLOAD.isBusy()) return;
+    updateDownloadCancelRequested = true;
+    updateMessage = Lang.t("update_download_canceling");
+    if (Tabs.SETTINGS.equals(tab)) {
+      if (updateStatusView != null && updateStatusView.isAttachedToWindow()) {
+        updateStatusView.setText(updateMessage);
+      }
+      render();
+    }
+    final Thread t = UPDATE_DOWNLOAD_THREAD;
+    if (t != null) t.interrupt();
   }
 
   private void adoptUpdateDownload() {
@@ -8491,12 +8589,26 @@ public final class MainActivity extends Activity {
       public void onProgress(long done, long total) {
         if (isDestroyed() || isFinishing()) return;
         if (!updateDownloading) return;
+        // v0.3.5: once a cancel is requested the status keeps saying so until the worker stops.
+        if (updateDownloadCancelRequested) return;
         updateProgressDone = done;
         updateProgressTotal = total;
         updateMessage =
             UpdateProgress.isDeterminate(total)
                 ? UpdateProgress.format(done, total)
                 : Lang.f("update_progress_unknown", UpdateProgress.megabytes(done));
+        if (Tabs.SETTINGS.equals(tab)) applyUpdateProgressUi();
+      }
+
+      @Override
+      public void onDownloadRetry(int retry, int totalRetries) {
+        if (isDestroyed() || isFinishing()) return;
+        if (!updateDownloading) return;
+        if (updateDownloadCancelRequested) return;
+        // v0.3.5: "다시 시도 1/2 — 연결이 끊겨 다시 내려받는 중…" while the retry pause runs.
+        updateProgressDone = 0L;
+        updateProgressTotal = -1L;
+        updateMessage = Lang.f("update_download_retry", retry, totalRetries);
         if (Tabs.SETTINGS.equals(tab)) applyUpdateProgressUi();
       }
 
@@ -8521,6 +8633,22 @@ public final class MainActivity extends Activity {
           Toast.makeText(MainActivity.this, updateMessage, Toast.LENGTH_LONG).show();
         }
         applyDeferredThemeRecreate();
+      }
+
+      @Override
+      public void onDownloaded(
+          boolean ok, File apk, String message, boolean toast, boolean canceled) {
+        if (isDestroyed() || isFinishing()) return;
+        if (canceled) {
+          // v0.3.5: a user cancel is not a failure — no [다시 시도] button, just the notice.
+          updateDownloading = false;
+          updateFailed = false;
+          updateMessage = message == null ? "" : message;
+          saveUpdateState();
+          if (Tabs.SETTINGS.equals(tab)) render();
+          return;
+        }
+        onDownloaded(ok, apk, message, toast);
       }
     };
   }
@@ -8959,6 +9087,45 @@ public final class MainActivity extends Activity {
   }
 
   /**
+   * v0.3.5 (PadCTS v1.3.11 parity): failure-detail dialog for one failed check-history row — the
+   * time, elapsed ms, result, the token-masked full failure reason (up to 400 chars) and the
+   * classified next step (offline · HTTP 403 · timeout) on one screen, with [복사] copying the
+   * same body to the clipboard and [닫기] closing. Successful rows never open a dialog.
+   */
+  private void showUpdateHistoryDetail(final UpdateHistory.Record rec, final String timeText) {
+    if (isDestroyed() || isFinishing() || rec == null || rec.ok) return;
+    LinearLayout box = dialogBox();
+    dialogText(Views.overline(box, Lang.t("update_overline")), R.color.op_primary);
+    dialogText(Views.title(box, UpdateHistory.detailTitle(rec)), R.color.op_text);
+    final String message = UpdateHistory.detailMessage(rec, timeText);
+    TextView body = new TextView(this);
+    body.setText(message);
+    Views.textSize(body, UiMetrics.DIALOG_BODY_SP);
+    dialogText(body, R.color.op_text_secondary);
+    body.setLineSpacing(0, 1.18f);
+    body.setPadding(0, dp(4), 0, dp(4));
+    box.addView(body);
+    final AlertDialog[] holder = new AlertDialog[1];
+    LinearLayout buttons = dialogButtons();
+    dialogButton(
+        buttons,
+        UpdateHistory.detailCopyLabel(),
+        false,
+        () -> copyWithToast(message, "update_detail_copied_toast", "copy_failed_toast"));
+    dialogButton(
+        buttons,
+        UpdateHistory.detailCloseLabel(),
+        true,
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+        });
+    AlertDialog dialog = buildDialog(box, buttons);
+    holder[0] = dialog;
+    if (!presentDialog(dialog)) return;
+    applyDialogWindow(dialog);
+  }
+
+  /**
    * v0.3.1: [진단 복사] · [진단 공유] 공통 본문 — 앱 버전, 마지막 확인 결과(성공/실패 · 정제한 사유),
    * 최신 태그, 십진 APK 크기, 대기 APK 요약, 서명 지문, 확인 기록 5줄(최대). 모든 줄은
    * {@link UpdateHistory#diagnostics}를 거쳐 ANSI/제어/FORMAT 문자가 빠지고 4,000자로 제한된다.
@@ -9026,23 +9193,35 @@ public final class MainActivity extends Activity {
 
   /**
    * v0.3.1: [진단 공유] — sends the same diagnostics through the system share sheet
-   * (ACTION_SEND text/plain, no new permission and no <queries> change). No share target or a
-   * runtime failure falls back to the clipboard with the real copy result.
+   * (ACTION_SEND text/plain, no new permission and no <queries> change).
+   * v0.3.5 (PadCTS v1.3.12 · NextStop v0.1.31 cross-patch): the share carries a subject
+   * (EXTRA_SUBJECT: "PadGuard v0.3.5 진단") and a body header (version · 필터 선택: … · summary)
+   * above the same report; the [진단 복사] clipboard copy stays the plain report. No share target
+   * or a runtime failure falls back to the clipboard with "공유 앱이 없어 복사했습니다".
    */
   private void shareUpdateDiagnostics() {
     String report = buildUpdateDiagnostics();
+    if (report == null || report.isEmpty()) return;
+    String cur = AppUpdater.normalizeVersion(versionLabel());
+    String version = cur.isEmpty() ? "?" : cur;
+    List<UpdateHistory.Record> hist = UpdateHistory.parse(updateCheckHistoryRaw);
+    String body =
+        UpdateHistory.diagShareBody(
+            version, report, UpdateHistory.normalizeFilter(historyFilter), hist);
+    if (body.isEmpty()) return;
+    String subject = UpdateHistory.diagShareSubject(version);
     try {
       Intent send = new Intent(Intent.ACTION_SEND);
       send.setType("text/plain");
-      send.putExtra(Intent.EXTRA_SUBJECT, Lang.t("update_diag_title"));
-      send.putExtra(Intent.EXTRA_TEXT, report);
+      send.putExtra(Intent.EXTRA_SUBJECT, subject);
+      send.putExtra(Intent.EXTRA_TEXT, body);
       if (send.resolveActivity(getPackageManager()) == null) {
-        copyWithToast(report, "update_diag_copied_toast", "copy_failed_toast");
+        copyWithToast(body, "share_no_app_copied", "copy_failed_toast");
         return;
       }
       startActivity(Intent.createChooser(send, Lang.t("update_diag_title")));
     } catch (RuntimeException e) {
-      copyWithToast(report, "update_diag_copied_toast", "copy_failed_toast");
+      copyWithToast(body, "share_no_app_copied", "copy_failed_toast");
     }
   }
 

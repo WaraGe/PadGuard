@@ -929,6 +929,45 @@ final class Views {
 
   // ---- Explanations ----
 
+  /**
+   * v0.3.5 (PadCTS v1.3.11 parity): a full-width tappable caption row for a failed update-check
+   * history line — opens the failure-detail dialog. 48 dp minimum touch target, focusable and
+   * clickable with a ripple, wraps up to 4 lines at large fonts, no decorative icon. TalkBack
+   * reads {@code contentDesc} (the visible line plus "tap to see the error reason"), set by the
+   * caller.
+   */
+  static LinearLayout detailRow(
+      LinearLayout parent, String value, String contentDesc, Runnable action) {
+    Context c = parent.getContext();
+    LinearLayout row = new LinearLayout(c);
+    row.setOrientation(LinearLayout.HORIZONTAL);
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    row.setMinimumHeight(dp(c, UiTokens.MIN_TOUCH_DP));
+    row.setClickable(true);
+    row.setFocusable(true);
+    row.setBackground(
+        new RippleDrawable(
+            ColorStateList.valueOf(color(c, R.color.op_outline)),
+            null,
+            rounded(c, 0xffffffff, UiTokens.FIELD_RADIUS_DP)));
+    row.setContentDescription(contentDesc);
+    TextView label = new TextView(c);
+    label.setText(value);
+    textSize(label, CAPTION);
+    label.setTextColor(color(c, R.color.op_text_muted));
+    label.setLineSpacing(0, 1.16f);
+    label.setSingleLine(false);
+    label.setMaxLines(4);
+    label.setEllipsize(TextUtils.TruncateAt.END);
+    label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    row.addView(label, new LinearLayout.LayoutParams(-1, -2));
+    row.setOnClickListener(v -> action.run());
+    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+    p.setMargins(0, 0, 0, dp(c, UiTokens.ITEM_GAP_DP / 2));
+    parent.addView(row, p);
+    return row;
+  }
+
   /** Highlighted note with an icon: information, caution or a problem that needs attention. */
   static LinearLayout callout(LinearLayout parent, Tone tone, String title, String text) {
     Context c = parent.getContext();

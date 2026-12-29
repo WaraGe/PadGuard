@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadGuard v0.3.4 — last five update-check results (success/failure, time, elapsed ms,
+// PadGuard v0.3.5 — last five update-check results (success/failure, time, elapsed ms,
 // classified reason), pure Java. v0.3.1 cross-patch of PadCTS v1.3.7 · PayCal v0.5.2 · SmoothOS v0.4.6,
 // v0.3.2 whole/success/failure filter chips + per-failure next step (PadCTS v1.3.8 · NextStop v0.1.28),
 // v0.3.3 five records + counted filter chips + recent success-rate line (SmoothOS v0.4.9 cross-patch),
-// and v0.3.4 elapsed ms measured on the monotonic clock + diagnostics check summary (PayCal v0.5.6).
+// v0.3.4 elapsed ms measured on the monotonic clock + diagnostics check summary (PayCal v0.5.6),
+// and v0.3.5 token masking + full failure detail + failure-detail dialog helpers + timeout budget
+// label + diagnostics share template (PadCTS v1.3.11/v1.3.12 · NextStop v0.1.31 · PadRemote v0.1.29).
 package dev.warage.padguard;
 
 import java.util.ArrayList;
@@ -12,6 +14,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * v0.3.1 (PadCTS v1.3.7 · PayCal v0.5.2 · SmoothOS v0.4.6 cross-patch): the last three update
@@ -53,6 +57,16 @@ import java.util.Map;
  *       is accepted, so {@code "ms":1.9} or {@code "ms":"1200"} read as 0; {@link
  *       #historySummary(List)} joins the count badges and success rate for the diagnostics
  *       {@code 확인 요약:} line.</li>
+ *   <li>v0.3.5 (PadCTS v1.3.11/v1.3.12 · NextStop v0.1.31 · PadRemote v0.1.29 cross-patch):
+ *       {@link Record#detail} keeps the full failure reason (JSON {@code "detail"}, up to
+ *       {@link #MAX_DETAIL_CHARS} 400 chars) and every failure reason passes through {@link
+ *       #maskTokens(String)} (GitHub tokens, Authorization / X-Api-Key headers, Bearer tokens,
+ *       URL user:pass, secret query parameters; idempotent) in the order clean → mask → clip;
+ *       {@link #detailTitle(Record)} · {@link #detailMessage(Record, String)} · {@link
+ *       #detailA11y(Record, String)} drive the failure-detail dialog; a timeout record's reason
+ *       names the check budget ({@code 시간 초과 (16초 예산)}); {@link #diagShareSubject(String)}
+ *       and {@link #diagShareBody(String, String, String, List)} build the share subject and
+ *       header; {@link #MAX_RAW_CHARS} is 8,192 so five worst-case records still round-trip.</li>
  * </ul>
  */
 public final class UpdateHistory {
@@ -71,13 +85,22 @@ public final class UpdateHistory {
   public static final String FILTER_FAILURE = "failure";
   /** Longest failure reason on one line (surrogate-safe clip with an ellipsis). */
   public static final int MAX_ERROR_CHARS = 120;
+  /** v0.3.5: longest failure reason shown in the detail dialog (stored as JSON "detail"). */
+  public static final int MAX_DETAIL_CHARS = 400;
   /**
    * v0.3.4: sane upper bound for a stored check elapsed time — the check itself is budgeted at
    * {@link UpdateCheck#TOTAL_MS} (16 s), so anything past 60 s is a damaged value and is not shown.
    */
   public static final long MAX_ELAPSED_MS = 60000L;
-  /** Stored history text longer than this is treated as damaged and not read. */
-  public static final int MAX_RAW_CHARS = 4096;
+  /**
+   * Stored history text longer than this is treated as damaged and not read.
+   *
+   * <p>v0.3.5: raised from 4,096 to 8,192 so five worst-case records (120-char error + 400-char
+   * detail, each quote/backslash JSON-escaped to two characters) still round-trip; at 4,096 a
+   * hostile failure text could push the stored JSON over the limit and the next check would
+   * silently drop the four older records.
+   */
+  public static final int MAX_RAW_CHARS = 8192;
   /** Longest raw failure text inspected before cleaning (guards against huge exception text). */
   static final int MAX_RAW_ERROR_CHARS = 4096;
   /**
@@ -100,6 +123,12 @@ public final class UpdateHistory {
     public final String error;
     /** v0.3.4: how long the check took in milliseconds (0 = not recorded / damaged). */
     public final long elapsedMs;
+    /**
+     * v0.3.5: the full, token-masked failure reason for the detail dialog (up to {@link
+     * #MAX_DETAIL_CHARS}); equals {@link #error} for old records and direct constructions and ""
+     * for a successful check.
+     */
+    public final String detail;
 
     public Record(boolean ok, long atMs, String error) {
       this(ok, atMs, error, 0L);
@@ -107,10 +136,17 @@ public final class UpdateHistory {
 
     /** v0.3.4: a record with the check's elapsed time in milliseconds. */
     public Record(boolean ok, long atMs, String error, long elapsedMs) {
+      this(ok, atMs, error, elapsedMs, null);
+    }
+
+    /** v0.3.5: a record with the check's elapsed time and the full failure detail. */
+    public Record(boolean ok, long atMs, String error, long elapsedMs, String detail) {
       this.ok = ok;
       this.atMs = atMs;
       this.error = error == null ? "" : error;
       this.elapsedMs = cleanElapsed(elapsedMs);
+      String d = detail == null ? "" : detail;
+      this.detail = ok ? "" : (d.isEmpty() ? this.error : d);
     }
 
     /** True only for a failed check with a reason. */
@@ -148,18 +184,118 @@ public final class UpdateHistory {
   /**
    * One safe line of a failure reason: the input is capped first, then {@link
    * Diagnostic#clean(String)} drops ANSI escapes, control/FORMAT characters and lone surrogates
-   * and folds whitespace runs into single spaces; the result is clipped to {@link
-   * #MAX_ERROR_CHARS} (surrogate safe, with an ellipsis). Never null.
+   * and folds whitespace runs into single spaces, {@link #maskTokens(String)} masks credentials,
+   * and the result is clipped to {@link #MAX_ERROR_CHARS} (surrogate safe, with an ellipsis).
+   * Never null. The order is always clean → mask → clip (v0.3.5), so a credential cut in half by
+   * the clip can never escape the mask.
    */
   public static String sanitizeError(String raw) {
+    String base = sanitizeDetailBase(raw);
+    return base.length() > MAX_ERROR_CHARS ? cutWithEllipsis(base, MAX_ERROR_CHARS) : base;
+  }
+
+  /**
+   * v0.3.5: the full failure reason for the detail dialog — the same cleaning and token masking
+   * as {@link #sanitizeError(String)}, capped at {@link #MAX_DETAIL_CHARS} (400, surrogate
+   * safe). Never null.
+   */
+  public static String sanitizeDetail(String raw) {
+    String base = sanitizeDetailBase(raw);
+    return base.length() > MAX_DETAIL_CHARS ? cutWithEllipsis(base, MAX_DETAIL_CHARS) : base;
+  }
+
+  /** Cleaned + token-masked text capped at the raw-inspection limit; not yet clipped to a field. */
+  private static String sanitizeDetailBase(String raw) {
     if (raw == null) return "";
     String bounded =
         raw.length() > MAX_RAW_ERROR_CHARS ? raw.substring(0, MAX_RAW_ERROR_CHARS) : raw;
-    String clean = Diagnostic.clean(bounded);
-    if (clean.length() > MAX_ERROR_CHARS) {
-      clean = cutWithEllipsis(clean, MAX_ERROR_CHARS);
+    return maskTokens(Diagnostic.clean(bounded));
+  }
+
+  // ---- v0.3.5: token masking for failure details (PadCTS v1.3.11 parity)
+
+  /** GitHub tokens (ghp_/gho_/ghu_/ghs_/ghr_/github_pat_) — the whole token after the prefix is masked. */
+  private static final Pattern GITHUB_TOKEN =
+      Pattern.compile("(?i)\\b(gh[pousr]_|github_pat_)[A-Za-z0-9_]{8,}");
+  /** "Authorization: Bearer x" / "authorization=token x" / "X-Api-Key: x" header values. */
+  private static final Pattern AUTH_HEADER =
+      Pattern.compile(
+          "(?i)\\b((?:proxy-)?authorization\\s*[:=]\\s*|(?:x-api-key|x-auth-token)\\s*[:=]\\s*)"
+              + "(?:(bearer|token|basic)\\s+)?(?:[A-Za-z0-9._~+/=-]{4,}|\\*{3})");
+  /** A bare "Bearer <token>" anywhere in the text (an already-masked "Bearer ***" is left as is). */
+  private static final Pattern BEARER =
+      Pattern.compile("(?i)\\b(bearer)\\s+(?:[A-Za-z0-9._~+/=-]{8,}|\\*{3})");
+  /** Credentials inside a URL: https://user:pass@host → https://***@host. */
+  private static final Pattern URL_USERINFO =
+      Pattern.compile("(?i)\\b(https?://)[^/\\s:@]+:[^/\\s@]+@");
+  /** Query / form parameter name=value pairs (the value is masked only for a secret-looking name). */
+  private static final Pattern QUERY_PARAM =
+      Pattern.compile("(?i)([?&;,\\s]|^)([A-Za-z0-9_.-]+)=([^&#\\s\"'<>]+)");
+
+  /** v0.3.5: true for parameter names that carry a secret (token, signature, key, credential…). */
+  static boolean sensitiveParamName(String name) {
+    if (name == null) return false;
+    String n = name.toLowerCase(Locale.ROOT);
+    if (n.equals("key") || n.equals("sig") || n.equals("pwd") || n.equals("sas") || n.equals("sid")) {
+      return true;
     }
-    return clean;
+    return n.contains("token")
+        || n.contains("secret")
+        || n.contains("signature")
+        || n.contains("credential")
+        || n.contains("password")
+        || n.contains("passwd")
+        || n.contains("auth")
+        || n.contains("apikey")
+        || n.contains("api_key")
+        || n.endsWith("_key")
+        || n.endsWith("_sig");
+  }
+
+  /**
+   * v0.3.5: masks tokens and signatures in a (already cleaned) failure reason so the detail
+   * dialog never shows a credential: GitHub tokens, Authorization / X-Api-Key header values, a
+   * bare Bearer token, URL user:pass credentials and secret-looking query/form parameter values
+   * (token, access_token, sig, signature, X-Amz-Signature, X-Amz-Credential, key, api_key,
+   * password…). Non-secret parameters (sp, sv, se, sr…) stay readable. Idempotent, never null.
+   */
+  public static String maskTokens(String raw) {
+    if (raw == null || raw.isEmpty()) return "";
+    String s = raw;
+    s = GITHUB_TOKEN.matcher(s).replaceAll("$1***");
+    s = replaceAuthHeader(s);
+    s = BEARER.matcher(s).replaceAll("$1 ***");
+    s = URL_USERINFO.matcher(s).replaceAll("$1***@");
+    s = maskQueryParams(s);
+    return s;
+  }
+
+  private static String replaceAuthHeader(String s) {
+    Matcher m = AUTH_HEADER.matcher(s);
+    StringBuffer sb = new StringBuffer();
+    while (m.find()) {
+      String scheme = m.group(2);
+      String masked = m.group(1) + (scheme == null ? "" : scheme + " ") + "***";
+      m.appendReplacement(sb, Matcher.quoteReplacement(masked));
+    }
+    m.appendTail(sb);
+    return sb.toString();
+  }
+
+  private static String maskQueryParams(String s) {
+    Matcher m = QUERY_PARAM.matcher(s);
+    StringBuffer sb = new StringBuffer();
+    boolean changed = false;
+    while (m.find()) {
+      String name = m.group(2);
+      if (sensitiveParamName(name)) {
+        m.appendReplacement(sb, Matcher.quoteReplacement(m.group(1) + name + "=***"));
+        changed = true;
+      }
+    }
+    if (!changed) return s;
+    m.appendTail(sb);
+    return sb.toString();
   }
 
   /** Surrogate-safe cut to at most {@code max} UTF-16 units, ending in an ellipsis when cut. */
@@ -220,7 +356,14 @@ public final class UpdateHistory {
     if ("update_reason_http".equals(key)) {
       return Lang.f(key, httpStatus(rawError));
     }
+    // v0.3.5 (PadCTS v1.3.11 cross-patch): a timeout record names the whole-check time budget.
+    if ("update_reason_timeout".equals(key)) return timeoutBudgetLabel();
     return Lang.t(key);
+  }
+
+  /** v0.3.5: localized timeout reason with the check's time budget — 시간 초과 (16초 예산). */
+  public static String timeoutBudgetLabel() {
+    return Lang.f("update_reason_timeout_budget", UpdateCheck.TOTAL_MS / 1000);
   }
 
   /**
@@ -402,6 +545,158 @@ public final class UpdateHistory {
     return key.isEmpty() ? "" : Lang.t(key);
   }
 
+  // ---------------------------------------------------------------- v0.3.5 failure-detail dialog
+
+  /**
+   * v0.3.5 (PadCTS v1.3.11 parity): failure-detail dialog title —
+   * {@code 확인 실패 상세 · HTTP 403 (한도 초과·접근 거부)} when the reason is classified, otherwise
+   * the plain {@code 확인 실패 상세}. Never null.
+   */
+  public static String detailTitle(Record rec) {
+    if (rec == null || rec.ok) return Lang.t("update_detail_title_plain");
+    String key = failureReasonKey(rec.error);
+    if (key.isEmpty()) return Lang.t("update_detail_title_plain");
+    return Lang.f("update_detail_title_fail", reasonLabel(rec.error));
+  }
+
+  /**
+   * v0.3.5: the failure-detail dialog body — time (+ elapsed ms), result, the token-masked full
+   * failure reason ({@link Record#detail}, fallback {@link Record#error}, up to 400 chars) and the
+   * classified next step (offline · HTTP 403 · timeout only). Never null.
+   */
+  public static String detailMessage(Record rec, String timeText) {
+    if (rec == null) return "";
+    String t = cleanLine(timeText);
+    StringBuilder sb = new StringBuilder();
+    sb.append(Lang.t("update_detail_time"))
+        .append(" \u00b7 ")
+        .append(t.isEmpty() ? Lang.t("update_detail_unknown_time") : t);
+    String elapsed = elapsedText(rec.elapsedMs);
+    if (!elapsed.isEmpty()) sb.append(" \u00b7 ").append(elapsed);
+    sb.append('\n')
+        .append(Lang.t("update_detail_result"))
+        .append(" \u00b7 ")
+        .append(Lang.t(rec.ok ? "update_hist_ok" : "update_hist_fail"));
+    if (!rec.ok) {
+      String reason = sanitizeDetail(rec.detail);
+      if (reason.isEmpty()) reason = sanitizeDetail(rec.error);
+      sb.append("\n\n")
+          .append(Lang.t("update_detail_reason"))
+          .append('\n')
+          .append(reason.isEmpty() ? Lang.t("update_detail_no_reason") : reason);
+      String next = nextAction(rec);
+      if (!next.isEmpty()) {
+        sb.append("\n\n").append(Lang.t("update_next_title")).append('\n').append(next);
+      }
+    }
+    return sb.toString();
+  }
+
+  /**
+   * v0.3.5: TalkBack description of a history row — the visible line plus "tap to see the full
+   * error reason (and next step)". Empty for null; successful rows keep their plain line.
+   */
+  public static String detailA11y(Record rec, String timeText) {
+    if (rec == null) return "";
+    String line = line(rec, timeText);
+    if (rec.ok) return line;
+    String tail =
+        nextAction(rec).isEmpty()
+            ? Lang.t("update_detail_open_a11y")
+            : Lang.t("update_detail_open_a11y_next");
+    return line + ". " + tail;
+  }
+
+  /** v0.3.5: the detail dialog's close button label. */
+  public static String detailCloseLabel() {
+    return Lang.t("update_detail_close");
+  }
+
+  /** v0.3.5: the detail dialog's copy button label. */
+  public static String detailCopyLabel() {
+    return Lang.t("update_detail_copy_btn");
+  }
+
+  /** One safe value line for the diagnostics/share header (cleaned, clipped to 300). */
+  public static String cleanLine(String raw) {
+    if (raw == null) return "";
+    String bounded =
+        raw.length() > MAX_RAW_ERROR_CHARS ? raw.substring(0, MAX_RAW_ERROR_CHARS) : raw;
+    String clean = Diagnostic.clean(bounded);
+    if (clean.length() > MAX_DIAG_LINE_CHARS) clean = cutWithEllipsis(clean, MAX_DIAG_LINE_CHARS);
+    return clean;
+  }
+
+  // ---------------------------------------------------------------- v0.3.5 share template
+
+  /**
+   * v0.3.5 (PadCTS v1.3.12 cross-patch): one report line of the filter chip currently selected,
+   * with its count — {@code 필터 선택: 전체 5} — or "" when there is no valid record. Every record
+   * is still listed in the report whatever chip is chosen; the line only states which chip is
+   * selected.
+   */
+  public static String filterStateLine(String filter, List<Record> records) {
+    if (records == null) return "";
+    int valid = 0;
+    for (Record r : records) {
+      if (r != null) valid++;
+    }
+    if (valid == 0) return "";
+    String f = normalizeFilter(filter);
+    return Lang.f("update_filter_state", chipLabel(f, records));
+  }
+
+  /** v0.3.5: the share subject of the update-card diagnostic report — {@code PadGuard v0.3.5 진단}. */
+  public static String diagShareSubject(String version) {
+    String v = safeShareVersion(version);
+    return Lang.f("update_diag_subject", v.isEmpty() ? "?" : v);
+  }
+
+  /**
+   * v0.3.5: the share body of the update-card diagnostic report — a header line (app version ·
+   * 필터 선택: … · summary) above the masked report. "" when the report itself is empty (no empty
+   * share). Never null.
+   */
+  public static String diagShareBody(
+      String version, String report, String filter, List<Record> records) {
+    String rep = report == null ? "" : report.trim();
+    if (rep.isEmpty()) return "";
+    String v = safeShareVersion(version);
+    StringBuilder header =
+        new StringBuilder(cleanLine(Lang.f("update_diag_header", v.isEmpty() ? "?" : v)));
+    if (records != null) {
+      boolean any = false;
+      for (Record r : records) {
+        if (r != null) {
+          any = true;
+          break;
+        }
+      }
+      if (any) {
+        String fs = filterStateLine(filter, records);
+        if (!fs.isEmpty()) header.append(" \u00b7 ").append(cleanLine(fs));
+        String sum = summaryLine(records);
+        if (!sum.isEmpty()) header.append(" \u00b7 ").append(cleanLine(sum));
+      }
+    }
+    return header + "\n\n" + rep;
+  }
+
+  /** A clean, short version string for the share subject/header (never raw stored text). */
+  private static String safeShareVersion(String version) {
+    if (version == null) return "";
+    String v = cleanLine(version.trim());
+    // v0.3.5 audit: the templates already say "v<version>" — a leading v/V is dropped so both
+    // "0.3.5" and "v0.3.5" give "PadGuard v0.3.5 진단" instead of "vv0.3.5".
+    if ((v.startsWith("v") || v.startsWith("V")) && v.length() > 1) v = v.substring(1).trim();
+    if (v.length() > 24) {
+      int end = 23;
+      if (end > 0 && Character.isHighSurrogate(v.charAt(end - 1))) end--;
+      v = v.substring(0, end).trim();
+    }
+    return v;
+  }
+
   // ---------------------------------------------------------------- v0.3.3 chip counts + summary
 
   /**
@@ -497,7 +792,11 @@ public final class UpdateHistory {
       // accepted; fractional (1.9), exponent (1e3), string or over-cap values read as 0 (no
       // elapsed shown) and old records without "ms" stay valid.
       long elapsedMs = cleanElapsed(jsonInteger(m.get("ms")));
-      out.add(new Record(ok, at, err, elapsedMs));
+      // v0.3.5: the optional full failure detail (string only, cleaned + token-masked); an old
+      // record without "detail" or with a wrong-typed value falls back to the card error.
+      Object detailVal = m.get("detail");
+      String detail = !ok && detailVal instanceof String ? sanitizeDetail((String) detailVal) : "";
+      out.add(new Record(ok, at, err, elapsedMs, ok ? "" : detail));
     }
     return out;
   }
@@ -541,7 +840,8 @@ public final class UpdateHistory {
     List<Record> prev = parse(raw);
     List<Record> all = new ArrayList<>(MAX_RECORDS);
     if (atMs > 0L && atMs <= MAX_AT_MS) {
-      all.add(new Record(ok, atMs, ok ? "" : sanitizeError(error), elapsedMs));
+      all.add(new Record(ok, atMs, ok ? "" : sanitizeError(error), elapsedMs,
+          ok ? "" : sanitizeDetail(error)));
     }
     for (Record r : prev) {
       if (all.size() >= MAX_RECORDS) break;
@@ -556,6 +856,10 @@ public final class UpdateHistory {
           .append(",\"at\":").append(r.atMs)
           .append(",\"error\":").append(jsonString(r.error));
       if (r.elapsedMs > 0L) b.append(",\"ms\":").append(r.elapsedMs);
+      // v0.3.5: the full detail is stored only when it adds something over the card error.
+      if (!r.detail.isEmpty() && !r.detail.equals(r.error)) {
+        b.append(",\"detail\":").append(jsonString(r.detail));
+      }
       b.append('}');
     }
     return b.append(']').toString();
