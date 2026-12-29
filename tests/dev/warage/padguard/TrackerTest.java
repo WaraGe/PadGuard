@@ -1850,7 +1850,7 @@ public final class TrackerTest {
     // --- 7. MainActivity SAF export/import + check-stamp source contracts ---
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionName=\"0.2.8\"") && manifest.contains("android:versionCode=\"38\""),
+    check(manifest.contains("android:versionName=\"0.2.9\"") && manifest.contains("android:versionCode=\"39\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
     check(!manifest.contains("WRITE_EXTERNAL_STORAGE") && !manifest.contains("READ_EXTERNAL_STORAGE")
             && !manifest.contains("MANAGE_EXTERNAL_STORAGE"),
@@ -1881,7 +1881,8 @@ public final class TrackerTest {
         "import opens ACTION_OPEN_DOCUMENT filtered to JSON/text MIME types");
     String result = methodBody(main, "protected void onActivityResult(int requestCode, int resultCode, Intent data)");
     check(result.contains("&& requestCode != REQ_SELECTION_EXPORT")
-            && result.contains("&& requestCode != REQ_HISTORY_EXPORT) return;")
+            && result.contains("&& requestCode != REQ_HISTORY_EXPORT")
+            && result.contains("&& requestCode != REQ_HISTORY_IMPORT) return;")
             && result.contains("if (resultCode != RESULT_OK || data == null || data.getData() == null) {"),
         "onActivityResult ignores other requests and treats a cancel as a quiet no-op");
     check(result.contains("getContentResolver().openOutputStream(uri, \"wt\")")
@@ -1896,8 +1897,8 @@ public final class TrackerTest {
             && result.contains("Lang.t(\"backup_invalid_too_large\")")
             && result.contains("postBackupImportText(text)"),
         "import reads the picked file bounded to 4 MB, refuses an oversized one and reuses the confirm flow");
-    check(count(result, "catch (RejectedExecutionException ignored)") == 4,
-        "a picker result arriving after onDestroy is dropped instead of crashing the shut-down worker");
+    check(count(result, "catch (RejectedExecutionException ignored)") == 4 + 1,
+        "a picker result arriving after onDestroy is dropped instead of crashing the shut-down worker (v0.2.9 adds the score-history import branch)");
     // v0.1.4: every file result goes through the process-wide backup delivery (shows on the
     // current activity, or parks for the recreated one across a rotation).
     check(result.contains("final String saved = Lang.f(\"backup_file_exported_count\", exported);")
@@ -2081,7 +2082,8 @@ public final class TrackerTest {
     check(cancelReturn > 0 && firstSubmit > cancelReturn,
         "a canceled picker result (RESULT_CANCELED / null data) returns before any worker work is queued");
     check(result.indexOf("&& requestCode != REQ_SELECTION_EXPORT") > 0
-            && result.contains("&& requestCode != REQ_HISTORY_EXPORT) return;"),
+            && result.contains("&& requestCode != REQ_HISTORY_EXPORT")
+            && result.contains("&& requestCode != REQ_HISTORY_IMPORT) return;"),
         "only the SAF request codes are handled");
     check(!result.contains("takePersistableUriPermission") && !main.contains("takePersistableUriPermission"),
         "the picked document Uri is used once; no persistable URI permission is taken");
@@ -2864,7 +2866,7 @@ public final class TrackerTest {
     check(okEsc.valid && okEsc.packages.equals(Collections.singletonList("com.a.b")), "an ASCII \\u0063 escape still decodes");
 
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"38\"") && manifest.contains("android:versionName=\"0.2.8\""),
+    check(manifest.contains("android:versionCode=\"39\"") && manifest.contains("android:versionName=\"0.2.9\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3033,7 +3035,7 @@ public final class TrackerTest {
           code + " last-backup caption still fits 360 dp and ends with the change hint (same wording)");
     }
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"38\"") && manifest.contains("android:versionName=\"0.2.8\""),
+    check(manifest.contains("android:versionCode=\"39\"") && manifest.contains("android:versionName=\"0.2.9\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3179,9 +3181,9 @@ public final class TrackerTest {
             code + " active chip description is the short description plus the selected suffix (" + active.length() + "): " + active);
       }
     }
-    eq(931, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
+    eq(952, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"38\"") && manifest.contains("android:versionName=\"0.2.8\""),
+    check(manifest.contains("android:versionCode=\"39\"") && manifest.contains("android:versionName=\"0.2.9\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3190,7 +3192,7 @@ public final class TrackerTest {
    * check label/caption/copy), the updated toggle/verify captions and their 360 dp budgets.
    */
   private static void v019Audit() throws Exception {
-    eq(931, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
+    eq(952, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
     String[] added = {"guard_note_max32", "guard_note_adb_ready", "guard_cmd_check_label",
         "guard_cmd_check_caption", "guard_cmd_copy_check"};
     for (String key : added) {
@@ -3232,7 +3234,7 @@ public final class TrackerTest {
     check(Lang.t("ko", "guard_note_adb_ready").startsWith("기본 사용 준비 완료"),
         "ko ADB-only note leads with '기본 사용 준비 완료'");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"38\"") && manifest.contains("android:versionName=\"0.2.8\""),
+    check(manifest.contains("android:versionCode=\"39\"") && manifest.contains("android:versionName=\"0.2.9\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3409,7 +3411,7 @@ public final class TrackerTest {
             && !TrackerBackup.isIsoTimestamp("2026-12-27T10:30:00+0900:00"),
         "isIsoTimestamp accepts real ISO-8601 dates/times and rejects junk dates");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"38\"") && manifest.contains("android:versionName=\"0.2.8\""),
+    check(manifest.contains("android:versionCode=\"39\"") && manifest.contains("android:versionName=\"0.2.9\""),
         "manifest is versionCode 23 / versionName 0.1.13");
   }
 

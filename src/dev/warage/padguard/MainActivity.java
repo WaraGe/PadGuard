@@ -90,11 +90,16 @@ public final class MainActivity extends Activity {
   private static final int REQ_SELECTION_EXPORT = 4103;
   /** v0.2.8: SAF save of the protection-score history export (standalone JSON). */
   private static final int REQ_HISTORY_EXPORT = 4104;
+  /** v0.2.9: SAF open of a score-history JSON for re-import (validated, merged, de-duplicated). */
+  private static final int REQ_HISTORY_IMPORT = 4105;
 
   // Update SharedPreferences (file "ui", alongside Lang / Theme / Icon / Glass keys).
   private static final String P_UPDATE_AUTO = "update_auto";
   private static final String P_UPDATE_POPUP = "update_popup";
   private static final String P_UPDATE_LAST_MS = "update_last_ms";
+  /** v0.2.9: outcome of the most recent update check (also for silent / exception failures). */
+  private static final String P_UPDATE_LAST_OK = "update_last_ok";
+  private static final String P_UPDATE_LAST_ERROR = "update_last_error";
   private static final String P_UPDATE_MSG = "update_msg";
   private static final String P_UPDATE_TAG = "update_tag";
   private static final String P_UPDATE_NEWER = "update_newer";
@@ -217,7 +222,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v028_1", "whatsnew_v028_2", "whatsnew_v028_3", "whatsnew_v028_4", "whatsnew_v028_5"
+    "whatsnew_v029_1", "whatsnew_v029_2", "whatsnew_v029_3", "whatsnew_v029_4", "whatsnew_v029_5"
   };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
@@ -281,6 +286,10 @@ public final class MainActivity extends Activity {
   private String scoreHistoryRaw = "";
   /** v0.2.8: one render right after a history clear does not immediately re-record a baseline. */
   private boolean scoreHistorySkipNextRecord;
+  /** v0.2.9: tracked packages missing at the previous render (reserved tracking snapshot). */
+  private String reservedMissing = "";
+  /** v0.2.9: just-installed reserved packages shown on the Notify card until dismissed. */
+  private String reservedInstalledNotice = "";
   /** v0.2.7: in-progress numeric field drafts by slot id (NumberField codec), never applied by themselves. */
   private final Map<String, String> numDrafts = new LinkedHashMap<>();
   /** v0.2.7: numeric controls of the current render / open alert dialog, by draft slot id. */
@@ -314,6 +323,13 @@ public final class MainActivity extends Activity {
   private static final String P_SCORE_READINGS = "score_readings_v1";
   private static final String P_SCORE_HISTORY = "score_history_v1";
   private static final String P_NUM_DRAFTS = "num_drafts_v1";
+  /**
+   * v0.2.9: reserved-tracking install detection (render compare, no receiver) — the tracked apps
+   * that were not installed at the previous render (newline list) and the just-installed reserved
+   * apps still shown on the Notify card until dismissed (newline list).
+   */
+  private static final String P_RESERVED_MISSING = "reserved_missing_v1";
+  private static final String P_RESERVED_NOTICE = "reserved_installed_notice_v1";
   /** v0.2.7: displayed update-card details of the latest known release (cleaned one-line summary, APK bytes). */
   private static final String P_UPDATE_NOTES = "update_notes_summary";
   private static final String P_UPDATE_SIZE = "update_apk_size";
@@ -326,6 +342,8 @@ public final class MainActivity extends Activity {
   private static final int UPDATE_NOTES_MAX_CHARS = 220;
   /** v0.2.7: most recent score-history entries listed in the score dialog. */
   private static final int SCORE_HISTORY_DETAIL_MAX = 3;
+  /** v0.2.9: how many just-installed reserved app names the Notify notice line lists. */
+  private static final int RESERVED_NOTICE_NAMES_MAX = 3;
   /** v0.2.7: draft slot of the alert-record dialog's screen-off minutes field. */
   private static final String DRAFT_ALERT_MIN = "alert_min";
   /** v0.0.7: one live snapshot of the tracked apps per render (search/filters reuse it). */
@@ -387,6 +405,10 @@ public final class MainActivity extends Activity {
   private boolean autoUpdate = true;
   private boolean launchPopup = true;
   private boolean updateChecking;
+  /** v0.2.9: did the most recent update check succeed, and why not (persisted; "" when ok). */
+  private boolean lastUpdateOk = true;
+
+  private String lastUpdateError = "";
   private boolean updateDownloading;
   /** v0.1.11: last update check/download failed; the card shows [다시 시도]. */
   private boolean updateFailed;
@@ -445,6 +467,9 @@ public final class MainActivity extends Activity {
     scoreReadings.clear();
     scoreReadings.putAll(ScoreReading.decode(prefStr(uiPrefs, P_SCORE_READINGS, "")));
     scoreHistoryRaw = prefStr(uiPrefs, P_SCORE_HISTORY, "");
+    reservedMissing = TrackerApps.serialize(TrackerApps.parse(prefStr(uiPrefs, P_RESERVED_MISSING, "")));
+    reservedInstalledNotice =
+        TrackerApps.serialize(TrackerApps.parse(prefStr(uiPrefs, P_RESERVED_NOTICE, "")));
     numDrafts.clear();
     numDrafts.putAll(NumberField.decodeDrafts(prefStr(uiPrefs, P_NUM_DRAFTS, "")));
     numDraftsSavedRaw = NumberField.encodeDrafts(numDrafts);
@@ -3719,6 +3744,31 @@ public final class MainActivity extends Activity {
         scoreHistoryRaw = nextHistory;
         saveScoreHistory();
       }
+      // v0.2.9: reserved-tracking install detection — no receiver: compare this render's missing
+      // (tracked, not installed) list with the snapshot saved at the previous render. A package
+      // that was missing and is now installed gets a one-line notice on this card (its live check
+      // and score-history recording above already ran automatically on this render).
+      Set<String> installedNow = new HashSet<>();
+      for (String pkg : tracked) {
+        TrackedRow r = rows.get(pkg);
+        if (pkg != null && r != null && r.installed) installedNow.add(pkg);
+      }
+      List<String> missingNow = TrackerApps.missingTracked(tracked, installedNow);
+      List<String> justInstalled =
+          TrackerApps.newlyInstalledReserved(TrackerApps.parse(reservedMissing), missingNow);
+      if (!justInstalled.isEmpty()) {
+        List<String> notice = TrackerApps.parse(reservedInstalledNotice);
+        for (String p : justInstalled) {
+          if (tracked.contains(p) && !notice.contains(p)) notice.add(p);
+        }
+        reservedInstalledNotice = TrackerApps.serialize(notice);
+        saveReservedTracking();
+      }
+      String missingEncoded = TrackerApps.serialize(missingNow);
+      if (!missingEncoded.equals(reservedMissing)) {
+        reservedMissing = missingEncoded;
+        saveReservedTracking();
+      }
       pillRow(
           card,
           Lang.t(needs > 0 ? "notify_summary_attention_label" : "notify_summary_ok_label"),
@@ -3728,6 +3778,41 @@ public final class MainActivity extends Activity {
           needs > 0 ? Readiness.Level.WARN : Readiness.Level.OK);
       // v0.0.9: the live checks above were read just now — say when (HH:mm).
       Views.caption(card, Lang.f("notify_checked_at", CheckStamp.clock(lastNotifyCheckMs)));
+      // v0.2.9: reserved tracked apps that just became installed — one line + a dismiss button.
+      // Stale notice entries for apps no longer tracked are pruned (they must not reappear if the
+      // package is added back later).
+      List<String> noticePkgs = TrackerApps.parse(reservedInstalledNotice);
+      List<String> activeNotice = new ArrayList<>();
+      for (String p : noticePkgs) {
+        if (tracked.contains(p)) activeNotice.add(p);
+      }
+      if (activeNotice.size() != noticePkgs.size()) {
+        reservedInstalledNotice = TrackerApps.serialize(activeNotice);
+        saveReservedTracking();
+      }
+      if (!activeNotice.isEmpty()) {
+        StringBuilder noticeNames = new StringBuilder();
+        int shownNames = 0;
+        for (String p : activeNotice) {
+          if (shownNames >= RESERVED_NOTICE_NAMES_MAX) {
+            noticeNames.append(" +").append(activeNotice.size() - shownNames);
+            break;
+          }
+          if (noticeNames.length() > 0) noticeNames.append(", ");
+          noticeNames.append(PhantomProcess.oneLine(AppCatalog.labelOf(this, p), 24));
+          shownNames++;
+        }
+        Views.callout(
+            card,
+            Views.Tone.SUCCESS,
+            null,
+            Lang.f("notify_reserved_installed_line", noticeNames.toString()));
+        LinearLayout reservedRow = Views.actions(card);
+        Views.button(
+            reservedRow,
+            Lang.t("notify_reserved_installed_dismiss"),
+            this::dismissReservedNotice);
+      }
       // v0.1.4: at-a-glance cause breakdown under the summary — how many installed tracked apps
       // still need a battery exemption, have alerts blocked, or have unreadable alerts.
       if (needs > 0) {
@@ -3745,9 +3830,11 @@ public final class MainActivity extends Activity {
         Views.caption(card, Lang.t("protect_score_tap_caption"));
       }
       // v0.2.8: score history manage — export as a standalone JSON or clear (all / per app).
+      // v0.2.9: the section is always drawn so a cleared history can be restored from an exported
+      // JSON file again (the import button stays available with zero entries).
       int historyEntries = ScoreHistory.count(scoreHistoryRaw);
+      Views.divider(card);
       if (historyEntries > 0) {
-        Views.divider(card);
         Views.caption(
             card,
             Lang.f(
@@ -3758,7 +3845,12 @@ public final class MainActivity extends Activity {
         Views.button(historyRow, Lang.t("protect_history_export_btn"), this::exportScoreHistoryFile);
         Views.button(
             historyRow, Lang.t("protect_history_clear_all"), this::showClearScoreHistoryDialog);
+      } else {
+        Views.caption(card, Lang.t("protect_history_empty_caption"));
       }
+      LinearLayout historyImportRow = Views.actions(card);
+      Views.button(
+          historyImportRow, Lang.t("protect_history_import_btn"), this::importScoreHistoryFile);
       LinearLayout filterRow = pairRow(card);
       Button allBtn =
           notifyOnlyAttention
@@ -4331,6 +4423,77 @@ public final class MainActivity extends Activity {
     render();
   }
 
+  /** v0.2.9: persists the reserved-tracking snapshot and the just-installed notice (ui prefs). */
+  private void saveReservedTracking() {
+    getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
+        .edit()
+        .putString(P_RESERVED_MISSING, reservedMissing == null ? "" : reservedMissing)
+        .putString(
+            P_RESERVED_NOTICE, reservedInstalledNotice == null ? "" : reservedInstalledNotice)
+        .apply();
+  }
+
+  /** v0.2.9: dismisses the "reserved app installed" notice line on the Notify card. */
+  private void dismissReservedNotice() {
+    if (isDestroyed() || isFinishing()) return;
+    reservedInstalledNotice = "";
+    saveReservedTracking();
+    render();
+  }
+
+  /**
+   * v0.2.9: SAF open of a score-history JSON exported earlier (ACTION_OPEN_DOCUMENT). The picked
+   * file is read on the worker thread, bounded to {@link BackupFile#MAX_BYTES}, then validated
+   * and merged on the UI thread ({@link #applyImportedScoreHistory(String)}).
+   */
+  private void importScoreHistoryFile() {
+    if (isDestroyed() || isFinishing()) return;
+    Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+    intent.addCategory(Intent.CATEGORY_OPENABLE);
+    intent.setType("*/*");
+    intent.putExtra(Intent.EXTRA_MIME_TYPES, BackupFile.MIME_TYPES);
+    try {
+      startActivityForResult(intent, REQ_HISTORY_IMPORT);
+    } catch (RuntimeException e) {
+      Toast.makeText(this, Lang.t("backup_file_unavailable"), Toast.LENGTH_LONG).show();
+    }
+  }
+
+  /**
+   * v0.2.9: validates the picked score-history JSON ({@link ScoreHistory#importJson}) and merges
+   * it into the stored history ({@link ScoreHistory#merge}: exact duplicates dropped, the 6 per
+   * app / 60 apps / 6,000 char caps kept). Runs on the UI thread.
+   */
+  private void applyImportedScoreHistory(String text) {
+    if (isDestroyed() || isFinishing()) return;
+    ScoreHistory.ImportResult imported = ScoreHistory.importJson(text);
+    if (!imported.ok()) {
+      String key = "protect_history_import_" + imported.reason;
+      String msg = Lang.hasKey(key) ? Lang.t(key) : Lang.t("protect_history_import_bad_json");
+      Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+      return;
+    }
+    ScoreHistory.MergeResult merged = ScoreHistory.merge(scoreHistoryRaw, imported.history);
+    if (merged.added <= 0) {
+      Toast.makeText(
+              this,
+              Lang.f("protect_history_import_none", imported.apps, imported.entries, merged.duplicates),
+              Toast.LENGTH_LONG)
+          .show();
+      return;
+    }
+    scoreHistoryRaw = merged.encoded;
+    saveScoreHistory();
+    // do not immediately append a fresh baseline on the render this import triggers
+    scoreHistorySkipNextRecord = true;
+    Toast.makeText(
+            this,
+            Lang.f("protect_history_imported", merged.apps, merged.entries, merged.added),
+            Toast.LENGTH_LONG)
+        .show();
+    render();
+  }
+
   /** v0.2.7: "MM-dd HH:mm" for score history / pasted-reading captions (clamped to 2100). */
   private static String formatShortDate(long ms) {
     long t = Math.min(BackupStamp.MAX_AT_MS, Math.max(0L, ms));
@@ -4518,6 +4681,21 @@ public final class MainActivity extends Activity {
       Views.caption(box, Lang.f("protect_history_trend", ScoreHistory.shortTrend(hist)));
       String detail = historyDetail(hist);
       if (!detail.isEmpty()) Views.caption(box, Lang.f("protect_history_detail", detail));
+      // v0.2.9: mini line graph of the recent trend (flat solid single colour, 0% gradient).
+      if (hist.size() >= 2) {
+        ScoreTrendView trend =
+            new ScoreTrendView(
+                this, hist, ink(R.color.op_primary), ink(R.color.op_text_muted));
+        String trendDesc = ScoreTrend.describe(hist);
+        if (!trendDesc.isEmpty()) {
+          trend.setContentDescription(
+              Lang.f("protect_history_graph_desc", trendDesc, hist.size()));
+        }
+        LinearLayout.LayoutParams glp =
+            new LinearLayout.LayoutParams(-1, dp(ScoreTrendView.HEIGHT_DP));
+        glp.setMargins(0, dp(4), 0, dp(4));
+        box.addView(trend, glp);
+      }
     }
     final AlertDialog[] holder = new AlertDialog[1];
     for (final ProtectionScore.Factor f : ProtectionScore.actionPlan(protect, pkg)) {
@@ -5673,7 +5851,8 @@ public final class MainActivity extends Activity {
     if (requestCode != REQ_BACKUP_EXPORT
         && requestCode != REQ_BACKUP_IMPORT
         && requestCode != REQ_SELECTION_EXPORT
-        && requestCode != REQ_HISTORY_EXPORT) return;
+        && requestCode != REQ_HISTORY_EXPORT
+        && requestCode != REQ_HISTORY_IMPORT) return;
     if (resultCode != RESULT_OK || data == null || data.getData() == null) {
       if (requestCode == REQ_SELECTION_EXPORT) {
         pendingSelectionJson = "";
@@ -5687,6 +5866,33 @@ public final class MainActivity extends Activity {
       return;
     }
     final Uri uri = data.getData();
+    if (requestCode == REQ_HISTORY_IMPORT) {
+      // v0.2.9: read the picked score-history JSON off the UI thread (same size/stall guards as
+      // the backup file import), then validate + merge it on the UI thread.
+      try {
+        worker.submit(
+            () -> {
+              try {
+                final String text;
+                try (InputStream in = getContentResolver().openInputStream(uri)) {
+                  if (in == null) throw new IOException("no input stream");
+                  text = BackupFile.readText(in, BackupFile.MAX_BYTES);
+                }
+                postUi(() -> applyImportedScoreHistory(text));
+              } catch (Throwable t) {
+                final String toastText =
+                    BackupFile.isTooLarge(t)
+                        ? Lang.t("backup_invalid_too_large")
+                        : BackupFile.isStalled(t)
+                            ? Lang.t("backup_file_stalled")
+                            : Lang.f("backup_file_read_failed", message(t));
+                postBackupToast(toastText, true);
+              }
+            });
+      } catch (RejectedExecutionException ignored) {
+      }
+      return;
+    }
     if (requestCode == REQ_HISTORY_EXPORT) {
       final String historyJson = pendingHistoryJson;
       final int historyApps = pendingHistoryApps;
@@ -7171,6 +7377,8 @@ public final class MainActivity extends Activity {
     autoUpdate = prefBool(p, P_UPDATE_AUTO, true);
     launchPopup = prefBool(p, P_UPDATE_POPUP, true);
     lastUpdateCheckMs = prefLong(p, P_UPDATE_LAST_MS, 0L);
+    lastUpdateOk = prefBool(p, P_UPDATE_LAST_OK, true);
+    lastUpdateError = prefStr(p, P_UPDATE_LAST_ERROR, "");
     updateMessage = prefStr(p, P_UPDATE_MSG, "");
     lastUpdateTag = prefStr(p, P_UPDATE_TAG, "");
     lastUpdateHadNewer = prefBool(p, P_UPDATE_NEWER, false);
@@ -7237,6 +7445,8 @@ public final class MainActivity extends Activity {
     getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
         .edit()
         .putLong(P_UPDATE_LAST_MS, lastUpdateCheckMs)
+        .putBoolean(P_UPDATE_LAST_OK, lastUpdateOk)
+        .putString(P_UPDATE_LAST_ERROR, lastUpdateError == null ? "" : lastUpdateError)
         .putString(P_UPDATE_MSG, updateMessage == null ? "" : updateMessage)
         .putString(P_UPDATE_TAG, lastUpdateTag == null ? "" : lastUpdateTag)
         .putBoolean(P_UPDATE_NEWER, lastUpdateHadNewer)
@@ -7377,8 +7587,18 @@ public final class MainActivity extends Activity {
       public void onChecked(AppUpdater.Result res, String current) {
         if (isDestroyed() || isFinishing()) return;
         updateChecking = false;
-        if (!res.ok && AppUpdater.silentCheckFailure(manual, installAfter)) return;
+        // v0.2.9 (PadCTS v1.3.3 cross-patch): every finished check records when it ran, whether it
+        // succeeded and the failure reason — a silent automatic failure and a runtime exception
+        // (startCheck turns a Throwable into Result.failure) included — so the retry interval
+        // starts and the outcome survives a process restart. The visible updateFailed state stays
+        // untouched for silent checks.
         lastUpdateCheckMs = System.currentTimeMillis();
+        lastUpdateOk = res.ok;
+        lastUpdateError = res.ok ? "" : (res.error == null ? "" : res.error);
+        if (!res.ok && AppUpdater.silentCheckFailure(manual, installAfter)) {
+          saveUpdateState();
+          return;
+        }
         if (installAfter) {
           if (res.ok && res.updateAvailable) {
             pendingRelease = res.release;
@@ -7805,12 +8025,24 @@ public final class MainActivity extends Activity {
   }
 
   /** v0.2.8: short fingerprint of the installed app's signing certificate ("612dfbf9…32948c"), or "". */
+  /**
+   * v0.2.9 (SmoothOS v0.4.3 cross-patch): the installed app's signer cannot change while this
+   * process lives (reinstalling kills the process), so a successful non-empty fingerprint is
+   * cached for the process lifetime instead of querying PackageManager on every re-render.
+   * Failures and empty reads are NOT cached, so a transient failure is retried next time.
+   */
+  private static volatile String installedFingerprintCache = "";
+
   private String installedSignerShort() {
+    String cached = installedFingerprintCache;
+    if (!cached.isEmpty()) return cached;
     try {
       android.content.pm.PackageInfo mine =
           getPackageManager()
               .getPackageInfo(getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
-      return shortFirstSigner(signerFingerprints(mine));
+      String fp = shortFirstSigner(signerFingerprints(mine));
+      if (!fp.isEmpty()) installedFingerprintCache = fp;
+      return fp;
     } catch (PackageManager.NameNotFoundException | RuntimeException e) {
       return "";
     }

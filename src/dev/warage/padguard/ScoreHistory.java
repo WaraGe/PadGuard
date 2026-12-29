@@ -241,7 +241,14 @@ public final class ScoreHistory {
     while (it.hasNext()) {
       if (!keep.contains(it.next())) it.remove();
     }
-    if (scores != null) {
+    if (scores != null && nowMs >= 0L) {
+      // v0.2.9 audit: clamp the stored time to BackupStamp.MAX_AT_MS and compare the day number
+      // of the SAME clamped timestamp — before, a clock past year 9999 (or before 1970) made
+      // dayNumber(last.atMs) disagree with the caller's day forever, appending a duplicate entry
+      // on every render and pushing the real history past the 6-entry cap. A clock before 1970 is
+      // not trusted at all: nothing is appended.
+      long stamp = Math.min(BackupStamp.MAX_AT_MS, nowMs);
+      long dayForStamp = stamp == nowMs ? dayNumber : dayNumber(stamp);
       for (Map.Entry<String, Integer> e : scores.entrySet()) {
         String pkg = e.getKey();
         Integer sc = e.getValue();
@@ -260,9 +267,9 @@ public final class ScoreHistory {
         if (!append) {
           Entry last = list.get(list.size() - 1);
           long lastDay = dayNumber(last.atMs);
-          append = last.score != sc || lastDay != dayNumber;
+          append = last.score != sc || lastDay != dayForStamp;
         }
-        if (append) list.add(new Entry(pkg, sc, nowMs));
+        if (append) list.add(new Entry(pkg, sc, stamp));
       }
     }
     if (map.isEmpty()) return "";
@@ -403,5 +410,400 @@ public final class ScoreHistory {
     }
     sb.append("]}");
     return sb.toString();
+  }
+
+  // ------------------------------------- v0.2.9 JSON import · merge
+
+  /** v0.2.9: largest score-history JSON document accepted for import (200,000 chars). */
+  public static final int IMPORT_MAX_CHARS = 200_000;
+
+  /** v0.2.9: import rejection reasons (empty string = accepted). */
+  public static final String REASON_EMPTY = "empty";
+  public static final String REASON_TOO_LARGE = "too_large";
+  public static final String REASON_BAD_JSON = "bad_json";
+  public static final String REASON_TOO_DEEP = "too_deep";
+  public static final String REASON_FIELD_TYPE = "field_type";
+  public static final String REASON_UNSUPPORTED_SCHEMA = "unsupported_schema";
+  public static final String REASON_NOT_SCORE_HISTORY = "not_score_history";
+  public static final String REASON_NO_APPS = "no_apps";
+  public static final String REASON_NO_ENTRIES = "no_entries";
+
+  /**
+   * v0.2.9: outcome of {@link #importJson(String)} — the validated, de-duplicated and capped
+   * history (newest app first, entries oldest first) plus counts. On rejection {@link #history}
+   * is empty and {@link #reason} names why.
+   */
+  public static final class ImportResult {
+    public final String reason;
+    public final LinkedHashMap<String, List<Entry>> history;
+    public final int apps;
+    public final int entries;
+    /** Invalid app records / entries that were skipped while parsing. */
+    public final int ignored;
+
+    ImportResult(
+        String reason,
+        LinkedHashMap<String, List<Entry>> history,
+        int apps,
+        int entries,
+        int ignored) {
+      this.reason = reason == null ? "" : reason;
+      this.history = history == null ? new LinkedHashMap<>() : history;
+      this.apps = apps;
+      this.entries = entries;
+      this.ignored = ignored;
+    }
+
+    public boolean ok() {
+      return reason.isEmpty();
+    }
+
+    static ImportResult invalid(String reason, int ignored) {
+      return new ImportResult(reason, new LinkedHashMap<>(), 0, 0, ignored);
+    }
+  }
+
+  /**
+   * v0.2.9: parses a score-history JSON document written by {@link #exportJson(String)}
+   * ({@code {"app":"PadGuard","type":"score_history","schema":1,"apps":[{"package","name","entries":[{"score","at"}]}]}}).
+   * Never throws.
+   *
+   * <p>Only the validated package name, an integer score 0..100 and a time 0..{@link
+   * BackupStamp#MAX_AT_MS} are kept — the {@code name} field and every other field are ignored
+   * (never stored). The document must be one strict JSON object whose {@code type} is
+   * {@value #EXPORT_TYPE}; a {@code schema} other than {@value #EXPORT_VERSION}, a wrong {@code
+   * app}, malformed JSON, nesting deeper than {@link TrackerBackup#MAX_JSON_DEPTH} or more than
+   * {@link #IMPORT_MAX_CHARS} characters rejects the whole document. Invalid entries (wrong
+   * type, non-integer score/time, out of range, bad package) are skipped and counted in {@link
+   * ImportResult#ignored}; exact duplicates collapse. Result keeps at most {@link #MAX_PER_APP}
+   * newest entries per app and {@link #MAX_APPS} apps (newest first).
+   */
+  public static ImportResult importJson(String text) {
+    if (text == null) return ImportResult.invalid(REASON_EMPTY, 0);
+    String t = TrackerBackup.stripBomAndSpace(text);
+    if (t.isEmpty()) return ImportResult.invalid(REASON_EMPTY, 0);
+    if (t.length() > IMPORT_MAX_CHARS) return ImportResult.invalid(REASON_TOO_LARGE, 0);
+    if (t.charAt(0) != '{') return ImportResult.invalid(REASON_NOT_SCORE_HISTORY, 0);
+    if (!TrackerBackup.objectClosed(t)) return ImportResult.invalid(REASON_BAD_JSON, 0);
+    int struct = TrackerBackup.strictObjectStructure(t);
+    if (struct == TrackerBackup.FIELD_TOO_DEEP) return ImportResult.invalid(REASON_TOO_DEEP, 0);
+    if (struct != 0) return ImportResult.invalid(REASON_BAD_JSON, 0);
+
+    int vApp = TrackerBackup.topLevelValueStart(t, "app");
+    if (vApp == TrackerBackup.FIELD_TOO_DEEP) return ImportResult.invalid(REASON_TOO_DEEP, 0);
+    if (vApp == TrackerBackup.FIELD_MALFORMED) return ImportResult.invalid(REASON_BAD_JSON, 0);
+    if (vApp != TrackerBackup.FIELD_ABSENT) {
+      if (t.charAt(vApp) != '"') return ImportResult.invalid(REASON_FIELD_TYPE, 0);
+      if (!TrackerBackup.APP.equals(TrackerBackup.stringFieldAt(t, vApp))) {
+        return ImportResult.invalid(REASON_UNSUPPORTED_SCHEMA, 0);
+      }
+    }
+    int vType = TrackerBackup.topLevelValueStart(t, "type");
+    if (vType == TrackerBackup.FIELD_TOO_DEEP) return ImportResult.invalid(REASON_TOO_DEEP, 0);
+    if (vType == TrackerBackup.FIELD_MALFORMED) return ImportResult.invalid(REASON_BAD_JSON, 0);
+    if (vType == TrackerBackup.FIELD_ABSENT) {
+      return ImportResult.invalid(REASON_NOT_SCORE_HISTORY, 0);
+    }
+    if (t.charAt(vType) != '"') return ImportResult.invalid(REASON_FIELD_TYPE, 0);
+    if (!EXPORT_TYPE.equals(TrackerBackup.stringFieldAt(t, vType))) {
+      return ImportResult.invalid(REASON_NOT_SCORE_HISTORY, 0);
+    }
+    String[] schemaOut = new String[1];
+    String scan = TrackerBackup.scanVersionField(t, "schema", schemaOut);
+    if (TrackerBackup.REASON_FIELD_TYPE.equals(scan)) {
+      return ImportResult.invalid(REASON_FIELD_TYPE, 0);
+    }
+    if (TrackerBackup.REASON_TOO_DEEP.equals(scan)) return ImportResult.invalid(REASON_TOO_DEEP, 0);
+    if (!TrackerBackup.REASON_OK.equals(scan)) return ImportResult.invalid(REASON_BAD_JSON, 0);
+    if (schemaOut[0] != null
+        && TrackerBackup.parseSchemaVersion(schemaOut[0]) != EXPORT_VERSION) {
+      return ImportResult.invalid(REASON_UNSUPPORTED_SCHEMA, 0);
+    }
+    int vAt = TrackerBackup.topLevelValueStart(t, "exportedAt");
+    if (vAt == TrackerBackup.FIELD_TOO_DEEP) return ImportResult.invalid(REASON_TOO_DEEP, 0);
+    if (vAt == TrackerBackup.FIELD_MALFORMED) return ImportResult.invalid(REASON_BAD_JSON, 0);
+    if (vAt != TrackerBackup.FIELD_ABSENT && t.charAt(vAt) != '"') {
+      return ImportResult.invalid(REASON_FIELD_TYPE, 0);
+    }
+    int appsStart = TrackerBackup.topLevelValueStart(t, "apps");
+    if (appsStart == TrackerBackup.FIELD_TOO_DEEP) return ImportResult.invalid(REASON_TOO_DEEP, 0);
+    if (appsStart == TrackerBackup.FIELD_MALFORMED) return ImportResult.invalid(REASON_BAD_JSON, 0);
+    if (appsStart == TrackerBackup.FIELD_ABSENT) return ImportResult.invalid(REASON_NO_APPS, 0);
+    if (t.charAt(appsStart) != '[') return ImportResult.invalid(REASON_FIELD_TYPE, 0);
+
+    LinkedHashMap<String, List<Entry>> collected = new LinkedHashMap<>();
+    int ignored = 0;
+    int itemIndex = 0;
+    boolean needValue = true;
+    boolean closed = false;
+    int i = appsStart + 1;
+    int n = t.length();
+    while (i < n) {
+      char c = t.charAt(i);
+      if (TrackerBackup.isJsonWs(c)) {
+        i++;
+        continue;
+      }
+      if (c == ']') {
+        if (needValue && itemIndex > 0) return ImportResult.invalid(REASON_BAD_JSON, ignored);
+        closed = true;
+        break;
+      }
+      if (c == ',') {
+        if (needValue) return ImportResult.invalid(REASON_BAD_JSON, ignored);
+        i++;
+        needValue = true;
+        continue;
+      }
+      if (!needValue) return ImportResult.invalid(REASON_BAD_JSON, ignored);
+      int end = TrackerBackup.skipValue(t, i, TrackerBackup.MAX_JSON_DEPTH);
+      if (end == TrackerBackup.FIELD_TOO_DEEP) return ImportResult.invalid(REASON_TOO_DEEP, ignored);
+      if (end < 0) return ImportResult.invalid(REASON_BAD_JSON, ignored);
+      if (c != '{') {
+        ignored++;
+        itemIndex++;
+        needValue = false;
+        i = end;
+        continue;
+      }
+      String obj = t.substring(i, end);
+      int objStruct = TrackerBackup.strictObjectStructure(obj);
+      if (objStruct == TrackerBackup.FIELD_TOO_DEEP) {
+        return ImportResult.invalid(REASON_TOO_DEEP, ignored);
+      }
+      if (objStruct != 0) return ImportResult.invalid(REASON_BAD_JSON, ignored);
+      itemIndex++;
+      needValue = false;
+      i = end;
+      int vp = TrackerBackup.topLevelValueStart(obj, "package");
+      if (vp == TrackerBackup.FIELD_TOO_DEEP) return ImportResult.invalid(REASON_TOO_DEEP, ignored);
+      if (vp == TrackerBackup.FIELD_MALFORMED) return ImportResult.invalid(REASON_BAD_JSON, ignored);
+      if (vp == TrackerBackup.FIELD_ABSENT || obj.charAt(vp) != '"') {
+        ignored++;
+        continue;
+      }
+      String pkg = TrackerBackup.stringFieldAt(obj, vp);
+      if (TrackerBackup.hasControlChar(pkg) || !TrackerApps.isValidPackage(pkg)) {
+        ignored++;
+        continue;
+      }
+      int ve = TrackerBackup.topLevelValueStart(obj, "entries");
+      if (ve == TrackerBackup.FIELD_TOO_DEEP) return ImportResult.invalid(REASON_TOO_DEEP, ignored);
+      if (ve == TrackerBackup.FIELD_MALFORMED) return ImportResult.invalid(REASON_BAD_JSON, ignored);
+      if (ve == TrackerBackup.FIELD_ABSENT || obj.charAt(ve) != '[') {
+        ignored++;
+        continue;
+      }
+      List<Entry> got = parseEntryArray(obj, ve, pkg);
+      if (got == null) return ImportResult.invalid(REASON_BAD_JSON, ignored);
+      int validInRecord = 0;
+      for (Entry en : got) {
+        if (en == null) {
+          ignored++;
+        } else {
+          validInRecord++;
+          List<Entry> list = collected.get(pkg);
+          if (list == null) {
+            list = new ArrayList<>();
+            collected.put(pkg, list);
+          }
+          if (!list.contains(en)) list.add(en);
+        }
+      }
+      if (validInRecord == 0) ignored++;
+    }
+    if (!closed) return ImportResult.invalid(REASON_BAD_JSON, ignored);
+    if (collected.isEmpty()) return ImportResult.invalid(REASON_NO_ENTRIES, ignored);
+
+    // newest apps first (same order as encode), each app capped to its newest MAX_PER_APP entries
+    List<String> pkgs = new ArrayList<>(collected.keySet());
+    java.util.Collections.sort(
+        pkgs,
+        (a, b) -> {
+          long la = latestAt(collected.get(a));
+          long lb = latestAt(collected.get(b));
+          return la == lb ? a.compareTo(b) : (la > lb ? -1 : 1);
+        });
+    LinkedHashMap<String, List<Entry>> out = new LinkedHashMap<>();
+    int total = 0;
+    for (String p : pkgs) {
+      if (out.size() >= MAX_APPS) break;
+      List<Entry> list = new ArrayList<>(collected.get(p));
+      java.util.Collections.sort(list, (x, y) -> Long.compare(x.atMs, y.atMs));
+      while (list.size() > MAX_PER_APP) list.remove(0);
+      if (list.isEmpty()) continue;
+      out.put(p, list);
+      total += list.size();
+    }
+    if (out.isEmpty()) return ImportResult.invalid(REASON_NO_ENTRIES, ignored);
+    return new ImportResult("", out, out.size(), total, ignored);
+  }
+
+  /**
+   * v0.2.9: parses the entries array at {@code open} inside one app object. Returns one slot per
+   * element (null = invalid entry), or null when the array structure itself is malformed.
+   */
+  private static List<Entry> parseEntryArray(String obj, int open, String pkg) {
+    List<Entry> out = new ArrayList<>();
+    int j = open + 1;
+    int n = obj.length();
+    boolean needValue = true;
+    int itemIndex = 0;
+    boolean closed = false;
+    while (j < n) {
+      char c = obj.charAt(j);
+      if (TrackerBackup.isJsonWs(c)) {
+        j++;
+        continue;
+      }
+      if (c == ']') {
+        if (needValue && itemIndex > 0) return null;
+        closed = true;
+        break;
+      }
+      if (c == ',') {
+        if (needValue) return null;
+        j++;
+        needValue = true;
+        continue;
+      }
+      if (!needValue) return null;
+      int end = TrackerBackup.skipValue(obj, j, TrackerBackup.MAX_JSON_DEPTH);
+      if (end < 0) return null;
+      itemIndex++;
+      needValue = false;
+      Entry en = c == '{' ? parseEntryObject(obj.substring(j, end), pkg) : null;
+      out.add(en);
+      j = end;
+    }
+    if (!closed) return null;
+    return out;
+  }
+
+  /** One {@code {"score":62,"at":1798529000000}} entry object, or null when invalid. */
+  private static Entry parseEntryObject(String eo, String pkg) {
+    if (eo == null || eo.isEmpty() || eo.charAt(0) != '{') return null;
+    if (TrackerBackup.strictObjectStructure(eo) != 0) return null;
+    int vs = TrackerBackup.topLevelValueStart(eo, "score");
+    int va = TrackerBackup.topLevelValueStart(eo, "at");
+    if (vs < 0 || va < 0) return null;
+    Long score = jsonInteger(eo, vs);
+    Long at = jsonInteger(eo, va);
+    if (score == null || at == null) return null;
+    if (score < 0 || score > ProtectionScore.MAX_SCORE) return null;
+    if (at < 0L || at > BackupStamp.MAX_AT_MS) return null;
+    return new Entry(pkg, score.intValue(), at);
+  }
+
+  /** Strict JSON integer token starting at {@code v} (no fraction / exponent), or null. */
+  private static Long jsonInteger(String t, int v) {
+    int p = v;
+    int n = t.length();
+    while (p < n) {
+      char ch = t.charAt(p);
+      if (ch == ',' || ch == '}' || ch == ']' || TrackerBackup.isJsonWs(ch)) break;
+      p++;
+    }
+    if (p <= v || !TrackerBackup.isJsonNumber(t, v, p)) return null;
+    String tok = t.substring(v, p);
+    if (tok.indexOf('.') >= 0 || tok.indexOf('e') >= 0 || tok.indexOf('E') >= 0) return null;
+    if (tok.length() > 19) return null;
+    try {
+      return Long.parseLong(tok);
+    } catch (NumberFormatException e) {
+      return null;
+    }
+  }
+
+  /**
+   * v0.2.9: outcome of {@link #merge(String, Map)}. {@link #encoded} is the re-encoded history
+   * (already capped by {@link #encode}); {@link #added} new entries were kept and {@link
+   * #duplicates} imported entries already existed; {@link #dropped} entries were left out by the
+   * caps (per app / apps / 6,000 chars).
+   */
+  public static final class MergeResult {
+    public final String encoded;
+    public final int added;
+    public final int duplicates;
+    public final int apps;
+    public final int entries;
+    public final int dropped;
+
+    MergeResult(String encoded, int added, int duplicates, int apps, int entries, int dropped) {
+      this.encoded = encoded == null ? "" : encoded;
+      this.added = added;
+      this.duplicates = duplicates;
+      this.apps = apps;
+      this.entries = entries;
+      this.dropped = dropped;
+    }
+  }
+
+  /**
+   * v0.2.9: merges an imported history (from {@link #importJson(String)} or any validated map)
+   * into the stored history. Existing entries are kept; an imported entry equal (package, score,
+   * time) to one already present is counted as a duplicate and not added. Exact duplicates are
+   * collapsed everywhere and the result goes through {@link #encode(Map)}, so the caps — 6
+   * entries per app (newest), 60 apps (most recently recorded first) and 6,000 chars — always
+   * hold. Idempotent: merging the same document twice adds nothing the second time.
+   */
+  public static MergeResult merge(String encoded, Map<String, List<Entry>> imported) {
+    LinkedHashMap<String, List<Entry>> map = decode(encoded);
+    int before = 0;
+    for (Map.Entry<String, List<Entry>> e : map.entrySet()) {
+      List<Entry> cleaned = dedupeSorted(e.getValue());
+      e.setValue(cleaned);
+      before += cleaned.size();
+    }
+    int added = 0;
+    int duplicates = 0;
+    if (imported != null) {
+      for (Map.Entry<String, List<Entry>> e : imported.entrySet()) {
+        String pkg = e.getKey();
+        List<Entry> list = e.getValue();
+        if (pkg == null || list == null || !TrackerApps.isValidPackage(pkg)) continue;
+        List<Entry> target = map.get(pkg);
+        if (target == null) {
+          target = new ArrayList<>();
+          map.put(pkg, target);
+        }
+        for (Entry en : list) {
+          if (en == null) continue;
+          if (en.score < 0 || en.score > ProtectionScore.MAX_SCORE) continue;
+          if (en.atMs < 0L || en.atMs > BackupStamp.MAX_AT_MS) continue;
+          if (target.contains(en)) {
+            duplicates++;
+            continue;
+          }
+          target.add(en);
+          added++;
+        }
+      }
+    }
+    String out = encode(map);
+    int finalEntries = count(out);
+    int finalApps = appCount(out);
+    int dropped = Math.max(0, before + added - finalEntries);
+    return new MergeResult(out, added, duplicates, finalApps, finalEntries, dropped);
+  }
+
+  /** Exact-duplicate-free, time-ordered copy with the newest {@link #MAX_PER_APP} entries kept. */
+  private static List<Entry> dedupeSorted(List<Entry> raw) {
+    List<Entry> sorted = new ArrayList<>();
+    if (raw != null) {
+      for (Entry en : raw) {
+        if (en == null) continue;
+        if (en.score < 0 || en.score > ProtectionScore.MAX_SCORE) continue;
+        if (en.atMs < 0L || en.atMs > BackupStamp.MAX_AT_MS) continue;
+        sorted.add(en);
+      }
+    }
+    java.util.Collections.sort(sorted, (x, y) -> Long.compare(x.atMs, y.atMs));
+    List<Entry> out = new ArrayList<>();
+    for (Entry en : sorted) {
+      if (!out.contains(en)) out.add(en);
+    }
+    while (out.size() > MAX_PER_APP) out.remove(0);
+    return out;
   }
 }

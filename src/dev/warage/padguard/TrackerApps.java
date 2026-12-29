@@ -571,4 +571,45 @@ public final class TrackerApps {
       if (needsAttention(batteryExempt, notifState)) attention++;
     }
   }
+
+  // ------------------------------------- v0.2.9 reserved-tracking install detection (render compare)
+
+  /**
+   * v0.2.9: tracked packages that are not installed right now (reserved tracking) — valid,
+   * de-duplicated, in tracked order. No receiver or background check: the Notify card compares
+   * this snapshot with the one saved at the previous render.
+   */
+  public static List<String> missingTracked(
+      List<String> tracked, Collection<String> installedPackages) {
+    List<String> out = new ArrayList<>();
+    if (tracked == null) return out;
+    Set<String> seen = new LinkedHashSet<>();
+    for (String p : tracked) {
+      if (!isValidPackage(p) || !seen.add(p)) continue;
+      if (installedPackages == null || !installedPackages.contains(p)) out.add(p);
+    }
+    return out;
+  }
+
+  /**
+   * v0.2.9: reserved apps that were missing at the previous render and are no longer missing (just
+   * installed). Order follows {@code previousMissing}; invalid/duplicate entries are ignored.
+   */
+  public static List<String> newlyInstalledReserved(
+      List<String> previousMissing, List<String> currentMissing) {
+    List<String> out = new ArrayList<>();
+    if (previousMissing == null) return out;
+    Set<String> still = new HashSet<>();
+    if (currentMissing != null) {
+      for (String p : currentMissing) {
+        if (p != null) still.add(p);
+      }
+    }
+    Set<String> seen = new LinkedHashSet<>();
+    for (String p : previousMissing) {
+      if (!isValidPackage(p) || !seen.add(p)) continue;
+      if (!still.contains(p)) out.add(p);
+    }
+    return out;
+  }
 }

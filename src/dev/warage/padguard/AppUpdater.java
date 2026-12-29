@@ -28,7 +28,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.2.8}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.2.9}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -49,7 +49,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.2.8";
+  public static final String USER_AGENT = "PadGuard/0.2.9";
   public static final int TIMEOUT_MS = 8000;
   /**
    * v0.2.8 (PadCTS v1.3.2 / SmoothOS v0.4.2 cross-patch): maximum redirect hops followed by the
@@ -57,6 +57,12 @@ public final class AppUpdater {
    * re-validated before a connection to it is opened.
    */
   public static final int MAX_REDIRECT_HOPS = 5;
+  /**
+   * v0.2.9 (PadCTS v1.3.3 / PadFont v1.3.2 cross-patch): the one character cap for every URL the
+   * updater accepts — check API, release page, tag Location and download URL (2,048 chars). The
+   * real signed GitHub 302 asset Location is ~947 chars, comfortably inside it.
+   */
+  public static final int DOWNLOAD_URL_MAX = 2048;
   /** v0.2.8: largest body {@link #downloadBytes(String)} buffers in memory (4 MB). */
   public static final int MAX_DOWNLOAD_BYTES = 4 * 1024 * 1024;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
@@ -255,7 +261,7 @@ public final class AppUpdater {
   public static boolean isAllowedReleasePageUrl(String url) {
     if (url == null) return false;
     String u = url.trim();
-    if (u.isEmpty() || u.length() > 2048 || !u.equals(url)) return false;
+    if (u.isEmpty() || u.length() > DOWNLOAD_URL_MAX || !u.equals(url)) return false;
     if (!hasUrlSafeChars(u)) return false;
     if (!u.startsWith("https://github.com/" + REPO + "/releases/")) return false;
     return isAllowedCheckUrl(u);
@@ -418,7 +424,7 @@ public final class AppUpdater {
   public static boolean isAllowedCheckUrl(String url) {
     if (url == null) return false;
     String u = url.trim();
-    if (u.isEmpty() || u.length() > 2048 || !u.equals(url)) return false;
+    if (u.isEmpty() || u.length() > DOWNLOAD_URL_MAX || !u.equals(url)) return false;
     if (!hasUrlSafeChars(u)) return false;
     try {
       URL parsed = new URL(u);
@@ -501,7 +507,7 @@ public final class AppUpdater {
   static boolean isAllowedTagLocation(String location) {
     if (location == null) return false;
     String l = location.trim();
-    if (l.isEmpty() || l.length() > 2048 || !l.equals(location)) return false;
+    if (l.isEmpty() || l.length() > DOWNLOAD_URL_MAX || !l.equals(location)) return false;
     if (!hasUrlSafeChars(l)) return false;
     String repoPath = "/" + REPO + "/releases/tag/";
     if (l.startsWith("/")) {
@@ -1979,7 +1985,7 @@ public final class AppUpdater {
   public static boolean isAllowedDownloadUrl(String url) {
     if (url == null) return false;
     String raw = url.trim();
-    if (raw.isEmpty() || raw.length() > 2048 || !raw.equals(url)) return false;
+    if (raw.isEmpty() || raw.length() > DOWNLOAD_URL_MAX || !raw.equals(url)) return false;
     if (!hasUrlSafeChars(raw)) return false;
     try {
       URL u = new URL(url);
@@ -2001,11 +2007,13 @@ public final class AppUpdater {
       if (host.equals("api.github.com")) {
         return path.equals("/repos/" + REPO) || path.startsWith("/repos/" + REPO + "/");
       }
-      // *.githubusercontent.com hosts keep their literal path (hasSafePath above) and may carry
-      // a signed query string (expiry, signature, jwt) that is not part of the path.
+      // v0.2.9 (PadCTS v1.3.3 / PadFont v1.3.2 cross-patch): exact hosts only — GitHub redirects
+      // release assets to release-assets.githubusercontent.com, and objects.githubusercontent.com
+      // is the other documented asset host; signed query strings (expiry, signature, jwt) are not
+      // part of the path. The old *.githubusercontent.com suffix also admitted raw / user-images /
+      // gist hosts, which a release asset never comes from.
       return host.equals("objects.githubusercontent.com")
-          || host.equals("release-assets.githubusercontent.com")
-          || host.endsWith(".githubusercontent.com");
+          || host.equals("release-assets.githubusercontent.com");
     } catch (Exception e) {
       return false;
     }

@@ -88,9 +88,10 @@ public final class TrackerBackup {
   public static final String REASON_NO_APPS = "no_apps";
 
   // v0.0.9: internal results of the top-level field scanner (a non-negative value is a start index).
-  private static final int FIELD_ABSENT = -1;
-  private static final int FIELD_MALFORMED = -2;
-  private static final int FIELD_TOO_DEEP = -3;
+  // v0.2.9: package-private so ScoreHistory.importJson reuses the same strict JSON scanners.
+  static final int FIELD_ABSENT = -1;
+  static final int FIELD_MALFORMED = -2;
+  static final int FIELD_TOO_DEEP = -3;
 
   /** Outcome of {@link #parse(String)}. */
   public static final class Result {
@@ -693,7 +694,7 @@ public final class TrackerBackup {
   }
 
   /** Trims surrounding whitespace and any UTF-8 BOM (U+FEFF) some editors put in front. */
-  private static String stripBomAndSpace(String text) {
+  static String stripBomAndSpace(String text) {
     int start = 0;
     int end = text.length();
     while (start < end
@@ -1165,7 +1166,7 @@ public final class TrackerBackup {
    * in {@code out[0]} for {@link #parseSchemaVersion(String)} so non-numeric strings stay an
    * unsupported-schema rejection like before.
    */
-  private static String scanVersionField(String t, String name, String[] out) {
+  static String scanVersionField(String t, String name, String[] out) {
     int v = topLevelValueStart(t, name);
     if (v == FIELD_MALFORMED) return REASON_BAD_JSON;
     if (v == FIELD_TOO_DEEP) return REASON_TOO_DEEP;
@@ -1202,7 +1203,7 @@ public final class TrackerBackup {
    * v0.1.5 audit: the ASCII range check rejects full-width (U+FF10–U+FF19) and Arabic-Indic
    * (U+0660–U+0669) digits that {@code Character.isDigit} / {@code Integer.parseInt} would accept.
    */
-  private static int parseSchemaVersion(String token) {
+  static int parseSchemaVersion(String token) {
     if (token == null) return -1;
     String s = token.trim();
     if (s.isEmpty() || s.length() > 6) return -1;
@@ -1226,7 +1227,7 @@ public final class TrackerBackup {
    * missing ':' or missing value) and {@link #FIELD_TOO_DEEP} when a skipped value nests deeper
    * than {@link #MAX_JSON_DEPTH}. A duplicated key resolves to its first occurrence.
    */
-  private static int topLevelValueStart(String t, String name) {
+  static int topLevelValueStart(String t, String name) {
     int n = t.length();
     if (n == 0 || t.charAt(0) != '{') return FIELD_MALFORMED;
     int i = 1;
@@ -1258,7 +1259,7 @@ public final class TrackerBackup {
    * Index just past the JSON value starting at {@code i}; {@link #FIELD_MALFORMED} when it is not
    * a closed value, {@link #FIELD_TOO_DEEP} when nested containers exceed {@code maxDepth}.
    */
-  private static int skipValue(String t, int i, int maxDepth) {
+  static int skipValue(String t, int i, int maxDepth) {
     int n = t.length();
     if (i >= n) return FIELD_MALFORMED;
     char c = t.charAt(i);
@@ -1305,7 +1306,7 @@ public final class TrackerBackup {
   }
 
   /** True for a bare JSON literal (true / false / null) or a strict RFC 8259 number token. */
-  private static boolean isJsonScalar(String t, int from, int to) {
+  static boolean isJsonScalar(String t, int from, int to) {
     int len = to - from;
     if (len == 4 && t.regionMatches(from, "true", 0, 4)) return true;
     if (len == 5 && t.regionMatches(from, "false", 0, 5)) return true;
@@ -1314,7 +1315,7 @@ public final class TrackerBackup {
   }
 
   /** RFC 8259 number grammar ({@code [minus] int [frac] [exp]}) over {@code t[from, to)}. */
-  private static boolean isJsonNumber(String t, int from, int to) {
+  static boolean isJsonNumber(String t, int from, int to) {
     int i = from;
     if (i < to && t.charAt(i) == '-') i++;
     if (i >= to) return false;
@@ -1342,7 +1343,7 @@ public final class TrackerBackup {
   }
 
   /** String value at a value start (from {@link #topLevelValueStart}); "" when not a closed string. */
-  private static String stringFieldAt(String t, int v) {
+  static String stringFieldAt(String t, int v) {
     if (t.charAt(v) != '"') return "";
     int end = stringEnd(t, v);
     if (end < 0) return "";
@@ -1517,7 +1518,7 @@ public final class TrackerBackup {
    * value exceeds {@link #MAX_JSON_DEPTH}; {@link #FIELD_MALFORMED} otherwise. Duplicate keys
    * are allowed (the field readers use the first one).
    */
-  private static int strictObjectStructure(String t) {
+  static int strictObjectStructure(String t) {
     int n = t.length();
     if (n < 2 || t.charAt(0) != '{') return FIELD_MALFORMED;
     int i = 1;
@@ -1557,7 +1558,7 @@ public final class TrackerBackup {
    * True when the JSON object starting at {@code t.charAt(0) == '{'} has its matching closing
    * brace (braces inside strings and escaped characters are ignored). v0.0.6.
    */
-  private static boolean objectClosed(String t) {
+  static boolean objectClosed(String t) {
     int depth = 0;
     boolean inString = false;
     for (int i = 0; i < t.length(); i++) {
@@ -1584,7 +1585,7 @@ public final class TrackerBackup {
   }
 
   /** Index of the closing quote of the JSON string starting at {@code quote}, or -1. */
-  private static int stringEnd(String t, int quote) {
+  static int stringEnd(String t, int quote) {
     int i = quote + 1;
     while (i < t.length()) {
       char c = t.charAt(i);
@@ -1607,7 +1608,7 @@ public final class TrackerBackup {
     return -1;
   }
 
-  private static String unescape(String s) {
+  static String unescape(String s) {
     if (s.indexOf('\\') < 0) return s;
     StringBuilder sb = new StringBuilder(s.length());
     for (int i = 0; i < s.length(); i++) {
@@ -1660,7 +1661,7 @@ public final class TrackerBackup {
   }
 
   /** True when the text contains an ASCII control character (U+0000–U+001F or U+007F). v0.0.6. */
-  private static boolean hasControlChar(String s) {
+  static boolean hasControlChar(String s) {
     if (s == null) return false;
     for (int i = 0; i < s.length(); i++) {
       char c = s.charAt(i);
@@ -1725,12 +1726,12 @@ public final class TrackerBackup {
    * document ({@code {\uFEFF"packages":…}} or after a comma); v0.1.0 rejected that as bad_json
    * even though a BOM at the start or end of the text was already ignored.
    */
-  private static boolean isJsonWs(char c) {
+  static boolean isJsonWs(char c) {
     return Character.isWhitespace(c) || c == '\uFEFF' || c == '\u0085';
   }
 
   /** Trims whitespace and stray U+FEFF around an entry (v0.1.2). */
-  private static String trimEntry(String s) {
+  static String trimEntry(String s) {
     if (s == null) return "";
     int a = 0;
     int b = s.length();

@@ -22,6 +22,7 @@ public final class ProtectionScoreTest {
     v026ScoreAndActions();
     v027ReadingsAndHistory();
     v028HistoryAndSelection();
+    v029ImportTrendAndReserved();
     System.out.println("PASS: ProtectionScore + ColorOsState JVM tests (" + checks + " checks)");
   }
 
@@ -925,6 +926,279 @@ public final class ProtectionScoreTest {
 
   private static void ez(Readiness.Level want, Readiness.Level got, String label) {
     check(want == got, label + " (want " + want + ", got " + got + ")");
+  }
+
+  /**
+   * v0.2.9: score-history JSON re-import (strict validation, dedupe, caps), idempotent merge,
+   * record clock clamp, ScoreTrend geometry + reserved-install render-compare helpers.
+   */
+  private static void v029ImportTrendAndReserved() {
+    long t0 = 1_798_469_400_000L;
+    long day = ScoreHistory.dayNumber(t0);
+    List<String> tracked = Arrays.asList("com.kakao.talk", "com.android.chrome");
+    Map<String, Integer> scores = new java.util.LinkedHashMap<>();
+    scores.put("com.kakao.talk", 62);
+    scores.put("com.android.chrome", 75);
+    String h1 = ScoreHistory.record("", tracked, scores, t0, day);
+    scores.put("com.kakao.talk", 87);
+    long t1 = t0 + 3_600_000L;
+    String h2 = ScoreHistory.record(h1, tracked, scores, t1, day);
+    Map<String, String> labels = new java.util.LinkedHashMap<>();
+    labels.put("com.kakao.talk", "KakaoTalk <1>");
+    String json = ScoreHistory.exportJson(h2, labels, "2026-12-29T08:00:00Z");
+
+    // ---- 1. round-trip: the name field is ignored and never stored; entry order kept
+    ScoreHistory.ImportResult ok = ScoreHistory.importJson(json);
+    check(ok.ok() && ok.apps == 2 && ok.entries == 3 && ok.ignored == 0,
+        "exported score history JSON re-imports (2 apps, 3 entries, 0 ignored)");
+    eq(2, ok.history.get("com.kakao.talk").size(), "kakao history has both entries");
+    eq(62, ok.history.get("com.kakao.talk").get(0).score, "entries are oldest first");
+    eq(87, ok.history.get("com.kakao.talk").get(1).score, "newest entry kept");
+    check(!ScoreHistory.encode(ok.history).contains("KakaoTalk"),
+        "the JSON name field is never stored in the codec");
+    eq(h2, ScoreHistory.encode(ok.history), "round trip re-encodes to the same v1 history");
+    check(ScoreHistory.importJson("\uFEFF \n" + json + "\n ").ok(),
+        "BOM and surrounding whitespace are tolerated");
+    check(ScoreHistory.importJson(
+            "{\"type\":\"score_history\",\"schema\":\"1\",\"apps\":[{\"package\":\"com.kakao.talk\",\"entries\":[{\"score\":62,\"at\":" + t0 + "}]}]}")
+            .ok(),
+        "a quoted legacy schema \"1\" is accepted");
+
+    // ---- 2. rejections (empty string reason = accepted)
+    eq(ScoreHistory.REASON_EMPTY, ScoreHistory.importJson(null).reason, "null -> empty");
+    eq(ScoreHistory.REASON_EMPTY, ScoreHistory.importJson("   ").reason, "blank -> empty");
+    eq(ScoreHistory.REASON_TOO_LARGE,
+        ScoreHistory.importJson("{" + rep(' ', ScoreHistory.IMPORT_MAX_CHARS) + "\"type\":\"score_history\"}").reason,
+        "a document over IMPORT_MAX_CHARS is refused (whitespace inside, not trimmed)");
+    eq(ScoreHistory.REASON_NOT_SCORE_HISTORY, ScoreHistory.importJson("[]").reason,
+        "a bare array is not a score history document");
+    eq(ScoreHistory.REASON_BAD_JSON, ScoreHistory.importJson("{\"type\":\"score_history\"").reason,
+        "a truncated object is bad JSON");
+    eq(ScoreHistory.REASON_BAD_JSON,
+        ScoreHistory.importJson("{\"type\":\"score_history\",\"apps\":[]\"schema\":1}").reason,
+        "a missing comma between members is bad JSON");
+    eq(ScoreHistory.REASON_NOT_SCORE_HISTORY,
+        ScoreHistory.importJson("{\"app\":\"PadGuard\",\"type\":\"tracked_apps\",\"schema\":2,\"packages\":[\"com.kakao.talk\"]}").reason,
+        "a tracked_apps backup is refused as not a score history");
+    eq(ScoreHistory.REASON_NOT_SCORE_HISTORY,
+        ScoreHistory.importJson("{\"app\":\"PadGuard\",\"schema\":1,\"apps\":[]}").reason,
+        "a document without type is refused");
+    eq(ScoreHistory.REASON_UNSUPPORTED_SCHEMA,
+        ScoreHistory.importJson("{\"app\":\"Other\",\"type\":\"score_history\",\"apps\":[]}").reason,
+        "another app's document is refused");
+    eq(ScoreHistory.REASON_UNSUPPORTED_SCHEMA,
+        ScoreHistory.importJson("{\"type\":\"score_history\",\"schema\":2,\"apps\":[]}").reason,
+        "a newer schema is refused");
+    eq(ScoreHistory.REASON_FIELD_TYPE,
+        ScoreHistory.importJson("{\"type\":\"score_history\",\"schema\":true,\"apps\":[]}").reason,
+        "a boolean schema is a field type error");
+    eq(ScoreHistory.REASON_FIELD_TYPE,
+        ScoreHistory.importJson("{\"app\":7,\"type\":\"score_history\",\"apps\":[]}").reason,
+        "a numeric app field is a field type error");
+    eq(ScoreHistory.REASON_FIELD_TYPE,
+        ScoreHistory.importJson("{\"type\":\"score_history\",\"exportedAt\":5,\"apps\":[]}").reason,
+        "a numeric exportedAt is a field type error");
+    eq(ScoreHistory.REASON_FIELD_TYPE,
+        ScoreHistory.importJson("{\"type\":\"score_history\",\"apps\":{}}").reason,
+        "apps that is not an array is a field type error");
+    eq(ScoreHistory.REASON_NO_APPS,
+        ScoreHistory.importJson("{\"type\":\"score_history\",\"schema\":1}").reason,
+        "a document without apps is refused");
+    eq(ScoreHistory.REASON_NO_ENTRIES,
+        ScoreHistory.importJson("{\"type\":\"score_history\",\"apps\":[]}").reason,
+        "an empty apps array has nothing to load");
+    StringBuilder deep = new StringBuilder("{\"type\":\"score_history\",\"x\":");
+    for (int i = 0; i < TrackerBackup.MAX_JSON_DEPTH + 4; i++) deep.append('[');
+    for (int i = 0; i < TrackerBackup.MAX_JSON_DEPTH + 4; i++) deep.append(']');
+    deep.append(",\"apps\":[]}");
+    eq(ScoreHistory.REASON_TOO_DEEP, ScoreHistory.importJson(deep.toString()).reason,
+        "nesting deeper than MAX_JSON_DEPTH is refused");
+
+    // ---- 3. invalid entries/apps are skipped and counted; duplicates collapse; extra fields ignored
+    String head = "{\"app\":\"PadGuard\",\"type\":\"score_history\",\"schema\":1,\"apps\":[";
+    String mixed = head
+        + "{\"package\":\"com.kakao.talk\",\"entries\":["
+        + "{\"score\":62,\"at\":" + t0 + "},"
+        + "{\"score\":101,\"at\":" + t0 + "},"
+        + "{\"score\":-1,\"at\":" + t0 + "},"
+        + "{\"score\":62.5,\"at\":" + t0 + "},"
+        + "{\"score\":\"62\",\"at\":" + t0 + "},"
+        + "{\"score\":62,\"at\":-5},"
+        + "{\"score\":62,\"at\":" + (BackupStamp.MAX_AT_MS + 1) + "},"
+        + "{\"score\":62,\"at\":1e3},"
+        + "42,"
+        + "{\"at\":" + t0 + "},"
+        + "{\"score\":62}"
+        + "]},"
+        + "{\"package\":\"bad pkg\",\"entries\":[{\"score\":50,\"at\":" + t0 + "}]},"
+        + "{\"package\":\"com.android.chrome\",\"entries\":{\"score\":75,\"at\":" + t0 + "}},"
+        + "{\"package\":\"com.example.extra\",\"entries\":[{\"score\":75,\"at\":" + t0 + ",\"x\":1}],\"extra\":true},"
+        + "{\"package\":\"com.example.dup\",\"entries\":[{\"score\":70,\"at\":" + t0 + "},{\"score\":70,\"at\":" + t0 + "}]}"
+        + "]}";
+    ScoreHistory.ImportResult m = ScoreHistory.importJson(mixed);
+    check(m.ok() && m.apps == 3 && m.entries == 3,
+        "mixed document keeps only the valid entries (3 apps, 3 entries): got apps=" + m.apps + " entries=" + m.entries);
+    eq(1, m.history.get("com.kakao.talk").size(), "only the valid kakao entry survives");
+    check(!m.history.containsKey("com.android.chrome"),
+        "an app record whose entries field is not an array is skipped");
+    eq(1, m.history.get("com.example.dup").size(), "identical (score, at) entries collapse to one");
+    eq(12, m.ignored, "10 invalid entries + bad package app + non-array entries app are counted as ignored");
+    eq(ScoreHistory.REASON_NO_ENTRIES,
+        ScoreHistory.importJson(head + "{\"package\":\"bad pkg\",\"entries\":[{\"score\":50,\"at\":" + t0 + "}]}]}").reason,
+        "only invalid apps -> nothing to load");
+
+    // ---- 4. caps: newest 6 per app, newest 60 apps
+    StringBuilder nineEntries = new StringBuilder();
+    for (int i = 0; i < 9; i++) {
+      if (i > 0) nineEntries.append(',');
+      nineEntries.append("{\"score\":").append(50 + i).append(",\"at\":").append(t0 + i * 1000L).append('}');
+    }
+    ScoreHistory.ImportResult capped = ScoreHistory.importJson(
+        head + "{\"package\":\"com.kakao.talk\",\"entries\":[" + nineEntries + "]}]}");
+    check(capped.ok() && capped.entries == ScoreHistory.MAX_PER_APP, "import keeps at most 6 entries per app");
+    eq(53, capped.history.get("com.kakao.talk").get(0).score, "the oldest imported entry is dropped first (53 first)");
+    eq(58, capped.history.get("com.kakao.talk").get(5).score, "newest imported entry is last");
+    StringBuilder manyApps = new StringBuilder(head);
+    for (int i = 0; i < 70; i++) {
+      if (i > 0) manyApps.append(',');
+      manyApps.append("{\"package\":\"com.example.app").append(i)
+          .append("\",\"entries\":[{\"score\":50,\"at\":").append(t0).append("}]}");
+    }
+    manyApps.append("]}");
+    ScoreHistory.ImportResult manyImported = ScoreHistory.importJson(manyApps.toString());
+    check(manyImported.ok() && manyImported.apps == ScoreHistory.MAX_APPS,
+        "import keeps at most 60 apps (newest first, ties by package name)");
+    check(manyImported.history.containsKey("com.example.app0")
+            && !manyImported.history.containsKey("com.example.app69"),
+        "with equal times the first 60 packages by name are kept");
+
+    // ---- 5. merge: keeps existing, drops exact duplicates, idempotent, caps hold
+    ScoreHistory.MergeResult mergeEmpty = ScoreHistory.merge("", ok.history);
+    check(mergeEmpty.encoded.equals(h2) && mergeEmpty.added == 3 && mergeEmpty.duplicates == 0
+            && mergeEmpty.apps == 2 && mergeEmpty.entries == 3 && mergeEmpty.dropped == 0,
+        "merging into an empty history restores it exactly (3 added, 0 duplicates, nothing dropped)");
+    ScoreHistory.MergeResult again = ScoreHistory.merge(h2, ok.history);
+    check(again.added == 0 && again.duplicates == 3 && again.encoded.equals(h2),
+        "merging the same document twice adds nothing the second time");
+    ScoreHistory.MergeResult intoOld = ScoreHistory.merge(h1, ok.history);
+    eq(1, intoOld.added, "merging into an older history adds only the missing entry (87)");
+    eq(2, intoOld.duplicates, "the two entries already present are counted as duplicates");
+    eq(h2, intoOld.encoded, "merged result equals the full exported history");
+    eq(Integer.valueOf(87), ScoreHistory.latestScore(intoOld.encoded, "com.kakao.talk"),
+        "existing history is kept and the new entry is newest");
+    // merge caps: 4 existing + 5 imported = 9 -> newest 6, 3 dropped
+    StringBuilder existing4 = new StringBuilder();
+    for (int i = 0; i < 4; i++) {
+      if (i > 0) existing4.append('\n');
+      existing4.append("com.example.cap|").append(50 + i).append('|').append(t0 + i * 1000L);
+    }
+    String existingEnc = "v1\n" + existing4;
+    java.util.LinkedHashMap<String, List<ScoreHistory.Entry>> imp = new java.util.LinkedHashMap<>();
+    List<ScoreHistory.Entry> list = new ArrayList<>();
+    for (int i = 0; i < 5; i++) list.add(new ScoreHistory.Entry("com.example.cap", 60 + i, t0 + 10_000L + i * 1000L));
+    imp.put("com.example.cap", list);
+    ScoreHistory.MergeResult mergedCap = ScoreHistory.merge(existingEnc, imp);
+    eq(ScoreHistory.MAX_PER_APP, mergedCap.entries, "merged history still keeps 6 entries per app");
+    eq(3, mergedCap.dropped, "3 entries left out by the cap are counted as dropped");
+    eq(5, mergedCap.added, "all 5 imported entries were new");
+    eq(53, ScoreHistory.entries(mergedCap.encoded, "com.example.cap").get(0).score,
+        "the oldest existing entry is the one dropped");
+    check(mergedCap.encoded.length() <= ScoreHistory.MAX_ENCODED_CHARS,
+        "merged history respects the 6,000-character cap");
+    ScoreHistory.MergeResult nullImport = ScoreHistory.merge(h2, null);
+    eq(h2, nullImport.encoded, "null imported map changes nothing");
+    eq(0, ScoreHistory.merge("", null).added, "nothing to merge from null");
+    // invalid packages / null entries inside a hand-built imported map are ignored
+    java.util.LinkedHashMap<String, List<ScoreHistory.Entry>> badImp = new java.util.LinkedHashMap<>();
+    badImp.put("bad pkg", java.util.Arrays.asList(new ScoreHistory.Entry("bad pkg", 50, t0)));
+    badImp.put("com.kakao.talk", java.util.Arrays.asList((ScoreHistory.Entry) null));
+    eq(0, ScoreHistory.merge(h2, badImp).added, "invalid imported package / null entry add nothing");
+
+    // ---- 6. record clock audit: past-9999 clock is clamped (no runaway duplicate), pre-1970 adds nothing
+    List<String> oneTracked = Arrays.asList("com.kakao.talk");
+    Map<String, Integer> oneScore = new java.util.LinkedHashMap<>();
+    oneScore.put("com.kakao.talk", 90);
+    long maxAt = BackupStamp.MAX_AT_MS;
+    String base = ScoreHistory.record("", oneTracked, oneScore, maxAt - 1000L,
+        ScoreHistory.dayNumber(maxAt - 1000L));
+    String future1 = ScoreHistory.record(base, oneTracked, oneScore, maxAt + 5 * 86_400_000L,
+        ScoreHistory.dayNumber(maxAt + 5 * 86_400_000L));
+    String future2 = ScoreHistory.record(future1, oneTracked, oneScore, maxAt + 6 * 86_400_000L,
+        ScoreHistory.dayNumber(maxAt + 6 * 86_400_000L));
+    check(future2.equals(future1) && ScoreHistory.entries(future1, "com.kakao.talk").size() <= 2,
+        "a clock past year 9999 is clamped: repeated renders never append a duplicate entry");
+    String neg = ScoreHistory.record(h2, tracked, scores, -5000L, -1L);
+    eq(h2, neg, "a clock before 1970 appends nothing and keeps the stored history");
+
+    // ---- 7. ScoreTrend geometry + TalkBack description
+    List<ScoreHistory.Entry> trend = new ArrayList<>();
+    trend.add(new ScoreHistory.Entry("com.kakao.talk", 62, t0));
+    trend.add(new ScoreHistory.Entry("com.kakao.talk", 87, t0 + 1000L));
+    trend.add(new ScoreHistory.Entry("com.kakao.talk", 90, t0 + 2000L));
+    float[] pl = ScoreTrend.polyline(trend, 0f, 0f, 100f, 50f);
+    eq(6, pl.length, "polyline has one point per entry");
+    check(Math.abs(pl[0] - 0f) < 1e-4f && Math.abs(pl[2] - 50f) < 1e-4f && Math.abs(pl[4] - 100f) < 1e-4f,
+        "x is evenly spaced left to right");
+    check(Math.abs(pl[1] - (50f - 50f * 62f / 100f)) < 1e-3f
+            && Math.abs(pl[3] - (50f - 50f * 87f / 100f)) < 1e-3f
+            && Math.abs(pl[5] - 5f) < 1e-3f,
+        "y maps score 0..100 from the bottom (50) to the top (0)");
+    eq(50f, ScoreTrend.yFor(0, 0f, 50f), "score 0 sits on the bottom edge (50)");
+    eq(0f, ScoreTrend.yFor(100, 0f, 50f), "score 100 sits on the top edge (0)");
+    eq(12.5f, ScoreTrend.yFor(75, 0f, 50f), "score 75 sits at a quarter from the top");
+    eq(ScoreTrend.yFor(0, 0f, 50f), ScoreTrend.yFor(-20, 0f, 50f), "negative score clamps to 0");
+    eq(ScoreTrend.yFor(100, 0f, 50f), ScoreTrend.yFor(140, 0f, 50f), "score over 100 clamps to 100");
+    eq(15f, ScoreTrend.xAt(0, 1, 10f, 20f), "a single point is centred");
+    check(ScoreTrend.polyline(null, 0f, 0f, 10f, 10f).length == 0
+            && ScoreTrend.polyline(new ArrayList<>(), 0f, 0f, 10f, 10f).length == 0,
+        "null / empty entries give an empty polyline");
+    check(ScoreTrend.polyline(trend, Float.NaN, 0f, 10f, 10f).length == 0
+            && ScoreTrend.polyline(trend, 0f, 0f, Float.POSITIVE_INFINITY, 10f).length == 0
+            && ScoreTrend.polyline(trend, 10f, 0f, 10f, 10f).length == 0
+            && ScoreTrend.polyline(trend, 0f, 20f, 10f, 10f).length == 0,
+        "non-finite, zero-width and inverted boxes give an empty polyline");
+    List<ScoreHistory.Entry> withNull = new ArrayList<>();
+    withNull.add(new ScoreHistory.Entry("com.kakao.talk", 62, t0));
+    withNull.add(null);
+    float[] pn = ScoreTrend.polyline(withNull, 0f, 0f, 100f, 50f);
+    eq(50f, pn[3], "a null entry is drawn at score 0 (bottom)");
+    eq("62 \u2192 87 \u2192 90", ScoreTrend.describe(trend), "describe joins the scores with arrows");
+    eq("", ScoreTrend.describe(null), "describe(null) is blank");
+    check(ScoreTrend.GUIDE_SCORE == 75 && ScoreTrend.GUIDE_SCORE == ProtectionScore.OK_SCORE
+            && ScoreTrend.MAX_SCORE == 100 && ScoreTrend.MIN_SCORE == 0,
+        "the guide line sits at the 75-point OK threshold");
+
+    // ---- 8. reserved-tracking render-compare helpers
+    List<String> trk = Arrays.asList(
+        "com.kakao.talk", "com.android.chrome", "com.miss.one", "com.miss.one", "bad pkg");
+    eq(Arrays.asList("com.miss.one"),
+        TrackerApps.missingTracked(trk, Arrays.asList("com.kakao.talk", "com.android.chrome")),
+        "missingTracked lists the valid not-installed tracked apps once, in tracked order");
+    eq(Arrays.asList("com.kakao.talk", "com.android.chrome", "com.miss.one"),
+        TrackerApps.missingTracked(trk, new java.util.HashSet<String>()),
+        "with nothing installed every valid tracked app is missing");
+    eq(Arrays.asList(), TrackerApps.missingTracked(null, new java.util.HashSet<String>()),
+        "missingTracked(null) is empty");
+    eq(Arrays.asList("com.miss.one"),
+        TrackerApps.newlyInstalledReserved(
+            Arrays.asList("com.miss.one", "com.other.app", "com.miss.one"),
+            Arrays.asList("com.other.app")),
+        "newlyInstalledReserved reports the reserved app that is no longer missing");
+    eq(Arrays.asList("com.miss.one", "com.other.app"),
+        TrackerApps.newlyInstalledReserved(
+            Arrays.asList("com.miss.one", "com.other.app"), new ArrayList<String>()),
+        "when the missing list becomes empty every reserved app is newly installed");
+    eq(Arrays.asList(),
+        TrackerApps.newlyInstalledReserved(Arrays.asList("com.miss.one"), Arrays.asList("com.miss.one")),
+        "an app still missing is not reported");
+    eq(Arrays.asList(), TrackerApps.newlyInstalledReserved(null, Arrays.asList("com.miss.one")),
+        "no previous snapshot reports nothing (first run baseline)");
+  }
+
+  private static String rep(char c, int n) {
+    StringBuilder sb = new StringBuilder(n);
+    for (int i = 0; i < n; i++) sb.append(c);
+    return sb.toString();
   }
 
   private static String readQuiet(String path) {

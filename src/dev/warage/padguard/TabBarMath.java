@@ -83,17 +83,18 @@ public final class TabBarMath {
     return Math.max(0, Math.min(count - 1, idx));
   }
 
-  /** Tab index whose slot contains {@code x} (px). */
+  /** Tab index whose slot contains {@code x} (px); a non-finite x falls back to tab 0. */
   public static int indexAtX(float x, int widthPx, int count, int paddingPx) {
     float w = slotWidth(widthPx, count, paddingPx);
-    if (w <= 0f) return 0;
+    if (w <= 0f || !Float.isFinite(x)) return 0;
     int idx = (int) Math.floor((x - Math.max(0, paddingPx)) / w);
     return Math.max(0, Math.min(count - 1, idx));
   }
 
   /** True when horizontal movement from {@code downX} exceeds the touch slop. */
   public static boolean exceedsSlop(float downX, float x, float touchSlopPx) {
-    if (Float.isNaN(downX) || Float.isNaN(x) || Float.isNaN(touchSlopPx)) return false;
+    // v0.2.9: NaN or ±∞ coordinates (or a non-finite slop) never count as movement.
+    if (!Float.isFinite(downX) || !Float.isFinite(x) || !Float.isFinite(touchSlopPx)) return false;
     return Math.abs(x - downX) > Math.max(0f, touchSlopPx);
   }
 
@@ -128,12 +129,13 @@ public final class TabBarMath {
   public static void scaleRectInside(
       float[] rect, float scale, float minLeft, float minTop, float maxRight, float maxBottom) {
     if (rect == null || rect.length < 4) return;
-    float s = (Float.isNaN(scale) || scale < 1f) ? 1f : scale;
+    float s = (!Float.isFinite(scale) || scale < 1f) ? 1f : scale;
     float l0 = rect[0];
     float t0 = rect[1];
     float r0 = rect[2];
     float b0 = rect[3];
-    if (Float.isNaN(l0) || Float.isNaN(t0) || Float.isNaN(r0) || Float.isNaN(b0)) {
+    // v0.2.9: ±∞ behaves like NaN here (an infinite edge would otherwise produce a NaN rect).
+    if (!Float.isFinite(l0) || !Float.isFinite(t0) || !Float.isFinite(r0) || !Float.isFinite(b0)) {
       rect[0] = minLeft;
       rect[1] = minTop;
       rect[2] = Math.max(minLeft, maxRight);
@@ -164,12 +166,13 @@ public final class TabBarMath {
    * with a smoothstep falloff.
    */
   public static float elasticScale(float pillPos, int tabIndex, float boost) {
-    if (Float.isNaN(pillPos)) return 1f;
+    if (!Float.isFinite(pillPos)) return 1f;
     float d = Math.abs(pillPos - tabIndex);
-    if (Float.isNaN(d) || d >= ELASTIC_RANGE_SLOTS) return 1f;
+    if (!Float.isFinite(d) || d >= ELASTIC_RANGE_SLOTS) return 1f;
     float t = 1f - d / ELASTIC_RANGE_SLOTS;
     float eased = t * t * (3f - 2f * t);
-    return 1f + Math.max(0f, boost) * eased;
+    float b = Float.isFinite(boost) ? Math.max(0f, boost) : 0f;
+    return 1f + b * eased;
   }
 
   /** Elastic reaction with the default {@link #NEIGHBOR_BOOST}. */
@@ -252,12 +255,14 @@ public final class TabBarMath {
   /**
    * v0.2.7: true when a boundary tick may fire now — the first tick of a gesture (lastMs 0) or at
    * least BOUNDARY_HAPTIC_MIN_MS after the previous one. A clock that moved backwards never
-   * fires twice in a row (negative gap is not "due").
+   * fires twice in a row (negative gap is not "due"). v0.2.9 audit: a backwards clock is checked
+   * BEFORE subtracting — {@code nowMs - lastTickMs} wrapped to a huge positive number when the
+   * clock jumped far back (e.g. {@code nowMs} near Long.MIN_VALUE), firing a spurious tick.
    */
   public static boolean boundaryHapticDue(long lastTickMs, long nowMs) {
     if (lastTickMs <= 0L) return true;
-    long gap = nowMs - lastTickMs;
-    return gap >= BOUNDARY_HAPTIC_MIN_MS;
+    if (nowMs < lastTickMs) return false;
+    return nowMs - lastTickMs >= BOUNDARY_HAPTIC_MIN_MS;
   }
 
   /** Bar height in px (56dp). */
