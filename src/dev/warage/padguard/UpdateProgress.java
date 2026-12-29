@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadGuard v0.3.7 — in-app update download progress formatting and the horizontal bar state
-// (pure Java, no Android imports).
+// PadGuard v0.3.7 → v0.3.8 — in-app update download progress formatting, the horizontal bar
+// state, the cancel-outcome model, the monotonic elapsed ms and the TalkBack announcement
+// bucket (pure Java, no Android imports). PadCTS v1.3.15 · PadFont v1.3.13 parity.
 package dev.warage.padguard;
 
 /**
@@ -99,5 +100,61 @@ public final class UpdateProgress {
     if (!active || canceling) return BAR_HIDDEN;
     if (!isDeterminate(total)) return BAR_INDETERMINATE;
     return percent(done, total);
+  }
+
+  // ---- v0.3.8: cancel outcome, monotonic download elapsed ms + TalkBack announcement bucket
+  // (PadCTS v1.3.15 · PadFont v1.3.13 parity)
+
+  /** v0.3.8: the user did not ask to cancel this download. */
+  public static final int CANCEL_NONE = 0;
+  /** v0.3.8: a cancel request stopped the download (interrupted before verification). */
+  public static final int CANCEL_DONE = 1;
+  /** v0.3.8: a cancel request arrived after the worker had already verified the APK. */
+  public static final int CANCEL_TOO_LATE = 2;
+
+  /**
+   * v0.3.8: what became of a [다운로드 취소] request when the worker finished. No request →
+   * {@link #CANCEL_NONE}; a request whose result is {@code ok} → {@link #CANCEL_TOO_LATE} (the
+   * worker had already verified the APK — the installer must not open behind the user's back);
+   * otherwise interrupted → {@link #CANCEL_DONE}. A request followed by a failure for another
+   * reason (e.g. out of space) is not counted as a user cancel.
+   */
+  public static int cancelOutcome(boolean cancelRequested, boolean ok, boolean interrupted) {
+    if (!cancelRequested) return CANCEL_NONE;
+    if (ok) return CANCEL_TOO_LATE;
+    return interrupted ? CANCEL_DONE : CANCEL_NONE;
+  }
+
+  /**
+   * v0.3.8: download elapsed time in ms from two {@link System#nanoTime()} readings (monotonic,
+   * so a wall-clock change cannot make the duration negative or huge). A zero/non-positive delta
+   * returns 0, a sub-millisecond delta rounds up to 1 ms, and the result is clamped to
+   * {@link DownloadHistory#MAX_ELAPSED_MS}. The subtraction stays correct across a nanoTime
+   * wrap-around.
+   */
+  public static long elapsedMs(long startNanos, long endNanos) {
+    long delta = endNanos - startNanos;
+    if (delta <= 0L) return 0L;
+    long ms = delta / 1_000_000L;
+    if (ms <= 0L) ms = 1L;
+    return Math.min(ms, DownloadHistory.MAX_ELAPSED_MS);
+  }
+
+  /**
+   * v0.3.8: TalkBack announcement bucket for the streaming progress row, so the screen does not
+   * read out every 64 KB step. With a known total a new bucket starts every 10% (0..10, 100% =
+   * 10); without a total the bucket advances once per decimal megabyte (0..64, the APK cap). A
+   * negative count counts as 0. The UI announces only when this value changes (or when a retry /
+   * verify / canceling notice forces an announcement).
+   */
+  public static int announceBucket(long done, long total) {
+    long d = Math.max(0L, done);
+    if (isDeterminate(total)) {
+      int p = percent(d, total);
+      if (p < 0) p = 0;
+      return Math.min(10, p / 10);
+    }
+    long mb = d / 1_000_000L;
+    return (int) Math.max(0L, Math.min(64L, mb));
   }
 }
