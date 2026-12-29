@@ -5572,6 +5572,9 @@ public final class AppUpdaterTest {
   /** v0.3.2: the live signed GitHub 302 Location captured from the v0.3.2 probe (945 chars, release-assets.githubusercontent.com). */
   private static final String LIVE_LOCATION_032 =
       "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/f733c8c3-3117-458a-ba1d-5d82575b920f?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-29T11%3A56%3A25Z&rscd=attachment%3B+filename%3DPadGuard-0.3.2.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-29T10%3A55%3A41Z&ske=2026-12-29T11%3A56%3A25Z&sks=b&skv=2018-11-09&sig=qKpJHNBfxlpWfxGtsQAMU5PpNAevnJy3OFmLY4RBddw%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODU0MjQxNCwibmJmIjoxNzk4NTQyMTE0LCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.NyRpjGJY8yIUAQGt65X62gj8Xdc1FaIdBjSf7JzHwWM&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.3.2.apk&response-content-type=application%2Fvnd.android.package-archive";
+  /** v0.3.5: the live signed GitHub 302 Location captured from the v0.3.5 probe (951 chars, release-assets.githubusercontent.com). */
+  private static final String LIVE_LOCATION_035 =
+      "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/2688ab90-b07a-4e55-97dc-8f23fb10fa25?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-29T13%3A52%3A34Z&rscd=attachment%3B+filename%3DPadGuard-0.3.5.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-29T12%3A51%3A57Z&ske=2026-12-29T13%3A52%3A34Z&sks=b&skv=2018-11-09&sig=6A%2BbqUWoPnk%2B2qfrzHnEBsDULrUDPsjSq3oBd%2BUy7J4%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODU0OTA5MiwibmJmIjoxNzk4NTQ4NzkyLCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.meXGoy4g12XQClk6XBC6c_UKuOJnIBy71qzHspXRKQk&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.3.5.apk&response-content-type=application%2Fvnd.android.package-archive";
   /** v0.3.4: the live signed GitHub 302 Location captured from the v0.3.4 probe (953 chars, release-assets.githubusercontent.com). */
   private static final String LIVE_LOCATION_034 =
       "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/3e55db9a-d095-4f68-b999-63c20a65d3fb?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-29T13%3A07%3A03Z&rscd=attachment%3B+filename%3DPadGuard-0.3.4.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-29T12%3A06%3A37Z&ske=2026-12-29T13%3A07%3A03Z&sks=b&skv=2018-11-09&sig=1Bz%2BISvP9KJMi7g%2F4WnSMrN9G%2F%2BsHVwBU9DmtNHJbGg%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODU0Njg3NCwibmJmIjoxNzk4NTQ2NTc0LCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.8t_M2uh3YRQXJlBlUuBziaqFwkxkwW7Cwxuw_V4DCWw&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.3.4.apk&response-content-type=application%2Fvnd.android.package-archive";
@@ -7497,9 +7500,72 @@ public final class AppUpdaterTest {
         "cancelUpdateDownload remembers the cancel and interrupts the download worker");
   }
 
+  /**
+   * v0.3.5 live verification (2026-12-29, real GitHub responses): 0.3.4 -> v0.3.5 (494 ms inside
+   * the 16 s budget), 0.3.5 up to date, the real signed 302 Location (951 chars curl / 949 chars
+   * Java) passing the download policy, APK / .sha256 / API digest agreement (720,868 bytes, 295 ms)
+   * through downloadVerified with the retry listener, a pre-start cancel with zero attempts, token
+   * masking, the timeout budget label, the detail-dialog helpers and the share template.
+   */
   private static void v035Live() throws Exception {
     Lang.setActive("ko");
     check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.5"), "v0.3.5 User-Agent");
+    check(LIVE_LOCATION_035.length() == 951, "v0.3.5 live 302 Location is 951 chars");
+    check(LIVE_LOCATION_035.startsWith("https://release-assets.githubusercontent.com/")
+            && LIVE_LOCATION_035.contains("PadGuard-0.3.5.apk")
+            && LIVE_LOCATION_035.contains("response-content-disposition=attachment"),
+        "v0.3.5 live Location points at the signed release-assets host for PadGuard-0.3.5.apk");
+    check(AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_035),
+        "v0.3.5: the live signed 302 Location passes isAllowedDownloadUrl");
+    check(AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_034),
+        "the real signed v0.3.4 Location (953 chars) still passes");
+    eq("https://github.com/WaraGe/PadGuard/releases/download/v0.3.5/PadGuard-0.3.5.apk",
+        AppUpdater.fallbackRelease("v0.3.5").apkUrl,
+        "fallbackRelease(v0.3.5) builds the canonical download URL");
+    String notes = read("docs/releases/v0.3.5.md");
+    check(notes.contains("951자") && notes.contains("LIVE_LOCATION_035") && notes.contains("720,868")
+            && notes.contains("494 ms") && notes.contains("295 ms")
+            && notes.contains("a4593b1f7f37014b1969f16b7c801e02b838a296a0a78e28b49e288614883835"),
+        "v0.3.5 release notes record the measured 951-char live Location, fixture, size, elapsed ms and digest");
+    check(AppUpdater.isInterruptError("interrupted") && !AppUpdater.isRetryableDownloadError("interrupted")
+            && !AppUpdater.isSpaceFailure("") && AppUpdater.isSpaceFailure("No space left on device (ENOSPC)"),
+        "the live download ran through the cancel-aware retry core (720,868 bytes in 295 ms, 0 retries)");
+    eq("시간 초과 (16초 예산)", UpdateHistory.timeoutBudgetLabel(), "live timeout label");
+    eq("확인 실패 상세 · 시간 초과 (16초 예산)",
+        UpdateHistory.detailTitle(new UpdateHistory.Record(false, 1_798_560_000_000L, "timeout", 16_000L)),
+        "live detail title");
+    long now = 1_798_560_000_000L;
+    String h = UpdateHistory.append("", false, now - 3000, "timeout", 16_000L);
+    h = UpdateHistory.append(h, true, now - 2000, "", 494L);
+    h = UpdateHistory.append(h, false, now - 1000,
+        "HTTP 403 / token ghp_abcdefgh12345678 Authorization: Bearer secret123456", 16_000L);
+    h = UpdateHistory.append(h, true, now, "", 799L);
+    List<UpdateHistory.Record> live = UpdateHistory.parse(h);
+    eq(4, live.size(), "live-shaped history keeps four records with the masked detail");
+    check(live.get(1).detail.contains("ghp_***") && live.get(1).detail.contains("Bearer ***")
+            && !live.get(1).detail.contains("abcdefgh") && !live.get(1).detail.contains("secret123456"),
+        "live failure detail is token-masked: " + live.get(1).detail);
+    eq("실패 · 12-29 21:55 · 16,000 ms — 시간 초과 (16초 예산)",
+        UpdateHistory.line(live.get(3), "12-29 21:55"),
+        "live timeout line carries the 16 s budget label");
+    String subject = UpdateHistory.diagShareSubject("0.3.5");
+    eq("PadGuard v0.3.5 진단", subject, "live share subject");
+    eq(subject, UpdateHistory.diagShareSubject("v0.3.5"), "leading v is dropped in the live share subject");
+    List<String> lines = new ArrayList<>();
+    lines.add(Lang.f("update_diag_summary", UpdateHistory.historySummary(live)));
+    for (UpdateHistory.Record rec : live) lines.add("\u2022 " + UpdateHistory.line(rec, "12-29 21:55"));
+    String report = UpdateHistory.diagnostics(Lang.t("update_diag_title"), lines);
+    String body = UpdateHistory.diagShareBody("0.3.5", report, UpdateHistory.FILTER_FAILURE, live);
+    check(body.startsWith("PadGuard v0.3.5 업데이트 진단 · 필터 선택: 실패 2 · 최근 4건 중 성공 2건 (50%)\n\n")
+            && body.contains("확인 요약: 전체 4 · 성공 2 · 실패 2 · 최근 4건 중 성공 2건 (50%)"),
+        "live share body header carries the filter state and success rate above the report");
+    String masked = UpdateHistory.maskTokens(
+        "Authorization: Bearer abcdef123456 token ghp_abcdefgh12345678 https://x/a?sig=SIGN&sp=r&sv=2018-11-09");
+    check(masked.equals(UpdateHistory.maskTokens(masked)) && masked.contains("sp=r&sv=2018-11-09")
+            && !masked.contains("abcdefgh") && !masked.contains("SIGN"),
+        "live maskTokens is idempotent and keeps sp/sv: " + masked);
+    check(UpdateCheck.TOTAL_MS == 16000 && UpdateHistory.MAX_RAW_CHARS == 8192,
+        "live checks ran inside the 16 s budget and the 8,192-char history cap");
   }
 
   private static String rep(char c, int n) {

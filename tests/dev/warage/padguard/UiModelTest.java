@@ -651,7 +651,7 @@ public final class UiModelTest {
       "DOWNLOAD_TOTAL_MS", "DOWNLOAD_MAX_TRIES", "downloadRetryPauseMs", "isSpaceFailure",
       "isRetryableDownloadError", "short read", "openFollowingRedirects", "v034Features",
       "v034Audit", "v034ReleaseDocs", "1049"};
-  private static final String TEST_COUNT_035 = "79,469";
+  private static final String TEST_COUNT_035 = "79,486";
   private static final String KEY_COUNT_035 = "1076";
   private static final String APK_SIZE_035 = "720,868";
   private static final String APK_SHA256_035 = "a4593b1f7f37014b1969f16b7c801e02b838a296a0a78e28b49e288614883835";
@@ -7870,8 +7870,9 @@ public final class UiModelTest {
         "version text with a newline is cleaned to a single header line");
 
     String test = readQuiet("tests/dev/warage/padguard/AppUpdaterTest.java");
-    check(test.contains("v035DetailMask") && test.contains("v035RetryCancel") && test.contains("v035Live"),
-        "AppUpdaterTest carries the v0.3.5 regression groups and the live probe");
+    check(test.contains("v035DetailMask") && test.contains("v035RetryCancel") && test.contains("v035Live")
+            && test.contains("LIVE_LOCATION_035.length() == 951"),
+        "AppUpdaterTest carries the v0.3.5 regression groups and the pinned 951-char live fixture");
     check(manifest.contains("android:versionCode=\"46\"") && manifest.contains("android:versionName=\"0.3.5\""),
         "manifest is versionCode 46 / versionName 0.3.5");
   }
