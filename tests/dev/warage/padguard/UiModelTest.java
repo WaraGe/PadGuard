@@ -8500,7 +8500,7 @@ public final class UiModelTest {
         "CHANGELOG v0.3.6 uses KB/MB/GB only");
   }
 
-  private static final String TEST_COUNT_037 = "83,251";
+  private static final String TEST_COUNT_037 = "83,257";
   private static final String KEY_COUNT_037 = "1112";
   private static final String APK_SIZE_037 = "737,252";
   private static final String APK_SHA256_037 = "36e370200879b84c1a6801957195bcec2f3944205c08375f15146e70fe58ff04";
