@@ -9159,7 +9159,7 @@ public final class UiModelTest {
   }
 
 
-  private static final String TEST_COUNT_038 = "84,498";
+  private static final String TEST_COUNT_038 = "84,509";
   private static final String KEY_COUNT_038 = "1127";
   private static final String APK_SIZE_038 = "741,348";
   private static final String APK_SHA256_038 = "d3735613d13eea83903b4264ee434d04c0bb1b2a2f804424014f249bffc4b992";

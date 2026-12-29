@@ -1276,6 +1276,7 @@ public final class AppUpdaterTest {
     v037Progress();
     v037Live();
     v038Progress();
+    v038Live();
     System.out.println("PASS: AppUpdater + manifest JVM tests (" + checks + " checks)");
   }
 
@@ -5579,6 +5580,9 @@ public final class AppUpdaterTest {
   /** v0.3.2: the live signed GitHub 302 Location captured from the v0.3.2 probe (945 chars, release-assets.githubusercontent.com). */
   private static final String LIVE_LOCATION_032 =
       "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/f733c8c3-3117-458a-ba1d-5d82575b920f?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-29T11%3A56%3A25Z&rscd=attachment%3B+filename%3DPadGuard-0.3.2.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-29T10%3A55%3A41Z&ske=2026-12-29T11%3A56%3A25Z&sks=b&skv=2018-11-09&sig=qKpJHNBfxlpWfxGtsQAMU5PpNAevnJy3OFmLY4RBddw%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODU0MjQxNCwibmJmIjoxNzk4NTQyMTE0LCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.NyRpjGJY8yIUAQGt65X62gj8Xdc1FaIdBjSf7JzHwWM&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.3.2.apk&response-content-type=application%2Fvnd.android.package-archive";
+  /** v0.3.8: the live signed GitHub 302 Location captured from the v0.3.8 probe (947 chars, release-assets.githubusercontent.com). */
+  private static final String LIVE_LOCATION_038 =
+      "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/aaabd46a-a26f-4482-a526-6dbb4a7b89c4?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-29T15%3A27%3A15Z&rscd=attachment%3B+filename%3DPadGuard-0.3.8.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-29T14%3A26%3A38Z&ske=2026-12-29T15%3A27%3A15Z&sks=b&skv=2018-11-09&sig=WlfkIoDg7UjiXVpJbXeIen%2BoDOHeVvSrSD6ZrNoNmK8%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODU1NTI1MSwibmJmIjoxNzk4NTU0OTUxLCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.0DzRcnJvZHFLvArr8G5qvroaQtZ4sheeZgdrwmgH4G0&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.3.8.apk&response-content-type=application%2Fvnd.android.package-archive";
   /** v0.3.7: the live signed GitHub 302 Location captured from the v0.3.7 probe (949 chars, release-assets.githubusercontent.com). */
   private static final String LIVE_LOCATION_037 =
       "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/8cf66851-cb2b-45a1-ae69-ca162f8a24e4?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-29T14%3A44%3A45Z&rscd=attachment%3B+filename%3DPadGuard-0.3.7.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-29T13%3A44%3A21Z&ske=2026-12-29T14%3A44%3A45Z&sks=b&skv=2018-11-09&sig=FDfol8WzyBqAVSELqpSivXH%2BCyfZeJsum8%2FIzaKRFSA%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODU1MzA4NywibmJmIjoxNzk4NTUyNzg3LCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.AEAOTbUgmZ2bTHHJofkR7z4El6buOApfIvDIblkwxPs&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.3.7.apk&response-content-type=application%2Fvnd.android.package-archive";
@@ -8168,6 +8172,60 @@ public final class AppUpdaterTest {
     check(old.size() == 2 && old.get(0).elapsedMs == 0L && old.get(1).elapsedMs == 0L
             && DownloadHistory.line(old.get(0), "12-29 21:40").equals("성공 · 12-29 21:40 · PadGuard-0.3.7.apk"),
         "v0.3.7 records without ms keep their old line shape");
+  }
+
+
+  private static void v038Live() throws Exception {
+    Lang.setActive("ko");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.8"), "v0.3.8 User-Agent");
+    check(LIVE_LOCATION_038.length() == 947, "v0.3.8 live 302 Location is 947 chars");
+    check(LIVE_LOCATION_038.startsWith("https://release-assets.githubusercontent.com/")
+            && LIVE_LOCATION_038.contains("PadGuard-0.3.8.apk")
+            && LIVE_LOCATION_038.contains("response-content-disposition=attachment"),
+        "v0.3.8 live Location points at the signed release-assets host for PadGuard-0.3.8.apk");
+    check(AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_038) && AppUpdater.hasUrlSafeChars(LIVE_LOCATION_038),
+        "v0.3.8: the live signed 302 Location passes isAllowedDownloadUrl and hasUrlSafeChars");
+    check(AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_037)
+            && AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_036),
+        "the real signed v0.3.7 / v0.3.6 Locations still pass");
+    eq("https://github.com/WaraGe/PadGuard/releases/download/v0.3.8/PadGuard-0.3.8.apk",
+        AppUpdater.fallbackRelease("v0.3.8").apkUrl,
+        "fallbackRelease(v0.3.8) builds the canonical download URL");
+    String notes = read("docs/releases/v0.3.8.md");
+    check(notes.contains("947자") && notes.contains("949자") && notes.contains("LIVE_LOCATION_038")
+            && notes.contains("741,348") && notes.contains("732 ms") && notes.contains("548 ms")
+            && notes.contains("14회") && notes.contains("11") && notes.contains("TalkBack")
+            && notes.contains("d3735613d13eea83903b4264ee434d04c0bb1b2a2f804424014f249bffc4b992"),
+        "v0.3.8 release notes record the measured live Location, size, elapsed ms, progress events, TalkBack buckets and digest");
+    check(UpdateProgress.elapsedMs(0L, 275_000_000L) == 275L
+            && UpdateProgress.announceBucket(139_075L, 1_390_746L) == 1
+            && UpdateProgress.announceBucket(1_390_746L, 1_390_746L) == 10
+            && UpdateProgress.cancelOutcome(true, true, false) == UpdateProgress.CANCEL_TOO_LATE
+            && UpdateProgress.cancelOutcome(true, false, true) == UpdateProgress.CANCEL_DONE
+            && UpdateProgress.barState(true, false, 0L, -1L) == UpdateProgress.BAR_INDETERMINATE,
+        "live shapes: elapsedMs 275, buckets 1 / 10, TOO_LATE / DONE, retry bar indeterminate");
+    long now = 1_798_560_000_000L;
+    String dl = DownloadHistory.append("", "ok", now - 3000, 275L, "PadGuard-0.3.8.apk", "");
+    dl = DownloadHistory.append(dl, "canceled", now - 2000, 62L, "", "");
+    dl = DownloadHistory.append(dl, "failed", now - 1000, 1003L, "", "HTTP 503");
+    List<DownloadHistory.Record> live = DownloadHistory.parse(dl);
+    List<String> dlLines = DownloadHistory.reportLines(live);
+    check(live.size() == 3 && live.get(0).elapsedMs == 1003L && dlLines.size() == 4
+            && dlLines.get(1).contains("1,003 ms") && dlLines.get(2).contains("62 ms")
+            && dlLines.get(3).contains("275 ms") && dlLines.get(3).contains("PadGuard-0.3.8.apk"),
+        "live-shaped download history carries the elapsed ms lines: " + dlLines);
+    DownloadHistory.Record fr = live.get(0);
+    check(DownloadHistory.detailTitle(fr).equals("다운로드 실패 상세 · HTTP 503")
+            && DownloadHistory.detailMessage(fr, "12-29 23:34").contains("1,003 ms")
+            && DownloadHistory.detailMessage(fr, "12-29 23:34").contains("GitHub 서버가 잠시 바쁠 수 있어요")
+            && DownloadHistory.retryable(fr)
+            && !DownloadHistory.retryable(new DownloadHistory.Record("failed", now, 0L, "", "HTTP 403"))
+            && !DownloadHistory.retryable(new DownloadHistory.Record("space", now, 0L, "", "ENOSPC")),
+        "live download failure detail title, body and [다시 다운로드] eligibility");
+    check(Lang.t("update_download_cancel_late").contains("[업데이트 설치]")
+            && DownloadHistory.MAX_ELAPSED_MS == 600_000L
+            && UpdateCheck.TOTAL_MS == 16000,
+        "live late-cancel sentence and caps are present");
   }
 
   private static String rep(char c, int n) {
