@@ -5582,6 +5582,10 @@ public final class AppUpdaterTest {
   /** v0.3.2: the live signed GitHub 302 Location captured from the v0.3.2 probe (945 chars, release-assets.githubusercontent.com). */
   private static final String LIVE_LOCATION_032 =
       "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/f733c8c3-3117-458a-ba1d-5d82575b920f?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-29T11%3A56%3A25Z&rscd=attachment%3B+filename%3DPadGuard-0.3.2.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-29T10%3A55%3A41Z&ske=2026-12-29T11%3A56%3A25Z&sks=b&skv=2018-11-09&sig=qKpJHNBfxlpWfxGtsQAMU5PpNAevnJy3OFmLY4RBddw%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODU0MjQxNCwibmJmIjoxNzk4NTQyMTE0LCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.NyRpjGJY8yIUAQGt65X62gj8Xdc1FaIdBjSf7JzHwWM&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.3.2.apk&response-content-type=application%2Fvnd.android.package-archive";
+  /** v0.3.9: the live signed GitHub 302 Location captured from the v0.3.9 probe (947 chars, release-assets.githubusercontent.com). */
+  private static final String LIVE_LOCATION_039 =
+      "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/d5e8d48b-ed0a-464c-935e-f2985dd8d50f?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-29T16%3A09%3A41Z&rscd=attachment%3B+filename%3DPadGuard-0.3.9.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-29T15%3A09%3A05Z&ske=2026-12-29T16%3A09%3A41Z&sks=b&skv=2018-11-09&sig=krYuT1g5crJA7IusmOxHasQCt86MjO%2Fg3qaeUHXirB8%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODU1NzUyMCwibmJmIjoxNzk4NTU3MjIwLCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.IfH9aorSZw-DTrnq47cApJZ3h9fHs2eR7RNyW_2grDc&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.3.9.apk&response-content-type=application%2Fvnd.android.package-archive";
+
   /** v0.3.8: the live signed GitHub 302 Location captured from the v0.3.8 probe (947 chars, release-assets.githubusercontent.com). */
   private static final String LIVE_LOCATION_038 =
       "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/aaabd46a-a26f-4482-a526-6dbb4a7b89c4?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-29T15%3A27%3A15Z&rscd=attachment%3B+filename%3DPadGuard-0.3.8.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-29T14%3A26%3A38Z&ske=2026-12-29T15%3A27%3A15Z&sks=b&skv=2018-11-09&sig=WlfkIoDg7UjiXVpJbXeIen%2BoDOHeVvSrSD6ZrNoNmK8%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODU1NTI1MSwibmJmIjoxNzk4NTU0OTUxLCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.0DzRcnJvZHFLvArr8G5qvroaQtZ4sheeZgdrwmgH4G0&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.3.8.apk&response-content-type=application%2Fvnd.android.package-archive";
@@ -8362,10 +8366,70 @@ public final class AppUpdaterTest {
     }
   }
 
-  /** v0.3.9 live verification (filled after the real GitHub probe). */
+  /**
+   * v0.3.9 live verification (2026-12-30, real GitHub responses): 0.3.8 -> v0.3.9 in 918 ms
+   * inside the 16 s budget, 0.3.9 up to date, the real signed 302 Location (947 chars Java,
+   * 947 chars curl) passing the download policy, 749,540 bytes in 700 ms via the real 302 with
+   * 13 throttled progress events and 11 TalkBack buckets, 0 retries, and the v0.3.9 shapes
+   * (stats line, SHA prefix summary, long-press copy hint, record-area compression).
+   */
   private static void v039Live() throws Exception {
     Lang.setActive("ko");
     check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.9"), "v0.3.9 User-Agent");
+    check(LIVE_LOCATION_039.length() == 947, "v0.3.9 live 302 Location is 947 chars");
+    check(LIVE_LOCATION_039.startsWith("https://release-assets.githubusercontent.com/")
+            && LIVE_LOCATION_039.contains("PadGuard-0.3.9.apk")
+            && LIVE_LOCATION_039.contains("response-content-disposition=attachment"),
+        "v0.3.9 live Location points at the signed release-assets host for PadGuard-0.3.9.apk");
+    check(AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_039) && AppUpdater.hasUrlSafeChars(LIVE_LOCATION_039),
+        "v0.3.9: the live signed 302 Location passes isAllowedDownloadUrl and hasUrlSafeChars");
+    check(AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_038) && AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_037),
+        "the real signed v0.3.8 / v0.3.7 Locations still pass");
+    eq("https://github.com/WaraGe/PadGuard/releases/download/v0.3.9/PadGuard-0.3.9.apk",
+        AppUpdater.fallbackRelease("v0.3.9").apkUrl,
+        "fallbackRelease(v0.3.9) builds the canonical download URL");
+    String notes = read("docs/releases/v0.3.9.md");
+    check(notes.contains("947자") && notes.contains("918 ms") && notes.contains("700 ms")
+            && notes.contains("13회") && notes.contains("11회") && notes.contains("TalkBack")
+            && notes.contains("749,540") && notes.contains("LIVE_LOCATION_039")
+            && notes.contains("08a17368523b3d60") && notes.contains("c3d7f12dcdb1c68a")
+            && notes.contains("최근 3건 중 성공 1건 (33%) · 평균 449 ms")
+            && notes.contains("SHA 기대 08a17368… · 실제 c3d7f12d…")
+            && notes.contains("확인 5건(성공률 60%) · 다운로드 3건(성공률 33%)")
+            && notes.contains("137자"),
+        "v0.3.9 release notes record the measured live Location, size, elapsed ms, progress events, stats line, SHA summary and compression shapes");
+    // live-shaped v0.3.9 records: stats line, SHA prefixes, long-press hint, compression summary
+    long now = 1_798_560_000_000L;
+    String dl = DownloadHistory.append("", "ok", now - 3000, 305L, "PadGuard-0.3.9.apk", "");
+    dl = DownloadHistory.append(dl, "space", now - 2000, 40L, "", "No space left on device");
+    dl = DownloadHistory.append(dl, "failed", now - 1000, 1003L, "", "HTTP 503");
+    List<DownloadHistory.Record> live = DownloadHistory.parse(dl);
+    check(live.size() == 3 && "최근 3건 중 성공 1건 (33%) · 평균 449 ms".equals(DownloadHistory.statsLine(live)),
+        "live-shaped download history stats line: " + DownloadHistory.statsLine(live));
+    DownloadHistory.Record fr = live.get(0);
+    check("다운로드 실패 상세 · HTTP 503".equals(DownloadHistory.detailTitle(fr))
+            && "다운로드 실패 상세 · 저장 공간 부족".equals(DownloadHistory.detailTitle(live.get(1)))
+            && DownloadHistory.detailRowA11y(fr, "12-30 00:20")
+                .endsWith("길게 눌러 상세를 복사합니다")
+            && DownloadHistory.retryable(fr),
+        "live download failure titles (HTTP 503 · space), long-press copy TalkBack and retry eligibility");
+    String shaLive = DownloadHistory.append("", "sha", now - 500, 810L, "", "SHA-256 mismatch",
+        "08a17368523b3d60", "c3d7f12dcdb1c68a");
+    DownloadHistory.Record shaRec = DownloadHistory.parse(shaLive).get(0);
+    String shaBody = DownloadHistory.detailMessage(shaRec, "12-30 00:20");
+    check(shaLive.contains("\"shaWant\":\"08a17368523b3d60\"")
+            && shaLive.contains("\"shaGot\":\"c3d7f12dcdb1c68a\"")
+            && shaBody.contains("SHA 기대 08a17368… · 실제 c3d7f12d…")
+            && shaBody.length() == 137 && !shaBody.contains("08a17368523b3d607db54aa1b015cba1"),
+        "live-shaped SHA failure keeps 16 hex per side and shows the 137-char body with masked prefixes: " + shaBody.length());
+    List<UpdateHistory.Record> checks5 = new ArrayList<>();
+    for (int i = 0; i < 5; i++) checks5.add(new UpdateHistory.Record(i % 2 == 0, now - i * 1000L, i % 2 == 0 ? "" : "HTTP 403", 120L));
+    check(UpdateHistory.recordsCompressible(checks5, live)
+            && "확인 5건(성공률 60%) · 다운로드 3건(성공률 33%)".equals(UpdateHistory.recordsSummary(checks5, live))
+            && "기록 펼치기".equals(UpdateHistory.recordsToggleLabel(false))
+            && "기록 접기".equals(UpdateHistory.recordsToggleLabel(true))
+            && "기록 요약, 확인 5건 · 다운로드 3건, 기록 펼치기".equals(UpdateHistory.recordsToggleA11y(checks5, live, false)),
+        "live-shaped record area compression: summary line + toggle labels + TalkBack");
   }
 
   private static String rep(char c, int n) {
