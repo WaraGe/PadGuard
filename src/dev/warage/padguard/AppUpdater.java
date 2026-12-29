@@ -28,7 +28,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.3.1}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.3.2}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -49,7 +49,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.3.1";
+  public static final String USER_AGENT = "PadGuard/0.3.2";
   public static final int TIMEOUT_MS = 8000;
   /**
    * v0.2.8 (PadCTS v1.3.2 / SmoothOS v0.4.2 cross-patch): maximum redirect hops followed by the
@@ -96,7 +96,7 @@ public final class AppUpdater {
    * corrupt or hostile response of 20k nested arrays ended in a StackOverflowError instead of a
    * clean IOException. Deeper documents are rejected with {@code "JSON nesting too deep"}.
    */
-  public static final int MAX_JSON_DEPTH = 64;
+  public static final int MAX_JSON_DEPTH = 64; // v0.3.2 cross-patch keeps the 64-level cap (StackOverflowError guard)
   /**
    * v0.1.3 audit: how many consecutive 0-byte reads from a response stream are tolerated before the
    * read is refused as stalled. A blocking {@code InputStream} contractually returns -1 at EOF or
@@ -519,11 +519,30 @@ public final class AppUpdater {
     if (slash <= 0 || slash == rest.length() - 1 || rest.indexOf('/', slash + 1) >= 0) return false;
     final String tag = rest.substring(0, slash);
     final String asset = rest.substring(slash + 1);
-    if (!tag.startsWith("v") || tag.length() < 2) return false;
-    final String ver = tag.substring(1);
-    if (!isVersionLike(ver)) return false;
+    // v0.3.2 (PadCTS v1.3.8 cross-patch): the same canonical lower-case v<version> tag rule
+    // fallbackRelease() uses, so every fallback asset URL passes this check.
+    if (!canonicalReleaseTag(tag)) return false;
+    final String ver = normalizeVersion(tag);
     final String apk = "PadGuard-" + ver + ".apk";
     return asset.equals(apk) || asset.equals(apk + ".sha256");
+  }
+
+  /**
+   * v0.3.2 (PadCTS v1.3.8 · PayCal v0.5.3 · NextStop v0.1.28 cross-patch): true only for a
+   * canonical release tag — lower-case {@code v} followed by the exact normalized version
+   * ({@code "v" + normalizeVersion(tag) == tag}) that {@link #isVersionLike(String)} accepts.
+   * A bare {@code 1.3.8}, upper-case {@code V1.3.8}, a doubled {@code vv1.3.8}, surrounding
+   * spaces or a trailing separator are refused: fallbackRelease() used to build
+   * {@code .../releases/download/<tag>/PadGuard-<ver>.apk} from them, so the check
+   * "succeeded" while the download failed with {@code disallowed download url}.
+   * {@link #fallbackRelease(String)} and {@link #releaseDownloadPath(String)} share this rule.
+   */
+  public static boolean canonicalReleaseTag(String tag) {
+    if (tag == null || !tag.startsWith("v")) return false;
+    String version = normalizeVersion(tag);
+    if (version.startsWith("v") || version.startsWith("V")) return false;
+    if (!isVersionLike(version)) return false;
+    return ("v" + version).equals(tag);
   }
 
   /**
@@ -625,7 +644,10 @@ public final class AppUpdater {
           location != null && isAllowedTagLocation(location)
               ? tagFromReleaseLocation(location)
               : null;
-      if (tag != null && (code == 301 || code == 302 || code == 303 || code == 307 || code == 308)) {
+      // v0.3.2: only a canonical v<version> tag is accepted from the redirect too.
+      if (tag != null
+          && canonicalReleaseTag(tag)
+          && (code == 301 || code == 302 || code == 303 || code == 307 || code == 308)) {
         return tag;
       }
       if (code == 200) {
@@ -639,7 +661,7 @@ public final class AppUpdater {
         // so a page linking another repository's release or a bogus tag can never be taken.
         try (InputStream in = c.getInputStream()) {
           String t = readHtmlTag(in, MAX_HTML_BYTES);
-          if (t != null && isVersionLike(normalizeVersion(t))) return t;
+          if (t != null && canonicalReleaseTag(t)) return t;
         }
         throw new IOException("latest release tag not found in page");
       }
@@ -1980,11 +2002,12 @@ public final class AppUpdater {
   public static Release fallbackRelease(String tag) throws IOException {
     if (tag == null || tag.trim().isEmpty()) throw new IOException("no release tag");
     String t = tag.trim();
-    String version = normalizeVersion(t);
-    // v0.0.5: only a version-like tag (digit first, version characters) yields an asset name.
-    if (version.isEmpty() || !isVersionLike(version)) {
+    // v0.3.2 (PadCTS v1.3.8 cross-patch): only the canonical lower-case v<version> tag builds a
+    // release — the download URLs must pass releaseDownloadPath() / isAllowedDownloadUrl().
+    if (!canonicalReleaseTag(t)) {
       throw new IOException("bad release tag " + PhantomProcess.oneLine(t, 80));
     }
+    String version = normalizeVersion(t);
     String apkName = "PadGuard-" + version + ".apk";
     String base = RELEASES_DOWNLOAD_BASE + t + "/";
     return new Release(
@@ -2543,6 +2566,11 @@ public final class AppUpdater {
         Object szRaw = am.get("size");
         if (!(anRaw instanceof String) || !(auRaw instanceof String)) continue;
         if (dgRaw != null && !(dgRaw instanceof String)) continue;
+        // v0.3.2 (PayCal v0.5.3 · NextStop v0.1.28 · PadFont v1.3.6 · PadCTS v1.3.8 cross-patch): the
+        // API digest is parsed strictly at load time — only "sha256:<64 hex>" or a bare 64-hex is
+        // kept (lower-cased); "sha512:…", "md5:…" or a sha256sum-style "<64 hex> <filename>" text
+        // becomes "" so the asset's .sha256 file is the only digest source.
+        String dgSha = sha256Digest((String) dgRaw);
         // v0.2.6 (PadFont v1.2.9 cross-patch — load-time asset URL check): the asset URL comes
         // from remote JSON and is handed to the downloader verbatim. Only THIS repository's own
         // https release-download origin is accepted; any other host, scheme, repo or whitespace
@@ -2564,7 +2592,7 @@ public final class AppUpdater {
             sz = (long) d;
           }
         }
-        assets.add(new Asset((String) anRaw, (String) auRaw, (String) dgRaw, sz));
+        assets.add(new Asset((String) anRaw, (String) auRaw, dgSha == null ? "" : dgSha, sz));
       }
     }
 
@@ -2590,17 +2618,8 @@ public final class AppUpdater {
       }
     }
     String digestSha = null;
-    if (apk != null && apk.digest != null) {
-      String d = apk.digest.trim();
-      int colon = d.indexOf(':');
-      // v0.0.6 audit: only a SHA-256 digest can be verified here. Another algorithm (for example
-      // "sha512:…") used to have its first 64 hex characters taken as a SHA-256 value, which
-      // made verification fail against a perfectly good APK instead of falling back to the
-      // .sha256 asset.
-      String algo = colon >= 0 ? d.substring(0, colon).trim().toLowerCase(Locale.ROOT) : "sha256";
-      if ("sha256".equals(algo)) {
-        digestSha = parseSha256File(colon >= 0 ? d.substring(colon + 1) : d);
-      }
+    if (apk != null && apk.digest != null && !apk.digest.isEmpty()) {
+      digestSha = sha256Digest(apk.digest);
     }
     return new Release(
         tag,
@@ -2616,6 +2635,30 @@ public final class AppUpdater {
         sha == null ? null : sha.name,
         sha == null ? null : sha.url,
         digestSha);
+  }
+
+  /**
+   * v0.3.2 (PayCal v0.5.3 · NextStop v0.1.28 · PadFont v1.3.6 · PadCTS v1.3.8 cross-patch):
+   * strict SHA-256 parsing for the GitHub API asset {@code digest} field. Only
+   * {@code sha256:<64 hex>} (ASCII case-insensitive prefix) or a bare 64-hex value — surrounding
+   * spaces allowed — is accepted and returned as lower-case hex. Another algorithm
+   * ({@code sha512:…}, {@code md5:…}), a wrong length, an embedded newline or a sha256sum-style
+   * {@code <64 hex> <filename>} text returns null. Before, the field went through
+   * {@link #parseSha256File(String)} (the sha256sum file format), which also accepted
+   * "<64 hex> <filename>" and a digest followed by U+2028 — and the raw digest string stayed on
+   * the asset.
+   */
+  public static String sha256Digest(String digest) {
+    if (digest == null) return null;
+    String d = digest.trim();
+    if (d.isEmpty() || d.length() > 71) return null;
+    int colon = d.indexOf(':');
+    if (colon >= 0) {
+      String algo = d.substring(0, colon).trim();
+      if (!asciiEqualsIgnoreCase(algo, 0, algo.length(), "sha256")) return null;
+      d = d.substring(colon + 1).trim();
+    }
+    return isSha256Hex(d) ? d.toLowerCase(Locale.ROOT) : null;
   }
 
   /**

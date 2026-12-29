@@ -224,7 +224,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v031_1", "whatsnew_v031_2", "whatsnew_v031_3", "whatsnew_v031_4", "whatsnew_v031_5"
+    "whatsnew_v032_1", "whatsnew_v032_2", "whatsnew_v032_3", "whatsnew_v032_4", "whatsnew_v032_5"
   };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
@@ -427,6 +427,8 @@ public final class MainActivity extends Activity {
   private String lastUpdateError = "";
   /** v0.3.1: encoded last three update-check results ({@link UpdateHistory} JSON, "ui" prefs). */
   private String updateCheckHistoryRaw = "";
+  /** v0.3.2: filter chip on the check history (전체 · 성공 · 실패); rotation only, reset on clear. */
+  private String historyFilter = UpdateHistory.FILTER_ALL;
   private boolean updateDownloading;
   /** v0.1.11: last update check/download failed; the card shows [다시 시도]. */
   private boolean updateFailed;
@@ -576,6 +578,7 @@ public final class MainActivity extends Activity {
     out.putBoolean("notifySortByName", notifySortByName);
     out.putBoolean("notifySortLowScore", notifySortLowScore);
     out.putInt("notifyTrendDays", notifyTrendDays);
+    out.putString("historyFilter", historyFilter);
     out.putString("backupExportNotice", backupExportNotice);
     out.putString("settingsExpanded", settingsExpanded);
     out.putLong("guardCheckMs", lastGuardCheckMs);
@@ -626,6 +629,9 @@ public final class MainActivity extends Activity {
     notifyTrendDays =
         ScoreHistory.sanitizeTrendDays(
             state.getInt("notifyTrendDays", ScoreHistory.TREND_ALL));
+    historyFilter =
+        UpdateHistory.normalizeFilter(
+            state.getString("historyFilter", UpdateHistory.FILTER_ALL));
     String notice = state.getString("backupExportNotice");
     backupExportNotice = notice == null ? "" : notice;
     settingsExpanded = SettingsGroups.normalize(state.getString("settingsExpanded"));
@@ -7248,10 +7254,63 @@ public final class MainActivity extends Activity {
     // timed out …), the newest first — with a counted [기록 비우기] confirmation and
     // [진단 복사] · [진단 공유] (no new permission, ACTION_SEND only).
     final List<UpdateHistory.Record> checkHistory = UpdateHistory.parse(updateCheckHistoryRaw);
+    // v0.3.2 audit: with zero records the filter chips are hidden, so a leftover 성공/실패
+    // selection cannot be seen or undone — an empty history falls back to 전체 (a fresh record
+    // after a cleared history is shown instead of the "empty filter" line).
+    if (checkHistory.isEmpty() && !UpdateHistory.FILTER_ALL.equals(historyFilter)) {
+      historyFilter = UpdateHistory.FILTER_ALL;
+    }
     if (!checkHistory.isEmpty()) {
       Views.caption(upCard, Lang.f("update_history_title", checkHistory.size()));
-      for (UpdateHistory.Record rec : checkHistory) {
+      // v0.3.2 (NextStop v0.1.28 cross-patch): 전체 · 성공 · 실패 filter chips — drawn only
+      // while there is at least one record; the selection survives rotation and resets to 전체
+      // when the history is cleared. Display only: the stored history is never trimmed.
+      final String currentFilter = UpdateHistory.normalizeFilter(historyFilter);
+      LinearLayout histFilterRow = new LinearLayout(this);
+      histFilterRow.setOrientation(LinearLayout.HORIZONTAL);
+      final String[] histFilters = {
+        UpdateHistory.FILTER_ALL, UpdateHistory.FILTER_SUCCESS, UpdateHistory.FILTER_FAILURE
+      };
+      final String[] histFilterDescs = {
+        "update_hist_filter_all_desc",
+        "update_hist_filter_success_desc",
+        "update_hist_filter_failure_desc"
+      };
+      for (int i = 0; i < histFilters.length; i++) {
+        final String hf = histFilters[i];
+        boolean active = hf.equals(currentFilter);
+        Button chip =
+            active
+                ? Views.primaryButton(
+                    histFilterRow, "\u2713 " + UpdateHistory.filterLabel(hf), () -> setHistoryFilter(hf))
+                : Views.button(histFilterRow, UpdateHistory.filterLabel(hf), () -> setHistoryFilter(hf));
+        Views.chipState(chip, Lang.t(histFilterDescs[i]), active);
+      }
+      LinearLayout.LayoutParams hflp = new LinearLayout.LayoutParams(-1, -2);
+      hflp.setMargins(0, dp(4), 0, 0);
+      upCard.addView(histFilterRow, hflp);
+      final List<UpdateHistory.Record> shownHistory =
+          UpdateHistory.filter(checkHistory, currentFilter);
+      if (shownHistory.isEmpty()) {
+        Views.caption(upCard, UpdateHistory.emptyFilterText(currentFilter));
+      }
+      for (UpdateHistory.Record rec : shownHistory) {
         Views.caption(upCard, "\u2022 " + UpdateHistory.line(rec, formatShortDate(rec.atMs)));
+      }
+      // v0.3.2 (PadCTS v1.3.8 cross-patch): when a failed record is in view, a one-line next
+      // step for offline · HTTP 403 · timed out and a one-tap retry of the manual check.
+      final UpdateHistory.Record newestFailure = UpdateHistory.newestFailure(shownHistory);
+      if (newestFailure != null) {
+        String nextAction = UpdateHistory.nextAction(newestFailure);
+        if (!nextAction.isEmpty()) {
+          Views.callout(upCard, Views.Tone.WARNING, Lang.t("update_next_title"), nextAction);
+        }
+        Button retryHistoryBtn =
+            Views.button(
+                Views.actions(upCard), Lang.t("update_hist_retry_btn"), this::onCheckUpdateClick);
+        retryHistoryBtn.setContentDescription(Lang.t("update_hist_retry_a11y"));
+        retryHistoryBtn.setEnabled(!running);
+        retryHistoryBtn.setAlpha(running ? 0.5f : 1f);
       }
       Button clearHistoryBtn =
           Views.button(
@@ -7749,8 +7808,17 @@ public final class MainActivity extends Activity {
     lastUpdateOk = prefBool(p, P_UPDATE_LAST_OK, true);
     lastUpdateError = UpdateHistory.sanitizeError(prefStr(p, P_UPDATE_LAST_ERROR, ""));
     updateCheckHistoryRaw = prefStr(p, P_UPDATE_HISTORY, "");
+    // v0.3.2 audit: a damaged / hand-edited over-long history value (over MAX_RAW_CHARS) is
+    // dropped at load instead of being kept in memory and written back on every save.
+    if (updateCheckHistoryRaw.length() > UpdateHistory.MAX_RAW_CHARS) updateCheckHistoryRaw = "";
     updateMessage = prefStr(p, P_UPDATE_MSG, "");
     lastUpdateTag = prefStr(p, P_UPDATE_TAG, "");
+    // v0.3.2 audit: the stored tag is shown on the card / install button and fed to isNewer();
+    // anything that is not a canonical v<version> tag (control characters, junk, huge text) is
+    // ignored instead of being rendered as-is.
+    if (!lastUpdateTag.isEmpty() && !AppUpdater.canonicalReleaseTag(lastUpdateTag)) {
+      lastUpdateTag = "";
+    }
     lastUpdateHadNewer = prefBool(p, P_UPDATE_NEWER, false);
     promptedVersion = prefStr(p, P_UPDATE_PROMPTED, "");
     updateFailed = prefBool(p, P_UPDATE_FAILED, false);
@@ -7936,26 +8004,58 @@ public final class MainActivity extends Activity {
     }
     final String current = versionLabel();
     final Context app = getApplicationContext();
-    UPDATE_CHECK_WORKER.execute(
-        () -> {
-          AppUpdater.Result res;
-          try {
-            res = AppUpdater.checkLatest(current);
-          } catch (Throwable t) {
-            res = AppUpdater.Result.failure(message(t));
-          }
-          // v0.3.1: record the outcome + the 3-line UpdateHistory straight from the worker, so
-          // a screen recreated or closed between completion and delivery (silent launch checks
-          // were never adopted) can no longer lose what the check found.
-          recordUpdateCheckOutcome(app, res);
-          UPDATE_CHECK.complete();
-          final AppUpdater.Result result = res;
-          UPDATE_CHECK_MAIN.post(
-              () -> {
-                CheckDelivery target = UPDATE_CHECK.take();
-                if (target != null) target.onChecked(result, current);
-              });
-        });
+    try {
+      UPDATE_CHECK_WORKER.execute(
+          () -> {
+            AppUpdater.Result res = null;
+            try {
+              try {
+                res = AppUpdater.checkLatest(current);
+              } catch (Throwable t) {
+                res = AppUpdater.Result.failure(message(t));
+              }
+              // v0.3.1: record the outcome + the 3-line UpdateHistory straight from the worker,
+              // so a screen recreated or closed between completion and delivery (silent launch
+              // checks were never adopted) can no longer lose what the check found.
+              // v0.3.2 (PadCTS v1.3.8 · NextStop v0.1.28 cross-patch): a prefs write that throws
+              // RuntimeException is swallowed here — before, it could escape the worker and skip
+              // UPDATE_CHECK.complete(), leaving the check slot locked for the rest of the process.
+              try {
+                recordUpdateCheckOutcome(app, res);
+              } catch (RuntimeException ignored) {
+              }
+            } catch (Throwable t) {
+              res = AppUpdater.Result.failure(message(t));
+            } finally {
+              // Always releases the slot (RUNNING -> DELIVERING), whatever happened above.
+              UPDATE_CHECK.complete();
+            }
+            final AppUpdater.Result result = res;
+            try {
+              UPDATE_CHECK_MAIN.post(
+                  () -> {
+                    CheckDelivery target = UPDATE_CHECK.take();
+                    if (target != null) target.onChecked(result, current);
+                  });
+            } catch (RuntimeException ignored) {
+              // Main looper gone (process shutting down): drop the flight instead of locking it.
+              UPDATE_CHECK.reset();
+            }
+          });
+    } catch (RuntimeException e) {
+      // v0.3.2: the worker executor rejected the task — release the slot and report the failure
+      // instead of leaving the check permanently busy.
+      UPDATE_CHECK.complete();
+      UPDATE_CHECK.reset();
+      updateChecking = false;
+      updateFailed = true;
+      lastUpdateCheckMs = System.currentTimeMillis();
+      lastUpdateOk = false;
+      lastUpdateError = UpdateHistory.sanitizeError(message(e));
+      updateMessage = Lang.f("update_failed", lastUpdateError);
+      saveUpdateState();
+      if (Tabs.SETTINGS.equals(tab)) render();
+    }
   }
 
   /**
@@ -8001,6 +8101,8 @@ public final class MainActivity extends Activity {
       @Override
       public void onChecked(AppUpdater.Result res, String current) {
         if (isDestroyed() || isFinishing()) return;
+        // v0.3.2: a null result can never reach the card (defensive: the worker always builds one).
+        if (res == null) res = AppUpdater.Result.failure("");
         updateChecking = false;
         // v0.2.9 (PadCTS v1.3.3 cross-patch): every finished check records when it ran, whether it
         // succeeded and the failure reason — a silent automatic failure and a runtime exception
@@ -8760,6 +8862,14 @@ public final class MainActivity extends Activity {
     }
   }
 
+  /** v0.3.2: selects a check-history filter chip (전체 · 성공 · 실패) and re-renders the card. */
+  private void setHistoryFilter(String filter) {
+    String f = UpdateHistory.normalizeFilter(filter);
+    if (f.equals(UpdateHistory.normalizeFilter(historyFilter))) return;
+    historyFilter = f;
+    render();
+  }
+
   /**
    * v0.3.1: [기록 비우기] — clears only the stored update check history after a counted
    * confirmation; the last check result, the pending release and a downloaded APK stay as they
@@ -8806,6 +8916,8 @@ public final class MainActivity extends Activity {
   /** v0.3.1: removes only the update check history (last result / pending update untouched). */
   private void clearUpdateHistory() {
     updateCheckHistoryRaw = "";
+    // v0.3.2: after clearing the history the filter chips are gone — start at 전체 again.
+    historyFilter = UpdateHistory.FILTER_ALL;
     getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE).edit().remove(P_UPDATE_HISTORY).apply();
     Toast.makeText(this, Lang.t("update_history_cleared_toast"), Toast.LENGTH_SHORT).show();
     render();
@@ -8897,7 +9009,13 @@ public final class MainActivity extends Activity {
     if (updateChecking) return Lang.t("update_checking");
     if (updateDownloading && !updateMessage.isEmpty()) return updateMessage;
     StringBuilder sb = new StringBuilder();
-    if (!updateMessage.isEmpty()) {
+    if (!lastUpdateOk && lastUpdateCheckMs > 0) {
+      // v0.3.2 audit (PadCTS v1.3.8 cross-patch): a failed last check must never show a stale
+      // "최신 버전입니다" / older message left from an earlier success — the cleaned failure
+      // reason is shown instead (a pending download message has lastUpdateOk still true).
+      String why = lastUpdateError.isEmpty() ? Lang.t("update_error_unknown") : lastUpdateError;
+      sb.append(Lang.f("update_failed", why));
+    } else if (!updateMessage.isEmpty()) {
       sb.append(updateMessage);
     } else if (lastUpdateCheckMs > 0) {
       sb.append(Lang.f("update_up_to_date", AppUpdater.normalizeVersion(versionLabel())));

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadGuard v0.3.1 — last three update-check results (success/failure, time, classified reason),
-// pure Java. A cross-patch of PadCTS v1.3.7 · PayCal v0.5.2 · SmoothOS v0.4.6.
+// PadGuard v0.3.2 — last three update-check results (success/failure, time, classified reason),
+// pure Java. v0.3.1 cross-patch of PadCTS v1.3.7 · PayCal v0.5.2 · SmoothOS v0.4.6, and v0.3.2
+// whole/success/failure filter chips + per-failure next step (PadCTS v1.3.8 · NextStop v0.1.28).
 package dev.warage.padguard;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -39,6 +41,10 @@ public final class UpdateHistory {
 
   /** Entries kept for the card (three lines). */
   public static final int MAX_RECORDS = 3;
+  /** v0.3.2: filter values for the check-history chips (전체 · 성공 · 실패). */
+  public static final String FILTER_ALL = "all";
+  public static final String FILTER_SUCCESS = "success";
+  public static final String FILTER_FAILURE = "failure";
   /** Longest failure reason on one line (surrogate-safe clip with an ellipsis). */
   public static final int MAX_ERROR_CHARS = 120;
   /** Stored history text longer than this is treated as damaged and not read. */
@@ -196,6 +202,94 @@ public final class UpdateHistory {
       if (!why.isEmpty()) sb.append(" \u2014 ").append(why);
     }
     return sb.toString();
+  }
+
+  /**
+   * v0.3.2: normalizes a stored / restored filter value — only the exact success / failure values
+   * are kept; null, blank, unknown and every other value fall back to {@link #FILTER_ALL}.
+   */
+  public static String normalizeFilter(String filter) {
+    if (FILTER_SUCCESS.equals(filter)) return FILTER_SUCCESS;
+    if (FILTER_FAILURE.equals(filter)) return FILTER_FAILURE;
+    return FILTER_ALL;
+  }
+
+  /**
+   * Lang key of a filter chip label (전체 · 성공 · 실패). Dedicated short chip words (Pass · Fail ·
+   * Сбой · ผ่าน · พลาด) keep the active "✓ …" label on one 360 dp third-cell line at 1.15×; the
+   * longer history line words (Success · Failed · Ошибка · ล้มเหลว) stay in the record lines.
+   */
+  public static String filterLabelKey(String filter) {
+    String f = normalizeFilter(filter);
+    if (FILTER_SUCCESS.equals(f)) return "update_hist_filter_success";
+    if (FILTER_FAILURE.equals(f)) return "update_hist_filter_failure";
+    return "update_hist_filter_all";
+  }
+
+  /** Localized filter chip label. Never null. */
+  public static String filterLabel(String filter) {
+    return Lang.t(filterLabelKey(filter));
+  }
+
+  /**
+   * v0.3.2: the history rows shown under one filter, in the original newest-first order. A null
+   * list or null record is skipped, the result is read-only and the source list is never trimmed
+   * (display only).
+   */
+  public static List<Record> filter(List<Record> source, String filter) {
+    List<Record> out = new ArrayList<>();
+    if (source == null) return Collections.unmodifiableList(out);
+    String f = normalizeFilter(filter);
+    for (Record r : source) {
+      if (r == null) continue;
+      if (FILTER_SUCCESS.equals(f) && !r.ok) continue;
+      if (FILTER_FAILURE.equals(f) && r.ok) continue;
+      out.add(r);
+    }
+    return Collections.unmodifiableList(out);
+  }
+
+  /** Lang key of the honest empty-filter line, or "" for 전체 (which is never empty). */
+  public static String emptyFilterKey(String filter) {
+    String f = normalizeFilter(filter);
+    if (FILTER_SUCCESS.equals(f)) return "update_hist_empty_success";
+    if (FILTER_FAILURE.equals(f)) return "update_hist_empty_failure";
+    return "";
+  }
+
+  /** Localized empty-filter line ("" for 전체). Never null. */
+  public static String emptyFilterText(String filter) {
+    String key = emptyFilterKey(filter);
+    return key.isEmpty() ? "" : Lang.t(key);
+  }
+
+  /** v0.3.2: the newest failed record in a newest-first list, or null when every check succeeded. */
+  public static Record newestFailure(List<Record> source) {
+    if (source == null) return null;
+    for (Record r : source) {
+      if (r != null && !r.ok) return r;
+    }
+    return null;
+  }
+
+  /**
+   * v0.3.2: Lang key of the one-line next step for a failure reason — offline, HTTP 403 and timed
+   * out each get their own guidance; every other reason (and a blank one) returns "" so the card
+   * never guesses.
+   */
+  public static String nextActionKey(String rawError) {
+    String key = failureReasonKey(rawError);
+    if ("update_reason_offline".equals(key)) return "update_next_offline";
+    if ("update_reason_http_403".equals(key)) return "update_next_http_403";
+    if ("update_reason_timeout".equals(key)) return "update_next_timeout";
+    return "";
+  }
+
+  /** Localized next step for one failed record, or "" when it matches none of the three. */
+  public static String nextAction(Record rec) {
+    if (rec == null || rec.ok) return "";
+    String key = nextActionKey(rec.error);
+    return key.isEmpty() ? "" : Lang.t(key);
   }
 
   /** Reads the stored history (newest first, at most MAX_RECORDS). A damaged value is an empty list. */
