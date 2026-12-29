@@ -5506,13 +5506,20 @@ public final class AppUpdaterTest {
             && !updater.contains("startsWith(\"/\" + REPO + \"/releases/download/\");")
             && !updater.contains("startsWith(\"PadGuard-\") && a.name.endsWith(\".apk\")"),
         "AppUpdater implements the v0.3.0 asset binding, releases-only API, shortSha and toggleStale");
-    // ---- 8. the live signed 302 Locations captured from v0.2.9 / v0.2.10 still pass
+    // ---- 8. the live signed 302 Locations captured from v0.2.9 / v0.2.10 / v0.3.0 pass
+    check(LIVE_LOCATION_030.length() == 947 && AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_030)
+            && LIVE_LOCATION_030.contains("PadGuard-0.3.0.apk"),
+        "v0.3.0: the live signed 302 Location (947 chars) passes isAllowedDownloadUrl");
     check(AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_029)
             && AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_0210),
         "v0.3.0: the real signed release-assets Locations from v0.2.9 / v0.2.10 still pass");
   }
 
   /** v0.3.0: the live signed GitHub 302 Location captured from the v0.3.0 probe (see release report). */
+  /** Real signed GitHub 302 Location captured from the live v0.3.0 probe (947 chars, release-assets.githubusercontent.com). */
+  private static final String LIVE_LOCATION_030 =
+      "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/3ddafada-f517-436d-8797-2ae58a6706ce?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-29T10%3A34%3A01Z&rscd=attachment%3B+filename%3DPadGuard-0.3.0.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-29T09%3A33%3A55Z&ske=2026-12-29T10%3A34%3A01Z&sks=b&skv=2018-11-09&sig=%2Flhg1Pap4US2BnHD29SfVgJnRzIajg0xIiAzKsxjRCE%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODUzNzk5NywibmJmIjoxNzk4NTM3Njk3LCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.ZQZZrpSv00DSCpGQNwXw-QGxmhQTwBG0E59rtPeYBbw&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.3.0.apk&response-content-type=application%2Fvnd.android.package-archive";
+
   /** Real signed GitHub 302 Location captured from the live v0.2.10 probe (949 chars, release-assets.githubusercontent.com). */
   private static final String LIVE_LOCATION_0210 =
       "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/003177cc-a077-4777-baae-42b2c3310d8d?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-29T10%3A04%3A01Z&rscd=attachment%3B+filename%3DPadGuard-0.2.10.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-29T09%3A03%3A45Z&ske=2026-12-29T10%3A04%3A01Z&sks=b&skv=2018-11-09&sig=FteEs8Sbk6SHLoh%2BHNrg6mGhBsVxEnaoIyKvJTUvmHk%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODUzNTQxMSwibmJmIjoxNzk4NTM1MTExLCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.f7VoacfSP49XtL3IqXfmHHbwp3WkO6Mok-9Avo77U70&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.2.10.apk&response-content-type=application%2Fvnd.android.package-archive";
