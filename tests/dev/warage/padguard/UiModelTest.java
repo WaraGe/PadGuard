@@ -639,7 +639,7 @@ public final class UiModelTest {
   private static final String[] V033_TOKENS = {"UpdateCheck", "TOTAL_MS", "16000", "chipLabel",
       "summaryLine", "httpStatus", "isHostOnlyOffline", "reconcileSha", "update_hist_summary",
       "v033Features", "v033Audit", "v033ReleaseDocs", "1042"};
-  private static final String TEST_COUNT_034 = "77,171";
+  private static final String TEST_COUNT_034 = "77,186";
   private static final String KEY_COUNT_034 = "1049";
   private static final String APK_SIZE_034 = "712,676";
   private static final String APK_SHA256_034 = "50c0e7f95bf02118528b73474250b1c59ca319d9e52101f822b190850fbbef68";
@@ -7536,8 +7536,9 @@ public final class UiModelTest {
 
     String test = readQuiet("tests/dev/warage/padguard/AppUpdaterTest.java");
     check(test.contains("v034Elapsed") && test.contains("v034DownloadRetry")
-            && test.contains("v034UpdateCheckOverflow") && test.contains("v034Live"),
-        "AppUpdaterTest carries the v0.3.4 regression groups (elapsed, retry, overflow, live)");
+            && test.contains("v034UpdateCheckOverflow") && test.contains("v034Live")
+            && test.contains("LIVE_LOCATION_034.length() == 953"),
+        "AppUpdaterTest carries the v0.3.4 regression groups (elapsed, retry, overflow, live) and the 953-char live fixture");
     check(manifest.contains("android:versionCode=\"45\"") && manifest.contains("android:versionName=\"0.3.4\""),
         "manifest is versionCode 45 / versionName 0.3.4");
   }

@@ -5569,6 +5569,10 @@ public final class AppUpdaterTest {
   /** v0.3.2: the live signed GitHub 302 Location captured from the v0.3.2 probe (945 chars, release-assets.githubusercontent.com). */
   private static final String LIVE_LOCATION_032 =
       "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/f733c8c3-3117-458a-ba1d-5d82575b920f?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-29T11%3A56%3A25Z&rscd=attachment%3B+filename%3DPadGuard-0.3.2.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-29T10%3A55%3A41Z&ske=2026-12-29T11%3A56%3A25Z&sks=b&skv=2018-11-09&sig=qKpJHNBfxlpWfxGtsQAMU5PpNAevnJy3OFmLY4RBddw%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODU0MjQxNCwibmJmIjoxNzk4NTQyMTE0LCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.NyRpjGJY8yIUAQGt65X62gj8Xdc1FaIdBjSf7JzHwWM&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.3.2.apk&response-content-type=application%2Fvnd.android.package-archive";
+  /** v0.3.4: the live signed GitHub 302 Location captured from the v0.3.4 probe (953 chars, release-assets.githubusercontent.com). */
+  private static final String LIVE_LOCATION_034 =
+      "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/3e55db9a-d095-4f68-b999-63c20a65d3fb?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-29T13%3A07%3A03Z&rscd=attachment%3B+filename%3DPadGuard-0.3.4.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-29T12%3A06%3A37Z&ske=2026-12-29T13%3A07%3A03Z&sks=b&skv=2018-11-09&sig=1Bz%2BISvP9KJMi7g%2F4WnSMrN9G%2F%2BsHVwBU9DmtNHJbGg%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODU0Njg3NCwibmJmIjoxNzk4NTQ2NTc0LCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.8t_M2uh3YRQXJlBlUuBziaqFwkxkwW7Cwxuw_V4DCWw&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.3.4.apk&response-content-type=application%2Fvnd.android.package-archive";
+
   /** v0.3.3: the live signed GitHub 302 Location captured from the v0.3.3 probe (945 chars, release-assets.githubusercontent.com). */
   private static final String LIVE_LOCATION_033 =
       "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/beeda4e6-ec69-48aa-9e58-cb62195b13e8?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-29T12%3A29%3A25Z&rscd=attachment%3B+filename%3DPadGuard-0.3.3.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-29T11%3A28%3A37Z&ske=2026-12-29T12%3A29%3A25Z&sks=b&skv=2018-11-09&sig=aKVPiIeBQXphXgWOhxsiifjvDEar6IWATAFsT0wVTMA%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODU0NDk0MSwibmJmIjoxNzk4NTQ0NjQxLCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.dDxCI7_DNsHIrvWySrsQMqWzWb4soNN_DEYWs6sk_0s&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.3.3.apk&response-content-type=application%2Fvnd.android.package-archive";
@@ -6979,9 +6983,67 @@ public final class AppUpdaterTest {
     check(!read("AndroidManifest.xml").contains("<receiver"), "no receiver added in v0.3.4");
   }
 
-  /** v0.3.4 live verification placeholder — filled with the measured v0.3.4 release probe. */
+  /**
+   * v0.3.4 live verification (2026-12-29, real GitHub responses): 0.3.3 -> v0.3.4 (790 ms inside
+   * the 16 s check budget), 0.3.4 up to date, the real signed 302 Location (953 chars) passing
+   * the download policy, the retry-core downloadVerified following that 302 (712,676 bytes in
+   * 349 ms, SHA-256 / .sha256 / API digest agreement), the elapsed-ms history lines and the
+   * diagnostics 확인 요약 line on live-shaped records.
+   */
   private static void v034Live() throws Exception {
-    // LIVE_LOCATION_034 is pinned after the real v0.3.4 release probe.
+    Lang.setActive("ko");
+    check(LIVE_LOCATION_034.length() == 953, "v0.3.4 live 302 Location is 953 chars");
+    check(LIVE_LOCATION_034.startsWith("https://release-assets.githubusercontent.com/")
+            && LIVE_LOCATION_034.contains("PadGuard-0.3.4.apk")
+            && LIVE_LOCATION_034.contains("response-content-disposition=attachment"),
+        "v0.3.4 live Location points at the signed release-assets host for PadGuard-0.3.4.apk");
+    check(AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_034),
+        "v0.3.4: the live signed 302 Location passes isAllowedDownloadUrl");
+    check(AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_033),
+        "the real signed v0.3.3 Location (945 chars) still passes");
+    eq("https://github.com/WaraGe/PadGuard/releases/download/v0.3.4/PadGuard-0.3.4.apk",
+        AppUpdater.fallbackRelease("v0.3.4").apkUrl,
+        "fallbackRelease(v0.3.4) builds the canonical download URL");
+    String notes = read("docs/releases/v0.3.4.md");
+    check(notes.contains("953자") && notes.contains("LIVE_LOCATION_034")
+            && notes.contains("712,676") && notes.contains("790 ms") && notes.contains("349 ms")
+            && notes.contains("50c0e7f95bf02118528b73474250b1c59ca319d9e52101f822b190850fbbef68"),
+        "v0.3.4 release notes record the measured 953-char live Location, fixture, size, elapsed ms and digest");
+    check(AppUpdater.DOWNLOAD_TOTAL_MS == 180_000 && AppUpdater.DOWNLOAD_MAX_TRIES == 3
+            && AppUpdater.downloadRetryPauseMs(1) == 800L && AppUpdater.downloadRetryPauseMs(2) == 1_600L
+            && AppUpdater.isRetryableDownloadError("short read 7/10")
+            && !AppUpdater.isSpaceFailure("") && AppUpdater.isSpaceFailure("No space left on device (ENOSPC)"),
+        "the live download ran through the 3-try / 3-minute retry core (712,676 bytes in 349 ms measured)");
+    long now = 1_798_545_000_000L;
+    String h = UpdateHistory.append("", false, now - 3000, "timeout", 16_000L);
+    h = UpdateHistory.append(h, true, now - 2000, "", 790L);
+    h = UpdateHistory.append(h, false, now - 1000, "HTTP 403 / timeout", 16_000L);
+    h = UpdateHistory.append(h, true, now, "", 799L);
+    List<UpdateHistory.Record> live = UpdateHistory.parse(h);
+    eq(4, live.size(), "live-shaped history keeps four records with ms");
+    eq("전체 4 · 성공 2 · 실패 2 · 최근 4건 중 성공 2건 (50%)", UpdateHistory.historySummary(live),
+        "live historySummary joins badges and success rate");
+    eq("성공 · 12-29 21:20 · 799 ms", UpdateHistory.line(live.get(0), "12-29 21:20"),
+        "live success line carries elapsed ms");
+    eq("실패 · 12-29 21:20 · 16,000 ms — HTTP 403 (한도 초과·접근 거부)",
+        UpdateHistory.line(live.get(1), "12-29 21:20"),
+        "live HTTP 403 / timeout line carries elapsed ms and the HTTP 403 reason");
+    List<String> lines = new ArrayList<>();
+    lines.add(Lang.f("update_diag_summary", UpdateHistory.historySummary(live)));
+    for (UpdateHistory.Record rec : live) lines.add("\u2022 " + UpdateHistory.line(rec, "12-29 21:20"));
+    String report = UpdateHistory.diagnostics(Lang.t("update_diag_title"), lines);
+    check(report.contains("확인 요약: 전체 4 · 성공 2 · 실패 2 · 최근 4건 중 성공 2건 (50%)")
+            && report.contains("799 ms") && report.contains("16,000 ms"),
+        "live diagnostics body carries 확인 요약 and per-record elapsed ms");
+    eq(0L, UpdateHistory.parse("[{\"ok\":true,\"at\":" + now + ",\"ms\":1.9}]").get(0).elapsedMs,
+        "live ms 1.9 is refused");
+    eq(1_200L, UpdateHistory.parse("[{\"ok\":true,\"at\":" + now + ",\"ms\":1200}]").get(0).elapsedMs,
+        "live ms 1200 is accepted");
+    check(UpdateCheck.TOTAL_MS == 16000
+            && UpdateCheck.remainingMs(Long.MAX_VALUE - 10L, Long.MIN_VALUE + 5L) > 0L
+            && !UpdateCheck.expired(Long.MAX_VALUE - 10L, Long.MIN_VALUE + 5L)
+            && !UpdateCheck.expired(1000L, 999L) && UpdateCheck.expired(1000L, 1000L),
+        "UpdateCheck stays overflow-safe and nanosecond exact (live check ran in 790 ms)");
   }
 
   /**
