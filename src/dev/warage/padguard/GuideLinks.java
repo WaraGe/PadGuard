@@ -37,12 +37,25 @@ public final class GuideLinks {
     return LINKS;
   }
 
-  /** True for an http(s) URL; used before handing a URL to the system browser. */
+  /**
+   * v0.2.5 audit: true for an https URL that can be handed to the system browser. Mirrors the
+   * PadCTS v1.2.8 rule: no control characters, whitespace (ASCII or Unicode space), invisible
+   * FORMAT characters (bidi overrides / zero-width joiners) and no backslash — browsers treat a
+   * backslash as a slash, so {@code https://github.com\\@evil.example} could parse as another
+   * host. No official link or GitHub release page contains one, so any one is rejected.
+   */
   public static boolean isWebUrl(String url) {
-    return url != null
-        && (url.startsWith("https://") || url.startsWith("http://"))
-        && url.length() > "https://".length()
-        && !url.contains(" ")
-        && !url.contains("\n");
+    if (url == null || !url.startsWith("https://") || url.length() <= "https://".length()) {
+      return false;
+    }
+    for (int i = 0; i < url.length(); i++) {
+      char c = url.charAt(i);
+      if (c <= 0x20 || c == 0x7f || Character.isWhitespace(c) || Character.isSpaceChar(c)) {
+        return false;
+      }
+      if (c == '\\') return false;
+      if (Character.getType(c) == Character.FORMAT) return false;
+    }
+    return true;
   }
 }

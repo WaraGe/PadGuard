@@ -16,7 +16,12 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.text.Editable;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.text.TextWatcher;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -42,7 +47,7 @@ final class Views {
       CAPTION = UiMetrics.CAPTION_SP,
       LABEL = UiMetrics.LABEL_SP;
 
-  private static final int READABLE_WIDTH = 960;
+  private static final int READABLE_WIDTH = NarrowLayout.READABLE_WIDTH_DP;
 
   enum Tone {
     INFO,
@@ -76,6 +81,15 @@ final class Views {
 
   // ---- Layout ----
 
+  /**
+   * v0.2.5: host container whose width is capped at {@link #READABLE_WIDTH} dp (960) so the top
+   * bar lines up with the centred page on wide/landscape tablets (before, the page was clamped
+   * and centred while the top bar stayed at the far left edge).
+   */
+  static LinearLayout clamped(Context c) {
+    return new Clamped(c, dp(c, READABLE_WIDTH));
+  }
+
   /** A page body whose width is capped for readable line lengths on large screens. */
   static LinearLayout page(Context c) {
     return page(c, 44);
@@ -86,7 +100,7 @@ final class Views {
    * covers the last card or button.
    */
   static LinearLayout page(Context c, int bottomDp) {
-    LinearLayout l = new Clamped(c, dp(c, READABLE_WIDTH));
+    LinearLayout l = clamped(c);
     l.setOrientation(LinearLayout.VERTICAL);
     // v0.2.3 minimalist redesign (Apple Settings / 1Password / Nothing OS): one 16 dp page
     // gutter is the single left start line; borderless flat sections live directly on it.
@@ -1013,6 +1027,210 @@ final class Views {
     parent.addView(row, rp);
     parent.addView(content, new LinearLayout.LayoutParams(-1, -2));
     return content;
+  }
+
+  // ---- v0.2.5 numeric field: tap-to-type + −/+ stepper + explicit range error
+
+  /** Called when a numeric field becomes a valid value (typing or stepper). */
+  interface NumberChange {
+    void onValue(int value);
+  }
+
+  /**
+   * v0.2.5 (steering: every numeric field needs picker + one-step up/down + direct keypad entry,
+   * and an out-of-range entry must say so instead of silently clamping): a horizontal
+   * [−] [number EditText] [+] row with a live inline error line. Typing the number opens the
+   * numeric keypad ({@code TYPE_CLASS_NUMBER}), −/+ moves one step and clamps; out-of-range or
+   * blank text shows {@link NumberField#errorText} / {@link NumberField#requiredText} and keeps
+   * {@link #isValid()} false so the caller's confirm/apply is blocked until it is fixed.
+   */
+  static final class NumberControl {
+    final LinearLayout root;
+    final EditText edit;
+    final TextView error;
+    final int min;
+    final int max;
+    final int step;
+    final String label;
+    final NumberChange change;
+    int value;
+    boolean valid;
+    private boolean silent;
+
+    NumberControl(
+        Context c,
+        int value,
+        int min,
+        int max,
+        int step,
+        String label,
+        String desc,
+        NumberChange change) {
+      this.min = min;
+      this.max = max;
+      this.step = Math.max(1, step);
+      this.label = label == null ? "" : label;
+      this.change = change;
+      this.value = NumberField.clamp(value, min, max);
+      this.valid = true;
+
+      root = new LinearLayout(c);
+      root.setOrientation(LinearLayout.VERTICAL);
+      LinearLayout row = new LinearLayout(c);
+      row.setOrientation(LinearLayout.HORIZONTAL);
+      row.setGravity(Gravity.CENTER_VERTICAL);
+
+      Button minus = stepButton(c, "−", Lang.f("number_decrease", this.label));
+      row.addView(minus, new LinearLayout.LayoutParams(dp(c, UiTokens.MIN_TOUCH_DP), dp(c, UiTokens.MIN_TOUCH_DP)));
+
+      edit = new EditText(c);
+      edit.setInputType(InputType.TYPE_CLASS_NUMBER);
+      edit.setFilters(new InputFilter[] {new InputFilter.LengthFilter(NumberField.MAX_DIGITS)});
+      textSize(edit, TITLE);
+      edit.setTypeface(medium());
+      edit.setTextColor(color(c, R.color.op_text));
+      edit.setGravity(Gravity.CENTER);
+      edit.setSingleLine(true);
+      edit.setSelectAllOnFocus(true);
+      edit.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+      edit.setContentDescription(desc == null ? this.label : desc);
+      edit.setTooltipText(desc == null ? this.label : desc);
+      GradientDrawable bg = rounded(c, color(c, R.color.op_surface_high), 12);
+      bg.setStroke(Math.max(1, dp(c, 1)), color(c, R.color.op_choice_stroke));
+      edit.setBackground(bg);
+      edit.setPadding(dp(c, 4), dp(c, 4), dp(c, 4), dp(c, 4));
+      edit.setMinHeight(dp(c, UiTokens.MIN_TOUCH_DP));
+      edit.setMinimumHeight(dp(c, UiTokens.MIN_TOUCH_DP));
+      edit.setText(String.valueOf(this.value));
+      LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(dp(c, 76), dp(c, UiTokens.MIN_TOUCH_DP));
+      elp.setMargins(dp(c, 8), 0, dp(c, 8), 0);
+      row.addView(edit, elp);
+
+      Button plus = stepButton(c, "+", Lang.f("number_increase", this.label));
+      row.addView(plus, new LinearLayout.LayoutParams(dp(c, UiTokens.MIN_TOUCH_DP), dp(c, UiTokens.MIN_TOUCH_DP)));
+      root.addView(row, new LinearLayout.LayoutParams(-1, -2));
+
+      error = new TextView(c);
+      textSize(error, CAPTION);
+      error.setTextColor(color(c, R.color.op_danger));
+      error.setLineSpacing(0, 1.15f);
+      error.setPadding(0, dp(c, 4), 0, 0);
+      error.setVisibility(View.GONE);
+      root.addView(error, new LinearLayout.LayoutParams(-1, -2));
+
+      minus.setOnClickListener(
+          v -> stepBy(-this.step, c));
+      plus.setOnClickListener(
+          v -> stepBy(this.step, c));
+      edit.addTextChangedListener(
+          new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+            @Override
+            public void afterTextChanged(Editable s) {
+              if (silent) return;
+              validate(s == null ? "" : s.toString());
+            }
+          });
+    }
+
+    private Button stepButton(Context c, String glyph, String description) {
+      Button b = new Button(c);
+      b.setText(glyph);
+      b.setAllCaps(false);
+      textSize(b, HEADING);
+      b.setTypeface(medium());
+      b.setStateListAnimator(null);
+      b.setBackgroundTintList(null);
+      applyButtonPalette(b, c, R.color.op_surface_high, R.color.op_text);
+      b.setMinWidth(dp(c, UiTokens.MIN_TOUCH_DP));
+      b.setMinimumWidth(dp(c, UiTokens.MIN_TOUCH_DP));
+      b.setMinHeight(dp(c, UiTokens.MIN_TOUCH_DP));
+      b.setMinimumHeight(dp(c, UiTokens.MIN_TOUCH_DP));
+      b.setPadding(0, 0, 0, 0);
+      b.setContentDescription(description);
+      b.setTooltipText(description);
+      return b;
+    }
+
+    private void stepBy(int delta, Context c) {
+      int next = NumberField.step(value, delta, min, max);
+      silent = true;
+      edit.setText(String.valueOf(next));
+      silent = false;
+      value = next;
+      valid = true;
+      error.setVisibility(View.GONE);
+      edit.setSelection(edit.getText().length());
+      if (change != null) change.onValue(next);
+    }
+
+    private void validate(String raw) {
+      int st = NumberField.state(raw, min, max);
+      if (st == NumberField.STATE_VALID) {
+        int v = NumberField.parse(raw);
+        value = v;
+        valid = true;
+        error.setVisibility(View.GONE);
+        if (change != null) change.onValue(v);
+      } else {
+        valid = false;
+        error.setText(
+            st == NumberField.STATE_EMPTY
+                ? NumberField.requiredText(label, min, max)
+                : NumberField.errorText(label, min, max));
+        error.setVisibility(View.VISIBLE);
+      }
+    }
+
+    /** Current valid value (last valid entry when the field is currently invalid). */
+    int value() {
+      return value;
+    }
+
+    /** True only when the text currently shown is a whole number inside [min, max]. */
+    boolean isValid() {
+      return valid;
+    }
+
+    /**
+     * Re-checks the current text and shows the inline error when it is not valid (used by a
+     * confirm button so an out-of-range entry cannot be applied and says why).
+     */
+    boolean checkForConfirm() {
+      String raw = edit.getText() == null ? "" : edit.getText().toString();
+      validate(raw);
+      return valid;
+    }
+
+    /** Updates from a slider drag without firing the change callback or an error. */
+    void syncFromOutside(int v) {
+      int cl = NumberField.clamp(v, min, max);
+      value = cl;
+      valid = true;
+      silent = true;
+      if (!String.valueOf(cl).equals(edit.getText() == null ? "" : edit.getText().toString())) {
+        edit.setText(String.valueOf(cl));
+      }
+      silent = false;
+      error.setVisibility(View.GONE);
+    }
+  }
+
+  /** Adds a {@link NumberControl} to {@code parent} (full width) and returns it. */
+  static NumberControl numberControl(
+      LinearLayout parent, int value, int min, int max, int step, String label, NumberChange change) {
+    Context c = parent.getContext();
+    String desc = Lang.f("number_input_desc", label, min, max);
+    NumberControl ctl = new NumberControl(c, value, min, max, step, label, desc, change);
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+    lp.setMargins(0, dp(c, 8), 0, 0);
+    parent.addView(ctl.root, lp);
+    return ctl;
   }
 
   /** LinearLayout capped at a maximum width, centered by its parent. */

@@ -194,9 +194,11 @@ public final class AlertCompare {
    * only — it never reaches a command and never identifies a device uniquely.
    */
   public static String cleanMeta(String s, int maxChars) {
-    if (s == null) return "";
+    // v0.2.5 audit: a non-positive budget is empty, never a 1-char guess (same rule as
+    // Diagnostic.oneLine and PhantomProcess.oneLine).
+    if (s == null || maxChars <= 0) return "";
     String clean = AppUpdater.stripLoneSurrogates(s);
-    int max = Math.max(1, maxChars);
+    int max = maxChars;
     StringBuilder sb = new StringBuilder();
     boolean pendingSpace = false;
     for (int i = 0; i < clean.length(); i++) {
@@ -705,6 +707,64 @@ public final class AlertCompare {
     String clock = CheckStamp.dateClock(hb.lastAtMs, tz);
     if (clock.isEmpty()) return Lang.t("heartbeat_none");
     return Lang.f("heartbeat_line", clock, hb.count);
+  }
+
+  // ---------------------------------------------------------------- v0.2.5 heartbeat auto-link
+
+  /** v0.2.5: a heartbeat older than this is flagged so the user is asked to check again. */
+  public static final long HEARTBEAT_STALE_MS = 24L * 60L * 60L * 1000L;
+
+  /** Link states: no heartbeat / recorded before the latest after-measurement / confirmed after it / stale. */
+  public static final int HEARTBEAT_LINK_NONE = 0;
+  public static final int HEARTBEAT_LINK_BEFORE = 1;
+  public static final int HEARTBEAT_LINK_AFTER = 2;
+  public static final int HEARTBEAT_LINK_STALE = 3;
+
+  /**
+   * v0.2.5 (v0.2.4 candidate 2): how the alert heartbeat relates to the latest "after"
+   * measurement. A heartbeat at or after that measurement confirms alerts still arrive after the
+   * change ({@link #HEARTBEAT_LINK_AFTER}); one older than 24 hours is stale and asks for a
+   * re-check ({@link #HEARTBEAT_LINK_STALE}); otherwise it was recorded before the measurement
+   * ({@link #HEARTBEAT_LINK_BEFORE}). Never guesses with an unreadable clock.
+   */
+  public static int heartbeatLinkState(Heartbeat hb, long latestAfterMs, long nowMs) {
+    if (hb == null || !hb.recorded()) return HEARTBEAT_LINK_NONE;
+    if (latestAfterMs > 0 && hb.lastAtMs >= latestAfterMs) return HEARTBEAT_LINK_AFTER;
+    if (nowMs > 0 && nowMs >= hb.lastAtMs && nowMs - hb.lastAtMs > HEARTBEAT_STALE_MS) {
+      return HEARTBEAT_LINK_STALE;
+    }
+    return HEARTBEAT_LINK_BEFORE;
+  }
+
+  /**
+   * v0.2.5: latest measured time of an "after" record among the tracked packages (0 when none).
+   * Used by the comparison card to link the heartbeat with the latest after-measurement.
+   */
+  public static long latestAfterMeasuredAtMs(String encoded, List<String> trackedPkgs) {
+    List<String> apps = BatteryWhitelist.validPackages(trackedPkgs);
+    List<Entry> list = entries(encoded);
+    long max = 0L;
+    for (String pkg : apps) {
+      Entry e = find(list, pkg);
+      if (e == null || e.after == null || !e.after.measured()) continue;
+      if (e.after.measuredAtMs > max) max = e.after.measuredAtMs;
+    }
+    return max;
+  }
+
+  /**
+   * v0.2.5: one-line heartbeat link under the comparison counts — "confirmed after the latest
+   * after-measurement", "not yet since the measurement", or "over 24 hours old — check again".
+   * Only the confirmed time and count are printed (no alert content or identifier).
+   */
+  public static String heartbeatLinkLine(Heartbeat hb, long latestAfterMs, long nowMs, TimeZone tz) {
+    if (hb == null || !hb.recorded()) return Lang.t("heartbeat_none");
+    String clock = CheckStamp.dateClock(hb.lastAtMs, tz);
+    if (clock.isEmpty()) return Lang.t("heartbeat_none");
+    int state = heartbeatLinkState(hb, latestAfterMs, nowMs);
+    if (state == HEARTBEAT_LINK_AFTER) return Lang.f("heartbeat_link_after", clock, hb.count);
+    if (state == HEARTBEAT_LINK_STALE) return Lang.f("heartbeat_link_stale", clock, hb.count);
+    return Lang.f("heartbeat_link_before", clock, hb.count);
   }
 
   // ---------------------------------------------------------------- masked share summary

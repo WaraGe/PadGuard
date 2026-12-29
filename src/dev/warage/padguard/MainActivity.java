@@ -212,7 +212,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v024_1", "whatsnew_v024_2", "whatsnew_v024_3", "whatsnew_v024_4", "whatsnew_v024_5"
+    "whatsnew_v025_1", "whatsnew_v025_2", "whatsnew_v025_3", "whatsnew_v025_4", "whatsnew_v025_5"
   };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
@@ -1171,9 +1171,13 @@ public final class MainActivity extends Activity {
   }
 
   private View topBar() {
-    LinearLayout bar = new LinearLayout(this);
+    // v0.2.5 landscape/wide audit: the page is width-capped (960 dp) and centred, so the top bar
+    // uses the same clamped, centred container and the same 16/24 dp start line as the page.
+    FrameLayout wrap = new FrameLayout(this);
+    LinearLayout bar = Views.clamped(this);
     bar.setGravity(Gravity.CENTER_VERTICAL);
-    bar.setPadding(dp(16), dp(6), dp(4), dp(2));
+    int side = Views.wide(this) ? UiTokens.SPACE_LARGE_DP : UiTokens.SPACE_MEDIUM_DP;
+    bar.setPadding(dp(side), dp(6), dp(4), dp(2));
     ImageView logo = new ImageView(this);
     logo.setImageResource(previewIconRes(iconId));
     logo.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -1213,7 +1217,8 @@ public final class MainActivity extends Activity {
     themeTop.setEnabled(!working());
     themeTop.setAlpha(working() ? 0.45f : 1f);
     bar.addView(themeTop);
-    return bar;
+    wrap.addView(bar, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_HORIZONTAL));
+    return wrap;
   }
 
   private void buildPage(LinearLayout page) {
@@ -4022,10 +4027,16 @@ public final class MainActivity extends Activity {
     counts.setTextColor(ink(R.color.op_text));
     Views.caption(card, AlertCompare.comparedLine(sum));
     // v0.2.4: alert heartbeat linked into the comparison card (same codec as the ADB card block).
-    Views.caption(
-        card,
-        AlertCompare.heartbeatLine(
-            AlertCompare.decodeHeartbeat(alertHeartbeatRaw), TimeZone.getDefault()));
+    AlertCompare.Heartbeat hb = AlertCompare.decodeHeartbeat(alertHeartbeatRaw);
+    Views.caption(card, AlertCompare.heartbeatLine(hb, TimeZone.getDefault()));
+    // v0.2.5 (v0.2.4 candidate 2): link the heartbeat to the latest after-measurement and flag a
+    // heartbeat older than 24 hours with a re-check hint.
+    if (hb.recorded()) {
+      long hbNow = System.currentTimeMillis();
+      long latestAfter = AlertCompare.latestAfterMeasuredAtMs(alertCompareRaw, apps);
+      Views.caption(
+          card, AlertCompare.heartbeatLinkLine(hb, latestAfter, hbNow, TimeZone.getDefault()));
+    }
     Views.callout(
         card,
         Views.Tone.INFO,
@@ -4148,6 +4159,9 @@ public final class MainActivity extends Activity {
         AlertCompare.validState(draftState) ? draftState : AlertCompare.STATE_UNMEASURED;
     final int selMin =
         AlertCompare.validDuration(draftMin) ? draftMin : AlertCompare.DEFAULT_SCREEN_OFF_MIN;
+    // v0.2.5: the number itself can be tapped and typed on the numeric keypad; out-of-range text
+    // shows an inline error and blocks [저장] until it is corrected.
+    final int[] chosenMin = {selMin};
     final String device = AlertCompare.deviceLabel(Build.MANUFACTURER, Build.MODEL);
     final String os =
         AlertCompare.osLabel(detectedOem(), Build.VERSION.RELEASE, Build.VERSION.SDK_INT);
@@ -4177,7 +4191,7 @@ public final class MainActivity extends Activity {
       Runnable pick =
           () -> {
             if (holder[0] != null) holder[0].dismiss();
-            showAlertRecordDialog(pkg, label, phase, st, selMin);
+            showAlertRecordDialog(pkg, label, phase, st, chosenMin[0]);
           };
       Button chip =
           selected
@@ -4204,6 +4218,19 @@ public final class MainActivity extends Activity {
               : Views.button(target, durLabel, pick);
       Views.chipState(chip, durLabel, selected);
     }
+    // v0.2.5 steering: numeric field with −/+ 1-minute steps, tap-to-type on the numeric keypad,
+    // and an explicit inline error with the allowed range for an out-of-range entry.
+    final Views.NumberControl minControl =
+        Views.numberControl(
+            box,
+            selMin,
+            1,
+            AlertCompare.MAX_SCREEN_OFF_MIN,
+            1,
+            Lang.t("alert_min_label"),
+            value -> {
+              chosenMin[0] = value;
+            });
     TextView note = Views.caption(box, Lang.t("alert_dialog_copy_note"));
     note.setLineSpacing(0, 1.2f);
     dialogText(note, R.color.op_text_muted);
@@ -4213,6 +4240,15 @@ public final class MainActivity extends Activity {
         Lang.t("alert_dialog_save"),
         true,
         () -> {
+          if (selState != AlertCompare.STATE_UNMEASURED && !minControl.checkForConfirm()) {
+            Toast.makeText(
+                    MainActivity.this,
+                    NumberField.errorText(
+                        Lang.t("alert_min_label"), 1, AlertCompare.MAX_SCREEN_OFF_MIN),
+                    Toast.LENGTH_LONG)
+                .show();
+            return;
+          }
           AlertCompare.Record rec;
           if (selState == AlertCompare.STATE_UNMEASURED) {
             rec = AlertCompare.unmeasured();
@@ -4221,7 +4257,7 @@ public final class MainActivity extends Activity {
                 AlertCompare.measured(
                     selState,
                     System.currentTimeMillis(),
-                    selMin,
+                    minControl.value(),
                     AlertCompare.deviceLabel(Build.MANUFACTURER, Build.MODEL),
                     AlertCompare.osLabel(
                         detectedOem(), Build.VERSION.RELEASE, Build.VERSION.SDK_INT));
@@ -4514,6 +4550,30 @@ public final class MainActivity extends Activity {
         Lang.f("tip_athena_output", ATHENA_DISABLE_CMD, ATHENA_ENABLE_CMD),
         Lang.t("tip_athena_copied"));
     Views.callout(card, Views.Tone.WARNING, Lang.t("notify_honest_title"), Lang.t("tip_athena_warn"));
+    // v0.2.5 trend finding (ByteJuno/fcmfix-coloros firmware notes): ColorOS 17 China ROM can
+    // keep GMS off the Doze whitelist / in restricted bucket 40 even with google_restric_info 0.
+    // Read-only checks plus one clearly separated copy-only allow-list line; never run.
+    Views.divider(card);
+    Views.subheading(card, Lang.t("tip_gms_push_title"));
+    Views.caption(card, Lang.t("tip_gms_push_caption"));
+    final int gmsShell = PhantomProcess.normalizeShell(adbShellKind);
+    final String gmsRead = AdbDoctor.colorosGmsPushReadScript(gmsShell);
+    Views.output(card, gmsRead);
+    LinearLayout gmsReadRow = Views.actions(card);
+    copyButton(
+        gmsReadRow,
+        Lang.t("tip_gms_read_copy"),
+        gmsRead,
+        Lang.t("tip_gms_read_copied"));
+    Views.caption(card, Lang.t("tip_gms_whitelist_caption"));
+    final String gmsAdd = AdbDoctor.gmsWhitelistAdd();
+    Views.output(card, gmsAdd);
+    LinearLayout gmsAddRow = Views.actions(card);
+    copyButton(
+        gmsAddRow,
+        Lang.t("tip_gms_whitelist_copy"),
+        gmsAdd,
+        Lang.t("tip_gms_whitelist_copied"));
   }
 
   // ---------------------------------------------------------------- tracked list backup (v0.0.4)
@@ -4998,6 +5058,21 @@ public final class MainActivity extends Activity {
         script,
         Lang.f("notify_keepalive_copied", valid.size()));
     Views.caption(card, Lang.t("notify_keepalive_hint"));
+    // v0.2.5 (v0.2.4 candidate 1): a strictly read-only 2-line bundle per app so the score's ?
+    // standby-bucket / app-op factors can be checked by hand. Copy only — never run.
+    final String readScript = AdbDoctor.trackedBatteryReadScript(valid);
+    if (!readScript.isEmpty()) {
+      Views.divider(card);
+      Views.subheading(card, Lang.t("notify_app_read_title"));
+      Views.caption(card, Lang.f("notify_app_read_caption", valid.size()));
+      Views.output(card, readScript);
+      LinearLayout readRow = Views.actions(card);
+      copyButton(
+          readRow,
+          Lang.f("notify_app_read_copy", valid.size()),
+          readScript,
+          Lang.f("notify_app_read_copied", valid.size()));
+    }
   }
 
   private void onRestoreBackupClick(String text) {
@@ -5325,20 +5400,31 @@ public final class MainActivity extends Activity {
     LinearLayout.LayoutParams scopeLp = new LinearLayout.LayoutParams(0, -2, 1f);
     scopeLp.setMargins(0, 0, dp(10), 0);
     valueRow.addView(scope, scopeLp);
-    final TextView value = new TextView(this);
-    value.setText(Lang.f("glass_value", startPercent));
-    Views.textSize(value, Views.TITLE);
-    value.setTypeface(Views.medium());
-    value.setTextColor(ink(R.color.op_primary));
-    value.setGravity(Gravity.END);
-    value.setSingleLine(true);
-    value.setIncludeFontPadding(false);
-    value.setMinWidth(dp(56));
-    value.setContentDescription(Lang.t(dock ? "glass_dock_slider_desc" : "glass_card_slider_desc"));
-    valueRow.addView(value, new LinearLayout.LayoutParams(-2, -2));
     card.addView(valueRow, new LinearLayout.LayoutParams(-1, -2));
 
+    // v0.2.5 steering: the transparency number is itself editable — tap the number for the
+    // numeric keypad or use −/+ for 1% steps. Out-of-range text (e.g. 101) shows an inline error
+    // with the allowed range and is not applied until it is fixed.
     final GlassSeekBar seek = new GlassSeekBar(this);
+    final Views.NumberControl percentCtl =
+        Views.numberControl(
+            card,
+            startPercent,
+            GlassLevel.MIN_PERCENT,
+            GlassLevel.MAX_PERCENT,
+            1,
+            Lang.t("glass_percent_label"),
+            value -> {
+              seek.setProgress(value);
+              if (dock) {
+                GlassLevel.saveDock(store, value);
+                applyDockPercentLive(value);
+              } else {
+                GlassLevel.saveCard(store, value);
+                applyCardPercentLive(value);
+              }
+              refreshSettingsGroupStatus(SettingsGroups.APPEARANCE);
+            });
     seek.setMax(GlassLevel.MAX_PERCENT);
     seek.setProgress(startPercent);
     seek.setContentDescription(Lang.t(dock ? "glass_dock_slider_desc" : "glass_card_slider_desc"));
@@ -5375,7 +5461,7 @@ public final class MainActivity extends Activity {
           @Override
           public void onProgressChanged(GlassSeekBar bar, int progress, boolean fromUser) {
             int p = GlassLevel.clamp(progress);
-            value.setText(Lang.f("glass_value", p));
+            percentCtl.syncFromOutside(p);
             if (dock) {
               if (GlassLevel.dockFromStore(store) != p) GlassLevel.saveDock(store, p);
               applyDockPercentLive(p);
@@ -5392,7 +5478,7 @@ public final class MainActivity extends Activity {
           @Override
           public void onStopTrackingTouch(GlassSeekBar bar) {
             int p = GlassLevel.clamp(bar.getProgress());
-            value.setText(Lang.f("glass_value", p));
+            percentCtl.syncFromOutside(p);
             if (dock) {
               GlassLevel.saveDock(store, p);
               applyDockPercentLive(p);
@@ -5450,20 +5536,32 @@ public final class MainActivity extends Activity {
     LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(0, -2, 1f);
     labelLp.setMargins(0, 0, dp(10), 0);
     valueRow.addView(label, labelLp);
-    final TextView value = new TextView(this);
-    value.setText(Lang.f("dock_speed_value", DockMotion.speedLabel(speed)));
-    Views.textSize(value, Views.TITLE);
-    value.setTypeface(Views.medium());
-    value.setTextColor(ink(R.color.op_primary));
-    value.setGravity(Gravity.END);
-    value.setSingleLine(true);
-    value.setIncludeFontPadding(false);
-    value.setMinWidth(dp(56));
-    value.setContentDescription(Lang.t("dock_speed_slider_desc"));
-    valueRow.addView(value, new LinearLayout.LayoutParams(-2, -2));
     card.addView(valueRow, new LinearLayout.LayoutParams(-1, -2));
 
+    // v0.2.5 steering: the speed percentage is editable too — tap to type or step by 10% with
+    // −/+; an out-of-range entry (e.g. 250) shows an inline error with 50–200 and is not applied.
     final GlassSeekBar seek = new GlassSeekBar(this);
+    final Views.NumberControl[] speedCtl = new Views.NumberControl[1];
+    final TextView[] speedCaption = new TextView[1];
+    speedCtl[0] =
+        Views.numberControl(
+            card,
+            speed,
+            DockMotion.MIN_SPEED,
+            DockMotion.MAX_SPEED,
+            DockMotion.SPEED_STEP,
+            Lang.t("dock_speed_percent_label"),
+            value -> {
+              int s = DockMotion.clampSpeed(value);
+              speedCtl[0].syncFromOutside(s);
+              seek.setProgress(DockMotion.speedToSlider(s));
+              if (speedCaption[0] != null) {
+                speedCaption[0].setText(Lang.f("dock_speed_value", DockMotion.speedLabel(s)));
+              }
+              DockMotion.saveSpeed(store, s);
+              refreshSettingsGroupStatus(SettingsGroups.DOCK);
+            });
+    speedCaption[0] = Views.caption(card, Lang.f("dock_speed_value", DockMotion.speedLabel(speed)));
     seek.setMax(DockMotion.SLIDER_MAX);
     seek.setProgress(DockMotion.speedToSlider(speed));
     seek.setContentDescription(Lang.t("dock_speed_slider_desc"));
@@ -5500,7 +5598,10 @@ public final class MainActivity extends Activity {
           @Override
           public void onProgressChanged(GlassSeekBar bar, int progress, boolean fromUser) {
             int s = DockMotion.sliderToSpeed(progress);
-            value.setText(Lang.f("dock_speed_value", DockMotion.speedLabel(s)));
+            speedCtl[0].syncFromOutside(s);
+            if (speedCaption[0] != null) {
+              speedCaption[0].setText(Lang.f("dock_speed_value", DockMotion.speedLabel(s)));
+            }
             if (DockMotion.speedFromStore(store) != s) DockMotion.saveSpeed(store, s);
             refreshSettingsGroupStatus(SettingsGroups.DOCK);
           }
@@ -5511,7 +5612,10 @@ public final class MainActivity extends Activity {
           @Override
           public void onStopTrackingTouch(GlassSeekBar bar) {
             int s = DockMotion.sliderToSpeed(bar.getProgress());
-            value.setText(Lang.f("dock_speed_value", DockMotion.speedLabel(s)));
+            speedCtl[0].syncFromOutside(s);
+            if (speedCaption[0] != null) {
+              speedCaption[0].setText(Lang.f("dock_speed_value", DockMotion.speedLabel(s)));
+            }
             DockMotion.saveSpeed(store, s);
             refreshSettingsGroupStatus(SettingsGroups.DOCK);
           }
@@ -6691,6 +6795,9 @@ public final class MainActivity extends Activity {
   }
 
   private void openUrl(String url) {
+    // v0.2.5 audit: only an https GitHub URL ever reaches the system browser (guide links and
+    // the validated release page URL). A malformed value is ignored instead of opened.
+    if (!GuideLinks.isWebUrl(url) || !AppUpdater.isAllowedCheckUrl(url)) return;
     try {
       Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
       view.addCategory(Intent.CATEGORY_BROWSABLE);

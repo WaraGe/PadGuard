@@ -47,6 +47,7 @@ public final class AlertCompareTest {
     v022ColorosHelpers();
     v023Audit();
     v024Heartbeat();
+    v025HeartbeatLink();
     System.out.println("PASS: AlertCompare + DozeTest JVM tests (" + checks + " checks)");
   }
 
@@ -1374,6 +1375,100 @@ public final class AlertCompareTest {
     check(main.contains("colorOsStateRaw = prefStr(uiPrefs, P_COLOROS_STATE, \"\");")
             && main.contains("alertHeartbeatRaw = prefStr(uiPrefs, P_ALERT_HEARTBEAT, \"\");"),
         "both v0.2.4 records load from ui prefs on create");
+  }
+
+
+  /**
+   * v0.2.5: heartbeat auto-link with the latest after-measurement (confirmed / not yet / stale
+   * over 24 hours) plus the per-app read-only bundle and ColorOS 17 GMS push check wiring.
+   */
+  private static void v025HeartbeatLink() throws Exception {
+    long t = at(2026, 12, 28, 14, 30);
+    String hbText = AlertCompare.withHeartbeat("", t);
+    AlertCompare.Heartbeat hb = AlertCompare.decodeHeartbeat(hbText);
+    long now = t + 60_000L;
+    eq(AlertCompare.HEARTBEAT_LINK_NONE, AlertCompare.heartbeatLinkState(null, 0L, now), "null heartbeat -> NONE");
+    eq(AlertCompare.HEARTBEAT_LINK_NONE, AlertCompare.heartbeatLinkState(AlertCompare.heartbeat(), 0L, now), "unrecorded -> NONE");
+    eq(AlertCompare.HEARTBEAT_LINK_AFTER, AlertCompare.heartbeatLinkState(hb, t, now), "heartbeat at the measurement time -> AFTER");
+    eq(AlertCompare.HEARTBEAT_LINK_AFTER, AlertCompare.heartbeatLinkState(hb, t - 1000L, now), "heartbeat after measurement -> AFTER");
+    eq(AlertCompare.HEARTBEAT_LINK_BEFORE, AlertCompare.heartbeatLinkState(hb, t + 1000L, now), "heartbeat before the latest measurement -> BEFORE");
+    eq(AlertCompare.HEARTBEAT_LINK_BEFORE, AlertCompare.heartbeatLinkState(hb, 0L, now), "no after-measurement, fresh heartbeat -> BEFORE");
+    eq(AlertCompare.HEARTBEAT_LINK_STALE, AlertCompare.heartbeatLinkState(hb, 0L, t + AlertCompare.HEARTBEAT_STALE_MS + 1L), "heartbeat over 24h -> STALE");
+    eq(AlertCompare.HEARTBEAT_LINK_BEFORE, AlertCompare.heartbeatLinkState(hb, 0L, t + AlertCompare.HEARTBEAT_STALE_MS), "exactly 24h is not stale yet");
+    eq(AlertCompare.HEARTBEAT_LINK_BEFORE, AlertCompare.heartbeatLinkState(hb, 0L, t - 5000L), "clock rollback is never STALE");
+    eq(AlertCompare.HEARTBEAT_LINK_STALE, AlertCompare.heartbeatLinkState(hb, t + 1000L, t + AlertCompare.HEARTBEAT_STALE_MS + 1L), "old heartbeat with a newer measurement -> STALE");
+    eq(24L * 60L * 60L * 1000L, AlertCompare.HEARTBEAT_STALE_MS, "stale threshold is 24h");
+
+    String after = AlertCompare.heartbeatLinkLine(hb, t, now, UTC);
+    check(after.contains("12-28") && after.contains("1"), "AFTER link line has clock + count: " + after);
+    String before = AlertCompare.heartbeatLinkLine(hb, t + 1000L, now, UTC);
+    check(before.contains("12-28") && before.contains("1"), "BEFORE link line has clock + count: " + before);
+    String stale = AlertCompare.heartbeatLinkLine(hb, 0L, t + AlertCompare.HEARTBEAT_STALE_MS + 1L, UTC);
+    check(stale.contains("24시간"), "STALE link line mentions 24h: " + stale);
+    eq(Lang.t("heartbeat_none"), AlertCompare.heartbeatLinkLine(AlertCompare.heartbeat(), 0L, now, UTC),
+        "unrecorded link line is heartbeat_none");
+
+    List<String> apps = Arrays.asList(PKG_A, PKG_B);
+    String recs = AlertCompare.withRecord("", PKG_A, AlertCompare.PHASE_AFTER, rec(PKG_A, AlertCompare.STATE_ARRIVED, t + 10_000L, 5, "OPPO OPD2515", "Android 17"));
+    recs = AlertCompare.withRecord(recs, PKG_B, AlertCompare.PHASE_AFTER, rec(PKG_B, AlertCompare.STATE_DELAYED, t + 50_000L, 5, "OPPO OPD2515", "Android 17"));
+    recs = AlertCompare.withRecord(recs, PKG_A, AlertCompare.PHASE_BEFORE, rec(PKG_A, AlertCompare.STATE_ARRIVED, t - 500_000L, 5, "OPPO OPD2515", "Android 17"));
+    eq(t + 50_000L, AlertCompare.latestAfterMeasuredAtMs(recs, apps), "latest after-measurement across tracked apps");
+    eq(0L, AlertCompare.latestAfterMeasuredAtMs(recs, Arrays.asList(PKG_C)), "no after-measurement for an untracked app -> 0");
+    eq(0L, AlertCompare.latestAfterMeasuredAtMs("", apps), "empty records -> 0");
+    check(AlertCompare.heartbeatLinkState(hb, AlertCompare.latestAfterMeasuredAtMs(recs, apps), t + 60_000L) == AlertCompare.HEARTBEAT_LINK_BEFORE,
+        "heartbeat older than the latest after-measurement -> BEFORE");
+
+    for (String code : Lang.CODES) {
+      for (String k : new String[] {"heartbeat_link_after", "heartbeat_link_before", "heartbeat_link_stale"}) {
+        String v = Lang.t(code, k);
+        check(!v.equals(k) && v.contains("%1$s") && v.contains("%2$d"), code + " formats " + k);
+      }
+      check(Lang.format(code, "heartbeat_link_stale", "12-28 14:30", 3).contains("12-28 14:30"),
+          code + " stale line includes the clock");
+    }
+    Lang.setActive("ko");
+
+    // AdbDoctor: per-app read-only bundle + ColorOS 17 GMS push check
+    eq("adb shell am get-standby-bucket com.kakao.talk", AdbDoctor.appStandbyRead("com.kakao.talk"), "standby read line");
+    eq("adb shell cmd appops get com.kakao.talk RUN_ANY_IN_BACKGROUND", AdbDoctor.appOpRead("com.kakao.talk"), "app-op read line");
+    eq("", AdbDoctor.appStandbyRead("bad;pkg"), "standby read rejects invalid package");
+    eq("", AdbDoctor.appOpRead(null), "app-op read rejects null package");
+    String bundle = AdbDoctor.trackedBatteryReadScript(Arrays.asList("com.kakao.talk", "com.kakao.talk", "bad pkg", "com.google.android.gm"));
+    eq(4, bundle.split("\n").length, "bundle has two lines per valid de-duplicated app");
+    eq("adb shell am get-standby-bucket com.kakao.talk\nadb shell cmd appops get com.kakao.talk RUN_ANY_IN_BACKGROUND\n"
+            + "adb shell am get-standby-bucket com.google.android.gm\nadb shell cmd appops get com.google.android.gm RUN_ANY_IN_BACKGROUND",
+        bundle, "bundle lines in tracked order without duplicates");
+    eq("", AdbDoctor.trackedBatteryReadScript(Arrays.asList("bad pkg", "x;y")), "bundle empty for invalid packages only");
+    eq("", AdbDoctor.trackedBatteryReadScript(null), "bundle null -> empty");
+    eq(2, AdbDoctor.APP_READ_LINES_PER_APP, "two read lines per app");
+    eq("adb shell am get-standby-bucket com.google.android.gms", AdbDoctor.gmsStandbyRead(), "GMS standby read line");
+    eq("adb shell dumpsys deviceidle whitelist +com.google.android.gms", AdbDoctor.gmsWhitelistAdd(), "GMS whitelist add line");
+    check(AdbDoctor.gmsWhitelistRead(PhantomProcess.SHELL_CMD).contains("findstr com.google")
+            && AdbDoctor.gmsWhitelistRead(PhantomProcess.SHELL_POWERSHELL).contains("Select-String com.google")
+            && AdbDoctor.gmsWhitelistRead(PhantomProcess.SHELL_POSIX).contains("grep com.google"),
+        "GMS whitelist read follows the chosen PC terminal");
+    String gmsRead = AdbDoctor.colorosGmsPushReadScript(PhantomProcess.SHELL_CMD);
+    eq(2, gmsRead.split("\n").length, "GMS push read script has two lines");
+    check(gmsRead.contains("com.google.android.gms"), "GMS push read script targets GMS");
+
+    String main = read("src/dev/warage/padguard/MainActivity.java");
+    String alertCard = methodBody(main, "private void buildAlertCompareCard(LinearLayout page)");
+    check(alertCard.contains("AlertCompare.heartbeatLinkLine(")
+            && alertCard.contains("AlertCompare.latestAfterMeasuredAtMs("),
+        "comparison card wires the heartbeat link line");
+    String keep = methodBody(main, "private void buildKeepAliveSection(LinearLayout card)");
+    check(keep.contains("AdbDoctor.trackedBatteryReadScript(valid)")
+            && keep.contains("notify_app_read_copy")
+            && keep.contains("notify_app_read_copied"),
+        "keep-alive section shows the per-app read-only bundle with its copy button");
+    String tips = methodBody(main, "private void buildColorOsTipsCard(LinearLayout page)");
+    check(tips.contains("AdbDoctor.colorosGmsPushReadScript(")
+            && tips.contains("AdbDoctor.gmsWhitelistAdd()")
+            && tips.contains("tip_gms_read_copy")
+            && tips.contains("tip_gms_whitelist_copy"),
+        "ColorOS tips card wires the GMS push check and allow-list copy line");
+    check(!keep.contains("Runtime.getRuntime") && !tips.contains("Runtime.getRuntime"),
+        "new copy blocks never execute commands");
   }
 
   private static String rep(char c, int n) {    StringBuilder sb = new StringBuilder(n);

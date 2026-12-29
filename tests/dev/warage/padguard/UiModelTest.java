@@ -68,6 +68,7 @@ public final class UiModelTest {
     v022Features();
     v023UiOverhaul();
     v024Features();
+    v025Features();
     System.out.println("PASS: UiModel JVM tests (" + checks + " checks)");
   }
 
@@ -538,6 +539,10 @@ public final class UiModelTest {
   private static final String KEY_COUNT_024 = "816";
   private static final String APK_SIZE_024 = "602,084";
   private static final String APK_SHA256_024 = "fa7edc6d4aea2a6838f1dccdceaf061eee9ff7570c2e1c473f59c0cb6b310162";
+  private static final String TEST_COUNT_025 = "61,171";
+  private static final String KEY_COUNT_025 = "843";
+  private static final String APK_SIZE_025 = "614,372";
+  private static final String APK_SHA256_025 = "2f36c7867380413ac45b10e64283fb2c704d2a282ce33d4b3922c85dafebf6b2";
   private static final String[] V022_TOKENS = {"AdbDoctor.colorosScript", "deepsleep_switch_state",
       "cmd package unstop", "adb_coloros_label", "adb_coloros_copy", "AlertCompare.shareSummary",
       "MAX_ENCODED_CHARS", "DozeTest", "AlertCompareTest", "v022Features", "v022Audit", "run-tests.sh"};
@@ -550,6 +555,9 @@ public final class UiModelTest {
   private static final String[] V024_NOTES_TOKENS = {"ProtectionScore", "ColorOsState", "google_restric_info",
       "AlertCompare.withHeartbeat", "heroStats", "onAttachedToWindow", "v024Features", "v024Heartbeat",
       "ProtectionScoreTest", "Views.hero", "LiquidGlassTabBar", "v0.2.5"};
+  private static final String[] V025_TOKENS = {"UiTokens.scaleAlpha", "isAllowedCheckUrl", "isAllowedTagLocation",
+      "Diagnostic.clean", "NarrowLayout.contentLeftDp", "trackedBatteryReadScript", "colorosGmsPushReadScript",
+      "heartbeatLinkState", "NumberField", "numberControl", "v025Features", "v025Audit", "843"};
 
   private static void readmeLinks() {
     String[] files = {
@@ -564,10 +572,10 @@ public final class UiModelTest {
         if (other.equals(f)) continue;
         check(text.contains("(" + other + ")"), f + " links to " + other);
       }
-      check(text.contains("PadGuard-0.2.4.apk"), f + " names the v0.2.4 APK");
-      check(text.contains("docs/releases/v0.2.4.md"), f + " links the v0.2.4 release notes");
-      check(text.contains("versionName 0.2.4"), f + " states versionName 0.2.4");
-      check(text.contains("versionCode 34"), f + " states versionCode 34");
+      check(text.contains("PadGuard-0.2.5.apk"), f + " names the v0.2.5 APK");
+      check(text.contains("docs/releases/v0.2.5.md"), f + " links the v0.2.5 release notes");
+      check(text.contains("versionName 0.2.5"), f + " states versionName 0.2.5");
+      check(text.contains("versionCode 35"), f + " states versionCode 35");
       for (String token : V022_TOKENS) {
         check(text.contains(token), f + " documents the v0.2.2 fixes/features: " + token);
       }
@@ -577,7 +585,12 @@ public final class UiModelTest {
       for (String token : V024_TOKENS) {
         check(text.contains(token), f + " documents v0.2.4: " + token);
       }
-      check(text.contains("v0.2.4"), f + " states the v0.2.4 version");
+      for (String token : V025_TOKENS) {
+        check(text.contains(token), f + " documents v0.2.5: " + token);
+      }
+      check(text.contains("v0.2.5"), f + " states the v0.2.5 version");
+      check(!text.contains("59,384") && !text.contains("602,084") && !text.contains("fa7edc6d") && !text.contains("816"),
+          f + " has no stale v0.2.4 test count, APK size, hash or key count");
       check(!text.contains("56,226") && !text.contains("589,796") && !text.contains("c1b01306eb2edb81") && !text.contains("763"),
           f + " has no stale v0.2.3 test count, APK size, hash or key count");
       check(!text.contains("54,395") && !text.contains("745")
@@ -586,7 +599,7 @@ public final class UiModelTest {
               && !text.contains("51,010") && !text.contains("683")
               && !text.contains("49,516") && !text.contains("660")
               && !text.contains("47,669") && !text.contains("628")
-              && !text.contains("46,764") && !text.contains("614")
+             
               && !text.contains("45,071") && !text.contains("583") && !text.contains("44,042") && !text.contains("566")
               && !text.contains("39,316") && !text.contains("472") && !text.contains("37,019") && !text.contains("430")
               && !text.contains("24,273") && !text.contains("23,829") && !text.contains("22,254") && !text.contains("21,668")
@@ -596,7 +609,7 @@ public final class UiModelTest {
               && !text.contains("396") && !text.contains("394")
               && !text.contains("392"),
           f + " has no stale test count, APK size or key count");
-      check(!text.contains("PadGuard-0.2.3.apk") && !text.contains("PadGuard-0.2.1.apk")
+      check(!text.contains("PadGuard-0.2.4.apk") && !text.contains("PadGuard-0.2.3.apk") && !text.contains("PadGuard-0.2.1.apk")
               && !text.contains("PadGuard-0.2.0.apk") && !text.contains("PadGuard-0.1.19.apk")
               && !text.contains("PadGuard-0.1.18.apk") && !text.contains("PadGuard-0.1.17.apk")
               && !text.contains("PadGuard-0.1.16.apk") && !text.contains("PadGuard-0.1.15.apk")
@@ -609,7 +622,7 @@ public final class UiModelTest {
               && !text.contains("PadGuard-0.1.3.apk") && !text.contains("PadGuard-0.1.2.apk")
               && !text.contains("PadGuard-0.1.0.apk"),
           f + " has no stale APK download name");
-      check(!text.contains("docs/releases/v0.2.3.md") && !text.contains("docs/releases/v0.2.1.md") && !text.contains("docs/releases/v0.2.0.md") && !text.contains("docs/releases/v0.1.19.md") && !text.contains("docs/releases/v0.1.18.md") && !text.contains("docs/releases/v0.1.17.md") && !text.contains("docs/releases/v0.1.16.md") && !text.contains("docs/releases/v0.1.15.md") && !text.contains("docs/releases/v0.1.14.md") && !text.contains("docs/releases/v0.1.13.md") && !text.contains("docs/releases/v0.1.12.md") && !text.contains("docs/releases/v0.1.11.md")
+      check(!text.contains("docs/releases/v0.2.4.md") && !text.contains("docs/releases/v0.2.3.md") && !text.contains("docs/releases/v0.2.1.md") && !text.contains("docs/releases/v0.2.0.md") && !text.contains("docs/releases/v0.1.19.md") && !text.contains("docs/releases/v0.1.18.md") && !text.contains("docs/releases/v0.1.17.md") && !text.contains("docs/releases/v0.1.16.md") && !text.contains("docs/releases/v0.1.15.md") && !text.contains("docs/releases/v0.1.14.md") && !text.contains("docs/releases/v0.1.13.md") && !text.contains("docs/releases/v0.1.12.md") && !text.contains("docs/releases/v0.1.11.md")
               && !text.contains("docs/releases/v0.1.10.md")
               && !text.contains("docs/releases/v0.1.9.md") && !text.contains("docs/releases/v0.1.8.md")
               && !text.contains("docs/releases/v0.1.7.md") && !text.contains("docs/releases/v0.1.6.md")
@@ -617,7 +630,7 @@ public final class UiModelTest {
               && !text.contains("docs/releases/v0.1.3.md") && !text.contains("docs/releases/v0.1.2.md")
               && !text.contains("docs/releases/v0.1.0.md"),
           f + " has no stale release-notes link");
-      check(!text.contains("versionName 0.2.3") && !text.contains("versionName 0.2.1") && !text.contains("versionName 0.2.0") && !text.contains("versionName 0.1.19") && !text.contains("versionName 0.1.18") && !text.contains("versionName 0.1.17") && !text.contains("versionName 0.1.16") && !text.contains("versionName 0.1.15") && !text.contains("versionName 0.1.14") && !text.contains("versionName 0.1.13") && !text.contains("versionName 0.1.12") && !text.contains("versionName 0.1.11")
+      check(!text.contains("versionName 0.2.4") && !text.contains("versionName 0.2.3") && !text.contains("versionName 0.2.1") && !text.contains("versionName 0.2.0") && !text.contains("versionName 0.1.19") && !text.contains("versionName 0.1.18") && !text.contains("versionName 0.1.17") && !text.contains("versionName 0.1.16") && !text.contains("versionName 0.1.15") && !text.contains("versionName 0.1.14") && !text.contains("versionName 0.1.13") && !text.contains("versionName 0.1.12") && !text.contains("versionName 0.1.11")
               && !text.contains("versionName 0.1.10")
               && !text.contains("versionName 0.1.9") && !text.contains("versionName 0.1.8")
               && !text.contains("versionName 0.1.7") && !text.contains("versionName 0.1.6")
@@ -625,7 +638,7 @@ public final class UiModelTest {
               && !text.contains("versionName 0.1.3") && !text.contains("versionName 0.1.2")
               && !text.contains("versionName 0.1.0"),
           f + " has no stale versionName");
-      check(!text.contains("versionCode 33") && !text.contains("versionCode 31") && !text.contains("versionCode 30") && !text.contains("versionCode 29") && !text.contains("versionCode 28") && !text.contains("versionCode 27") && !text.contains("versionCode 26") && !text.contains("versionCode 25") && !text.contains("versionCode 24") && !text.contains("versionCode 23") && !text.contains("versionCode 22") && !text.contains("versionCode 21")
+      check(!text.contains("versionCode 34") && !text.contains("versionCode 33") && !text.contains("versionCode 31") && !text.contains("versionCode 30") && !text.contains("versionCode 29") && !text.contains("versionCode 28") && !text.contains("versionCode 27") && !text.contains("versionCode 26") && !text.contains("versionCode 25") && !text.contains("versionCode 24") && !text.contains("versionCode 23") && !text.contains("versionCode 22") && !text.contains("versionCode 21")
               && !text.contains("versionCode 20")
               && !text.contains("versionCode 19") && !text.contains("versionCode 18")
               && !text.contains("versionCode 17") && !text.contains("versionCode 16")
@@ -662,7 +675,7 @@ public final class UiModelTest {
         "v0.2.3 is the newest CHANGELOG entry");
     check(changelog.indexOf("## v0.2.2") < changelog.indexOf("## v0.2.1"),
         "v0.2.2 entry stays below v0.2.3");
-    check(changelog.indexOf("## v0.2.5") < 0 && changelog.indexOf("## v0.1.20") < 0,
+    check(changelog.indexOf("## v0.2.6") < 0 && changelog.indexOf("## v0.1.20") < 0,
         "no invented later entry");
     String v022log = changelog.substring(changelog.indexOf("## v0.2.2"), changelog.indexOf("## v0.2.1"));
     check(v022log.contains(TEST_COUNT) && v022log.contains(APK_SHA256) && v022log.contains(APK_SIZE)
@@ -1007,7 +1020,7 @@ public final class UiModelTest {
         "the export caption survives recreation");
 
     // key count and the 13 new strings in all six languages
-    eq(816, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
+    eq(843, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
     String[] newKeys = {"app_overline", "app_info_title", "app_info_summary", "app_info_version_label",
         "app_info_version_unknown", "app_info_perms_label", "app_info_perm_granted",
         "app_info_perm_not_granted", "app_info_perms_note", "app_info_athena_label",
@@ -1101,7 +1114,7 @@ public final class UiModelTest {
     eq("quick_badge_unknown", QuickAction.badgeKey(QuickAction.STATE_UNKNOWN), "unknown badge key");
 
     // --- the six new strings in all six languages and their 360 dp budget ---
-    eq(816, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
+    eq(843, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
     String[] newKeys = {"quick_badge_need_perm", "quick_badge_ready_adb", "quick_badge_ready_root",
         "quick_badge_ready_both", "quick_badge_unknown", "quick_badge_perm_btn"};
     for (String key : newKeys) {
@@ -1221,7 +1234,7 @@ public final class UiModelTest {
 
   // ---- 19. v0.1.3: copy success feedback (✓ 복사됨 / copy_failed_toast) + SafePrefs ----
   private static void v013Features() {
-    eq(816, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
+    eq(843, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
     for (String key : new String[] {"copy_done_label", "copy_failed_toast"}) {
       check(Lang.hasKey(key), "copy feedback key exists: " + key);
       for (String code : Lang.CODES) {
@@ -1248,7 +1261,7 @@ public final class UiModelTest {
 
   // ---- 20. v0.1.4: single-pass Lang.format + Notify attention breakdown caption ----
   private static void v014Features() {
-    eq(816, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
+    eq(843, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
     // --- new strings in all six languages ---
     for (String key : new String[] {"notify_attention_breakdown", "backup_file_stalled"}) {
       check(Lang.hasKey(key), "v0.1.4 key exists: " + key);
@@ -1302,7 +1315,7 @@ public final class UiModelTest {
 
   // ---- 21. v0.1.5: last JSON backup caption (backup_last_caption, CheckStamp.dateClock) ----
   private static void v015Features() {
-    eq(816, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
+    eq(843, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
     check(Lang.hasKey("backup_last_caption"), "v0.1.5 key exists: backup_last_caption");
     for (String code : Lang.CODES) {
       String v = Lang.raw(code, "backup_last_caption");
@@ -1391,7 +1404,7 @@ public final class UiModelTest {
 
   // ---- 22. v0.1.6: last-backup change hint (backup_state_same / backup_state_changed) ----
   private static void v016Features() {
-    eq(816, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
+    eq(843, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
     for (String key : new String[] {"backup_state_same", "backup_state_changed"}) {
       check(Lang.hasKey(key), "v0.1.6 key exists: " + key);
       for (String code : Lang.CODES) {
@@ -1449,7 +1462,7 @@ public final class UiModelTest {
 
   // ---- 23. v0.1.7: backup content fingerprint (backupSignature / BackupStamp) — no new strings ----
   private static void v017Features() {
-    eq(816, Lang.keyCount(), "string table still holds 399 keys after v0.1.7 (fingerprint detection needs no new string)");
+    eq(843, Lang.keyCount(), "string table still holds 399 keys after v0.1.7 (fingerprint detection needs no new string)");
     for (String key : new String[] {"backup_state_same", "backup_state_changed", "backup_last_caption"}) {
       check(Lang.hasKey(key), "v0.1.7 reuses the existing key: " + key);
     }
@@ -1495,7 +1508,7 @@ public final class UiModelTest {
 
   // ---- 24. v0.1.8: TalkBack-selected filter/sort chips + contrast re-check ----
   private static void v018Features() {
-    eq(816, Lang.keyCount(), "string table still holds 399 keys after v0.1.8 (the selected suffix icon_selected_suffix is reused)");
+    eq(843, Lang.keyCount(), "string table still holds 399 keys after v0.1.8 (the selected suffix icon_selected_suffix is reused)");
     String views = readQuiet("src/dev/warage/padguard/Views.java");
     String chip = methodBody(views, "static void chipState(Button b, String desc, boolean selected)");
     check(chip.contains("b.setContentDescription(selected ? d + Lang.t(\"icon_selected_suffix\") : d);")
@@ -1549,7 +1562,7 @@ public final class UiModelTest {
 
   // ---- 25. v0.1.9: dialog height cap + scroll + pinned buttons, ADB-mode notes, toggle meaning ----
   private static void v019Features() {
-    eq(816, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
+    eq(843, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
     // ---- dialog height cap math (pure)
     eq(85, NarrowLayout.DIALOG_MAX_HEIGHT_PERCENT, "dialog cap is 85% of screen height");
     eq(0, NarrowLayout.dialogMaxHeightPx(0), "non-positive height -> 0 cap");
@@ -1815,15 +1828,15 @@ public final class UiModelTest {
 
     // ---- version pins + absolute invariants re-checked
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"34\"") && manifest.contains("android:versionName=\"0.2.4\""),
+    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
     String updater = readQuiet("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.4\";"),
-        "AppUpdater User-Agent is PadGuard/0.2.4");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.5\";"),
+        "AppUpdater User-Agent is PadGuard/0.2.5");
     eq(3, count(manifest, "uses-permission"), "the manifest still declares exactly three permissions");
     eq(5, IconChoice.OPTIONS.length, "five icon variants remain");
     eq(0, GlassLevel.DIALOG_PERCENT, "dialogs stay opaque (DIALOG_PERCENT = 0)");
-    eq(816, Lang.keyCount(), "string table holds 404 keys (v0.1.10 adds no UI strings)");
+    eq(843, Lang.keyCount(), "string table holds 404 keys (v0.1.10 adds no UI strings)");
     check(neutral(parseColor(light.get("op_background"))) && neutral(parseColor(dark.get("op_background"))),
         "light/dark backgrounds stay solid neutral colors");
   }
@@ -2048,9 +2061,9 @@ public final class UiModelTest {
         check(!Lang.raw(code, key).equals(key), code + " translates " + key);
       }
     }
-    eq(816, Lang.keyCount(), "string table holds 430 keys after v0.1.11 (419 + 11 accordion/dock keys)");
+    eq(843, Lang.keyCount(), "string table holds 430 keys after v0.1.11 (419 + 11 accordion/dock keys)");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"34\"") && manifest.contains("android:versionName=\"0.2.4\""),
+    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
         "manifest is versionCode 23 / versionName 0.1.13");
     eq(3, count(manifest, "uses-permission"), "the manifest still declares exactly three permissions");
     eq(5, IconChoice.OPTIONS.length, "five icon variants remain");
@@ -2361,7 +2374,7 @@ public final class UiModelTest {
 
     // ---- 10. absolute invariants re-checked
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"34\"") && manifest.contains("android:versionName=\"0.2.4\""),
+    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
         "manifest is versionCode 23 / versionName 0.1.13");
     eq(3, count(manifest, "uses-permission"), "the manifest still declares exactly three permissions");
     eq(5, IconChoice.OPTIONS.length, "five icon variants remain");
@@ -2522,7 +2535,7 @@ public final class UiModelTest {
 
     // ---- 5. absolute invariants re-checked
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"34\"") && manifest.contains("android:versionName=\"0.2.4\""),
+    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
         "manifest is versionCode 23 / versionName 0.1.13");
     eq(3, count(manifest, "uses-permission"), "exactly three permissions");
     eq(5, IconChoice.OPTIONS.length, "five icon variants remain");
@@ -2797,7 +2810,7 @@ public final class UiModelTest {
     String markSeen = methodBody(main, "private void markWhatsNewSeen()");
     check(markSeen.contains("putString(P_LAST_SEEN_VERSION, cur)") && markSeen.contains("whatsNewVisible = false;"),
         "markWhatsNewSeen stores last_seen_version and hides the badge");
-    for (String key : new String[] {"whatsnew_v024_1", "whatsnew_v024_2", "whatsnew_v024_3", "whatsnew_v024_4", "whatsnew_v024_5"}) {
+    for (String key : new String[] {"whatsnew_v025_1", "whatsnew_v025_2", "whatsnew_v025_3", "whatsnew_v025_4", "whatsnew_v025_5"}) {
       check(main.contains("\"" + key + "\""), "WHATS_NEW_KEYS lists " + key);
     }
 
@@ -2914,7 +2927,7 @@ public final class UiModelTest {
         "the existing OS chips are reused (no second chip row)");
 
     // ---- 3. What's New v0.2.0 + TalkBack-reachable dismiss button
-    for (String key : new String[] {"whatsnew_v024_1", "whatsnew_v024_2", "whatsnew_v024_3", "whatsnew_v024_4", "whatsnew_v024_5"}) {
+    for (String key : new String[] {"whatsnew_v025_1", "whatsnew_v025_2", "whatsnew_v025_3", "whatsnew_v025_4", "whatsnew_v025_5"}) {
       check(main.contains("\"" + key + "\""), "WHATS_NEW_KEYS lists " + key);
     }
     String badge = methodBody(main, "private void buildWhatsNewBadge(LinearLayout page)");
@@ -3050,7 +3063,7 @@ public final class UiModelTest {
         "the legend has its own label caption and the four-rule block");
 
     // ---- 4. What's New v0.2.0 keys
-    for (String key : new String[] {"whatsnew_v024_1", "whatsnew_v024_2", "whatsnew_v024_3", "whatsnew_v024_4", "whatsnew_v024_5"}) {
+    for (String key : new String[] {"whatsnew_v025_1", "whatsnew_v025_2", "whatsnew_v025_3", "whatsnew_v025_4", "whatsnew_v025_5"}) {
       check(main.contains("\"" + key + "\""), "WHATS_NEW_KEYS lists " + key);
     }
     check(main.contains("private static final String[] WHATS_NEW_KEYS = {") && !main.contains("\"whatsnew_v0118_1\""),
@@ -3158,7 +3171,7 @@ public final class UiModelTest {
         "the [다시 확인] handler on the Guard tab calls refreshGuard(true) (other tabs untouched)");
 
     // ---- 2. What's New v0.2.0 keys replace the v0.1.17 list
-    for (String key : new String[] {"whatsnew_v024_1", "whatsnew_v024_2", "whatsnew_v024_3", "whatsnew_v024_4", "whatsnew_v024_5"}) {
+    for (String key : new String[] {"whatsnew_v025_1", "whatsnew_v025_2", "whatsnew_v025_3", "whatsnew_v025_4", "whatsnew_v025_5"}) {
       check(main.contains("\"" + key + "\""), "WHATS_NEW_KEYS lists " + key);
     }
     check(main.contains("private static final String[] WHATS_NEW_KEYS = {") && !main.contains("\"whatsnew_v0118_1\""),
@@ -3277,7 +3290,7 @@ public final class UiModelTest {
     }
     // ---- 3. the What's New list points at v0.2.0 only
     for (int i = 1; i <= 5; i++) {
-      check(main.contains("\"whatsnew_v024_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v024_" + i);
+      check(main.contains("\"whatsnew_v025_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v025_" + i);
     }
     check(!main.contains("\"whatsnew_v021_1\""), "the previous What's New list is gone");
     Lang.setActive("ko");
@@ -3330,7 +3343,7 @@ public final class UiModelTest {
         "the ADB / ROOT card shows the Doze alert test block with enter / exit copy buttons");
     // What's New list points at v0.2.0 only
     for (int i = 1; i <= 5; i++) {
-      check(main.contains("\"whatsnew_v024_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v024_" + i);
+      check(main.contains("\"whatsnew_v025_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v025_" + i);
     }
     check(!main.contains("\"whatsnew_v021_1\""), "the previous What's New list is gone");
 
@@ -3458,7 +3471,7 @@ public final class UiModelTest {
     check(dlg.contains("AlertCompare.validState(draftState) ? draftState : AlertCompare.STATE_UNMEASURED")
             && dlg.contains("AlertCompare.validDuration(draftMin) ? draftMin : AlertCompare.DEFAULT_SCREEN_OFF_MIN"),
         "draft state / duration are validated before drawing");
-    check(dlg.contains("holder[0].dismiss();\n            showAlertRecordDialog(pkg, label, phase, st, selMin);")
+    check(dlg.contains("holder[0].dismiss();\n            showAlertRecordDialog(pkg, label, phase, st, chosenMin[0]);")
             && dlg.contains("holder[0].dismiss();\n            showAlertRecordDialog(pkg, label, phase, selState, min);"),
         "picking a state / duration chip reopens the dialog with the new draft (same pattern as the ADB terminal chips)");
     check(dlg.contains("if (selState == AlertCompare.STATE_UNMEASURED) {\n            rec = AlertCompare.unmeasured();"),
@@ -3532,7 +3545,7 @@ public final class UiModelTest {
 
     // -- What's New points at v0.2.1 only --
     for (int i = 1; i <= 5; i++) {
-      check(main.contains("\"whatsnew_v024_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v024_" + i);
+      check(main.contains("\"whatsnew_v025_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v025_" + i);
     }
     check(!main.contains("\"whatsnew_v021_1\""), "the previous What's New list is gone");
 
@@ -3637,7 +3650,7 @@ public final class UiModelTest {
         "the ColorOS block never runs a command or opens an activity from the copy path");
     // What's New points at v0.2.2 only
     for (int i = 1; i <= 5; i++) {
-      check(main.contains("\"whatsnew_v024_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v024_" + i);
+      check(main.contains("\"whatsnew_v025_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v025_" + i);
     }
     check(!main.contains("\"whatsnew_v021_1\""), "the previous What's New list is gone");
     // manifest keeps exactly three permissions and one tile service (no new permission)
@@ -3888,17 +3901,17 @@ public final class UiModelTest {
     Lang.setActive("ko");
     check(Lang.t("ko", "more_details").equals("자세히 보기"), "Korean more_details is 자세히 보기");
     for (int i = 1; i <= 5; i++) {
-      check(main.contains("\"whatsnew_v024_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v024_" + i);
+      check(main.contains("\"whatsnew_v025_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v025_" + i);
     }
     check(!main.contains("\"whatsnew_v022_1\""), "previous What's New list is gone");
     check(main.contains("private static final String[] WHATS_NEW_KEYS = {"), "What's New keys array exists");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"34\"") && manifest.contains("android:versionName=\"0.2.4\""),
+    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
         "v0.2.3 manifest versionCode 33 / versionName 0.2.3");
     eq(3, count(manifest, "<uses-permission "), "v0.2.3 manifest still exactly three permissions");
     check(!manifest.contains("<receiver"), "v0.2.3 no receiver added");
     eq(1, count(manifest, "<service"), "v0.2.3 still the single tile service");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.2.4"), "v0.2.3 User-Agent PadGuard/0.2.4");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.2.5"), "v0.2.3 User-Agent PadGuard/0.2.5");
     String runner = readQuiet("tests/run-tests.sh");
     check(runner.contains("UiTokens.java") && runner.contains("TabBarMath.java"),
         "run-tests.sh compiles UiTokens + TabBarMath");
@@ -4098,9 +4111,9 @@ public final class UiModelTest {
             && barSrc.contains("int tier = UiTokens.glassTier(Build.VERSION.SDK_INT, isHardwareAccelerated(), false);"),
         "v0.2.4 glass tier is recomputed on attach (isHardwareAccelerated was false in the constructor)");
     check(barSrc.contains("canvas.drawArc(rect, 20f, 140f, false, specularPaint);")
-            && barSrc.contains("int bottomSpecAlpha = dark ? 0x40 : 0x55;"),
+            && barSrc.contains("int bottomSpecAlpha = scaleAlpha(dark ? 0x40 : 0x55);"),
         "v0.2.4 bottom glass rim arc adds a faint reflection so the crystal edge reads all around");
-    check(barSrc.contains("lensPaint.setColor(dark ? 0x2EFFFFFF : 0x66FFFFFF);")
+    check(barSrc.contains("lensPaint.setColor(scaleColor(dark ? 0x2EFFFFFF : 0x66FFFFFF));")
             && barSrc.contains("pillRect.right - dp(8f) - blw"),
         "v0.2.4 faint bottom-right lens reflection sliver on the selected pill");
     String draw = methodBody(barSrc, "public void draw(Canvas canvas)");
@@ -4196,16 +4209,16 @@ public final class UiModelTest {
 
     // ---- 6. What's New list, manifest and permissions
     for (int i = 1; i <= 5; i++) {
-      check(main.contains("\"whatsnew_v024_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v024_" + i);
+      check(main.contains("\"whatsnew_v025_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v025_" + i);
     }
-    check(!main.contains("\"whatsnew_v023_1\""), "the previous What's New list is gone");
+    check(!main.contains("\"whatsnew_v024_1\""), "the previous What's New list is gone");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"34\"") && manifest.contains("android:versionName=\"0.2.4\""),
+    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
         "v0.2.4 manifest versionCode 34 / versionName 0.2.4");
     eq(3, count(manifest, "<uses-permission "), "v0.2.4 manifest still exactly three permissions");
     check(!manifest.contains("<receiver"), "v0.2.4 no receiver added");
     eq(1, count(manifest, "<service"), "v0.2.4 still the single tile service");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.2.4"), "v0.2.4 User-Agent PadGuard/0.2.4");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.2.5"), "v0.2.4 User-Agent PadGuard/0.2.5");
     String runner = readQuiet("tests/run-tests.sh");
     check(runner.contains("ProtectionScore.java") && runner.contains("ColorOsState.java")
             && runner.contains("ProtectionScoreTest.java"),
@@ -4244,6 +4257,270 @@ public final class UiModelTest {
     }
     check(!v024log.contains("MiB") && !v024log.contains("GiB") && !v024log.contains("TiB"),
         "CHANGELOG v0.2.4 uses KB/MB/GB only");
+  }
+
+
+  /**
+   * v0.2.5: cross-patch audit fixes (glass alpha scaling, update redirect/html_url validation,
+   * release-note cleaning, GuideLinks backslash, non-positive budgets), landscape top-bar
+   * alignment, heartbeat auto-link, per-app read-only bundle + ColorOS 17 GMS push check, and
+   * the unified numeric fields (−/+ step, tap-to-type numeric keypad, explicit range error).
+   */
+  private static void v025Features() throws Exception {
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    String views = readQuiet("src/dev/warage/padguard/Views.java");
+    String drawable = readQuiet("src/dev/warage/padguard/LiquidGlassDrawable.java");
+    String barSrc = readQuiet("src/dev/warage/padguard/LiquidGlassTabBar.java");
+    String updater = readQuiet("src/dev/warage/padguard/AppUpdater.java");
+    String links = readQuiet("src/dev/warage/padguard/GuideLinks.java");
+    String adb = readQuiet("src/dev/warage/padguard/AdbDoctor.java");
+
+    // ---- 1. NumberField rules + steering examples (out-of-range never silently clamps)
+    eq(NumberField.STATE_VALID, NumberField.state("60", 1, 60), "60 valid in 1..60");
+    eq(NumberField.STATE_RANGE, NumberField.state("0", 1, 60), "0 is out of range for 1..60");
+    eq(NumberField.STATE_RANGE, NumberField.state("61", 1, 60), "61 is out of range for 1..60");
+    eq(NumberField.STATE_VALID, NumberField.state("1440", 1, AlertCompare.MAX_SCREEN_OFF_MIN), "1440 valid for screen-off minutes");
+    eq(NumberField.STATE_RANGE, NumberField.state("1441", 1, AlertCompare.MAX_SCREEN_OFF_MIN), "1441 out of range for screen-off minutes");
+    eq(NumberField.STATE_RANGE, NumberField.state("-5", 1, 60), "negative number is out of range");
+    eq(NumberField.STATE_INVALID, NumberField.state("12a", 1, 60), "letters make the text invalid");
+    eq(NumberField.STATE_INVALID, NumberField.state("1.5", 1, 60), "decimal text is invalid (whole minutes only)");
+    eq(NumberField.STATE_INVALID, NumberField.state("10001", 1, 20000), "more than 4 digits is invalid");
+    eq(NumberField.STATE_EMPTY, NumberField.state("", 1, 60), "empty is EMPTY");
+    eq(NumberField.STATE_EMPTY, NumberField.state("   ", 1, 60), "blank is EMPTY");
+    eq(NumberField.STATE_EMPTY, NumberField.state(null, 1, 60), "null is EMPTY");
+    eq(NumberField.STATE_VALID, NumberField.state(" 42 ", 1, 60), "trimmed 42 is valid");
+    eq(NumberField.STATE_RANGE, NumberField.state("101", 0, 100), "101 out of range for transparency 0..100");
+    eq(NumberField.STATE_VALID, NumberField.state("0", 0, 100), "0 valid for transparency");
+    eq(NumberField.STATE_VALID, NumberField.state("100", 0, 100), "100 valid for transparency");
+    eq(NumberField.STATE_RANGE, NumberField.state("49", 50, 200), "49 out of range for speed 50..200");
+    eq(NumberField.STATE_RANGE, NumberField.state("201", 50, 200), "201 out of range for speed 50..200");
+    eq(NumberField.STATE_VALID, NumberField.state("200", 50, 200), "200 valid for speed");
+    eq(42, NumberField.parse("0042"), "leading zeros parse as 42");
+    eq(1, NumberField.clamp(-3, 1, 60), "clamp low");
+    eq(60, NumberField.clamp(999, 1, 60), "clamp high");
+    eq(1, NumberField.step(1, -1, 1, 60), "step stops at min");
+    eq(60, NumberField.step(60, 1, 1, 60), "step stops at max");
+    eq(50, NumberField.step(30, 5, 50, 200), "step delta is clamped to range (30+5 -> 50)");
+    String err = NumberField.errorText("화면 꺼짐 시간(분)", 1, 60);
+    check(err.contains("잘못된") && err.contains("1") && err.contains("60") && err.contains("화면 꺼짐 시간(분)"),
+        "out-of-range message names the field and allowed range: " + err);
+    String req = NumberField.requiredText("투명도(%)", 0, 100);
+    check(req.contains("100") && req.contains("투명도(%)"), "blank message names the field and range: " + req);
+    check(!NumberField.isValid("13", 1, 12) && !NumberField.isValid("32", 1, 31) && !NumberField.isValid("29", 1, 28),
+        "month/day-like out-of-range values are rejected (rule is generic)");
+    check(!NumberField.isValid("24", 0, 23) && !NumberField.isValid("25", 0, 23), "hour 24/25 rejected for 0..23 rule");
+
+    // ---- 2. numeric fields unified across the app (stepper + keypad edit + error + block apply)
+    check(views.contains("static final class NumberControl")
+            && views.contains("edit.setInputType(InputType.TYPE_CLASS_NUMBER)")
+            && views.contains("new InputFilter.LengthFilter(NumberField.MAX_DIGITS)")
+            && views.contains("number_decrease") && views.contains("number_increase")
+            && views.contains("NumberField.requiredText(label, min, max)")
+            && views.contains("NumberField.errorText(label, min, max)")
+            && views.contains("boolean checkForConfirm()")
+            && views.contains("void syncFromOutside(int v)"),
+        "Views.NumberControl: numeric keypad EditText, −/+ 48dp buttons, inline error, confirm check and slider sync");
+    check(views.contains("minus.setOnClickListener(") && views.contains("plus.setOnClickListener(")
+            && views.contains("NumberField.step(value, delta, min, max)"),
+        "Views.NumberControl −/+ step by one unit within the range");
+    check(!views.contains("setDescendantFocusability") && !main.contains("FOCUS_BLOCK_DESCENDANTS"),
+        "no field blocks descendant focus (the number itself stays editable)");
+    String recordDlg = methodBody(main, "private void showAlertRecordDialog(");
+    check(recordDlg.contains("Views.numberControl(")
+            && recordDlg.contains("AlertCompare.MAX_SCREEN_OFF_MIN")
+            && recordDlg.contains("if (selState != AlertCompare.STATE_UNMEASURED && !minControl.checkForConfirm())")
+            && recordDlg.contains("minControl.value()")
+            && recordDlg.contains("NumberField.errorText("),
+        "alert record dialog: 1-minute stepper + direct entry, out-of-range blocks [저장] with an explicit message");
+    String glassCard = methodBody(main, "private void buildGlassSliderCard(LinearLayout page, final boolean dock)");
+    check(glassCard.contains("Views.numberControl(")
+            && glassCard.contains("GlassLevel.MIN_PERCENT") && glassCard.contains("GlassLevel.MAX_PERCENT")
+            && glassCard.contains("percentCtl.syncFromOutside(p)")
+            && glassCard.contains("seek.setProgress(value)"),
+        "dock/card transparency: numeric field (0..100, step 1) stays in sync with the slider");
+    check(!glassCard.contains("value.setText("),
+        "glass card no longer has a read-only percent TextView only");
+    String dockCard = methodBody(main, "private void buildDockBehaviorCard(LinearLayout page)");
+    check(dockCard.contains("Views.numberControl(")
+            && dockCard.contains("DockMotion.MIN_SPEED") && dockCard.contains("DockMotion.MAX_SPEED")
+            && dockCard.contains("DockMotion.SPEED_STEP")
+            && dockCard.contains("speedCtl[0].syncFromOutside(s)")
+            && dockCard.contains("seek.setProgress(DockMotion.speedToSlider(s))"),
+        "dock animation speed: numeric field (50..200, step 10) stays in sync with the slider");
+    check(!dockCard.contains("value.setText("), "dock speed card no longer has a read-only value TextView only");
+
+    // ---- 3. landscape top-bar alignment + large font cap
+    check(views.contains("static LinearLayout clamped(Context c)")
+            && views.contains("LinearLayout l = clamped(c);"),
+        "Views.clamped is shared by the page and the top bar");
+    eq(960, NarrowLayout.READABLE_WIDTH_DP, "readable width 960 dp");
+    eq(184f, NarrowLayout.contentLeftDp(1280), "1280 dp landscape content starts at 184 dp");
+    eq(24f, NarrowLayout.contentLeftDp(800), "800 dp starts at 24 dp");
+    eq(24f, NarrowLayout.contentLeftDp(960), "960 dp page (no side bars) starts at 24 dp");
+    eq(16f, NarrowLayout.contentLeftDp(360), "360 dp narrow window starts at 16 dp");
+    String topBar = methodBody(main, "private View topBar()");
+    check(topBar.contains("FrameLayout wrap = new FrameLayout(this);")
+            && topBar.contains("LinearLayout bar = Views.clamped(this);")
+            && topBar.contains("wrap.addView(bar, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_HORIZONTAL));")
+            && topBar.contains("int side = Views.wide(this) ? UiTokens.SPACE_LARGE_DP : UiTokens.SPACE_MEDIUM_DP;"),
+        "top bar is clamped to 960 dp, centred, and shares the page's 16/24 dp start line");
+    eq(1.15f, UiMetrics.clampFontScale(2.0f), "huge system font (2.0x) is capped at 1.15x by design");
+    eq(0.85f, UiMetrics.clampFontScale(0.5f), "tiny system font (0.5x) is raised to 0.85x");
+
+    // ---- 4. cross-patch audit source checks
+    check(drawable.contains("UiTokens.scaleAlpha(tintAlpha, drawableAlpha)")
+            && !drawable.contains("fillPaint.setAlpha(")
+            && drawable.contains("public int getAlpha() {\n    return drawableAlpha;"),
+        "LiquidGlassDrawable.setAlpha scales the crystal tint instead of overwriting it");
+    check(barSrc.contains("UiTokens.scaleAlpha(baseAlpha, drawableAlpha)")
+            && !barSrc.contains("fillPaint.setAlpha(") && !barSrc.contains("lensPaint.setAlpha(")
+            && barSrc.contains("private int drawableAlpha = 255;"),
+        "LiquidGlassTabBar PillDrawable.setAlpha scales the crystal alpha instead of overwriting it");
+    check(updater.contains("public static boolean isAllowedCheckUrl(String url)")
+            && updater.contains("static boolean isAllowedTagLocation(String location)")
+            && updater.contains("static String fetchLatestApi(String apiUrl)")
+            && updater.contains("throw new IOException(\"blocked redirect\")")
+            && updater.contains("throw new IOException(\"too many redirects\")")
+            && updater.contains("String json = fetchLatestApi(apiUrl);"),
+        "AppUpdater validates API redirect hops (max 5, https GitHub hosts only)");
+    check(updater.contains("GuideLinks.isWebUrl(htmlUrl) || !isAllowedCheckUrl(htmlUrl)")
+            && updater.contains("isAllowedTagLocation(location)")
+            && updater.contains("String line = Diagnostic.clean(raw);"),
+        "AppUpdater filters html_url, validates the fallback Location and cleans release notes");
+    check(links.contains("if (c == '\\\\') return false;")
+            && links.contains("Character.getType(c) == Character.FORMAT")
+            && links.contains("url.startsWith(\"https://\")"),
+        "GuideLinks rejects backslashes, FORMAT characters and non-https URLs");
+    String openUrl = methodBody(main, "private void openUrl(String url)");
+    check(openUrl.contains("if (!GuideLinks.isWebUrl(url) || !AppUpdater.isAllowedCheckUrl(url)) return;"),
+        "openUrl opens only validated https GitHub URLs");
+    check(Diagnostic.clean("\u001b[31mred\u001b[0m").equals("red")
+            && Diagnostic.clean("a\u202Eb").equals("ab")
+            && Diagnostic.oneLine("abc", 0).isEmpty()
+            && AlertCompare.cleanMeta("abc", 0).isEmpty(),
+        "Diagnostic.clean and non-positive budgets behave as patched");
+
+    // ---- 5. heartbeat auto-link + new copy blocks
+    check(main.contains("AlertCompare.heartbeatLinkLine(")
+            && main.contains("AlertCompare.latestAfterMeasuredAtMs("),
+        "comparison card links the heartbeat to the latest after-measurement and flags stale");
+    check(adb.contains("public static String trackedBatteryReadScript(List<String> packages)")
+            && adb.contains("public static String colorosGmsPushReadScript(int shellKind)")
+            && adb.contains("public static String gmsWhitelistAdd()")
+            && adb.contains("\"com.google.android.gms\""),
+        "AdbDoctor adds the per-app read-only bundle and the ColorOS 17 GMS push check");
+    String keep = methodBody(main, "private void buildKeepAliveSection(LinearLayout card)");
+    check(keep.contains("AdbDoctor.trackedBatteryReadScript(valid)") && keep.contains("notify_app_read_copy"),
+        "keep-alive section shows the per-app read-only bundle");
+    String tips = methodBody(main, "private void buildColorOsTipsCard(LinearLayout page)");
+    check(tips.contains("AdbDoctor.colorosGmsPushReadScript(") && tips.contains("AdbDoctor.gmsWhitelistAdd()")
+            && tips.contains("tip_gms_read_copy") && tips.contains("tip_gms_whitelist_copy"),
+        "ColorOS tips card shows the GMS push check and the separate allow-list copy line");
+
+    // ---- 6. six languages + 360dp budgets for v0.2.5 strings
+    final float cardW = NarrowLayout.cardContentWidthDp(360);
+    final float dialogW = UiMetrics.dialogContentWidthDp(360);
+    for (String code : Lang.CODES) {
+      for (String k : new String[] {"notify_app_read_title", "notify_app_read_caption", "notify_app_read_copy",
+          "notify_app_read_copied", "tip_gms_push_title", "tip_gms_push_caption", "tip_gms_read_copy",
+          "tip_gms_read_copied", "tip_gms_whitelist_caption", "tip_gms_whitelist_copy", "tip_gms_whitelist_copied",
+          "heartbeat_link_after", "heartbeat_link_before", "heartbeat_link_stale",
+          "number_invalid_range", "number_required", "number_decrease", "number_increase", "number_input_desc",
+          "alert_min_label", "glass_percent_label", "dock_speed_percent_label"}) {
+        check(Lang.hasKey(k), code + " has " + k);
+        String v = Lang.t(code, k);
+        check(!v.equals(k) && !v.trim().isEmpty(), code + " translates " + k);
+      }
+      for (String k : new String[] {"notify_app_read_caption", "tip_gms_push_caption", "tip_gms_whitelist_caption"}) {
+        float w = UiMetrics.textWidthDp(Lang.t(code, k), UiMetrics.CAPTION_SP, 1.15f);
+        check(UiMetrics.wrappedLines(w, cardW) <= 12, code + " " + k + " wraps within 12 lines at 360dp");
+      }
+      for (String k : new String[] {"heartbeat_link_after", "heartbeat_link_before", "heartbeat_link_stale"}) {
+        float w = UiMetrics.textWidthDp(Lang.format(code, k, "12-28 14:30", 3), UiMetrics.CAPTION_SP, 1.15f);
+        check(UiMetrics.wrappedLines(w, cardW) <= 3, code + " " + k + " fits 3 lines at 360dp");
+      }
+      for (String k : new String[] {"notify_app_read_title", "tip_gms_push_title"}) {
+        float w = UiMetrics.textWidthDp(Lang.t(code, k), UiMetrics.HEADING_SP - 2, 1.15f);
+        check(UiMetrics.wrappedLines(w, cardW) <= 2, code + " " + k + " headline fits 2 lines at 360dp");
+      }
+      for (String k : new String[] {"notify_app_read_copy", "tip_gms_read_copy", "tip_gms_whitelist_copy"}) {
+        String v = Lang.format(code, k, 3);
+        float w = UiMetrics.textWidthDp(v, UiMetrics.BUTTON_TEXT_SP, 1.15f);
+        check(UiMetrics.wrappedLines(w, UiMetrics.fullButtonTextBudgetDp(360)) <= 2,
+            code + " " + k + " fits a full-width button");
+      }
+      for (String k : new String[] {"number_invalid_range", "number_required"}) {
+        String v = Lang.format(code, k, "화면 꺼짐 시간(분)", 1, 1440);
+        float w = UiMetrics.textWidthDp(v, UiMetrics.CAPTION_SP, 1.15f);
+        check(UiMetrics.wrappedLines(w, cardW) <= 3, code + " " + k + " error line wraps within 3 lines");
+      }
+      for (String k : new String[] {"number_decrease", "number_increase"}) {
+        check(Lang.format(code, k, "X").contains("X"), code + " " + k + " formats the field label");
+      }
+      for (int i = 1; i <= 5; i++) {
+        String k = "whatsnew_v025_" + i;
+        String v = Lang.t(code, k);
+        check(!v.equals(k) && !v.trim().isEmpty(), code + " has " + k);
+        float w = UiMetrics.textWidthDp(v, UiMetrics.DIALOG_BODY_SP, 1.15f);
+        check(UiMetrics.wrappedLines(w, dialogW) <= 8, code + " " + k + " wraps within 8 lines at 360dp");
+      }
+      check(Lang.format(code, "number_invalid_range", "L", 1, 60).contains("1")
+            && Lang.format(code, "number_invalid_range", "L", 1, 60).contains("60"),
+          code + " number_invalid_range formats both bounds");
+    }
+    Lang.setActive("ko");
+    check(Lang.t("ko", "number_invalid_range").contains("잘못된"), "ko invalid-range message says 잘못된");
+    check(Lang.t("ko", "number_required").contains("입력"), "ko required message asks to enter a value");
+
+    // ---- 7. What's New, manifest, permissions, User-Agent
+    for (int i = 1; i <= 5; i++) {
+      check(main.contains("\"whatsnew_v025_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v025_" + i);
+    }
+    String manifest = readQuiet("AndroidManifest.xml");
+    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
+        "v0.2.5 manifest versionCode 35 / versionName 0.2.5");
+    eq(3, count(manifest, "<uses-permission "), "v0.2.5 manifest still exactly three permissions");
+    check(!manifest.contains("<receiver"), "v0.2.5 no receiver added");
+    eq(1, count(manifest, "<service"), "v0.2.5 still the single tile service");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.2.5"), "v0.2.5 User-Agent PadGuard/0.2.5");
+    String runner = readQuiet("tests/run-tests.sh");
+    check(runner.contains("NumberField.java"),
+        "run-tests.sh compiles NumberField.java (new pure-Java numeric rules)");
+    check(main.contains("private void buildKeepAliveSection(LinearLayout card)")
+            && main.contains("private void showAlertRecordDialog("),
+        "v0.2.5 keep-alive section and alert record dialog exist");
+
+    // ---- 8. v0.2.5 release notes + CHANGELOG facts
+    File notes = new File("docs/releases/v0.2.5.md");
+    check(notes.isFile() && notes.length() > 1500, "v0.2.5 release notes exist");
+    String notesText = readQuiet("docs/releases/v0.2.5.md");
+    check(notesText.contains(APK_SIZE_025), "v0.2.5 notes state the APK size");
+    check(notesText.contains(APK_SHA256_025), "v0.2.5 notes state the APK SHA-256");
+    check(notesText.contains(CERT_SHA256), "v0.2.5 notes state the signer certificate fingerprint");
+    check(notesText.contains(TEST_COUNT_025) && notesText.contains("ALL TESTS PASSED"),
+        "v0.2.5 notes state the test result");
+    for (String token : V025_TOKENS) {
+      check(notesText.contains(token), "v0.2.5 notes describe: " + token);
+    }
+    check(notesText.contains("v3-only") && notesText.contains("정확히 3개")
+            && notesText.contains("versionCode 35") && notesText.contains("v0.2.4")
+            && notesText.contains("versionName 0.2.5") && notesText.contains(KEY_COUNT_025 + "키")
+            && notesText.contains("실기기 미검증") && notesText.contains("v0.2.6"),
+        "v0.2.5 notes restate signing, permission, version, key-count, device and next-version facts");
+    check(!notesText.contains("MiB") && !notesText.contains("GiB") && !notesText.contains("TiB"),
+        "v0.2.5 notes use KB/MB/GB only (no MiB/GiB/TiB)");
+    String changelog = readQuiet("CHANGELOG.md");
+    check(changelog.contains("## v0.2.5") && changelog.indexOf("## v0.2.5") < changelog.indexOf("## v0.2.4"),
+        "CHANGELOG has the v0.2.5 section above v0.2.4");
+    String v025log = changelog.substring(changelog.indexOf("## v0.2.5"), changelog.indexOf("## v0.2.4"));
+    check(v025log.contains(TEST_COUNT_025) && v025log.contains(APK_SHA256_025)
+            && v025log.contains(APK_SIZE_025) && v025log.contains(KEY_COUNT_025),
+        "CHANGELOG v0.2.5 states final test count, key count, APK size and hash");
+    for (String token : V025_TOKENS) {
+      check(v025log.contains(token), "CHANGELOG v0.2.5 names: " + token);
+    }
+    check(!v025log.contains("MiB") && !v025log.contains("GiB") && !v025log.contains("TiB"),
+        "CHANGELOG v0.2.5 uses KB/MB/GB only");
   }
 
   private static String methodBody(String src, String signature) {

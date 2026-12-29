@@ -4,11 +4,11 @@
 
 [한국어](README.md) | [English](README.en.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Русский](README.ru.md) | ไทย
 
-**OPPO Pad Mini · OPD2515 · ColorOS 17**　[APK ล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) · [ประวัติการเปลี่ยนแปลง](CHANGELOG.md) · [บันทึกรีลีส v0.2.4](docs/releases/v0.2.4.md)
+**OPPO Pad Mini · OPD2515 · ColorOS 17**　[APK ล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) · [ประวัติการเปลี่ยนแปลง](CHANGELOG.md) · [บันทึกรีลีส v0.2.5](docs/releases/v0.2.5.md)
 
 เปิดหรือปิดขีดจำกัดโปรเซสลูกจากการตั้งค่าด่วนและตรวจสอบสาเหตุที่การแจ้งเตือนล่าช้า เพิ่มแอปที่ต้องการตรวจสอบ ดูการตั้งค่าแบตเตอรี่และการแจ้งเตือน แล้วตรวจการเริ่มอัตโนมัติและการล็อกแอปล่าสุดด้วยตนเอง ใช้ Service Doctor กรองรายการที่ต้องแก้ไขและตรวจคำสั่ง ADB ก่อนเรียกใช้
 
-**v0.2.4** · ตรวจการจำกัด wakelock ของ GMS (`google_restric_info`) แบบอ่านอย่างเดียวและบล็อกคัดลอกตั้งกลับเป็น 0 · บันทึกและคืนค่า `deepsleep_switch_state` ดั้งเดิม (`ColorOsState`) · สัญญาณแจ้งเตือน (`AlertCompare.withHeartbeat`) · คะแนนป้องกันรวมต่อแอป (`ProtectionScore`) · แถบ 3 ช่องในฮีโร่ (`Views.hero` · `heroStats`) · แถบแท็บคริสตัล (`LiquidGlassTabBar` · `TabBarMath` · `UiTokens`) แก้ระดับใน `onAttachedToWindow` และขัดกระจก (สะท้อนขอบล่าง ลบส่วนโค้งดำในโหมด fallback) · หัวข้อเพื่อการเข้าถึง · `BottomHairline` · การทดสอบถดถอย `v023UiOverhaul`/`v023Audit` พร้อมคง `AlertCompare.stored` · `trustedReleaseAssetUrl` · `AdbDoctor.colorosReadScript` · เทสต์ `v024Features` · `v024Heartbeat` · `ProtectionScoreTest` (`sh tests/run-tests.sh`)
+**v0.2.5** · ปรับอัลฟากระจกคริสตัล (`UiTokens.scaleAlpha` · `setAlpha`) · ตรวจการอัปเดต (`isAllowedCheckUrl` · `isAllowedTagLocation` · `Diagnostic.clean` · เปลี่ยนเส้นทาง API แบบกำหนดเอง) · จัดแถบด้านบนแนวนอน (`NarrowLayout.contentLeftDp`) · ชุดคำสั่งอ่านกลุ่มสแตนด์บาย·app-op ต่อแอป (`trackedBatteryReadScript`) · ตรวจการส่งแจ้งเตือน GMS บน ColorOS 17 (`colorosGmsPushReadScript`) · เชื่อมสัญญาณแจ้งเตือนอัตโนมัติ (`heartbeatLinkState`) · รวมช่องตัวเลขให้เหมือนกัน (`NumberField` · `numberControl`: แตะตัวเลขเพื่อใช้แป้นพิมพ์ + ขั้น −/+ + ข้อความผิดพลาดช่วงค่า) · เทสต์ `v025Features` · `v025Audit` · **843 คีย์** · 614,372 bytes (600.0 KB · 0.59 MB) (`sh tests/run-tests.sh`) ฟีเจอร์เดิมคงอยู่: `UiTokens.scaleAlpha` · `isAllowedCheckUrl` · `isAllowedTagLocation` · `Diagnostic.clean` · `NarrowLayout.contentLeftDp` · `trackedBatteryReadScript` · `colorosGmsPushReadScript` · `heartbeatLinkState` · `NumberField` · `numberControl` · `ProtectionScore` · `ColorOsState` · `google_restric_info` · `AlertCompare.withHeartbeat` · `heroStats` · `onAttachedToWindow` · `v024Features` · `v024Heartbeat` · `ProtectionScoreTest` · `LiquidGlassTabBar` · `TabBarMath` · `UiTokens` · `Views.hero` · `BottomHairline` · `v023UiOverhaul` · `v023Audit` · `AlertCompare.stored` · `trustedReleaseAssetUrl` · `AdbDoctor.colorosReadScript` · `AdbDoctor.colorosScript` · `deepsleep_switch_state` · `cmd package unstop` · `adb_coloros_label` · `adb_coloros_copy` · `AlertCompare.shareSummary` · `MAX_ENCODED_CHARS` · `DozeTest` · `AlertCompareTest` · `v022Features` · `v022Audit` · `run-tests.sh` · `v025Features` · `v025Audit`.
 
 **v0.2.2** · ตรวจลึกการเปรียบเทียบการแจ้งเตือนและการยืนยันจบ Doze แก้ขอบเขตค่า 32 KB (`MAX_ENCODED_CHARS`) การถอดสถานะเสีย และเวลาเดินถอยหลัง สรุปแชร์ (`AlertCompare.shareSummary`) ปิดบังการขึ้นบรรทัดใหม่ ช่องว่างยูนิโคด ตัวพิมพ์เล็ก/ใหญ่ และคีย์ลับที่มีคำนำหน้าแล้ว การ์ด ADB มีบล็อก **ตรวจตัวบล็อกการแจ้งเตือนที่ซ่อนใน ColorOS** แบบคัดลอกเท่านั้น (`AdbDoctor.colorosScript` · `adb_coloros_label` · `adb_coloros_copy`) — การปรับสแตนด์บายของ ColorOS (`deepsleep_switch_state`) และ `cmd package unstop` สำหรับแอปที่ถูกหยุด การยืนยันจบการทดสอบ Doze (`DozeTest`) ยังคงอยู่ ทดสอบ: `AlertCompareTest` (`v022Audit` · `v022Features`) ผ่าน `run-tests.sh`
 
@@ -18,7 +18,7 @@
 
 <div align="left">
 
-1. ดาวน์โหลด `PadGuard-0.2.4.apk` จาก [รีลีสล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) แล้วติดตั้ง (ตรวจ `.sha256` ได้)
+1. ดาวน์โหลด `PadGuard-0.2.5.apk` จาก [รีลีสล่าสุด](https://github.com/WaraGe/PadGuard/releases/latest) แล้วติดตั้ง (ตรวจ `.sha256` ได้)
 2. เปิดแอป → แท็บ **[การ์ด · ไทล์]** แล้วเลือกวิธีใดวิธีหนึ่ง:
    - **สิทธิ์ ADB (ไม่ต้อง root ครั้งเดียว)**
      ```bash
@@ -79,7 +79,7 @@ sh tests/run-tests.sh      # ALL TESTS PASSED
 
 <div align="left">
 
-- แพ็กเกจ `dev.warage.padguard` · `versionName 0.2.4` · `versionCode 34` · minSdk 28 · targetSdk 35 · Java ล้วน
+- แพ็กเกจ `dev.warage.padguard` · `versionName 0.2.5` · `versionCode 35` · minSdk 28 · targetSdk 35 · Java ล้วน
 - การทดสอบยังครอบคลุมการตรวจตัวบล็อกการแจ้งเตือนของ ColorOS การทดสอบถดถอยจากการตรวจสอบ และการยืนยันจบ Doze ของ v0.2.2 (`AlertCompareTest` · `v022Features` · `v022Audit`)
 
 </div>

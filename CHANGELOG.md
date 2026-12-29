@@ -2,6 +2,19 @@
 
 PadGuard의 버전별 전체 변경점입니다. 최신 릴리스 요약과 다운로드는 [README.md](README.md) · [GitHub Releases](https://github.com/WaraGe/PadGuard/releases)를 참고하세요.
 
+## v0.2.5 (2026-12-29) — PadCTS v1.2.8 교차 감사 수정(`UiTokens.scaleAlpha` · `isAllowedCheckUrl` · `isAllowedTagLocation` · `Diagnostic.clean` · `GuideLinks` 백슬래시) · 숫자 입력 통일(`NumberField` · `numberControl`: −/+ 스텝 · 숫자 탭 키패드 입력 · 범위 초과 즉시 오류와 적용 차단) · 가로모드 상단 바 정렬(`NarrowLayout.contentLeftDp`) · 하트비트 자동 연동(`heartbeatLinkState`) · 앱별 읽기 번들(`trackedBatteryReadScript`) · ColorOS 17 GMS 푸시 점검(`colorosGmsPushReadScript`)
+
+- **① 숫자 입력 칸 통일 — `NumberField` · `Views.NumberControl` (성욱님 지시)**: 앱 안 숫자 칸 3곳 전부(절전 전후 알림 비교의 화면 꺼짐 시간 1~1440분 · 유리 투명도 0~100% · 하단 바 속도 50~200%)에 −/+ 1단위(속도는 10%) 스텝 · 숫자를 탭해 `TYPE_CLASS_NUMBER` 숫자 키패드로 직접 편집 · 범위 밖(또는 빈 값) 즉시 인라인 오류 `잘못된 값입니다 (허용 범위: …)`와 확정 차단을 넣음. 조용한 클램프 없음. 날짜·시간(달력) 입력 칸은 PadGuard에 없음.
+- **② 크리스탈 유리 알파 스케일링 — `UiTokens.scaleAlpha` · `LiquidGlassDrawable` · `LiquidGlassTabBar`**: `setAlpha()`가 반투명 알파를 덮어쓰던 버그 수정(이제 배수로 곱하고 `setAlpha(255)`로 정확히 복원, `getAlpha()`도 배율 반환).
+- **③ 업데이트·링크 보안 감사 — `AppUpdater` · `GuideLinks` · `Diagnostic`**: `isAllowedCheckUrl`(https api.github.com/github.com 2호스트) · `fetchLatestApi` 수동 5홉 리다이렉트(off-host `blocked redirect`) · `isAllowedTagLocation` · `html_url` 검증 + `openUrl` 가드 · `GuideLinks` 백슬래시/FORMAT/공백 거부(https 전용) · `Diagnostic.clean`으로 릴리스 노트 정제 · `oneLine`/`cleanMeta` 비양수 예산은 빈 문자열.
+- **④ 가로모드 상단 바 정렬**: `Views.clamped` 960dp 가운데 컨테이너 + 16/24dp 시작선(`NarrowLayout.contentLeftDp`). 시스템 글꼴은 기존 0.85~1.15× 상한을 유지해 큰 글꼴(2.0×)에서도 잘림 없음.
+- **⑤ 하트비트 자동 연동 — `AlertCompare.heartbeatLinkState` · `latestAfterMeasuredAtMs`**: 변경 후 측정 이후 확인 / 아직 없음 / 24시간 초과 오래됨의 세 상태를 한 줄로 표시.
+- **⑥ 읽기 번들 + ColorOS 17 GMS 푸시 점검 — `AdbDoctor`**: `trackedBatteryReadScript`(앱마다 `am get-standby-bucket` + `cmd appops get … RUN_ANY_IN_BACKGROUND`, 복사 전용), `colorosGmsPushReadScript`(GMS Doze 화이트리스트·대기 버킷 읽기)와 분리된 `gmsWhitelistAdd` 복사 줄.
+- 버전: `v0.2.5` (`versionName="0.2.5"`, `versionCode="35"`) · UA `PadGuard/0.2.5` · 같은 키 `612dfbf9…f32948c` v3-only · 권한 정확히 3개 유지 · 문자열 **843키**(+27, 6개 언어).
+- 파일: `PadGuard-0.2.5.apk` **614,372 bytes (600.0 KB · 0.59 MB)** · SHA-256 `2f36c7867380413ac45b10e64283fb2c704d2a282ce33d4b3922c85dafebf6b2`.
+- **테스트**: `sh tests/run-tests.sh` ALL TESTS PASSED — **61,171체크** (`v025Features` · `v025Audit` · `v025HeartbeatLink` 포함).
+- 릴리스 노트: [docs/releases/v0.2.5.md](docs/releases/v0.2.5.md)
+
 ## v0.2.4 (2026-12-29) — GMS wakelock 점검(`google_restric_info`) · 원래 `deepsleep_switch_state` 저장·복원(`ColorOsState`) · 알림 하트비트(`AlertCompare.withHeartbeat`) · 앱별 종합 보호 점수(`ProtectionScore`) · 히어로 3칸 요약(`Views.hero` · `heroStats`) · 크리스탈 유리(`LiquidGlassTabBar`) 티어/폴백 수정 + 하단 림 다듬기
 
 - **① GMS wakelock 제한 점검 — `AdbDoctor.gmsRestrictRead` · `gmsRestrictOff` (복사 전용)**: ColorOS 중국롬의 secure 설정 `google_restric_info`를 읽기만 하는 `adb shell settings get secure google_restric_info` 줄과, 원할 때만 0으로 되돌리는 `adb shell settings put secure google_restric_info 0` 블록을 분리해 ADB / ROOT 카드에 추가. 실행·새 권한 없음.

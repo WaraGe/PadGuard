@@ -254,6 +254,9 @@ public final class Diagnostic {
    * folds its version and detail lines through the same sanitizer instead of appending raw text.
    */
   static String oneLine(String s, int maxChars) {
+    // v0.2.5 audit: a non-positive budget means an empty line (same rule as PhantomProcess.oneLine
+    // and PadCTS Diagnostics.clip/tail), never a 1-char guess produced by clamping max to 1.
+    if (maxChars <= 0) return "";
     if (s == null) return "unknown";
     // v0.1.13: a lone surrogate (half an emoji) is dropped before folding so the cut can never
     // leave a broken character in the report.
@@ -280,10 +283,123 @@ public final class Diagnostic {
     String folded = sb.toString().trim();
     if (folded.isEmpty()) return "unknown";
     String masked = redactSensitive(folded);
-    int max = Math.max(1, maxChars);
+    int max = maxChars;
     if (masked.length() <= max) return masked;
     // v0.1.13: the cut never splits a surrogate pair (an emoji at the boundary).
     return AppUpdater.cutWithEllipsis(masked, max);
+  }
+
+  // ---------------------------------------------------------------- v0.2.5 clean (release notes)
+
+  /** True for characters that must never be shown from remote or device text. */
+  public static boolean isUnsafe(char c) {
+    if (c < 0x20 || c == 0x7f) return true; // C0 controls incl. ESC, \r, \n, \t, NUL
+    if (c >= 0x80 && c <= 0x9f) return true; // C1 controls
+    // Every Unicode FORMAT character (Cf): bidi overrides/isolates, zero-width space/joiners,
+    // word joiner, soft hyphen, BOM, Mongolian vowel separator — one rule (Trojan Source style).
+    return Character.getType(c) == Character.FORMAT;
+  }
+
+  /**
+   * v0.2.5 audit (cross-patch with PadCTS v1.2.8): removes ANSI/VT escape sequences and unsafe
+   * characters, maps tab/newline/CR/Unicode spaces and U+2028/U+2029 to a single space and
+   * collapses whitespace runs. Reaches the update popup through {@code summarizeNotes} so remote
+   * release notes can never reorder text with bidi controls, hide a line with an escape sequence
+   * or draw invisible zero-width characters. Result has no leading/trailing space. Never null.
+   */
+  public static String clean(String raw) {
+    if (raw == null) return "";
+    String s = raw;
+    // Fixed-point removal: a nested escape such as ESC ESC [ 3 1 m must not leave ESC [ 3 1 m.
+    String prev;
+    int guard = 0;
+    do {
+      prev = s;
+      s = stripEscapes(s);
+      if (++guard > 8) break;
+    } while (!s.equals(prev));
+    StringBuilder out = new StringBuilder(s.length());
+    boolean pendingSpace = false;
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c == '\n'
+          || c == '\r'
+          || c == '\t'
+          || c == ' '
+          || c == 0x00A0
+          || c == 0x3000
+          || c == 0x2028
+          || c == 0x2029) {
+        if (out.length() > 0) pendingSpace = true;
+        continue;
+      }
+      if (isUnsafe(c)) continue;
+      if (Character.isSurrogate(c)) {
+        // Keep well-formed surrogate pairs, drop unpaired halves.
+        if (Character.isHighSurrogate(c)
+            && i + 1 < s.length()
+            && Character.isLowSurrogate(s.charAt(i + 1))) {
+          if (pendingSpace) {
+            out.append(' ');
+            pendingSpace = false;
+          }
+          out.append(c).append(s.charAt(++i));
+        }
+        continue;
+      }
+      if (pendingSpace) {
+        out.append(' ');
+        pendingSpace = false;
+      }
+      out.append(c);
+    }
+    return out.toString();
+  }
+
+  /** Removes ESC-introduced sequences (CSI, OSC, two-char escapes) in one pass. */
+  private static String stripEscapes(String s) {
+    int n = s.length();
+    if (s.indexOf('\u001b') < 0) return s;
+    StringBuilder b = new StringBuilder(n);
+    for (int i = 0; i < n; i++) {
+      char c = s.charAt(i);
+      if (c != '\u001b') {
+        b.append(c);
+        continue;
+      }
+      if (i + 1 >= n) break;
+      char next = s.charAt(i + 1);
+      if (next == '[') {
+        // CSI: parameters 0x30–0x3F, intermediates 0x20–0x2F, final 0x40–0x7E.
+        int j = i + 2;
+        while (j < n && s.charAt(j) >= 0x20 && s.charAt(j) <= 0x3F) j++;
+        if (j < n && s.charAt(j) >= 0x40 && s.charAt(j) <= 0x7E) j++;
+        i = j - 1;
+      } else if (next == ']') {
+        // OSC: terminated by BEL or ST (ESC \\); bounded to avoid swallowing the whole line.
+        int j = i + 2;
+        int limit = Math.min(n, i + 256);
+        while (j < limit) {
+          char cj = s.charAt(j);
+          if (cj == '\u0007') {
+            j++;
+            break;
+          }
+          if (cj == '\u001b' && j + 1 < n && s.charAt(j + 1) == '\\') {
+            j += 2;
+            break;
+          }
+          j++;
+        }
+        i = j - 1;
+      } else if (next == '\u001b') {
+        // Nested ESC (ESC ESC [ 3 1 m): drop only this ESC and let the next pass handle the rest.
+        continue;
+      } else {
+        i++; // two-character escape: drop ESC and the following char
+      }
+    }
+    return b.toString();
   }
 
   /**

@@ -41,7 +41,7 @@ public final class AppUpdaterTest {
         "https://api.github.com/repos/WaraGe/PadGuard/releases/latest"
             .equals(AppUpdater.RELEASES_LATEST_API),
         "latest release API URL");
-    check("PadGuard/0.2.4".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.2.4");
+    check("PadGuard/0.2.5".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.2.5");
     // v1.1.9: only a manual check / check-then-install shows the busy state (busy line +
     // disabled update buttons); the silent daily auto check must not touch the UI state.
     check(!AppUpdater.checkShowsBusy(false, false),
@@ -371,7 +371,7 @@ public final class AppUpdaterTest {
     // ---- 6. Static source checks: timeouts, User-Agent, no cleartext ----
     String updaterSrc = read("src/dev/warage/padguard/AppUpdater.java");
     for (String needle : new String[] {
-      "https://api.github.com/repos/", "PadGuard/0.2.4", "setConnectTimeout(connectTimeoutMs)",
+      "https://api.github.com/repos/", "PadGuard/0.2.5", "setConnectTimeout(connectTimeoutMs)",
       "setReadTimeout(readTimeoutMs)", "MessageDigest.getInstance(\"SHA-256\")",
       "setRequestProperty(\"User-Agent\", USER_AGENT)", "MAX_NOTES_LINES = 6", "TIMEOUT_MS = 8000",
       "MAX_JSON_DEPTH = 64", "private void enter() throws IOException", "JSON nesting too deep"
@@ -1113,8 +1113,8 @@ public final class AppUpdaterTest {
         "no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission");
     check(!manifest.contains("READ_LOGS") && !manifest.contains("BIND_ACCESSIBILITY_SERVICE"),
         "no log or accessibility permissions");
-    check(manifest.contains("android:versionName=\"0.2.4\""), "manifest versionName 0.1.11");
-    check(manifest.contains("android:versionCode=\"34\""), "manifest versionCode 21");
+    check(manifest.contains("android:versionName=\"0.2.5\""), "manifest versionName 0.1.11");
+    check(manifest.contains("android:versionCode=\"35\""), "manifest versionCode 21");
     check(manifest.contains("android:name=\".UpdateFileProvider\""), "UpdateFileProvider declared");
     check(manifest.contains("android:authorities=\"dev.warage.padguard.updates\""),
         "UpdateFileProvider authority");
@@ -1243,6 +1243,7 @@ public final class AppUpdaterTest {
     v0118Audit();
     v0119Audit();
     v020Audit();
+    v025Audit();
     System.out.println("PASS: AppUpdater + manifest JVM tests (" + checks + " checks)");
   }
 
@@ -1255,9 +1256,9 @@ public final class AppUpdaterTest {
             && !AppUpdater.isNewer("v0.1.14", "v0.1.14") && !AppUpdater.isNewer("v0.1.15", "0.1.14"),
         "semver: 0.1.14 is newer than 0.1.13 and equal to its own tag");
     String manifest = readText("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"34\"") && manifest.contains("android:versionName=\"0.2.4\""),
+    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
         "manifest is versionCode 24 / versionName 0.1.14");
-    eq("PadGuard/0.2.4", AppUpdater.USER_AGENT, "User-Agent is PadGuard/0.2.4");
+    eq("PadGuard/0.2.5", AppUpdater.USER_AGENT, "User-Agent is PadGuard/0.2.5");
     String notes = readText("docs/releases/v0.1.14.md");
     String json = "{\"tag_name\":\"v0.1.14\",\"name\":\"PadGuard v0.1.14\",\"body\":\""
         + notes.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
@@ -1289,11 +1290,11 @@ public final class AppUpdaterTest {
             && !AppUpdater.isNewer("0.1.15", "0.1.14"),
         "semver: 0.1.15 is newer than 0.1.14 and equal to its own tag");
     String manifest = readText("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"34\"") && manifest.contains("android:versionName=\"0.2.4\""),
+    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
         "manifest is versionCode 25 / versionName 0.1.15");
-    eq("PadGuard/0.2.4", AppUpdater.USER_AGENT, "User-Agent is PadGuard/0.2.4");
+    eq("PadGuard/0.2.5", AppUpdater.USER_AGENT, "User-Agent is PadGuard/0.2.5");
     String updater = readText("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("User-Agent: PadGuard/0.2.4"), "AppUpdater javadoc names PadGuard/0.2.4");
+    check(updater.contains("User-Agent: PadGuard/0.2.5"), "AppUpdater javadoc names PadGuard/0.2.5");
     String notes = readText("docs/releases/v0.1.15.md");
     String json = "{\"tag_name\":\"v0.1.15\",\"name\":\"PadGuard v0.1.15\",\"body\":\""
         + notes.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
@@ -1997,14 +1998,14 @@ public final class AppUpdaterTest {
 
     // --- 5. source contracts ---
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.4\";"), "User-Agent is PadGuard/0.2.4");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.5\";"), "User-Agent is PadGuard/0.2.5");
     check(updater.contains("private static boolean isShaLineBreak(char c)")
             && updater.contains("c == '\\n' || c == '\\r' || c == '\\u2028' || c == '\\u2029'")
             && updater.contains("if (ch <= 0x1F || (ch >= 0x7F && ch <= 0x9F)) return null;")
             && updater.contains("if (ch == '\\u2028' || ch == '\\u2029' || ch == '\\u3000' || ch == '\\uFEFF') {"),
         "parseSha256File uses the shared line-break helper and rejects control/invisible filename characters (v0.1.5 widened to C1)");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"34\"") && manifest.contains("android:versionName=\"0.2.4\""),
+    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -2204,9 +2205,9 @@ public final class AppUpdaterTest {
 
     // manifest / User-Agent pins for v0.1.5
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"34\"") && manifest.contains("android:versionName=\"0.2.4\""),
+    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.4\";"), "User-Agent is PadGuard/0.2.4");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.5\";"), "User-Agent is PadGuard/0.2.5");
   }
 
   /**
@@ -2430,9 +2431,9 @@ public final class AppUpdaterTest {
 
     // manifest / User-Agent pins for v0.1.6
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"34\"") && manifest.contains("android:versionName=\"0.2.4\""),
+    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.4\";"), "User-Agent is PadGuard/0.2.4");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.5\";"), "User-Agent is PadGuard/0.2.5");
   }
 
   /**
@@ -2661,9 +2662,9 @@ public final class AppUpdaterTest {
           "sha256Hex / verifySha256 / apkFileIntact still refuse a symbolic link through NOFOLLOW_LINKS");
     }
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"34\"") && manifest.contains("android:versionName=\"0.2.4\""),
+    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.4\";"), "User-Agent is PadGuard/0.2.4");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.5\";"), "User-Agent is PadGuard/0.2.5");
   }
 
   /**
@@ -2872,9 +2873,9 @@ public final class AppUpdaterTest {
 
     // --- 6. version pins ---
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"34\"") && manifest.contains("android:versionName=\"0.2.4\""),
+    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.4\";"), "User-Agent is PadGuard/0.2.4");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.5\";"), "User-Agent is PadGuard/0.2.5");
   }
 
   /**
@@ -2915,14 +2916,14 @@ public final class AppUpdaterTest {
     eq("PadGuard-0.1.9.apk", fb.apkName, "web fallback names PadGuard-0.1.9.apk");
     eq("https://github.com/WaraGe/PadGuard/releases/download/v0.1.9/PadGuard-0.1.9.apk",
         fb.apkUrl, "web fallback download URL points at the v0.1.9 tag");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.2.4"), "User-Agent is PadGuard/0.2.4");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.2.5"), "User-Agent is PadGuard/0.2.5");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"34\"") && manifest.contains("android:versionName=\"0.2.4\""),
+    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
         "manifest is versionCode 23 / versionName 0.1.13");
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.4\";"),
-        "USER_AGENT constant is PadGuard/0.2.4");
-    check(updater.contains("User-Agent: PadGuard/0.2.4"), "AppUpdater javadoc names PadGuard/0.2.4");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.5\";"),
+        "USER_AGENT constant is PadGuard/0.2.5");
+    check(updater.contains("User-Agent: PadGuard/0.2.5"), "AppUpdater javadoc names PadGuard/0.2.5");
   }
 
   /**
@@ -2965,15 +2966,15 @@ public final class AppUpdaterTest {
     eq("PadGuard-0.1.10.apk", fb.apkName, "web fallback names PadGuard-0.1.10.apk");
     eq("https://github.com/WaraGe/PadGuard/releases/download/v0.1.10/PadGuard-0.1.10.apk",
         fb.apkUrl, "web fallback download URL points at the v0.1.10 tag");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.2.4"), "User-Agent is PadGuard/0.2.4");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.2.5"), "User-Agent is PadGuard/0.2.5");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"34\"") && manifest.contains("android:versionName=\"0.2.4\""),
+    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
         "manifest is versionCode 23 / versionName 0.1.13");
     check(eq3(manifest, 3), "manifest still declares exactly three permissions");
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.4\";"),
-        "USER_AGENT constant is PadGuard/0.2.4");
-    check(updater.contains("User-Agent: PadGuard/0.2.4"), "AppUpdater javadoc names PadGuard/0.2.4");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.2.5\";"),
+        "USER_AGENT constant is PadGuard/0.2.5");
+    check(updater.contains("User-Agent: PadGuard/0.2.5"), "AppUpdater javadoc names PadGuard/0.2.5");
   }
 
   private static boolean eq3(String manifest, int want) {
@@ -3278,7 +3279,7 @@ public final class AppUpdaterTest {
     eq("PadGuard-0.1.12.apk", fb12.apkName, "web fallback names PadGuard-0.1.12.apk");
     eq("https://github.com/WaraGe/PadGuard/releases/download/v0.1.12/PadGuard-0.1.12.apk",
         fb12.apkUrl, "web fallback download URL points at the v0.1.12 tag");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.2.4"), "User-Agent is PadGuard/0.2.4");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.2.5"), "User-Agent is PadGuard/0.2.5");
   }
 
   /**
@@ -3338,9 +3339,9 @@ public final class AppUpdaterTest {
 
     // ---- 3. manifest + User-Agent + version pins
     String manifest = readText("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"34\"") && manifest.contains("android:versionName=\"0.2.4\""),
+    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
         "manifest is versionCode 23 / versionName 0.1.13");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.2.4"), "User-Agent is PadGuard/0.2.4");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.2.5"), "User-Agent is PadGuard/0.2.5");
   }
 
   /**
@@ -3388,7 +3389,9 @@ public final class AppUpdaterTest {
     eq("A" + emoji + "B", AppUpdater.stripLoneSurrogates("A" + emoji + "B"),
         "stripLoneSurrogates keeps a valid surrogate pair");
     check(!AppUpdater.stripLoneSurrogates("\uD83D").contains("\uD83D"), "lone high only -> empty");
-    check(AppUpdater.summarizeNotes("ok " + loneHi + " line", 6).equals("ok  line"),
+    // v0.2.5: summarizeNotes cleans each line with Diagnostic.clean, which drops the lone
+    // surrogate and collapses the double space into one.
+    check(AppUpdater.summarizeNotes("ok " + loneHi + " line", 6).equals("ok line"),
         "summarizeNotes removes a lone surrogate left by a broken escape");
     String a138 = repeat('A', 138);
     String cutLine = AppUpdater.cutWithEllipsis(a138 + emoji + "BBBB", 140);
@@ -3550,9 +3553,9 @@ public final class AppUpdaterTest {
     check(AppUpdater.isNewer("0.1.12", rel13.tagName) && !AppUpdater.isNewer("0.1.13", rel13.tagName),
         "v0.1.13 is newer than v0.1.12 and not newer than itself");
     String manifest = readText("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"34\"") && manifest.contains("android:versionName=\"0.2.4\""),
+    check(manifest.contains("android:versionCode=\"35\"") && manifest.contains("android:versionName=\"0.2.5\""),
         "manifest is versionCode 23 / versionName 0.1.13");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.2.4"), "User-Agent is PadGuard/0.2.4");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.2.5"), "User-Agent is PadGuard/0.2.5");
     eq(3, count(manifest, "uses-permission"), "the manifest still declares exactly three permissions");
   }
 
@@ -4247,6 +4250,156 @@ public final class AppUpdaterTest {
         "AppUpdater compares numeric parts as digit runs (parseLongOrZero saturation removed)");
     check(updater.contains("PhantomProcess.oneLine(tag, 80)") && updater.contains("PhantomProcess.oneLine(t, 80)"),
         "both bad-tag errors one-line the tag with an 80-char bound");
+  }
+
+
+  /**
+   * v0.2.5 audit (cross-patch with PadCTS v1.2.8): crystal glass alpha scaling helper, GuideLinks
+   * backslash/FORMAT rejection, update check URL / tag Location validation, html_url filtering,
+   * release-note cleaning, non-positive budget handling and the manual API redirect guard.
+   */
+  private static void v025Audit() throws Exception {
+    // ---- 1. UiTokens.scaleAlpha
+    eq(255, UiTokens.scaleAlpha(255, 255), "scaleAlpha identity");
+    eq(0, UiTokens.scaleAlpha(0, 255), "scaleAlpha zero base");
+    eq(0, UiTokens.scaleAlpha(255, 0), "scaleAlpha zero factor");
+    eq(128, UiTokens.scaleAlpha(128, 255), "scaleAlpha factor 255 keeps base");
+    eq(0x14, UiTokens.scaleAlpha(0x14, 255), "scaleAlpha keeps the 0x14 translucent base");
+    eq(10, UiTokens.scaleAlpha(0x14, 128), "scaleAlpha scales 20 by 128/255 to 10");
+    eq(0, UiTokens.scaleAlpha(-5, 255), "scaleAlpha clamps negative base to 0");
+    eq(255, UiTokens.scaleAlpha(999, 255), "scaleAlpha clamps a base over 255");
+    eq(255, UiTokens.scaleAlpha(255, 999), "scaleAlpha clamps a factor over 255");
+
+    // ---- 2. GuideLinks.isWebUrl hardening
+    for (GuideLinks.Link l : GuideLinks.links()) {
+      check(GuideLinks.isWebUrl(l.url), "official guide link passes isWebUrl: " + l.url);
+    }
+    check(GuideLinks.isWebUrl("https://github.com/WaraGe/PadGuard/releases/tag/v0.2.5"), "https GitHub URL passes");
+    check(!GuideLinks.isWebUrl("http://github.com/WaraGe/PadGuard"), "http rejected (https only)");
+    check(!GuideLinks.isWebUrl("javascript:alert(1)"), "javascript rejected");
+    check(!GuideLinks.isWebUrl("https://github.com\\@evil.example/x"), "backslash rejected");
+    check(!GuideLinks.isWebUrl("https://github.com/a b"), "space rejected");
+    check(!GuideLinks.isWebUrl("https://github.com/a\u200Bb"), "zero-width space rejected");
+    check(!GuideLinks.isWebUrl("https://github.com/a\u202Eb"), "bidi FORMAT rejected");
+    check(!GuideLinks.isWebUrl("https://github.com/a\nb"), "newline rejected");
+    check(!GuideLinks.isWebUrl("https://"), "empty host rejected");
+    check(!GuideLinks.isWebUrl(null), "null rejected");
+
+    // ---- 3. check URL / tag Location validation
+    check(AppUpdater.isAllowedCheckUrl("https://api.github.com/repos/WaraGe/PadGuard/releases/latest"), "api.github.com allowed");
+    check(AppUpdater.isAllowedCheckUrl("https://github.com/WaraGe/PadGuard/releases/tag/v0.2.5"), "github.com allowed");
+    check(AppUpdater.isAllowedCheckUrl("https://api.github.com:443/x"), "explicit 443 allowed");
+    for (String bad : new String[] {"http://api.github.com/x", "https://evil.example/x", "https://api.github.com:8443/x",
+        "https://user@api.github.com/x", "https://github.com.evil.example/x", "file:///etc/passwd",
+        "javascript:alert(1)", "", null}) {
+      check(!AppUpdater.isAllowedCheckUrl(bad), "check URL rejected: " + bad);
+    }
+    check(AppUpdater.isAllowedTagLocation("/WaraGe/PadGuard/releases/tag/v0.2.5"), "root-relative tag location allowed");
+    check(AppUpdater.isAllowedTagLocation("https://github.com/WaraGe/PadGuard/releases/tag/v0.2.5"), "https GitHub tag location allowed");
+    check(!AppUpdater.isAllowedTagLocation("https://evil.example/WaraGe/PadGuard/releases/tag/v0.2.5"), "off-host tag Location rejected");
+    check(!AppUpdater.isAllowedTagLocation("http://github.com/WaraGe/PadGuard/releases/tag/v0.2.5"), "http tag Location rejected");
+    check(!AppUpdater.isAllowedTagLocation("https://github.com/WaraGe/PadGuard/releases"), "GitHub URL without the tag marker rejected");
+    check(!AppUpdater.isAllowedTagLocation(null), "null Location rejected");
+    eq(5, AppUpdater.MAX_API_REDIRECTS, "max API redirect hops is 5");
+
+    // ---- 4. html_url validation on parse
+    String goodHtml = "https://github.com/WaraGe/PadGuard/releases/tag/v0.2.5";
+    AppUpdater.Release okRel = AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.2.5\",\"html_url\":\"" + goodHtml + "\"}");
+    eq(goodHtml, okRel.htmlUrl, "valid GitHub html_url is kept");
+    for (String bad : new String[] {"javascript:alert(1)", "http://github.com/WaraGe/PadGuard",
+        "https://evil.example/release", "https://github.com\\@evil.example/x", "https://github.com/a b"}) {
+      String escaped = bad.replace("\\", "\\\\").replace("\"", "\\\"");
+      AppUpdater.Release r = AppUpdater.parseLatestRelease("{\"tag_name\":\"v0.2.5\",\"html_url\":\"" + escaped + "\"}");
+      eq("", r.htmlUrl, "invalid html_url is cleared: " + bad);
+    }
+
+    // ---- 5. Diagnostic.clean + summarizeNotes
+    eq("red", Diagnostic.clean("\u001b[31mred\u001b[0m"), "clean strips ANSI CSI");
+    eq("ok", Diagnostic.clean("\u001b]0;title\u0007ok"), "clean strips OSC");
+    eq("ab", Diagnostic.clean("a\u202Eb"), "clean drops bidi override");
+    eq("ab", Diagnostic.clean("a\u200Bb"), "clean drops zero-width space");
+    eq("a b", Diagnostic.clean("a\u2028b"), "clean folds U+2028 to a space");
+    eq("", Diagnostic.clean(null), "clean null -> empty");
+    eq("", Diagnostic.clean("   \u200B "), "clean blank + zero-width -> empty");
+    eq("x y", Diagnostic.clean("x\u001b\u001b[31m y"), "clean strips nested escapes at a fixed point");
+    String notesClean = AppUpdater.summarizeNotes("**\u202Eevil** \u001b[31mred\u001b[0m\nsecond\u200B line", 6);
+    check(!notesClean.contains("\u202E") && !notesClean.contains("\u200B") && !notesClean.contains("\u001b"),
+        "summarizeNotes cleans bidi / zero-width / ESC from release notes");
+    check(notesClean.contains("evil") && notesClean.contains("red") && notesClean.contains("second line"),
+        "summarizeNotes keeps the readable text: " + notesClean);
+
+    // ---- 6. non-positive budget is empty (never a 1-char guess)
+    eq("", Diagnostic.oneLine("secret value", 0), "Diagnostic.oneLine max 0 -> empty");
+    eq("", Diagnostic.oneLine("secret value", -3), "Diagnostic.oneLine negative max -> empty");
+    eq("", AlertCompare.cleanMeta("device", 0), "AlertCompare.cleanMeta max 0 -> empty");
+    eq("", AlertCompare.cleanMeta("device", -1), "AlertCompare.cleanMeta negative max -> empty");
+    eq("", PhantomProcess.oneLine("abc", 0), "PhantomProcess.oneLine max 0 -> empty (unchanged)");
+
+    // ---- 7. source contract: alpha scaling, manual redirect loop, openUrl guard
+    String drawable = read("src/dev/warage/padguard/LiquidGlassDrawable.java");
+    check(drawable.contains("UiTokens.scaleAlpha(tintAlpha, drawableAlpha)")
+            && drawable.contains("drawableAlpha = a;")
+            && !drawable.contains("fillPaint.setAlpha(")
+            && !drawable.contains("hairlinePaint.setAlpha("),
+        "LiquidGlassDrawable.setAlpha scales instead of overwriting paint alpha");
+    check(drawable.contains("public int getAlpha() {\n    return drawableAlpha;"),
+        "LiquidGlassDrawable.getAlpha returns the factor");
+    String bar = read("src/dev/warage/padguard/LiquidGlassTabBar.java");
+    check(bar.contains("UiTokens.scaleAlpha(baseAlpha, drawableAlpha)")
+            && !bar.contains("fillPaint.setAlpha(")
+            && !bar.contains("lensPaint.setAlpha(")
+            && !bar.contains("pillRimPaint.setAlpha("),
+        "PillDrawable.setAlpha scales instead of overwriting paint alpha");
+    check(bar.contains("if (drawableAlpha < 255) pillAlpha = scaleAlpha(pillAlpha);"),
+        "PillDrawable scales the translucent pill alpha by the drawable factor");
+    String updater = read("src/dev/warage/padguard/AppUpdater.java");
+    check(updater.contains("static String fetchLatestApi(String apiUrl)")
+            && updater.contains("setInstanceFollowRedirects(false)")
+            && updater.contains("throw new IOException(\"blocked redirect\")")
+            && updater.contains("throw new IOException(\"too many redirects\")")
+            && updater.contains("String json = fetchLatestApi(apiUrl);"),
+        "AppUpdater follows API redirects manually and blocks off-host hops");
+    check(updater.contains("isAllowedTagLocation(location)")
+            && updater.contains("GuideLinks.isWebUrl(htmlUrl) || !isAllowedCheckUrl(htmlUrl)")
+            && updater.contains("String line = Diagnostic.clean(raw);"),
+        "AppUpdater validates the tag Location and html_url and cleans release notes");
+    String links = read("src/dev/warage/padguard/GuideLinks.java");
+    check(links.contains("if (c == '\\\\') return false;")
+            && links.contains("Character.getType(c) == Character.FORMAT")
+            && links.contains("url.startsWith(\"https://\")"),
+        "GuideLinks rejects backslash, FORMAT characters and non-https URLs");
+    String main = read("src/dev/warage/padguard/MainActivity.java");
+    check(main.contains("if (!GuideLinks.isWebUrl(url) || !AppUpdater.isAllowedCheckUrl(url)) return;"),
+        "openUrl only opens validated https GitHub URLs");
+
+    // ---- 8. local server: off-host API redirect is blocked
+    try (ServerSocket ss = new ServerSocket(0)) {
+      final int port = ss.getLocalPort();
+      Thread server = new Thread(() -> {
+        for (int i = 0; i < 6; i++) {
+          try (Socket sock = ss.accept()) {
+            InputStream in = sock.getInputStream();
+            byte[] buf = new byte[1024];
+            StringBuilder req = new StringBuilder();
+            int n;
+            while ((n = in.read(buf)) != -1) {
+              req.append(new String(buf, 0, n, StandardCharsets.ISO_8859_1));
+              if (req.indexOf("\r\n\r\n") >= 0) break;
+            }
+            OutputStream out = sock.getOutputStream();
+            out.write(("HTTP/1.1 302 Found\r\nLocation: https://evil.example/api\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .getBytes(StandardCharsets.ISO_8859_1));
+            out.flush();
+          } catch (IOException ignored) {
+          }
+        }
+      });
+      server.setDaemon(true);
+      server.start();
+      AppUpdater.Result blocked = AppUpdater.checkLatestFromUrls("v0.2.4", "http://127.0.0.1:" + port + "/api", "http://127.0.0.1:" + port + "/web");
+      check(!blocked.ok && blocked.error.contains("blocked redirect"),
+          "API redirect to another host is blocked: " + blocked.error);
+    }
   }
 
   private static void eq(Object want, Object got, String label) {

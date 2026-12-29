@@ -45,8 +45,11 @@ public final class LiquidGlassDrawable extends Drawable {
   private final float radius;
   private final int kind;
   private final int tintColor;
+  private final int hairlineColor;
   private int percent;
   private int tintAlpha;
+  /** v0.2.5: Drawable-level alpha (255 = as drawn); scales the translucent tint, never replaces it. */
+  private int drawableAlpha = 255;
 
   private LiquidGlassDrawable(Context c, int kind, int tintColor, int percent, float radiusPx) {
     Context app = c.getApplicationContext() == null ? c : c.getApplicationContext();
@@ -60,7 +63,8 @@ public final class LiquidGlassDrawable extends Drawable {
     hairlinePaint.setStyle(Paint.Style.STROKE);
     hairlinePaint.setStrokeWidth(Math.max(1f, density));
     boolean darkTint = luminance(tintColor) < 0.5f;
-    hairlinePaint.setColor(darkTint ? DARK_HAIRLINE : LIGHT_HAIRLINE);
+    this.hairlineColor = darkTint ? DARK_HAIRLINE : LIGHT_HAIRLINE;
+    hairlinePaint.setColor(hairlineColor);
   }
 
   /** Floating capsule navigation bar (legacy factory): dock scope, solid fill + hairline. */
@@ -169,12 +173,17 @@ public final class LiquidGlassDrawable extends Drawable {
     float r = Math.min(radius, Math.min(rect.width(), rect.height()) * 0.5f);
 
     // 1) Solid single-colour fill (0% gradient): alpha follows the slider, 100% = clear glass.
-    if (tintAlpha > 0) {
-      fillPaint.setColor((tintAlpha << 24) | (tintColor & 0x00FFFFFF));
+    // v0.2.5: a Drawable alpha scales that per-percent alpha instead of overwriting it (the old
+    // setAlpha wrote Paint.setAlpha(255) on the fill, turning translucent glass opaque).
+    int fillAlpha = UiTokens.scaleAlpha(tintAlpha, drawableAlpha);
+    if (fillAlpha > 0) {
+      fillPaint.setColor((fillAlpha << 24) | (tintColor & 0x00FFFFFF));
       canvas.drawRoundRect(rect, r, r, fillPaint);
     }
 
     // 2) 1dp hairline — the only border, always visible even at 100% clear glass.
+    hairlinePaint.setColor(
+        (UiTokens.scaleAlpha(0xFF, drawableAlpha) << 24) | (hairlineColor & 0x00FFFFFF));
     float half = hairlinePaint.getStrokeWidth() * 0.5f;
     rect.inset(half, half);
     // clipOutPath is no longer used: there is no drop shadow to clip (0dp flat card).
@@ -184,13 +193,16 @@ public final class LiquidGlassDrawable extends Drawable {
 
   @Override
   public void setAlpha(int alpha) {
-    fillPaint.setAlpha(Math.max(0, Math.min(255, alpha)));
+    // v0.2.5: store the factor; draw() multiplies the translucent tint & hairline alpha by it.
+    int a = Math.max(0, Math.min(255, alpha));
+    if (a == drawableAlpha) return;
+    drawableAlpha = a;
     invalidateSelf();
   }
 
   @Override
   public int getAlpha() {
-    return fillPaint.getAlpha();
+    return drawableAlpha;
   }
 
   @Override
@@ -207,6 +219,11 @@ public final class LiquidGlassDrawable extends Drawable {
   /** Current glass tint alpha 0..255 (tests / diagnostics). */
   int tintAlpha() {
     return tintAlpha;
+  }
+
+  /** Current Drawable-level alpha factor 0..255 (tests / diagnostics). */
+  int drawableAlpha() {
+    return drawableAlpha;
   }
 
   private static float luminance(int color) {

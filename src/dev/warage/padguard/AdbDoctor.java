@@ -422,4 +422,76 @@ public final class AdbDoctor {
   public static String colorosSleepDelete() {
     return "adb shell settings delete secure deepsleep_switch_state";
   }
+
+  // ------------------------------------- v0.2.5 per-app standby/app-op read + ColorOS 17 GMS push
+
+  /** v0.2.5: read-only lines emitted per validated tracked app. */
+  public static final int APP_READ_LINES_PER_APP = 2;
+
+  /** Read-only: App Standby bucket of one validated package; "" for an invalid package. */
+  public static String appStandbyRead(String pkg) {
+    if (!TrackerApps.isValidPackage(pkg)) return "";
+    return "adb shell am get-standby-bucket " + pkg;
+  }
+
+  /** Read-only: background app-op of one validated package; "" for an invalid package. */
+  public static String appOpRead(String pkg) {
+    if (!TrackerApps.isValidPackage(pkg)) return "";
+    return "adb shell cmd appops get " + pkg + " RUN_ANY_IN_BACKGROUND";
+  }
+
+  /**
+   * v0.2.5 (v0.2.4 candidate 1): a copy-only, strictly read-only bundle for every installed
+   * tracked app — two lines each, its App Standby bucket and its {@code RUN_ANY_IN_BACKGROUND}
+   * app-op, so the {@code ?} factors of {@code ProtectionScore} can be checked by hand. Packages
+   * go through {@link TrackerApps#isValidPackage(String)} / {@link BatteryWhitelist#validPackages}
+   * (valid, de-duplicated, in order); an empty input gives "". PadGuard never runs it.
+   */
+  public static String trackedBatteryReadScript(List<String> packages) {
+    StringBuilder sb = new StringBuilder();
+    for (String pkg : BatteryWhitelist.validPackages(packages)) {
+      String bucket = appStandbyRead(pkg);
+      String op = appOpRead(pkg);
+      if (bucket.isEmpty() || op.isEmpty()) continue;
+      if (sb.length() > 0) sb.append('\n');
+      sb.append(bucket).append('\n').append(op);
+    }
+    return sb.toString();
+  }
+
+  /** The GMS package whose push path ColorOS 17 / China ROMs restrict (read-only checks). */
+  public static final String GMS_PACKAGE = "com.google.android.gms";
+
+  /**
+   * v0.2.5 self-found (ByteJuno/fcmfix-coloros firmware notes, ColorOS 17 PLK110_17.0.0.102):
+   * on Chinese ColorOS 17 the GMS package is missing from the Doze whitelist and can sit in the
+   * restricted standby bucket 40 even when {@code google_restric_info} is 0. These checks only
+   * read; PadGuard never runs them.
+   */
+  public static String gmsWhitelistRead(int shellKind) {
+    String want = "com.google";
+    switch (PhantomProcess.normalizeShell(shellKind)) {
+      case PhantomProcess.SHELL_POWERSHELL:
+        return "adb shell \"" + deviceIdleWhitelistDump() + "\" | Select-String " + want;
+      case PhantomProcess.SHELL_POSIX:
+        return "adb shell \"" + deviceIdleWhitelistDump() + " | grep " + want + "\"";
+      default:
+        return "adb shell \"" + deviceIdleWhitelistDump() + "\" | findstr " + want;
+    }
+  }
+
+  /** Read-only: App Standby bucket of GMS (40 = restricted on ColorOS 17). */
+  public static String gmsStandbyRead() {
+    return "adb shell am get-standby-bucket " + GMS_PACKAGE;
+  }
+
+  /** v0.2.5: the two-line read-only ColorOS 17 GMS push check (whitelist + bucket). */
+  public static String colorosGmsPushReadScript(int shellKind) {
+    return gmsWhitelistRead(shellKind) + "\n" + gmsStandbyRead();
+  }
+
+  /** v0.2.5: copy-only line adding GMS to the Doze allow-list (undo with whitelist -…). */
+  public static String gmsWhitelistAdd() {
+    return "adb shell " + deviceIdleWhitelistDump() + " +" + GMS_PACKAGE;
+  }
 }

@@ -28,7 +28,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.2.4}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.2.5}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -49,7 +49,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.2.4";
+  public static final String USER_AGENT = "PadGuard/0.2.5";
   public static final int TIMEOUT_MS = 8000;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
   public static final long MAX_APK_BYTES = 64L * 1024L * 1024L;
@@ -263,7 +263,11 @@ public final class AppUpdater {
       String currentVersion, String apiUrl, String webLatestUrl) {
     String apiError;
     try {
-      String json = httpGetString(apiUrl, TIMEOUT_MS, TIMEOUT_MS);
+      // v0.2.5 audit (cross-patch with PadCTS v1.2.8): fetch the API answer with a manual, at
+      // most 5-hop redirect loop that only follows https GitHub hosts. HttpURLConnection's
+      // built-in follower (the old httpGetString path) would silently chase a tampered Location
+      // to any server or scheme.
+      String json = fetchLatestApi(apiUrl);
       Release rel = parseLatestRelease(json);
       // v0.0.8 audit: a draft or pre-release is never offered as an update. The API here is the
       // published "latest" release, so such a document means the answer cannot be trusted —
@@ -288,6 +292,81 @@ public final class AppUpdater {
     }
   }
 
+  /** Maximum redirect hops followed when fetching the release API answer (v0.2.5). */
+  public static final int MAX_API_REDIRECTS = 5;
+
+  /**
+   * v0.2.5 audit: GETs the release API JSON following redirects manually (at most
+   * {@link #MAX_API_REDIRECTS} hops) and requiring every redirect target to pass
+   * {@link #isAllowedCheckUrl}. The initial URL is the app constant (or a test seam) and is not
+   * re-validated; every Location hop is. An off-host / http / user-info hop throws
+   * {@code "blocked redirect"} so the caller falls back to the web latest path.
+   */
+  static String fetchLatestApi(String apiUrl) throws IOException {
+    String target = apiUrl;
+    for (int hop = 0; hop < MAX_API_REDIRECTS; hop++) {
+      HttpURLConnection c = open(target, TIMEOUT_MS, TIMEOUT_MS);
+      c.setInstanceFollowRedirects(false);
+      try {
+        int code = c.getResponseCode();
+        if (isRedirect(code)) {
+          String loc = c.getHeaderField("Location");
+          if (loc == null) loc = c.getHeaderField("location");
+          if (loc == null || loc.trim().isEmpty()) throw new IOException("redirect HTTP " + code);
+          String next = new URL(new URL(target), loc).toString();
+          if (!isAllowedCheckUrl(next)) throw new IOException("blocked redirect");
+          target = next;
+          continue;
+        }
+        if (code != 200) throw new IOException("HTTP " + code);
+        try (InputStream in = c.getInputStream()) {
+          return readUtf8(in, 1024 * 1024);
+        }
+      } finally {
+        c.disconnect();
+      }
+    }
+    throw new IOException("too many redirects");
+  }
+
+  private static boolean isRedirect(int code) {
+    return code == 301 || code == 302 || code == 303 || code == 307 || code == 308;
+  }
+
+  /**
+   * v0.2.5 audit: release metadata and API redirects may only use https on GitHub's two API/web
+   * hosts ({@code api.github.com}, {@code github.com}) — no user-info, unusual port or other
+   * host/scheme.
+   */
+  public static boolean isAllowedCheckUrl(String url) {
+    if (url == null) return false;
+    try {
+      URL u = new URL(url);
+      if (!"https".equalsIgnoreCase(u.getProtocol())) return false;
+      if (u.getUserInfo() != null) return false;
+      int port = u.getPort();
+      if (port != -1 && port != 443) return false;
+      String host = u.getHost();
+      if (host == null || host.isEmpty()) return false;
+      host = host.toLowerCase(Locale.ROOT);
+      return host.equals("api.github.com") || host.equals("github.com");
+    } catch (Exception e) {
+      return false;
+    }
+  }
+
+  /**
+   * v0.2.5 audit: true for a root-relative Location or an https GitHub release/tag Location.
+   * The old fallback accepted a release tag from any host/scheme that merely contained
+   * {@code /releases/tag/} (e.g. {@code https://evil.example/x/releases/tag/v1.2.8}).
+   */
+  static boolean isAllowedTagLocation(String location) {
+    if (location == null) return false;
+    String l = location.trim();
+    if (l.startsWith("/")) return true;
+    return isAllowedCheckUrl(l) && l.indexOf("/releases/tag/") >= 0;
+  }
+
   /**
    * Reads the latest release tag from the {@code /releases/latest} redirect without following
    * it. GitHub answers 302 with {@code Location: https://github.com/WaraGe/PadGuard/releases/tag/v1.1}.
@@ -299,7 +378,11 @@ public final class AppUpdater {
       int code = c.getResponseCode();
       String location = c.getHeaderField("Location");
       if (location == null) location = c.getHeaderField("location");
-      String tag = tagFromReleaseLocation(location);
+      // v0.2.5 audit: a redirect to another host/scheme is not a GitHub release tag location.
+      String tag =
+          location != null && isAllowedTagLocation(location)
+              ? tagFromReleaseLocation(location)
+              : null;
       if (tag != null && (code == 301 || code == 302 || code == 303 || code == 307 || code == 308)) {
         return tag;
       }
@@ -1932,6 +2015,12 @@ public final class AppUpdater {
     String name = optionalString(map, "name");
     String body = optionalString(map, "body");
     String htmlUrl = optionalString(map, "html_url");
+    // v0.2.5 audit: the release page URL comes from remote JSON and is handed to the system
+    // browser by the update-blocked dialog, so it must pass the same https GitHub-host rule as
+    // guide and download links (no javascript:/http hosts, whitespace, backslash, FORMAT).
+    if (htmlUrl != null && (!GuideLinks.isWebUrl(htmlUrl) || !isAllowedCheckUrl(htmlUrl))) {
+      htmlUrl = "";
+    }
     boolean prerelease = strictBoolean(map, "prerelease");
     boolean draft = strictBoolean(map, "draft");
 
@@ -2167,7 +2256,11 @@ public final class AppUpdater {
     int used = 0;
     boolean inCode = false;
     for (String raw : lines) {
-      String line = raw == null ? "" : raw.trim();
+      // v0.2.5 audit (cross-patch with PadCTS v1.2.8): release notes are remote text shown in
+      // the update dialog. Clean every line with the same Diagnostic rule as device output
+      // (ANSI/VT escapes, C0/C1 controls, bidi/zero-width FORMAT, Unicode line separators)
+      // before markdown stripping.
+      String line = Diagnostic.clean(raw);
       if (line.startsWith("```")) {
         inCode = !inCode;
         continue;
