@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadGuard v0.3.2 — last three update-check results (success/failure, time, classified reason),
-// pure Java. v0.3.1 cross-patch of PadCTS v1.3.7 · PayCal v0.5.2 · SmoothOS v0.4.6, and v0.3.2
-// whole/success/failure filter chips + per-failure next step (PadCTS v1.3.8 · NextStop v0.1.28).
+// PadGuard v0.3.3 — last five update-check results (success/failure, time, classified reason),
+// pure Java. v0.3.1 cross-patch of PadCTS v1.3.7 · PayCal v0.5.2 · SmoothOS v0.4.6, v0.3.2
+// whole/success/failure filter chips + per-failure next step (PadCTS v1.3.8 · NextStop v0.1.28), and
+// v0.3.3 five records + counted filter chips + recent success-rate line (SmoothOS v0.4.9 cross-patch).
 package dev.warage.padguard;
 
 import java.util.ArrayList;
@@ -13,7 +14,7 @@ import java.util.Map;
 
 /**
  * v0.3.1 (PadCTS v1.3.7 · PayCal v0.5.2 · SmoothOS v0.4.6 cross-patch): the last three update
- * check results shown as three lines on the update card — success or failure, the check time and
+ * check results shown as lines on the update card (v0.3.3: up to five) — success or failure, the check time and
  * a short classified failure reason. Pure Java (only the strict JSON reader below and the
  * pure-Java {@link Lang} table), so the desktop JVM tests pin every boundary:
  *
@@ -34,13 +35,27 @@ import java.util.Map;
  *       other HTTP code · TLS · unexpected response · blocked request) and {@link #line(Record,
  *       String)} builds one localized card line: {@code 성공 · 12-29 17:40} or
  *       {@code 실패 · 12-29 17:40 — HTTP 403 (한도 초과·접근 거부)}.</li>
+ *   <li>v0.3.3 (SmoothOS v0.4.9 · PadCTS v1.3.10 · PadFont v1.3.8 · NextStop v0.1.29 cross-patch):
+ *       at most {@link #MAX_RECORDS} (5) entries; {@link #count(List, String)} and
+ *       {@link #chipLabel(String, List)} put the counts on the filter chips ({@code 전체 5} ·
+ *       {@code 성공 3} · {@code 실패 2}); {@link #summaryLine(List)} is the one-line recent success
+ *       rate ({@code 최근 5건 중 성공 3건 (60%)}); {@link #httpStatus(String)} reads only a
+ *       word-boundary {@code HTTP 400–599} ({@code myhttp 500} refused) and HTTP is classified
+ *       before offline/timeout ({@code HTTP 403 / timeout} → HTTP 403); {@link
+ *       #failureReasonKey(String)} treats a bare GitHub host name (desktop UnknownHostException)
+ *       as offline only when a real host is present (separator-only text is not offline).</li>
  * </ul>
  */
 public final class UpdateHistory {
   private UpdateHistory() {}
 
-  /** Entries kept for the card (three lines). */
-  public static final int MAX_RECORDS = 3;
+  /** Entries kept for the card (v0.3.3: five lines; was three). */
+  public static final int MAX_RECORDS = 5;
+  /** v0.3.3: GitHub hosts whose bare host name is a desktop-JVM UnknownHostException message. */
+  private static final String[] GITHUB_HOSTS = {
+    "api.github.com", "github.com", "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com"
+  };
   /** v0.3.2: filter values for the check-history chips (전체 · 성공 · 실패). */
   public static final String FILTER_ALL = "all";
   public static final String FILTER_SUCCESS = "success";
@@ -117,15 +132,20 @@ public final class UpdateHistory {
     String error = sanitizeError(rawError);
     if (error.isEmpty()) return "";
     String lower = error.toLowerCase(Locale.ROOT);
-    if (containsAny(lower, "unable to resolve host", "unknownhost", "no address associated",
-        "failed to connect", "network is unreachable", "network unreachable", "no route to host",
-        "enetcunnreach", "enetunreach", "errname not resolved", "could not resolve host")) {
-      return "update_reason_offline";
-    }
-    if (containsAny(lower, "timed out", "timeout", "time out")) return "update_reason_timeout";
+    // v0.3.3 cross-patch (SmoothOS v0.4.9 · PadCTS v1.3.10 · NextStop v0.1.29): the HTTP status
+    // is checked before every other rule. checkLatestFromUrls joins the API error and the
+    // web-fallback error with " / ", so "HTTP 403 / timeout" is a rate-limited API first (and
+    // HTTP 503 keeps its status instead of being classified as a timeout).
     int code = httpCode(lower);
     if (code == 403) return "update_reason_http_403";
     if (code > 0) return "update_reason_http";
+    if (containsAny(lower, "unable to resolve host", "unknownhost", "no address associated",
+        "failed to connect", "network is unreachable", "network unreachable", "no route to host",
+        "enetcunnreach", "enetunreach", "errname not resolved", "could not resolve host")
+        || isHostOnlyOffline(lower)) {
+      return "update_reason_offline";
+    }
+    if (containsAny(lower, "timed out", "timeout", "time out")) return "update_reason_timeout";
     if (containsAny(lower, "ssl", "handshake", "certificate", "trust anchor")) {
       return "update_reason_tls";
     }
@@ -150,10 +170,30 @@ public final class UpdateHistory {
     String key = failureReasonKey(rawError);
     if (key.isEmpty()) return sanitizeError(rawError);
     if ("update_reason_http".equals(key)) {
-      int code = httpCode(sanitizeError(rawError).toLowerCase(Locale.ROOT));
-      return Lang.f(key, code);
+      return Lang.f(key, httpStatus(rawError));
     }
     return Lang.t(key);
+  }
+
+  /**
+   * v0.3.3 (NextStop v0.1.29 · PadCTS v1.3.10 cross-patch): true only when the cleaned error is
+   * made of GitHub host names plus separators — {@code api.github.com} or
+   * {@code github.com / api.github.com}. At least one GitHub host must really be present: a
+   * separator-only string ({@code "/ , "}) used to leave {@code rest} empty and was misreported
+   * as offline.
+   */
+  private static boolean isHostOnlyOffline(String lower) {
+    boolean anyHost = false;
+    String rest = lower;
+    for (String host : GITHUB_HOSTS) {
+      if (rest.contains(host)) {
+        anyHost = true;
+        rest = rest.replace(host, " ");
+      }
+    }
+    if (!anyHost) return false;
+    rest = rest.replace("/", " ").replace(",", " ").replace(" ", "");
+    return rest.isEmpty();
   }
 
   private static boolean containsAny(String text, String... needles) {
@@ -163,12 +203,31 @@ public final class UpdateHistory {
     return false;
   }
 
-  /** First "HTTP <3 digits>" status code (400–599) in the lower-cased text, or 0. */
+  private static boolean isWordChar(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+  }
+
+  /**
+   * v0.3.3: the first word-boundary {@code HTTP <3-digit>} status code (400–599) in the cleaned
+   * reason — also matches {@code redirect HTTP 404} — or 0. {@code myhttp 500} or {@code http_403}
+   * (inside a longer word) is not an HTTP status.
+   */
+  public static int httpStatus(String rawError) {
+    return httpCode(sanitizeError(rawError).toLowerCase(Locale.ROOT));
+  }
+
+  /** First "HTTP <3 digits>" status code (400–599, at a word start) in the lower-cased text, or 0. */
   private static int httpCode(String lower) {
     int from = 0;
     while (from < lower.length()) {
       int i = lower.indexOf("http ", from);
       if (i < 0) return 0;
+      // v0.3.3 audit: "http " inside a longer word ("myhttp 500") is not an HTTP status.
+      boolean wordStart = i == 0 || !isWordChar(lower.charAt(i - 1));
+      if (!wordStart) {
+        from = i + 5;
+        continue;
+      }
       int p = i + 5;
       if (p + 3 <= lower.length()) {
         char a = lower.charAt(p);
@@ -290,6 +349,53 @@ public final class UpdateHistory {
     if (rec == null || rec.ok) return "";
     String key = nextActionKey(rec.error);
     return key.isEmpty() ? "" : Lang.t(key);
+  }
+
+  // ---------------------------------------------------------------- v0.3.3 chip counts + summary
+
+  /**
+   * v0.3.3: number of stored records matching the filter — null lists and null records are
+   * skipped and an unknown filter counts everything (same rules as {@link #filter}).
+   */
+  public static int count(List<Record> source, String filter) {
+    if (source == null) return 0;
+    String f = normalizeFilter(filter);
+    int n = 0;
+    for (Record r : source) {
+      if (r == null) continue;
+      if (FILTER_SUCCESS.equals(f) && !r.ok) continue;
+      if (FILTER_FAILURE.equals(f) && r.ok) continue;
+      n++;
+    }
+    return n;
+  }
+
+  /** v0.3.3: filter chip label with its count — {@code 전체 5} · {@code 성공 3} · {@code 실패 2}. */
+  public static String chipLabel(String filter, List<Record> history) {
+    String f = normalizeFilter(filter);
+    return filterLabel(f) + " " + count(history, f);
+  }
+
+  /**
+   * v0.3.3: one-line recent success rate over the newest stored records (up to
+   * {@link #MAX_RECORDS}) — {@code 최근 5건 중 성공 3건 (60%)}. Null records are skipped; an
+   * empty history returns "". The percentage is rounded to an integer and clamped to 0..100.
+   */
+  public static String summaryLine(List<Record> history) {
+    if (history == null) return "";
+    int total = 0;
+    int ok = 0;
+    for (Record r : history) {
+      if (r == null) continue;
+      if (total >= MAX_RECORDS) break;
+      total++;
+      if (r.ok) ok++;
+    }
+    if (total == 0) return "";
+    int pct = (int) Math.round(ok * 100.0 / total);
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    return Lang.f("update_hist_summary", total, ok, pct);
   }
 
   /** Reads the stored history (newest first, at most MAX_RECORDS). A damaged value is an empty list. */

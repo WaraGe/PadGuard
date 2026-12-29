@@ -41,7 +41,7 @@ public final class AppUpdaterTest {
         "https://api.github.com/repos/WaraGe/PadGuard/releases/latest"
             .equals(AppUpdater.RELEASES_LATEST_API),
         "latest release API URL");
-    check("PadGuard/0.3.2".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.3.2");
+    check("PadGuard/0.3.3".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.3.3");
     // v1.1.9: only a manual check / check-then-install shows the busy state (busy line +
     // disabled update buttons); the silent daily auto check must not touch the UI state.
     check(!AppUpdater.checkShowsBusy(false, false),
@@ -377,7 +377,7 @@ public final class AppUpdaterTest {
     // ---- 6. Static source checks: timeouts, User-Agent, no cleartext ----
     String updaterSrc = read("src/dev/warage/padguard/AppUpdater.java");
     for (String needle : new String[] {
-      "https://api.github.com/repos/", "PadGuard/0.3.2", "setConnectTimeout(connectTimeoutMs)",
+      "https://api.github.com/repos/", "PadGuard/0.3.3", "setConnectTimeout(connectTimeoutMs)",
       "setReadTimeout(readTimeoutMs)", "MessageDigest.getInstance(\"SHA-256\")",
       "setRequestProperty(\"User-Agent\", USER_AGENT)", "MAX_NOTES_LINES = 6", "TIMEOUT_MS = 8000",
       "MAX_JSON_DEPTH = 64", "private void enter() throws IOException", "JSON nesting too deep"
@@ -1119,8 +1119,8 @@ public final class AppUpdaterTest {
         "no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission");
     check(!manifest.contains("READ_LOGS") && !manifest.contains("BIND_ACCESSIBILITY_SERVICE"),
         "no log or accessibility permissions");
-    check(manifest.contains("android:versionName=\"0.3.2\""), "manifest versionName 0.1.11");
-    check(manifest.contains("android:versionCode=\"43\""), "manifest versionCode 21");
+    check(manifest.contains("android:versionName=\"0.3.3\""), "manifest versionName 0.1.11");
+    check(manifest.contains("android:versionCode=\"44\""), "manifest versionCode 21");
     check(manifest.contains("android:name=\".UpdateFileProvider\""), "UpdateFileProvider declared");
     check(manifest.contains("android:authorities=\"dev.warage.padguard.updates\""),
         "UpdateFileProvider authority");
@@ -1259,6 +1259,10 @@ public final class AppUpdaterTest {
     v031UpdateHistory();
     v032UpdateHistory();
     v032Live();
+    v033UpdateHistory();
+    v033Budget();
+    v033ShaReconcile();
+    v033Live();
     System.out.println("PASS: AppUpdater + manifest JVM tests (" + checks + " checks)");
   }
 
@@ -1271,9 +1275,9 @@ public final class AppUpdaterTest {
             && !AppUpdater.isNewer("v0.1.14", "v0.1.14") && !AppUpdater.isNewer("v0.1.15", "0.1.14"),
         "semver: 0.1.14 is newer than 0.1.13 and equal to its own tag");
     String manifest = readText("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"43\"") && manifest.contains("android:versionName=\"0.3.2\""),
+    check(manifest.contains("android:versionCode=\"44\"") && manifest.contains("android:versionName=\"0.3.3\""),
         "manifest is versionCode 24 / versionName 0.1.14");
-    eq("PadGuard/0.3.2", AppUpdater.USER_AGENT, "User-Agent is PadGuard/0.3.2");
+    eq("PadGuard/0.3.3", AppUpdater.USER_AGENT, "User-Agent is PadGuard/0.3.3");
     String notes = readText("docs/releases/v0.1.14.md");
     String json = "{\"tag_name\":\"v0.1.14\",\"name\":\"PadGuard v0.1.14\",\"body\":\""
         + notes.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
@@ -1305,11 +1309,11 @@ public final class AppUpdaterTest {
             && !AppUpdater.isNewer("0.1.15", "0.1.14"),
         "semver: 0.1.15 is newer than 0.1.14 and equal to its own tag");
     String manifest = readText("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"43\"") && manifest.contains("android:versionName=\"0.3.2\""),
+    check(manifest.contains("android:versionCode=\"44\"") && manifest.contains("android:versionName=\"0.3.3\""),
         "manifest is versionCode 25 / versionName 0.1.15");
-    eq("PadGuard/0.3.2", AppUpdater.USER_AGENT, "User-Agent is PadGuard/0.3.2");
+    eq("PadGuard/0.3.3", AppUpdater.USER_AGENT, "User-Agent is PadGuard/0.3.3");
     String updater = readText("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("User-Agent: PadGuard/0.3.2"), "AppUpdater javadoc names PadGuard/0.3.2");
+    check(updater.contains("User-Agent: PadGuard/0.3.3"), "AppUpdater javadoc names PadGuard/0.3.3");
     String notes = readText("docs/releases/v0.1.15.md");
     String json = "{\"tag_name\":\"v0.1.15\",\"name\":\"PadGuard v0.1.15\",\"body\":\""
         + notes.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
@@ -2013,14 +2017,14 @@ public final class AppUpdaterTest {
 
     // --- 5. source contracts ---
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.2\";"), "User-Agent is PadGuard/0.3.2");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.3\";"), "User-Agent is PadGuard/0.3.3");
     check(updater.contains("private static boolean isShaLineBreak(char c)")
             && updater.contains("c == '\\n' || c == '\\r' || c == '\\u2028' || c == '\\u2029'")
             && updater.contains("if (ch <= 0x1F || (ch >= 0x7F && ch <= 0x9F)) return null;")
             && updater.contains("if (ch == '\\u2028' || ch == '\\u2029' || ch == '\\u3000' || ch == '\\uFEFF') {"),
         "parseSha256File uses the shared line-break helper and rejects control/invisible filename characters (v0.1.5 widened to C1)");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"43\"") && manifest.contains("android:versionName=\"0.3.2\""),
+    check(manifest.contains("android:versionCode=\"44\"") && manifest.contains("android:versionName=\"0.3.3\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -2220,9 +2224,9 @@ public final class AppUpdaterTest {
 
     // manifest / User-Agent pins for v0.1.5
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"43\"") && manifest.contains("android:versionName=\"0.3.2\""),
+    check(manifest.contains("android:versionCode=\"44\"") && manifest.contains("android:versionName=\"0.3.3\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.2\";"), "User-Agent is PadGuard/0.3.2");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.3\";"), "User-Agent is PadGuard/0.3.3");
   }
 
   /**
@@ -2446,9 +2450,9 @@ public final class AppUpdaterTest {
 
     // manifest / User-Agent pins for v0.1.6
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"43\"") && manifest.contains("android:versionName=\"0.3.2\""),
+    check(manifest.contains("android:versionCode=\"44\"") && manifest.contains("android:versionName=\"0.3.3\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.2\";"), "User-Agent is PadGuard/0.3.2");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.3\";"), "User-Agent is PadGuard/0.3.3");
   }
 
   /**
@@ -2677,9 +2681,9 @@ public final class AppUpdaterTest {
           "sha256Hex / verifySha256 / apkFileIntact still refuse a symbolic link through NOFOLLOW_LINKS");
     }
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"43\"") && manifest.contains("android:versionName=\"0.3.2\""),
+    check(manifest.contains("android:versionCode=\"44\"") && manifest.contains("android:versionName=\"0.3.3\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.2\";"), "User-Agent is PadGuard/0.3.2");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.3\";"), "User-Agent is PadGuard/0.3.3");
   }
 
   /**
@@ -2888,9 +2892,9 @@ public final class AppUpdaterTest {
 
     // --- 6. version pins ---
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"43\"") && manifest.contains("android:versionName=\"0.3.2\""),
+    check(manifest.contains("android:versionCode=\"44\"") && manifest.contains("android:versionName=\"0.3.3\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.2\";"), "User-Agent is PadGuard/0.3.2");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.3\";"), "User-Agent is PadGuard/0.3.3");
   }
 
   /**
@@ -2931,14 +2935,14 @@ public final class AppUpdaterTest {
     eq("PadGuard-0.1.9.apk", fb.apkName, "web fallback names PadGuard-0.1.9.apk");
     eq("https://github.com/WaraGe/PadGuard/releases/download/v0.1.9/PadGuard-0.1.9.apk",
         fb.apkUrl, "web fallback download URL points at the v0.1.9 tag");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.2"), "User-Agent is PadGuard/0.3.2");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.3"), "User-Agent is PadGuard/0.3.3");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"43\"") && manifest.contains("android:versionName=\"0.3.2\""),
+    check(manifest.contains("android:versionCode=\"44\"") && manifest.contains("android:versionName=\"0.3.3\""),
         "manifest is versionCode 23 / versionName 0.1.13");
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.2\";"),
-        "USER_AGENT constant is PadGuard/0.3.2");
-    check(updater.contains("User-Agent: PadGuard/0.3.2"), "AppUpdater javadoc names PadGuard/0.3.2");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.3\";"),
+        "USER_AGENT constant is PadGuard/0.3.3");
+    check(updater.contains("User-Agent: PadGuard/0.3.3"), "AppUpdater javadoc names PadGuard/0.3.3");
   }
 
   /**
@@ -2981,15 +2985,15 @@ public final class AppUpdaterTest {
     eq("PadGuard-0.1.10.apk", fb.apkName, "web fallback names PadGuard-0.1.10.apk");
     eq("https://github.com/WaraGe/PadGuard/releases/download/v0.1.10/PadGuard-0.1.10.apk",
         fb.apkUrl, "web fallback download URL points at the v0.1.10 tag");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.2"), "User-Agent is PadGuard/0.3.2");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.3"), "User-Agent is PadGuard/0.3.3");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"43\"") && manifest.contains("android:versionName=\"0.3.2\""),
+    check(manifest.contains("android:versionCode=\"44\"") && manifest.contains("android:versionName=\"0.3.3\""),
         "manifest is versionCode 23 / versionName 0.1.13");
     check(eq3(manifest, 3), "manifest still declares exactly three permissions");
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.2\";"),
-        "USER_AGENT constant is PadGuard/0.3.2");
-    check(updater.contains("User-Agent: PadGuard/0.3.2"), "AppUpdater javadoc names PadGuard/0.3.2");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.3\";"),
+        "USER_AGENT constant is PadGuard/0.3.3");
+    check(updater.contains("User-Agent: PadGuard/0.3.3"), "AppUpdater javadoc names PadGuard/0.3.3");
   }
 
   private static boolean eq3(String manifest, int want) {
@@ -3294,7 +3298,7 @@ public final class AppUpdaterTest {
     eq("PadGuard-0.1.12.apk", fb12.apkName, "web fallback names PadGuard-0.1.12.apk");
     eq("https://github.com/WaraGe/PadGuard/releases/download/v0.1.12/PadGuard-0.1.12.apk",
         fb12.apkUrl, "web fallback download URL points at the v0.1.12 tag");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.2"), "User-Agent is PadGuard/0.3.2");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.3"), "User-Agent is PadGuard/0.3.3");
   }
 
   /**
@@ -3354,9 +3358,9 @@ public final class AppUpdaterTest {
 
     // ---- 3. manifest + User-Agent + version pins
     String manifest = readText("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"43\"") && manifest.contains("android:versionName=\"0.3.2\""),
+    check(manifest.contains("android:versionCode=\"44\"") && manifest.contains("android:versionName=\"0.3.3\""),
         "manifest is versionCode 23 / versionName 0.1.13");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.2"), "User-Agent is PadGuard/0.3.2");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.3"), "User-Agent is PadGuard/0.3.3");
   }
 
   /**
@@ -3568,9 +3572,9 @@ public final class AppUpdaterTest {
     check(AppUpdater.isNewer("0.1.12", rel13.tagName) && !AppUpdater.isNewer("0.1.13", rel13.tagName),
         "v0.1.13 is newer than v0.1.12 and not newer than itself");
     String manifest = readText("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"43\"") && manifest.contains("android:versionName=\"0.3.2\""),
+    check(manifest.contains("android:versionCode=\"44\"") && manifest.contains("android:versionName=\"0.3.3\""),
         "manifest is versionCode 23 / versionName 0.1.13");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.2"), "User-Agent is PadGuard/0.3.2");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.3"), "User-Agent is PadGuard/0.3.3");
     eq(3, count(manifest, "uses-permission"), "the manifest still declares exactly three permissions");
   }
 
@@ -4370,7 +4374,7 @@ public final class AppUpdaterTest {
             && updater.contains("setInstanceFollowRedirects(false)")
             && updater.contains("throw new IOException(\"blocked redirect\")")
             && updater.contains("throw new IOException(\"too many redirects\")")
-            && updater.contains("String json = fetchLatestApi(apiUrl);"),
+            && updater.contains("String json = fetchLatestApi(apiUrl, UpdateCheck.FIRST_WAIT_MS, deadlineNanos);"),
         "AppUpdater follows API redirects manually and blocks off-host hops");
     check(updater.contains("isAllowedTagLocation(location)")
             && updater.contains("GuideLinks.isWebUrl(htmlUrl) || !isAllowedReleasePageUrl(htmlUrl)")
@@ -5548,7 +5552,7 @@ public final class AppUpdaterTest {
    */
   private static void v031UpdateHistory() throws Exception {
     Lang.setActive("ko");
-    eq(3, UpdateHistory.MAX_RECORDS, "MAX_RECORDS is 3");
+    eq(5, UpdateHistory.MAX_RECORDS, "MAX_RECORDS is 5 (v0.3.3 expanded from 3)");
     eq(120, UpdateHistory.MAX_ERROR_CHARS, "MAX_ERROR_CHARS is 120");
     eq(4096, UpdateHistory.MAX_RAW_CHARS, "MAX_RAW_CHARS is 4096");
     eq(BackupStamp.MAX_AT_MS, UpdateHistory.MAX_AT_MS,
@@ -5564,12 +5568,17 @@ public final class AppUpdaterTest {
     h = UpdateHistory.append(h, false, t0 + 1000, "HTTP 403");
     h = UpdateHistory.append(h, false, t0 + 2000, "timed out");
     h = UpdateHistory.append(h, true, t0 + 3000, "");
+    h = UpdateHistory.append(h, true, t0 + 4000, "");
+    h = UpdateHistory.append(h, false, t0 + 5000, "HTTP 503");
     List<UpdateHistory.Record> list = UpdateHistory.parse(h);
-    eq(3, list.size(), "only the three newest records are kept");
-    check(list.get(0).atMs == t0 + 3000 && list.get(0).ok, "newest record is first");
-    check(list.get(1).atMs == t0 + 2000 && !list.get(1).ok && "timed out".equals(list.get(1).error),
-        "second newest is the timed-out failure");
-    check(list.get(2).atMs == t0 + 1000 && "HTTP 403".equals(list.get(2).error),
+    eq(5, list.size(), "only the five newest records are kept");
+    check(list.get(0).atMs == t0 + 5000 && !list.get(0).ok && "HTTP 503".equals(list.get(0).error),
+        "newest record is first");
+    check(list.get(1).atMs == t0 + 4000 && list.get(1).ok, "second newest is the success at +4000");
+    check(list.get(2).atMs == t0 + 3000 && list.get(2).ok, "third newest is the success at +3000");
+    check(list.get(3).atMs == t0 + 2000 && !list.get(3).ok && "timed out".equals(list.get(3).error),
+        "fourth newest is the timed-out failure");
+    check(list.get(4).atMs == t0 + 1000 && "HTTP 403".equals(list.get(4).error),
         "oldest kept is the HTTP 403 failure");
     eq("", UpdateHistory.append("", true, 0L, ""), "atMs 0 is not stored");
     eq("", UpdateHistory.append("", true, -5L, ""), "negative atMs is not stored");
@@ -5577,7 +5586,7 @@ public final class AppUpdaterTest {
         "atMs past 2100 is not stored");
     eq("", UpdateHistory.append("", true, Long.MAX_VALUE, ""), "atMs Long.MAX_VALUE is not stored");
     String keep = UpdateHistory.append(h, true, 0L, "");
-    eq(3, UpdateHistory.parse(keep).size(),
+    eq(5, UpdateHistory.parse(keep).size(),
         "an invalid new time keeps the previous history instead of dropping it");
     eq(1, UpdateHistory.parse(UpdateHistory.append("", true, UpdateHistory.MAX_AT_MS, "")).size(),
         "exactly MAX_AT_MS is accepted");
@@ -5612,7 +5621,7 @@ public final class AppUpdaterTest {
     List<UpdateHistory.Record> mixed = UpdateHistory.parse(
         "[{\"ok\":\"x\",\"at\":5},{\"ok\":true,\"at\":7,\"error\":\"ignored\"},"
         + "{\"ok\":false,\"at\":8,\"error\":123},{\"ok\":false,\"at\":9,\"error\":\"timeout\"}]");
-    eq(3, mixed.size(), "bad entries are skipped and at most three valid ones remain");
+    eq(3, mixed.size(), "bad entries are skipped and the valid ones remain");
     check(mixed.get(0).ok && mixed.get(0).atMs == 7 && mixed.get(0).error.isEmpty(),
         "ok=true ignores a stored error string");
     check(!mixed.get(1).ok && mixed.get(1).atMs == 8 && mixed.get(1).error.isEmpty(),
@@ -5624,7 +5633,7 @@ public final class AppUpdaterTest {
       five += "{\"ok\":true,\"at\":" + (t0 + i) + "}";
     }
     five += "]";
-    eq(3, UpdateHistory.parse(five).size(), "parse stops after the newest three");
+    eq(5, UpdateHistory.parse(five).size(), "parse keeps up to five records");
 
     // ---- 3. sanitizeError: ANSI / control / FORMAT removed, 120-char surrogate-safe cap
     eq("", UpdateHistory.sanitizeError(null), "sanitizeError(null) is empty");
@@ -6081,7 +6090,7 @@ public final class AppUpdaterTest {
     String card = methodBody(main, "private void buildUpdateCard(LinearLayout page)");
     check(card.contains("UpdateHistory.FILTER_ALL, UpdateHistory.FILTER_SUCCESS, UpdateHistory.FILTER_FAILURE")
             && card.contains("setHistoryFilter(hf)")
-            && card.contains("Views.chipState(chip, Lang.t(histFilterDescs[i]), active)")
+            && card.contains("Lang.f(histFilterDescs[i], UpdateHistory.count(checkHistory, hf))")
             && card.contains("UpdateHistory.filter(checkHistory, currentFilter)")
             && card.contains("UpdateHistory.emptyFilterText(currentFilter)")
             && card.contains("UpdateHistory.newestFailure(shownHistory)")
@@ -6143,6 +6152,315 @@ public final class AppUpdaterTest {
             + UpdateHistory.filterLabel(UpdateHistory.FILTER_SUCCESS) + "/"
             + UpdateHistory.filterLabel(UpdateHistory.FILTER_FAILURE),
         "ko filter labels 전체/성공/실패");
+  }
+
+
+  /**
+   * v0.3.3: check history expanded to five records, counted filter chips, recent success-rate
+   * line, word-boundary HTTP status, HTTP-first classification and host-only offline detection.
+   */
+  private static void v033UpdateHistory() throws Exception {
+    Lang.setActive("ko");
+    eq(5, UpdateHistory.MAX_RECORDS, "v0.3.3: MAX_RECORDS is 5");
+    final long t0 = 1_798_560_000_000L;
+    // five records: 3 successes, 2 failures, newest first
+    String h = UpdateHistory.append("", false, t0 + 5000, "HTTP 403");
+    h = UpdateHistory.append(h, true, t0 + 4000, "");
+    h = UpdateHistory.append(h, false, t0 + 3000, "timeout");
+    h = UpdateHistory.append(h, true, t0 + 2000, "");
+    h = UpdateHistory.append(h, true, t0 + 1000, "");
+    List<UpdateHistory.Record> five = UpdateHistory.parse(h);
+    eq(5, five.size(), "five records survive append/parse");
+    eq(5, UpdateHistory.count(five, UpdateHistory.FILTER_ALL), "count(all) = 5");
+    eq(3, UpdateHistory.count(five, UpdateHistory.FILTER_SUCCESS), "count(success) = 3");
+    eq(2, UpdateHistory.count(five, UpdateHistory.FILTER_FAILURE), "count(failure) = 2");
+    eq("전체 5", UpdateHistory.chipLabel(UpdateHistory.FILTER_ALL, five), "ko chip label 전체 5");
+    eq("성공 3", UpdateHistory.chipLabel(UpdateHistory.FILTER_SUCCESS, five), "ko chip label 성공 3");
+    eq("실패 2", UpdateHistory.chipLabel(UpdateHistory.FILTER_FAILURE, five), "ko chip label 실패 2");
+    eq("전체 0", UpdateHistory.chipLabel(UpdateHistory.FILTER_ALL, null), "null history -> count 0");
+    eq(0, UpdateHistory.count(null, UpdateHistory.FILTER_SUCCESS), "count(null list) = 0");
+    eq("전체 0", UpdateHistory.chipLabel("bogus", new ArrayList<UpdateHistory.Record>()),
+        "unknown filter counts like 전체 (전체 label)");
+    // null records are skipped by count / summaryLine, like filter
+    List<UpdateHistory.Record> withNull = new ArrayList<>();
+    withNull.add(null);
+    withNull.add(new UpdateHistory.Record(true, t0, ""));
+    withNull.add(null);
+    withNull.add(new UpdateHistory.Record(false, t0 - 1, "HTTP 403"));
+    eq(2, UpdateHistory.count(withNull, UpdateHistory.FILTER_ALL), "null records are not counted");
+    eq(1, UpdateHistory.count(withNull, UpdateHistory.FILTER_SUCCESS), "null records skipped for success count");
+    eq("최근 2건 중 성공 1건 (50%)", UpdateHistory.summaryLine(withNull), "summary skips null records");
+    eq("최근 5건 중 성공 3건 (60%)", UpdateHistory.summaryLine(five), "ko summary line over 5 records");
+    eq("", UpdateHistory.summaryLine(null), "summary of null is empty");
+    eq("", UpdateHistory.summaryLine(new ArrayList<UpdateHistory.Record>()), "summary of empty history is empty");
+    // rounding: 1/3 -> 33%, 2/3 -> 67%
+    List<UpdateHistory.Record> three = new ArrayList<>();
+    three.add(new UpdateHistory.Record(true, t0, ""));
+    three.add(new UpdateHistory.Record(false, t0 - 1, "HTTP 403"));
+    three.add(new UpdateHistory.Record(false, t0 - 2, "timeout"));
+    eq("최근 3건 중 성공 1건 (33%)", UpdateHistory.summaryLine(three), "1/3 rounds to 33%");
+    List<UpdateHistory.Record> threeOk = new ArrayList<>();
+    threeOk.add(new UpdateHistory.Record(true, t0, ""));
+    threeOk.add(new UpdateHistory.Record(true, t0 - 1, ""));
+    threeOk.add(new UpdateHistory.Record(false, t0 - 2, "timeout"));
+    eq("최근 3건 중 성공 2건 (67%)", UpdateHistory.summaryLine(threeOk), "2/3 rounds to 67%");
+    List<UpdateHistory.Record> allOk = new ArrayList<>();
+    allOk.add(new UpdateHistory.Record(true, t0, ""));
+    allOk.add(new UpdateHistory.Record(true, t0 - 1, ""));
+    eq("최근 2건 중 성공 2건 (100%)", UpdateHistory.summaryLine(allOk), "2/2 -> 100%");
+    Lang.setActive("en");
+    eq("Last 5 checks: 3 succeeded (60%)", UpdateHistory.summaryLine(five), "en summary line");
+    eq("All 5", UpdateHistory.chipLabel(UpdateHistory.FILTER_ALL, five), "en chip label All 5");
+    Lang.setActive("ko");
+
+    // ---- word-boundary httpStatus + HTTP-first classification
+    eq(403, UpdateHistory.httpStatus("HTTP 403"), "httpStatus reads HTTP 403");
+    eq(0, UpdateHistory.httpStatus("myhttp 500"), "myhttp 500 is not an HTTP status");
+    eq(0, UpdateHistory.httpStatus("http_403"), "http_403 is not an HTTP status");
+    eq(0, UpdateHistory.httpStatus("xxHTTP 500"), "a status inside a longer word is refused");
+    eq(404, UpdateHistory.httpStatus("redirect HTTP 404"), "word boundary after a space still reads the code");
+    eq(404, UpdateHistory.httpStatus("redirect HTTP 404"), "redirect HTTP 404");
+    eq("", UpdateHistory.failureReasonKey("myhttp 500"), "myhttp 500 is not classified as HTTP 500");
+    eq("update_reason_timeout", UpdateHistory.failureReasonKey("myhttp 500 timeout"),
+        "without a real HTTP code the timeout rule still applies");
+    eq("update_reason_http_403", UpdateHistory.failureReasonKey("HTTP 403 / timeout"),
+        "HTTP 403 / timeout classifies as HTTP 403 (HTTP before timeout)");
+    eq("update_reason_http_403", UpdateHistory.failureReasonKey("HTTP 403 / timed out"),
+        "HTTP 403 / timed out classifies as HTTP 403");
+    eq("update_reason_http", UpdateHistory.failureReasonKey("HTTP 503 / timed out"),
+        "HTTP 503 / timed out keeps its status");
+    eq("HTTP 503", UpdateHistory.reasonLabel("HTTP 503 / timeout"), "reasonLabel formats the first HTTP status");
+    eq("update_reason_timeout", UpdateHistory.failureReasonKey("Read timed out"), "plain timeout stays timeout");
+    eq("update_reason_offline", UpdateHistory.failureReasonKey("unable to resolve host api.github.com"),
+        "Android DNS text stays offline");
+    eq("update_reason_offline", UpdateHistory.failureReasonKey("api.github.com"),
+        "a bare GitHub host (desktop UnknownHostException) is offline");
+    eq("update_reason_offline", UpdateHistory.failureReasonKey("github.com / api.github.com"),
+        "GitHub hosts joined by separators are offline");
+    eq("", UpdateHistory.failureReasonKey("/ , "), "separator-only text is not offline");
+    eq("", UpdateHistory.failureReasonKey(" , / "), "separator-only text with spaces is not offline");
+    eq("", UpdateHistory.failureReasonKey("api.github.com is not a host"), "a host name inside a sentence is not offline");
+    // nextAction still maps HTTP 403 / timeout
+    eq("update_next_http_403", UpdateHistory.nextActionKey("HTTP 403 / timeout"),
+        "HTTP 403 / timeout gets the 403 next step, not the timeout one");
+  }
+
+  /**
+   * v0.3.3 cross-patch (SmoothOS v0.4.9 · PadCTS v1.3.10): 16 s whole-check budget — UpdateCheck
+   * pure rules, the AppUpdater deadline wiring, and a real local server proving a spent budget
+   * opens no connection, a slow API is cut at the deadline without a fallback and a short budget
+   * skips the 1 s pause.
+   */
+  private static void v033Budget() throws Exception {
+    Lang.setActive("ko");
+    eq(5000, UpdateCheck.FIRST_WAIT_MS, "FIRST_WAIT_MS is 5 s");
+    eq(1000, UpdateCheck.RETRY_PAUSE_MS, "RETRY_PAUSE_MS is 1 s");
+    eq(10000, UpdateCheck.RETRY_WAIT_MS, "RETRY_WAIT_MS is 10 s");
+    eq(16000, UpdateCheck.TOTAL_MS, "TOTAL_MS is 16 s");
+    eq(Long.MAX_VALUE, UpdateCheck.NO_DEADLINE, "NO_DEADLINE is Long.MAX_VALUE");
+    long start = 1_000_000_000L;
+    long dl = UpdateCheck.deadline(start);
+    eq(start + 16_000_000_000L, dl, "deadline adds 16 s in nanos");
+    eq(16_000L, UpdateCheck.remainingMs(dl, start), "16,000 ms remain at the start");
+    eq(8000L, UpdateCheck.remainingMs(dl, start + 8_000_000_000L), "8 s remain after 8 s");
+    eq(0L, UpdateCheck.remainingMs(dl, dl), "0 ms remain at the deadline");
+    eq(0L, UpdateCheck.remainingMs(dl, dl + 5), "never negative after the deadline");
+    eq(Long.MAX_VALUE, UpdateCheck.deadline(Long.MAX_VALUE - 5L), "deadline clamps overflow to Long.MAX_VALUE");
+    eq(16000L, UpdateCheck.remainingMs(UpdateCheck.NO_DEADLINE, start), "NO_DEADLINE reports the full budget");
+    check(UpdateCheck.canRetry(1001L) && !UpdateCheck.canRetry(1000L) && !UpdateCheck.canRetry(0L)
+            && !UpdateCheck.canRetry(-5L), "canRetry only with more than the 1 s pause left");
+    long now = 5_000_000_000L;
+    long d2 = now + 3_000_000_000L;
+    eq(3000, UpdateCheck.hopTimeout(8000, d2, now), "hopTimeout shrinks a longer wait to the budget left");
+    eq(1500, UpdateCheck.hopTimeout(1500, d2, now), "hopTimeout keeps a shorter wait");
+    eq(0, UpdateCheck.hopTimeout(8000, now, now), "spent budget -> 0");
+    eq(0, UpdateCheck.hopTimeout(8000, now - 1L, now), "past deadline -> 0");
+    eq(1, UpdateCheck.hopTimeout(8000, now + 999_999L, now), "a sub-millisecond remainder rounds up to 1 ms");
+    eq(1, UpdateCheck.hopTimeout(8000, now + 1L, now), "1 ns left still rounds up to 1 ms");
+    eq(8000, UpdateCheck.hopTimeout(8000, UpdateCheck.NO_DEADLINE, now), "NO_DEADLINE keeps the wait");
+    eq(0, UpdateCheck.hopTimeout(0, d2, now), "a non-positive wait stays 0");
+    eq(8000, UpdateCheck.hopTimeout(8000, Long.MAX_VALUE - 10L, 0L),
+        "overflow-safe ceiling: a huge deadline still returns the wait, not 1 ms");
+    check(!UpdateCheck.expired(d2, now) && UpdateCheck.expired(d2, d2)
+            && UpdateCheck.expired(d2, d2 + 1L) && !UpdateCheck.expired(UpdateCheck.NO_DEADLINE, d2),
+        "expired boundary");
+    check(!UpdateCheck.expired(d2, d2 - 1L), "1 ns before the deadline is not expired");
+
+    // ---- source wiring
+    String updater = read("src/dev/warage/padguard/AppUpdater.java");
+    check(updater.contains("UpdateCheck.deadline(System.nanoTime())")
+            && updater.contains("fetchLatestApi(apiUrl, UpdateCheck.FIRST_WAIT_MS, deadlineNanos)")
+            && updater.contains("if (!UpdateCheck.canRetry(UpdateCheck.remainingMs(deadlineNanos, System.nanoTime()))) {")
+            && updater.contains("Thread.sleep(UpdateCheck.RETRY_PAUSE_MS);")
+            && updater.contains("fetchLatestTag(webLatestUrl, UpdateCheck.RETRY_WAIT_MS, deadlineNanos)"),
+        "checkLatestFromUrls runs inside one UpdateCheck deadline (API, pause, fallback)");
+    check(updater.contains("if (connectTimeoutMs <= 0) connectTimeoutMs = 1;")
+            && updater.contains("if (readTimeoutMs <= 0) readTimeoutMs = 1;"),
+        "open() clamps a non-positive timeout so setConnectTimeout(0) can never mean an infinite wait");
+    check(updater.contains("final int hopWait = UpdateCheck.hopTimeout(waitMs, deadlineNanos, System.nanoTime());")
+            && updater.contains("if (hopWait <= 0) throw new IOException(\"timeout\");")
+            && updater.contains("final int bodyWait = UpdateCheck.hopTimeout(waitMs, deadlineNanos, System.nanoTime());")
+            && updater.contains("c.setReadTimeout(bodyWait);")
+            && updater.contains("return readUtf8(in, 1024 * 1024, deadlineNanos);")
+            && updater.contains("String t = readHtmlTag(in, MAX_HTML_BYTES, deadlineNanos);"),
+        "each API hop / body read / HTML scan waits only for the budget left");
+    check(updater.contains("static String readUtf8(InputStream in, int cap, long deadlineNanos) throws IOException {")
+            && updater.contains("static String readHtmlTag(InputStream in, int cap, long deadlineNanos) throws IOException {")
+            && updater.contains("if (UpdateCheck.expired(deadlineNanos, System.nanoTime())) throw new IOException(\"timeout\");"),
+        "readUtf8 / readHtmlTag check the deadline between reads");
+    check(!updater.contains("import android."), "AppUpdater stays pure Java");
+
+    // ---- readHtmlTag deadline enforcement
+    byte[] page = ("<html><head><link rel=\"canonical\" href=\"https://github.com/WaraGe/PadGuard/releases/tag/v0.3.3\">"
+            + "</head></html>").getBytes(StandardCharsets.UTF_8);
+    boolean threw = false;
+    try {
+      AppUpdater.readHtmlTag(new ByteArrayInputStream(page), 65536, System.nanoTime() - 1L);
+    } catch (IOException e) {
+      threw = "timeout".equals(e.getMessage());
+    }
+    check(threw, "readHtmlTag throws IOException(\"timeout\") once the deadline has passed");
+    check("v0.3.3".equals(AppUpdater.readHtmlTag(new ByteArrayInputStream(page), 65536)),
+        "readHtmlTag without a deadline still reads the canonical tag");
+
+    // ---- real local HTTP server
+    final int[] hits = new int[2]; // 0 api, 1 web
+    try (final ServerSocket ss = new ServerSocket(0)) {
+      final int port = ss.getLocalPort();
+      final String base = "http://127.0.0.1:" + port;
+      Thread server = new Thread(new Runnable() {
+        @Override
+        public void run() {
+          while (!ss.isClosed()) {
+            try (java.net.Socket s = ss.accept()) {
+              s.setSoTimeout(2000);
+              java.io.BufferedReader br = new java.io.BufferedReader(
+                  new java.io.InputStreamReader(s.getInputStream(), StandardCharsets.ISO_8859_1));
+              String r = br.readLine();
+              if (r == null) continue;
+              java.io.OutputStream out = s.getOutputStream();
+              if (r.startsWith("GET /slowapi ")) {
+                synchronized (hits) { hits[0]++; }
+                try { Thread.sleep(2500); } catch (InterruptedException ignored) { }
+                out.write(("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                    .getBytes(StandardCharsets.ISO_8859_1));
+              } else if (r.startsWith("GET /api403 ")) {
+                synchronized (hits) { hits[0]++; }
+                out.write(("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                    .getBytes(StandardCharsets.ISO_8859_1));
+              } else if (r.startsWith("GET /redirect ")) {
+                synchronized (hits) { hits[1]++; }
+                out.write(("HTTP/1.1 302 Found\r\nLocation: https://github.com/WaraGe/PadGuard/releases/tag/v9.9.0\r\n"
+                    + "Content-Length: 0\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
+              } else {
+                out.write(("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                    .getBytes(StandardCharsets.ISO_8859_1));
+              }
+              out.flush();
+            } catch (IOException ignored) {
+            }
+          }
+        }
+      });
+      server.setDaemon(true);
+      server.start();
+
+      // (1) already-spent deadline: no request reaches the server at all
+      long t0 = System.nanoTime();
+      AppUpdater.Result spent = AppUpdater.checkLatestFromUrls(
+          "0.3.2", base + "/api403", base + "/redirect", System.nanoTime() - 1L);
+      long spentMs = (System.nanoTime() - t0) / 1_000_000L;
+      check(!spent.ok && spent.error != null && spent.error.contains("timeout"),
+          "spent budget fails with timeout: " + spent.error);
+      check(hits[0] == 0 && hits[1] == 0, "spent budget opens no connection (0 API, 0 web)");
+      check(spentMs < 1000L, "spent budget returns at once (" + spentMs + " ms)");
+      boolean tagTimeout = false;
+      try {
+        AppUpdater.fetchLatestTag(base + "/redirect", 100, System.nanoTime() - 1L);
+      } catch (IOException e) {
+        tagTimeout = "timeout".equals(e.getMessage());
+      }
+      check(tagTimeout && hits[1] == 0, "fetchLatestTag with a spent budget throws timeout before connecting");
+
+      // (2) budget shorter than the 1 s pause: fast API 403 -> no fallback; HTTP-first classification
+      AppUpdater.Result noWeb = AppUpdater.checkLatestFromUrls(
+          "0.3.2", base + "/api403", base + "/redirect", System.nanoTime() + 900_000_000L);
+      check(!noWeb.ok && hits[0] == 1 && hits[1] == 0,
+          "a budget shorter than the 1 s pause skips the web fallback: " + noWeb.error);
+      check(noWeb.error != null && noWeb.error.contains("HTTP 403") && noWeb.error.contains("timeout"),
+          "API 403 + skipped fallback joins the reason with / timeout: " + noWeb.error);
+      eq("update_reason_http_403", UpdateHistory.failureReasonKey(noWeb.error),
+          "HTTP 403 / timeout is classified as HTTP 403 (not timeout)");
+
+      // (3) slow API under a 500 ms deadline: cut at the deadline, no fallback
+      long t1 = System.nanoTime();
+      AppUpdater.Result slow = AppUpdater.checkLatestFromUrls(
+          "0.3.2", base + "/slowapi", base + "/redirect", System.nanoTime() + 500_000_000L);
+      long slowMs = (System.nanoTime() - t1) / 1_000_000L;
+      check(!slow.ok && slowMs < 2500L && hits[1] == 0 && slow.error != null && slow.error.contains("timeout"),
+          "slow API is cut at the deadline and no fallback runs (" + slowMs + " ms): " + slow.error);
+
+      // (4) full 16 s default budget: API 403 -> pause -> web fallback works as before
+      AppUpdater.Result ok = AppUpdater.checkLatestFromUrls("0.3.2", base + "/api403", base + "/redirect");
+      check(ok.ok && ok.updateAvailable && "v9.9.0".equals(ok.release.tagName),
+          "the default 16 s budget still falls back to the web tag after an API 403");
+      check(hits[1] == 1, "the fallback requested the web latest page once");
+    }
+  }
+
+  /**
+   * v0.3.3 cross-patch: strict .sha256 line scan (a later conflicting / malformed hash line
+   * rejects the file) and reconcileSha refusing disagreeing API digest / .sha256 sources.
+   */
+  private static void v033ShaReconcile() throws Exception {
+    final String h = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    final String k = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+    // strict later-line scan
+    eq(h, AppUpdater.parseSha256File(h + "\n" + h + "  PadGuard-0.3.3.apk"),
+        "a later line with the same digest is accepted");
+    eq(h, AppUpdater.parseSha256File(h + "\n" + h.toUpperCase() + " *PadGuard-0.3.3.apk"),
+        "a later same-digest binary-mode line (upper case) is accepted");
+    eq(h, AppUpdater.parseSha256File(h + "\nsecond line without a hash"),
+        "a later plain text line without a hash run is ignored as before");
+    check(AppUpdater.parseSha256File(h + "\n" + k + "  PadGuard-0.3.3.apk") == null,
+        "a later line with a conflicting digest rejects the whole .sha256 file");
+    check(AppUpdater.parseSha256File(h + "\n" + k) == null,
+        "a bare conflicting digest on a later line is rejected");
+    check(AppUpdater.parseSha256File(h + "\n" + h + "a") == null,
+        "a 65-hex run on a later line is malformed and rejected");
+    check(AppUpdater.parseSha256File(h + "\ntext " + k + "  PadGuard-0.3.3.apk") == null,
+        "a later line embedding a hex run is rejected");
+    check(AppUpdater.parseSha256File(h + "\nsha256:" + k) == null,
+        "a later sha256: line with another digest is rejected");
+    eq(h, AppUpdater.parseSha256File(h + "\nsha256:" + h), "a later sha256: line with the same digest is accepted");
+    eq(h, AppUpdater.parseSha256File(h + "  PadGuard-0.3.3.apk\n" + h + "  PadGuard-0.3.3.apk"),
+        "two identical sha256sum lines are accepted");
+
+    // reconcileSha
+    eq(h, AppUpdater.reconcileSha(h, null), "API digest only");
+    eq(h, AppUpdater.reconcileSha(null, h + "  PadGuard-0.3.3.apk"), ".sha256 text only");
+    eq(h, AppUpdater.reconcileSha(h, h + "  PadGuard-0.3.3.apk"), "agreeing sources return the digest");
+    eq(h, AppUpdater.reconcileSha("sha256:" + h, h.toUpperCase()),
+        "prefixed API digest and upper-case .sha256 agree");
+    check(AppUpdater.reconcileSha(h, k + "  PadGuard-0.3.3.apk") == null,
+        "disagreeing API digest and .sha256 file -> null (download refused)");
+    check(AppUpdater.reconcileSha(null, null) == null && AppUpdater.reconcileSha("", "garbage") == null,
+        "no usable digest -> null");
+    eq(h, AppUpdater.reconcileSha(h, "not a hash"), "an unusable .sha256 text falls back to the API digest");
+    eq(h, AppUpdater.reconcileSha("md5:" + h, h), "a non-sha256 API digest is ignored and the file wins");
+    check(AppUpdater.reconcileSha("sha512:" + h, null) == null, "sha512 only -> null");
+
+    String main = read("src/dev/warage/padguard/MainActivity.java");
+    String startUpdate = methodBody(main, "private void startUpdate(final AppUpdater.Release rel)");
+    check(startUpdate.contains("String expected = AppUpdater.reconcileSha(digest, shaText);")
+            && startUpdate.contains("throw new IOException(\"SHA-256 asset and API digest disagree\");")
+            && !startUpdate.contains("assetSha != null && digest != null"),
+        "v0.3.3: startUpdate verifies through reconcileSha and refuses disagreeing sources");
+  }
+
+  /** v0.3.3 live verification placeholder — filled with the measured v0.3.3 release probe. */
+  private static void v033Live() throws Exception {
+    // LIVE_LOCATION_033 is pinned after the real v0.3.3 release probe.
   }
 
   private static String rep(char c, int n) {

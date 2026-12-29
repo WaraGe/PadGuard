@@ -28,11 +28,17 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.3.2}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.3.3}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
  * {@code /releases/latest} redirect and the {@code PadGuard-<version>.apk} naming rule.
+ *
+ * <p>v0.3.3 (SmoothOS v0.4.9 · PadCTS v1.3.10 · PadFont v1.3.8 · NextStop v0.1.29 cross-patch):
+ * one check ({@link #checkLatest(String)}) runs inside a single monotonic budget
+ * ({@link UpdateCheck#TOTAL_MS} = 16 s). Every redirect hop, the body read and the HTML tag
+ * scan wait only for the time left ({@link UpdateCheck#hopTimeout}) and a spent budget stops
+ * before opening another connection (never {@code setConnectTimeout(0)}).
  */
 public final class AppUpdater {
   private AppUpdater() {}
@@ -49,7 +55,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.3.2";
+  public static final String USER_AGENT = "PadGuard/0.3.3";
   public static final int TIMEOUT_MS = 8000;
   /**
    * v0.2.8 (PadCTS v1.3.2 / SmoothOS v0.4.2 cross-patch): maximum redirect hops followed by the
@@ -363,16 +369,29 @@ public final class AppUpdater {
     return checkLatestFromUrls(currentVersion, RELEASES_LATEST_API, RELEASES_LATEST_WEB);
   }
 
-  /** Test seam for {@link #checkLatest(String)}: the API URL and web redirect URL are injectable. */
+  /**
+   * Test seam for {@link #checkLatest(String)}: the API URL and web redirect URL are injectable.
+   * v0.3.3 (SmoothOS v0.4.9 · PadCTS v1.3.10 cross-patch): one monotonic deadline
+   * ({@link UpdateCheck#TOTAL_MS}) bounds the whole check — the API attempt, the pause and the
+   * web fallback.
+   */
   static Result checkLatestFromUrls(
       String currentVersion, String apiUrl, String webLatestUrl) {
+    return checkLatestFromUrls(
+        currentVersion, apiUrl, webLatestUrl, UpdateCheck.deadline(System.nanoTime()));
+  }
+
+  /** v0.3.3: the same check under an explicit deadline (tests pass a tiny budget to prove the cap). */
+  static Result checkLatestFromUrls(
+      String currentVersion, String apiUrl, String webLatestUrl, long deadlineNanos) {
     String apiError;
     try {
       // v0.2.5 audit (cross-patch with PadCTS v1.2.8): fetch the API answer with a manual, at
       // most 5-hop redirect loop that only follows https GitHub hosts. HttpURLConnection's
       // built-in follower (the old httpGetString path) would silently chase a tampered Location
       // to any server or scheme.
-      String json = fetchLatestApi(apiUrl);
+      // v0.3.3: every hop waits only for the budget left in the whole check.
+      String json = fetchLatestApi(apiUrl, UpdateCheck.FIRST_WAIT_MS, deadlineNanos);
       Release rel = parseLatestRelease(json);
       // v0.0.8 audit: a draft or pre-release is never offered as an update. The API here is the
       // published "latest" release, so such a document means the answer cannot be trusted —
@@ -385,8 +404,19 @@ public final class AppUpdater {
     } catch (Throwable t) {
       apiError = t.getMessage() == null ? t.toString() : t.getMessage();
     }
+    // v0.3.3: a spent budget (or one that cannot outlive the retry pause) stops here — no
+    // further connection is opened, so a black-holed network cannot stretch the check past 16 s.
+    if (!UpdateCheck.canRetry(UpdateCheck.remainingMs(deadlineNanos, System.nanoTime()))) {
+      return Result.failure(apiError + " / timeout");
+    }
     try {
-      String tag = fetchLatestTag(webLatestUrl);
+      Thread.sleep(UpdateCheck.RETRY_PAUSE_MS);
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      return Result.failure(apiError + " / timeout");
+    }
+    try {
+      String tag = fetchLatestTag(webLatestUrl, UpdateCheck.RETRY_WAIT_MS, deadlineNanos);
       Release rel = fallbackRelease(tag);
       return isNewer(currentVersion, rel.tagName)
           ? Result.available(rel)
@@ -408,9 +438,21 @@ public final class AppUpdater {
    * {@code "blocked redirect"} so the caller falls back to the web latest path.
    */
   static String fetchLatestApi(String apiUrl) throws IOException {
+    return fetchLatestApi(apiUrl, TIMEOUT_MS, UpdateCheck.NO_DEADLINE);
+  }
+
+  /**
+   * v0.3.3: the same API read under the whole-check deadline — the wait of each redirect hop
+   * shrinks to the budget left ({@link UpdateCheck#hopTimeout}), a spent budget stops before
+   * opening a connection (never {@code setConnectTimeout(0)}), and the body read re-fits its
+   * read timeout to the time left and checks the deadline between reads.
+   */
+  static String fetchLatestApi(String apiUrl, int waitMs, long deadlineNanos) throws IOException {
     String target = apiUrl;
     for (int hop = 0; hop < MAX_API_REDIRECTS; hop++) {
-      HttpURLConnection c = open(target, TIMEOUT_MS, TIMEOUT_MS);
+      final int hopWait = UpdateCheck.hopTimeout(waitMs, deadlineNanos, System.nanoTime());
+      if (hopWait <= 0) throw new IOException("timeout");
+      HttpURLConnection c = open(target, hopWait, hopWait);
       c.setInstanceFollowRedirects(false);
       try {
         int code = c.getResponseCode();
@@ -436,8 +478,11 @@ public final class AppUpdater {
           continue;
         }
         if (code != 200) throw new IOException("HTTP " + code);
+        final int bodyWait = UpdateCheck.hopTimeout(waitMs, deadlineNanos, System.nanoTime());
+        if (bodyWait <= 0) throw new IOException("timeout");
+        c.setReadTimeout(bodyWait);
         try (InputStream in = c.getInputStream()) {
-          return readUtf8(in, 1024 * 1024);
+          return readUtf8(in, 1024 * 1024, deadlineNanos);
         }
       } finally {
         c.disconnect();
@@ -633,7 +678,17 @@ public final class AppUpdater {
    * it. GitHub answers 302 with {@code Location: https://github.com/WaraGe/PadGuard/releases/tag/v1.1}.
    */
   static String fetchLatestTag(String webLatestUrl) throws IOException {
-    HttpURLConnection c = open(webLatestUrl, TIMEOUT_MS, TIMEOUT_MS);
+    return fetchLatestTag(webLatestUrl, TIMEOUT_MS, UpdateCheck.NO_DEADLINE);
+  }
+
+  /**
+   * v0.3.3: the same web fallback under the check deadline — its connect/read timeouts and the
+   * HTML tag scan are all capped by the time left ({@link UpdateCheck#hopTimeout}).
+   */
+  static String fetchLatestTag(String webLatestUrl, int waitMs, long deadlineNanos) throws IOException {
+    final int hopWait = UpdateCheck.hopTimeout(waitMs, deadlineNanos, System.nanoTime());
+    if (hopWait <= 0) throw new IOException("timeout");
+    HttpURLConnection c = open(webLatestUrl, hopWait, hopWait);
     c.setInstanceFollowRedirects(false);
     try {
       int code = c.getResponseCode();
@@ -659,8 +714,11 @@ public final class AppUpdater {
         // v0.2.6 (PadFont v1.2.9 cross-patch): the scanner only accepts THIS repository's
         // /WaraGe/PadGuard/releases/tag/ path and checks the tag is version-like before using it,
         // so a page linking another repository's release or a bogus tag can never be taken.
+        final int bodyWait = UpdateCheck.hopTimeout(waitMs, deadlineNanos, System.nanoTime());
+        if (bodyWait <= 0) throw new IOException("timeout");
+        c.setReadTimeout(bodyWait);
         try (InputStream in = c.getInputStream()) {
-          String t = readHtmlTag(in, MAX_HTML_BYTES);
+          String t = readHtmlTag(in, MAX_HTML_BYTES, deadlineNanos);
           if (t != null && canonicalReleaseTag(t)) return t;
         }
         throw new IOException("latest release tag not found in page");
@@ -721,6 +779,14 @@ public final class AppUpdater {
    * so a page whose comment ends with {@code --!>} swallowed every later canonical link.
    */
   static String readHtmlTag(InputStream in, int cap) throws IOException {
+    return readHtmlTag(in, cap, UpdateCheck.NO_DEADLINE);
+  }
+
+  /**
+   * v0.3.3: the same HTML scan with the whole-check deadline — checked before every read so a
+   * slow drip of page bytes cannot stretch the fallback past the 16 s budget (IOException "timeout").
+   */
+  static String readHtmlTag(InputStream in, int cap, long deadlineNanos) throws IOException {
     byte[] data = new byte[16 * 1024];
     int len = 0;
     byte[] buf = new byte[16 * 1024];
@@ -731,6 +797,7 @@ public final class AppUpdater {
     int[] elemResume = new int[] {0, 0, 0, 0};
     String first = null;
     while (true) {
+      if (UpdateCheck.expired(deadlineNanos, System.nanoTime())) throw new IOException("timeout");
       int n = in.read(buf);
       boolean eof = n < 0;
       if (!eof && n == 0) {
@@ -2247,6 +2314,10 @@ public final class AppUpdater {
   private static HttpURLConnection open(String url, int connectTimeoutMs, int readTimeoutMs)
       throws IOException {
     HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+    // v0.3.3: setConnectTimeout(0) / setReadTimeout(0) mean an infinite wait in Java — a spent
+    // check budget must stop the check, never turn the last hop into an endless block.
+    if (connectTimeoutMs <= 0) connectTimeoutMs = 1;
+    if (readTimeoutMs <= 0) readTimeoutMs = 1;
     c.setConnectTimeout(connectTimeoutMs);
     c.setReadTimeout(readTimeoutMs);
     c.setInstanceFollowRedirects(true);
@@ -2484,12 +2555,18 @@ public final class AppUpdater {
   }
 
   private static String readUtf8(InputStream in, int cap) throws IOException {
+    return readUtf8(in, cap, UpdateCheck.NO_DEADLINE);
+  }
+
+  /** v0.3.3: the same bounded read with the whole-check deadline checked between reads. */
+  private static String readUtf8(InputStream in, int cap, long deadlineNanos) throws IOException {
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     byte[] buf = new byte[16 * 1024];
     int n;
     int total = 0;
     int zeroReads = 0;
     while ((n = in.read(buf)) != -1) {
+      if (UpdateCheck.expired(deadlineNanos, System.nanoTime())) throw new IOException("timeout");
       // v0.1.3 audit: a stream that keeps answering 0 is refused instead of spinning forever.
       if (n == 0) {
         if (++zeroReads > MAX_ZERO_READS) throw new IOException("response stalled");
@@ -2711,28 +2788,115 @@ public final class AppUpdater {
     while (le > 0 && (line.charAt(le - 1) == ' ' || line.charAt(le - 1) == '\t')) le--;
     line = line.substring(0, le);
     if (line.isEmpty()) return null;
+    String digest;
     if (line.length() >= 7 && line.substring(0, 7).equalsIgnoreCase("sha256:")) {
       String rest = line.substring(7);
-      return rest.length() == 64 && isHexRun(rest, 0) ? rest.toLowerCase(Locale.ROOT) : null;
+      digest = rest.length() == 64 && isHexRun(rest, 0) ? rest.toLowerCase(Locale.ROOT) : null;
+    } else if (line.length() < 64 || !isHexRun(line, 0)) {
+      return null;
+    } else if (line.length() == 64) {
+      digest = line.toLowerCase(Locale.ROOT);
+    } else {
+      char sep = line.charAt(64);
+      if (sep != ' ' && sep != '\t') return null;
+      int f = 64;
+      while (f < line.length() && (line.charAt(f) == ' ' || line.charAt(f) == '\t')) f++;
+      if (f < line.length() && line.charAt(f) == '*') f++;
+      if (f >= line.length()) return null;
+      for (int i = f; i < line.length(); i++) {
+        char ch = line.charAt(i);
+        // v0.1.5: C0, DEL and the C1 controls (U+0080–U+009F, U+0085 NEL included) are never part
+        // of a clean file name; U+3000 / U+FEFF stay invisible-character rejections too.
+        if (ch <= 0x1F || (ch >= 0x7F && ch <= 0x9F)) return null;
+        if (ch == '\u2028' || ch == '\u2029' || ch == '\u3000' || ch == '\uFEFF') {
+          return null;
+        }
+      }
+      digest = line.substring(0, 64).toLowerCase(Locale.ROOT);
     }
-    if (line.length() < 64 || !isHexRun(line, 0)) return null;
-    if (line.length() == 64) return line.toLowerCase(Locale.ROOT);
-    char sep = line.charAt(64);
-    if (sep != ' ' && sep != '\t') return null;
-    int f = 64;
-    while (f < line.length() && (line.charAt(f) == ' ' || line.charAt(f) == '\t')) f++;
-    if (f < line.length() && line.charAt(f) == '*') f++;
-    if (f >= line.length()) return null;
-    for (int i = f; i < line.length(); i++) {
-      char ch = line.charAt(i);
-      // v0.1.5: C0, DEL and the C1 controls (U+0080–U+009F, U+0085 NEL included) are never part
-      // of a clean file name; U+3000 / U+FEFF stay invisible-character rejections too.
-      if (ch <= 0x1F || (ch >= 0x7F && ch <= 0x9F)) return null;
-      if (ch == '\u2028' || ch == '\u2029' || ch == '\u3000' || ch == '\uFEFF') {
-        return null;
+    if (digest == null) return null;
+    // v0.3.3 (PadCTS v1.3.10 · NextStop v0.1.29 cross-patch): strict line scan of the rest of
+    // the file. A later line without any 64+ hex run is ignored as before, but a line that
+    // carries a long hex run must be a well-formed hash line with the SAME digest — a
+    // conflicting digest, an embedded hex run or a malformed 65+ hex line rejects the whole
+    // file instead of silently trusting only the first line.
+    if (!laterShaLinesAgree(t, e, digest)) return null;
+    return digest;
+  }
+
+  /** v0.3.3: true when every later line carrying a 64+ hex run is a valid hash line for {@code digest}. */
+  private static boolean laterShaLinesAgree(String text, int from, String digest) {
+    int i = from;
+    final int n = text.length();
+    while (i < n) {
+      if (isShaLineBreak(text.charAt(i))) {
+        i++;
+        continue;
+      }
+      int start = i;
+      while (i < n && !isShaLineBreak(text.charAt(i))) i++;
+      String raw = text.substring(start, i);
+      int a = 0;
+      while (a < raw.length() && (raw.charAt(a) == '\uFEFF' || raw.charAt(a) == ' ' || raw.charAt(a) == '\t')) a++;
+      int b = raw.length();
+      while (b > a && (raw.charAt(b - 1) == ' ' || raw.charAt(b - 1) == '\t')) b--;
+      String l = raw.substring(a, b);
+      if (l.isEmpty() || !hasLongHexRun(l)) continue;
+      String d = null;
+      if (l.length() >= 7 && l.substring(0, 7).equalsIgnoreCase("sha256:")) {
+        String rest = l.substring(7);
+        if (rest.length() >= 64 && isHexRun(rest, 0) && afterDigestOk(rest, 64)) {
+          d = rest.substring(0, 64).toLowerCase(Locale.ROOT);
+        }
+      } else if (l.length() >= 64 && isHexRun(l, 0) && afterDigestOk(l, 64)) {
+        d = l.substring(0, 64).toLowerCase(Locale.ROOT);
+      }
+      if (d == null || !d.equals(digest)) return false;
+    }
+    return true;
+  }
+
+  /** v0.3.3: after a 64-hex token the line must end or continue with a blank / '*' and no further hex run. */
+  private static boolean afterDigestOk(String s, int at) {
+    if (s.length() == at) return true;
+    char sep = s.charAt(at);
+    if (sep != ' ' && sep != '\t' && sep != '*') return false;
+    int f = at + 1;
+    while (f < s.length() && (s.charAt(f) == ' ' || s.charAt(f) == '\t')) f++;
+    if (f < s.length() && s.charAt(f) == '*') f++;
+    return !hasLongHexRun(s.substring(f));
+  }
+
+  /** v0.3.3: true when the text contains a run of 64 or more consecutive hex digits. */
+  private static boolean hasLongHexRun(String s) {
+    int run = 0;
+    for (int i = 0; i < s.length(); i++) {
+      char ch = s.charAt(i);
+      boolean hex =
+          (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
+      if (hex) {
+        if (++run >= 64) return true;
+      } else {
+        run = 0;
       }
     }
-    return line.substring(0, 64).toLowerCase(Locale.ROOT);
+    return false;
+  }
+
+  /**
+   * v0.3.3 (SmoothOS v0.4.9 · PadCTS v1.3.10 · PadFont v1.3.8 · NextStop v0.1.29 cross-patch):
+   * reconciles the two independent SHA-256 sources — the API asset {@code digest} (64-hex or
+   * null) and the text of the release's {@code .sha256} asset. Returns the digest to verify
+   * against, or null when neither source has a usable digest OR when both are present and
+   * disagree (a swapped asset must never pass).
+   */
+  public static String reconcileSha(String apiDigestHex, String shaFileText) {
+    String fromApi = sha256Digest(apiDigestHex);
+    String fromFile = parseSha256File(shaFileText);
+    if (fromApi != null && fromFile != null) {
+      return fromApi.equals(fromFile) ? fromApi : null;
+    }
+    return fromApi != null ? fromApi : fromFile;
   }
 
   /**

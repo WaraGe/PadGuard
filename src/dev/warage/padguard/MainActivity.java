@@ -224,7 +224,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v032_1", "whatsnew_v032_2", "whatsnew_v032_3", "whatsnew_v032_4", "whatsnew_v032_5"
+    "whatsnew_v033_1", "whatsnew_v033_2", "whatsnew_v033_3", "whatsnew_v033_4", "whatsnew_v033_5"
   };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
@@ -7262,9 +7262,15 @@ public final class MainActivity extends Activity {
     }
     if (!checkHistory.isEmpty()) {
       Views.caption(upCard, Lang.f("update_history_title", checkHistory.size()));
+      // v0.3.3: one-line recent success rate over the stored history (up to 5 records) —
+      // "최근 5건 중 성공 3건 (60%)". An empty history yields "" and draws nothing.
+      String historySummary = UpdateHistory.summaryLine(checkHistory);
+      if (!historySummary.isEmpty()) Views.caption(upCard, historySummary);
       // v0.3.2 (NextStop v0.1.28 cross-patch): 전체 · 성공 · 실패 filter chips — drawn only
       // while there is at least one record; the selection survives rotation and resets to 전체
       // when the history is cleared. Display only: the stored history is never trimmed.
+      // v0.3.3: each chip carries its count (전체 5 · 성공 3 · 실패 2) and TalkBack reads the
+      // count with the selected state.
       final String currentFilter = UpdateHistory.normalizeFilter(historyFilter);
       LinearLayout histFilterRow = new LinearLayout(this);
       histFilterRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -7282,9 +7288,12 @@ public final class MainActivity extends Activity {
         Button chip =
             active
                 ? Views.primaryButton(
-                    histFilterRow, "\u2713 " + UpdateHistory.filterLabel(hf), () -> setHistoryFilter(hf))
-                : Views.button(histFilterRow, UpdateHistory.filterLabel(hf), () -> setHistoryFilter(hf));
-        Views.chipState(chip, Lang.t(histFilterDescs[i]), active);
+                    histFilterRow, "\u2713 " + UpdateHistory.chipLabel(hf, checkHistory), () -> setHistoryFilter(hf))
+                : Views.button(histFilterRow, UpdateHistory.chipLabel(hf, checkHistory), () -> setHistoryFilter(hf));
+        Views.chipState(
+            chip,
+            Lang.f(histFilterDescs[i], UpdateHistory.count(checkHistory, hf)),
+            active);
       }
       LinearLayout.LayoutParams hflp = new LinearLayout.LayoutParams(-1, -2);
       hflp.setMargins(0, dp(4), 0, 0);
@@ -8014,7 +8023,7 @@ public final class MainActivity extends Activity {
               } catch (Throwable t) {
                 res = AppUpdater.Result.failure(message(t));
               }
-              // v0.3.1: record the outcome + the 3-line UpdateHistory straight from the worker,
+              // v0.3.1: record the outcome + the UpdateHistory (v0.3.3: up to five lines) straight from the worker,
               // so a screen recreated or closed between completion and delivery (silent launch
               // checks were never adopted) can no longer lose what the check found.
               // v0.3.2 (PadCTS v1.3.8 · NextStop v0.1.28 cross-patch): a prefs write that throws
@@ -8053,6 +8062,13 @@ public final class MainActivity extends Activity {
       lastUpdateOk = false;
       lastUpdateError = UpdateHistory.sanitizeError(message(e));
       updateMessage = Lang.f("update_failed", lastUpdateError);
+      // v0.3.3 audit: an executor rejection is a failed check too — it joins the check history
+      // like every other result (the worker never ran, so nothing recorded it), and the
+      // appended history is picked up before saveUpdateState() so it is not overwritten.
+      recordUpdateCheckOutcome(this, AppUpdater.Result.failure(lastUpdateError));
+      updateCheckHistoryRaw =
+          SafePrefs.text(getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE), P_UPDATE_HISTORY, "");
+      if (updateCheckHistoryRaw.length() > UpdateHistory.MAX_RAW_CHARS) updateCheckHistoryRaw = "";
       saveUpdateState();
       if (Tabs.SETTINGS.equals(tab)) render();
     }
@@ -8060,7 +8076,7 @@ public final class MainActivity extends Activity {
 
   /**
    * v0.3.1: writes one finished check to "ui" prefs on the worker thread — when it ran, whether
-   * it succeeded, the cleaned failure reason and the newest three results ({@link
+   * it succeeded, the cleaned failure reason and the newest five results ({@link
    * UpdateHistory#append}). A failure to write is ignored (the in-memory delivery still updates
    * the screen); types are read through {@link SafePrefs} so a damaged old pref cannot throw.
    */
@@ -8115,6 +8131,10 @@ public final class MainActivity extends Activity {
         // value by the saveUpdateState() calls below).
         SharedPreferences p = getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE);
         updateCheckHistoryRaw = SafePrefs.text(p, P_UPDATE_HISTORY, "");
+        // v0.3.3 audit: the same MAX_RAW_CHARS bound loadUpdateState applies — a damaged
+        // over-long history value must not be re-read into memory and written back by
+        // saveUpdateState() below.
+        if (updateCheckHistoryRaw.length() > UpdateHistory.MAX_RAW_CHARS) updateCheckHistoryRaw = "";
         lastUpdateCheckMs = System.currentTimeMillis();
         lastUpdateOk = res.ok;
         lastUpdateError = res.ok ? "" : UpdateHistory.sanitizeError(res.error);
@@ -8355,20 +8375,25 @@ public final class MainActivity extends Activity {
             }
             AppUpdater.pruneOrphanParts(
                 dir, System.currentTimeMillis(), AppUpdater.ORPHAN_PART_MAX_AGE_MS);
-            String assetSha = null;
+            // v0.3.3 (SmoothOS v0.4.9 · PadCTS v1.3.10 cross-patch): both SHA-256 sources go
+            // through AppUpdater.reconcileSha — when the API digest and the release's .sha256
+            // asset are both present and disagree, the download is refused before any byte
+            // is fetched.
+            String shaText = null;
             if (rel.shaUrl != null) {
               try {
-                String shaText =
+                shaText =
                     AppUpdater.httpGetAllowedString(rel.shaUrl, AppUpdater.TIMEOUT_MS, AppUpdater.TIMEOUT_MS);
-                assetSha = AppUpdater.parseSha256File(shaText);
               } catch (IOException ignored) {
               }
             }
-            if (assetSha != null && digest != null && !assetSha.equals(digest)) {
-              throw new IOException("SHA-256 asset and API digest disagree");
+            String expected = AppUpdater.reconcileSha(digest, shaText);
+            if (expected == null) {
+              if (digest != null && AppUpdater.parseSha256File(shaText) != null) {
+                throw new IOException("SHA-256 asset and API digest disagree");
+              }
+              throw new IOException(Lang.t("update_no_asset"));
             }
-            String expected = assetSha != null ? assetSha : digest;
-            if (expected == null) throw new IOException(Lang.t("update_no_asset"));
 
             // v0.1.11: progress posts are throttled on the worker (every percentage point when
             // the total is known, at most ~6/s when Content-Length is unknown) and delivered
@@ -8925,7 +8950,7 @@ public final class MainActivity extends Activity {
 
   /**
    * v0.3.1: [진단 복사] · [진단 공유] 공통 본문 — 앱 버전, 마지막 확인 결과(성공/실패 · 정제한 사유),
-   * 최신 태그, 십진 APK 크기, 대기 APK 요약, 서명 지문, 확인 기록 3줄. 모든 줄은
+   * 최신 태그, 십진 APK 크기, 대기 APK 요약, 서명 지문, 확인 기록 5줄(최대). 모든 줄은
    * {@link UpdateHistory#diagnostics}를 거쳐 ANSI/제어/FORMAT 문자가 빠지고 4,000자로 제한된다.
    */
   private String buildUpdateDiagnostics() {
