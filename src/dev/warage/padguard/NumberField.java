@@ -76,6 +76,18 @@ public final class NumberField {
   }
 
   /**
+   * v0.2.5: one stepper click from the text currently shown. A whole number in the field (even
+   * when it is out of range, e.g. 101 in 0..100) is the base, so pressing − corrects 101 to 100;
+   * text that is not a number at all falls back to the last valid value. The result is always
+   * clamped into [min, max] because a stepper click is an explicit one-unit adjustment.
+   */
+  public static int stepFromText(String raw, int fallback, int delta, int min, int max) {
+    int parsed = parse(raw);
+    int base = parsed == Integer.MIN_VALUE ? fallback : parsed;
+    return step(base, delta, min, max);
+  }
+
+  /**
    * v0.2.5: the explicit error line shown the moment a direct entry is empty, non-numeric or out
    * of range — "화면 꺼짐 시간(분) — 잘못된 값입니다 (허용 범위: 1~60)". Never a silent clamp.
    */

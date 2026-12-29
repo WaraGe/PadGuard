@@ -11,8 +11,8 @@ PadGuard의 버전별 전체 변경점입니다. 최신 릴리스 요약과 다�
 - **⑤ 하트비트 자동 연동 — `AlertCompare.heartbeatLinkState` · `latestAfterMeasuredAtMs`**: 변경 후 측정 이후 확인 / 아직 없음 / 24시간 초과 오래됨의 세 상태를 한 줄로 표시.
 - **⑥ 읽기 번들 + ColorOS 17 GMS 푸시 점검 — `AdbDoctor`**: `trackedBatteryReadScript`(앱마다 `am get-standby-bucket` + `cmd appops get … RUN_ANY_IN_BACKGROUND`, 복사 전용), `colorosGmsPushReadScript`(GMS Doze 화이트리스트·대기 버킷 읽기)와 분리된 `gmsWhitelistAdd` 복사 줄.
 - 버전: `v0.2.5` (`versionName="0.2.5"`, `versionCode="35"`) · UA `PadGuard/0.2.5` · 같은 키 `612dfbf9…f32948c` v3-only · 권한 정확히 3개 유지 · 문자열 **843키**(+27, 6개 언어).
-- 파일: `PadGuard-0.2.5.apk` **614,372 bytes (600.0 KB · 0.59 MB)** · SHA-256 `2f36c7867380413ac45b10e64283fb2c704d2a282ce33d4b3922c85dafebf6b2`.
-- **테스트**: `sh tests/run-tests.sh` ALL TESTS PASSED — **61,171체크** (`v025Features` · `v025Audit` · `v025HeartbeatLink` 포함).
+- 파일: `PadGuard-0.2.5.apk` **614,372 bytes (600.0 KB · 0.59 MB)** · SHA-256 `46ecaabaeee876cdc9d3f2c1f13f429bf918425bc70b22c97969602d479bbaa8`.
+- **테스트**: `sh tests/run-tests.sh` ALL TESTS PASSED — **61,175체크** (`v025Features` · `v025Audit` · `v025HeartbeatLink` 포함).
 - 릴리스 노트: [docs/releases/v0.2.5.md](docs/releases/v0.2.5.md)
 
 ## v0.2.4 (2026-12-29) — GMS wakelock 점검(`google_restric_info`) · 원래 `deepsleep_switch_state` 저장·복원(`ColorOsState`) · 알림 하트비트(`AlertCompare.withHeartbeat`) · 앱별 종합 보호 점수(`ProtectionScore`) · 히어로 3칸 요약(`Views.hero` · `heroStats`) · 크리스탈 유리(`LiquidGlassTabBar`) 티어/폴백 수정 + 하단 림 다듬기

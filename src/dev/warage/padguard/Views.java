@@ -1158,7 +1158,9 @@ final class Views {
     }
 
     private void stepBy(int delta, Context c) {
-      int next = NumberField.step(value, delta, min, max);
+      int next =
+          NumberField.stepFromText(
+              edit.getText() == null ? "" : edit.getText().toString(), value, delta, min, max);
       silent = true;
       edit.setText(String.valueOf(next));
       silent = false;

@@ -539,10 +539,10 @@ public final class UiModelTest {
   private static final String KEY_COUNT_024 = "816";
   private static final String APK_SIZE_024 = "602,084";
   private static final String APK_SHA256_024 = "fa7edc6d4aea2a6838f1dccdceaf061eee9ff7570c2e1c473f59c0cb6b310162";
-  private static final String TEST_COUNT_025 = "61,171";
+  private static final String TEST_COUNT_025 = "61,175";
   private static final String KEY_COUNT_025 = "843";
   private static final String APK_SIZE_025 = "614,372";
-  private static final String APK_SHA256_025 = "2f36c7867380413ac45b10e64283fb2c704d2a282ce33d4b3922c85dafebf6b2";
+  private static final String APK_SHA256_025 = "46ecaabaeee876cdc9d3f2c1f13f429bf918425bc70b22c97969602d479bbaa8";
   private static final String[] V022_TOKENS = {"AdbDoctor.colorosScript", "deepsleep_switch_state",
       "cmd package unstop", "adb_coloros_label", "adb_coloros_copy", "AlertCompare.shareSummary",
       "MAX_ENCODED_CHARS", "DozeTest", "AlertCompareTest", "v022Features", "v022Audit", "run-tests.sh"};
@@ -4301,6 +4301,10 @@ public final class UiModelTest {
     eq(1, NumberField.step(1, -1, 1, 60), "step stops at min");
     eq(60, NumberField.step(60, 1, 1, 60), "step stops at max");
     eq(50, NumberField.step(30, 5, 50, 200), "step delta is clamped to range (30+5 -> 50)");
+    eq(100, NumberField.stepFromText("101", 35, -1, 0, 100), "stepper corrects 101 with − to 100");
+    eq(100, NumberField.stepFromText("101", 35, 1, 0, 100), "stepper clamps 101 with + to 100");
+    eq(36, NumberField.stepFromText("abc", 35, 1, 0, 100), "non-numeric text steps from the last valid value");
+    eq(34, NumberField.stepFromText("", 35, -1, 1, 60), "blank text steps from the last valid value");
     String err = NumberField.errorText("화면 꺼짐 시간(분)", 1, 60);
     check(err.contains("잘못된") && err.contains("1") && err.contains("60") && err.contains("화면 꺼짐 시간(분)"),
         "out-of-range message names the field and allowed range: " + err);
@@ -4321,7 +4325,7 @@ public final class UiModelTest {
             && views.contains("void syncFromOutside(int v)"),
         "Views.NumberControl: numeric keypad EditText, −/+ 48dp buttons, inline error, confirm check and slider sync");
     check(views.contains("minus.setOnClickListener(") && views.contains("plus.setOnClickListener(")
-            && views.contains("NumberField.step(value, delta, min, max)"),
+            && views.contains("NumberField.stepFromText("),
         "Views.NumberControl −/+ step by one unit within the range");
     check(!views.contains("setDescendantFocusability") && !main.contains("FOCUS_BLOCK_DESCENDANTS"),
         "no field blocks descendant focus (the number itself stays editable)");
