@@ -210,6 +210,93 @@ final class Views {
     }
   }
 
+  // ---- v0.3.7 solid update progress bar
+
+  /** v0.3.7: thickness of the solid horizontal update progress bar in dp (same 8 dp as the slider). */
+  static final int UPDATE_BAR_DP = 8;
+
+  /**
+   * v0.3.7 (PadCTS v1.3.14 · PayCal v0.5.9 · PadFont v1.3.11 cross-patch): solid horizontal
+   * progress bar drawable — a single-colour rounded track ({@code op_slider_track}) and a
+   * single-colour rounded fill ({@code op_primary}) driven by the Drawable level 0..10000. Zero
+   * gradients: each part is one flat colour, matching the pure solid palette.
+   */
+  static final class SolidBar extends android.graphics.drawable.Drawable {
+    private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final int height;
+    private int level;
+
+    SolidBar(Context c) {
+      height = Math.max(2, dp(c, UPDATE_BAR_DP));
+      trackPaint.setColor(color(c, R.color.op_slider_track));
+      fillPaint.setColor(color(c, R.color.op_primary));
+      trackPaint.setStyle(Paint.Style.FILL);
+      fillPaint.setStyle(Paint.Style.FILL);
+    }
+
+    @Override
+    public int getIntrinsicHeight() {
+      return height;
+    }
+
+    @Override
+    public int getIntrinsicWidth() {
+      return -1;
+    }
+
+    @Override
+    protected boolean onLevelChange(int lv) {
+      if (lv != level) {
+        level = lv;
+        invalidateSelf();
+        return true;
+      }
+      return false;
+    }
+
+    @Override
+    public void draw(Canvas canvas) {
+      Rect b = getBounds();
+      if (b.width() <= 0 || b.height() <= 0) return;
+      float cy = (b.top + b.bottom) * 0.5f;
+      float t = Math.min(height, b.height());
+      float top = cy - t * 0.5f;
+      float bottom = top + t;
+      float r = t * 0.5f;
+      canvas.drawRoundRect(b.left, top, b.right, bottom, r, r, trackPaint);
+      int lv = Math.max(0, Math.min(10000, getLevel()));
+      float right = b.left + (b.right - b.left) * lv / 10000f;
+      if (right > b.left) {
+        canvas.drawRoundRect(b.left, top, right, bottom, r, r, fillPaint);
+      }
+    }
+
+    @Override
+    public void setAlpha(int alpha) {
+      trackPaint.setAlpha(alpha);
+      fillPaint.setAlpha(alpha);
+      invalidateSelf();
+    }
+
+    @Override
+    public int getAlpha() {
+      return fillPaint.getAlpha();
+    }
+
+    @Override
+    public void setColorFilter(android.graphics.ColorFilter cf) {
+      trackPaint.setColorFilter(cf);
+      fillPaint.setColorFilter(cf);
+      invalidateSelf();
+    }
+
+    @Override
+    public int getOpacity() {
+      return android.graphics.PixelFormat.TRANSLUCENT;
+    }
+  }
+
   static void divider(LinearLayout parent) {
     Context c = parent.getContext();
     View line = new View(c);

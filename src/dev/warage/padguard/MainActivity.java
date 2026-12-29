@@ -103,6 +103,11 @@ public final class MainActivity extends Activity {
   /** v0.3.1: last three update-check results (UpdateHistory JSON) — success/failure, time, reason. */
   private static final String P_UPDATE_HISTORY = "update_check_history";
   /**
+   * v0.3.7: last three update-download outcomes (DownloadHistory JSON) — result, time, file,
+   * masked reason. Its own [기록 비우기] clears only this key.
+   */
+  private static final String P_DOWNLOAD_HISTORY = "update_download_history";
+  /**
    * v0.3.6: check-history collapse state ("ui" prefs). Opens with the "open." prefix and is
    * whitelisted in {@link AccordionPrefs} as {@code update_history}, so orphan cleanup keeps it.
    */
@@ -169,6 +174,12 @@ public final class MainActivity extends Activity {
 
   private static volatile DownloadProgress updateProgressSnapshot =
       new DownloadProgress(0L, -1L, 0, 0);
+  /**
+   * v0.3.7 audit: the download history pref is a read-modify-write (worker appends an outcome,
+   * the main thread clears it) — both sides hold this lock so a clear can never be undone by a
+   * concurrent append or lose a record.
+   */
+  private static final Object DOWNLOAD_HISTORY_LOCK = new Object();
   private static final SingleFlight<CheckDelivery> UPDATE_CHECK = new SingleFlight<>();
   private static final ExecutorService UPDATE_CHECK_WORKER = Executors.newSingleThreadExecutor();
   private static final Handler UPDATE_CHECK_MAIN = new Handler(Looper.getMainLooper());
@@ -274,7 +285,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v036_1", "whatsnew_v036_2", "whatsnew_v036_3", "whatsnew_v036_4", "whatsnew_v036_5"
+    "whatsnew_v037_1", "whatsnew_v037_2", "whatsnew_v037_3", "whatsnew_v037_4", "whatsnew_v037_5"
   };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
@@ -4746,16 +4757,20 @@ public final class MainActivity extends Activity {
                   ? pkg
                   : appLabel + " (" + pkg + ")";
           final String lineText = nameText + " \u00b7 " + row.summaryLine();
+          // v0.3.7 (v0.3.6 next candidate 2): the score change the merge brings — "기존 62 → 새
+          // 87 (+25)" or "새 87 (첫 기록)" — as one more line on the app's preview row.
+          final String scoreLine = row.scoreChangeLine();
+          final String rowText = scoreLine.isEmpty() ? lineText : lineText + "\n" + scoreLine;
           if (row.tracked) {
-            Views.caption(box, lineText);
+            Views.caption(box, rowText);
           } else {
             final CheckBox cb = new CheckBox(this);
-            cb.setText(lineText);
+            cb.setText(rowText);
             cb.setTextColor(ink(R.color.op_text));
             Views.textSize(cb, Views.CAPTION + 1);
             cb.setPadding(0, dp(2), 0, dp(2));
             cb.setChecked(!importExcludedPkgs.contains(pkg));
-            cb.setContentDescription(Lang.f("protect_history_import_app_untracked_desc", lineText));
+            cb.setContentDescription(Lang.f("protect_history_import_app_untracked_desc", rowText));
             cb.setOnCheckedChangeListener(
                 (btn, checked) -> {
                   if (checked) importExcludedPkgs.remove(pkg);
@@ -7363,16 +7378,23 @@ public final class MainActivity extends Activity {
       int accent = ink(R.color.op_primary);
       progress.setProgressTintList(ColorStateList.valueOf(accent));
       progress.setIndeterminateTintList(ColorStateList.valueOf(accent));
-      // v0.3.6: the bar reads the immutable progress snapshot (never a mixed done/total pair);
-      // a cancel request keeps the last bar position while the status says 취소하는 중….
+      // v0.3.7 (PadCTS v1.3.14 · PayCal v0.5.9 · PadFont v1.3.11 cross-patch): solid horizontal
+      // progress bar drawn by Views.SolidBar (single-colour track + fill, 0% gradient) and driven by
+      // UpdateProgress.barState — hidden while canceling, indeterminate while the total is unknown.
       final DownloadProgress dlp = updateProgressSnapshot;
-      if (UpdateProgress.isDeterminate(dlp.total)) {
-        progress.setIndeterminate(false);
-        progress.setProgress(UpdateProgress.percent(dlp.done, dlp.total));
-      } else {
+      final int barState =
+          UpdateProgress.barState(true, updateDownloadCanceling, dlp.done, dlp.total);
+      progress.setProgressDrawable(new Views.SolidBar(this));
+      progress.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+      if (barState == UpdateProgress.BAR_HIDDEN) {
+        progress.setVisibility(View.GONE);
+      } else if (barState == UpdateProgress.BAR_INDETERMINATE) {
         progress.setIndeterminate(true);
+      } else {
+        progress.setIndeterminate(false);
+        progress.setProgress(barState);
       }
-      LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, dp(6));
+      LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, dp(Views.UPDATE_BAR_DP));
       plp.setMargins(0, dp(10), 0, 0);
       upCard.addView(progress, plp);
       updateProgressBar = progress;
@@ -7487,6 +7509,10 @@ public final class MainActivity extends Activity {
         }
       }
       if (historyCollapsible) {
+        // v0.3.7 (v0.3.6 next candidate 3): while collapsed, tell how many rows are hidden below
+        // ("아래 4건 더 있음") — the same count is in the toggle's TalkBack description.
+        final String hiddenCaption = UpdateHistory.hiddenCaption(shownHistory, historyExpanded);
+        if (!hiddenCaption.isEmpty()) Views.caption(upCard, hiddenCaption);
         Button historyToggleBtn =
             Views.button(
                 Views.actions(upCard),
@@ -7521,6 +7547,24 @@ public final class MainActivity extends Activity {
               Views.actions(upCard), Lang.t("update_history_clear_btn"), this::showClearUpdateHistoryDialog);
       clearHistoryBtn.setContentDescription(
           Lang.f("update_history_clear_a11y", checkHistory.size()));
+    }
+    // v0.3.7 (PadCTS v1.3.14 · PayCal v0.5.9 · PadFont v1.3.11 cross-patch): the last three
+    // download outcomes (result · time · file · reason) with their own [기록 비우기]. The same
+    // lines go into the diagnostics report ([진단 복사]/[진단 공유]).
+    final List<DownloadHistory.Record> downloadHistory =
+        DownloadHistory.parse(SafePrefs.text(updatePrefs, P_DOWNLOAD_HISTORY, ""));
+    if (!downloadHistory.isEmpty()) {
+      Views.caption(upCard, Lang.f("update_dl_history_title", downloadHistory.size()));
+      for (DownloadHistory.Record dlRec : downloadHistory) {
+        Views.caption(upCard, "\u2022 " + DownloadHistory.line(dlRec, formatShortDate(dlRec.atMs)));
+      }
+      Button clearDownloads =
+          Views.button(
+              Views.actions(upCard),
+              Lang.t("update_history_clear_btn"),
+              this::showClearDownloadHistoryDialog);
+      clearDownloads.setContentDescription(
+          Lang.f("update_dl_history_clear_a11y", downloadHistory.size()));
     }
     LinearLayout diagTools = pairRow(upCard);
     Views.button(diagTools, Lang.t("update_diag_copy_btn"), this::copyUpdateDiagnostics);
@@ -8015,6 +8059,12 @@ public final class MainActivity extends Activity {
     // v0.3.2 audit: a damaged / hand-edited over-long history value (over MAX_RAW_CHARS) is
     // dropped at load instead of being kept in memory and written back on every save.
     if (updateCheckHistoryRaw.length() > UpdateHistory.MAX_RAW_CHARS) updateCheckHistoryRaw = "";
+    // v0.3.7: a damaged / over-long download history pref (over MAX_RAW_CHARS) is dropped at load
+    // instead of being parsed on every render.
+    String dlHistory = prefStr(p, P_DOWNLOAD_HISTORY, "");
+    if (dlHistory.length() > DownloadHistory.MAX_RAW_CHARS) {
+      p.edit().remove(P_DOWNLOAD_HISTORY).apply();
+    }
     updateMessage = prefStr(p, P_UPDATE_MSG, "");
     lastUpdateTag = prefStr(p, P_UPDATE_TAG, "");
     // v0.3.2 audit: the stored tag is shown on the card / install button and fed to isNewer();
@@ -8576,6 +8626,10 @@ public final class MainActivity extends Activity {
           boolean canceled = false;
           String msg;
           boolean toast = false;
+          // v0.3.7: the download outcome stored in the three-record DownloadHistory
+          // (ok · canceled · space · sha · failed) with its masked reason.
+          String resultCode = "failed";
+          String failDetail = "";
           try {
             // v0.1.3: never download into a symbolic link at cache/updates itself, and clear
             // orphaned .part files older than six hours before writing a new one.
@@ -8660,24 +8714,33 @@ public final class MainActivity extends Activity {
               apk = null;
               msg = Lang.t("update_verify_failed");
               toast = true;
+              resultCode = "sha";
+              failDetail = "SHA-256 mismatch";
             } else {
               AppUpdater.pruneUpdateDownloads(dir, apk.getName());
               msg = Lang.t("update_install_ready");
               ok = true;
+              resultCode = "ok";
             }
           } catch (Throwable t) {
             String detail = message(t);
+            failDetail = detail == null ? "" : detail;
             // v0.3.5: a user cancel is not an error, and a full cache volume gets its own
             // storage sentence instead of the raw OS text.
             if (AppUpdater.isInterruptError(detail)) {
               canceled = true;
               msg = Lang.t("update_download_canceled");
+              resultCode = "canceled";
+              failDetail = "";
             } else if (AppUpdater.isSpaceFailure(detail)) {
               msg = Lang.t("update_download_space");
+              resultCode = "space";
             } else if ("SHA-256 mismatch".equals(detail)) {
               msg = Lang.t("update_verify_failed");
+              resultCode = "sha";
             } else {
               msg = Lang.f("update_download_failed", UpdateHistory.sanitizeError(detail));
+              resultCode = "failed";
             }
             apk = null;
             ok = false;
@@ -8691,6 +8754,10 @@ public final class MainActivity extends Activity {
             updateDownloadCanceling = false;
             if (UPDATE_DOWNLOAD_THREAD == self) UPDATE_DOWNLOAD_THREAD = null;
           }
+          // v0.3.7: remember the outcome (result · time · file · masked reason) in the
+          // three-record download history shown on the card and in the diagnostics report. The
+          // helper is guarded, so a damaged prefs file never turns the decided result into an error.
+          recordDownloadOutcome(resultCode, ok && apk != null ? apk.getName() : "", failDetail);
           UPDATE_DOWNLOAD.complete();
           resetUpdateProgress();
           final boolean fOk = ok;
@@ -8843,13 +8910,19 @@ public final class MainActivity extends Activity {
   private void applyUpdateProgressUi() {
     final DownloadProgress p = updateProgressSnapshot;
     if (updateProgressBar != null && updateProgressBar.isAttachedToWindow()) {
-      if (UpdateProgress.isDeterminate(p.total)) {
-        updateProgressBar.setIndeterminate(false);
-        updateProgressBar.setProgress(UpdateProgress.percent(p.done, p.total));
+      // v0.3.7: UpdateProgress.barState — a determinate 0..100 bar, indeterminate while the total
+      // is unknown, and GONE once there is no active download or a cancel is in flight.
+      int bar = UpdateProgress.barState(updateDownloading, updateDownloadCanceling, p.done, p.total);
+      if (bar == UpdateProgress.BAR_HIDDEN) {
+        updateProgressBar.setVisibility(View.GONE);
+      } else if (bar == UpdateProgress.BAR_INDETERMINATE) {
+        updateProgressBar.setVisibility(View.VISIBLE);
+        if (!updateProgressBar.isIndeterminate()) updateProgressBar.setIndeterminate(true);
       } else {
-        updateProgressBar.setIndeterminate(true);
+        updateProgressBar.setVisibility(View.VISIBLE);
+        if (updateProgressBar.isIndeterminate()) updateProgressBar.setIndeterminate(false);
+        if (updateProgressBar.getProgress() != bar) updateProgressBar.setProgress(bar);
       }
-      updateProgressBar.setVisibility(View.VISIBLE);
     }
     if (updateStatusView != null && updateStatusView.isAttachedToWindow()) {
       updateStatusView.setText(updateStatusText());
@@ -9297,6 +9370,80 @@ public final class MainActivity extends Activity {
   }
 
   /**
+   * v0.3.7 (PadCTS v1.3.14 · PayCal v0.5.9 · PadFont v1.3.11 cross-patch): appends one download
+   * outcome to the stored three-record history (result · time · file · masked reason). Guarded so
+   * a damaged or unwritable prefs file never hides the already-decided download result.
+   */
+  private void recordDownloadOutcome(String result, String file, String detail) {
+    try {
+      synchronized (DOWNLOAD_HISTORY_LOCK) {
+        SharedPreferences sp = getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE);
+        String cur = SafePrefs.text(sp, P_DOWNLOAD_HISTORY, "");
+        String next = DownloadHistory.append(cur, result, System.currentTimeMillis(), file, detail);
+        sp.edit().putString(P_DOWNLOAD_HISTORY, next).apply();
+      }
+    } catch (RuntimeException ignored) {
+    }
+  }
+
+  /**
+   * v0.3.7: [기록 비우기] for the download history — clears only the stored download records
+   * after a counted confirmation; the pending APK and the check history stay untouched.
+   */
+  private void showClearDownloadHistoryDialog() {
+    if (isDestroyed() || isFinishing()) return;
+    final int count =
+        DownloadHistory.parse(
+                SafePrefs.text(
+                    getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE), P_DOWNLOAD_HISTORY, ""))
+            .size();
+    if (count <= 0) return;
+    LinearLayout box = dialogBox();
+    dialogText(Views.overline(box, Lang.t("update_overline")), R.color.op_primary);
+    dialogText(Views.title(box, Lang.t("update_dl_history_clear_title")), R.color.op_text);
+    TextView body = new TextView(this);
+    body.setText(Lang.f("update_dl_history_clear_body", count));
+    Views.textSize(body, UiMetrics.DIALOG_BODY_SP);
+    dialogText(body, R.color.op_text_secondary);
+    body.setLineSpacing(0, 1.18f);
+    body.setPadding(0, dp(4), 0, dp(4));
+    box.addView(body);
+    final AlertDialog[] holder = new AlertDialog[1];
+    LinearLayout buttons = dialogButtons();
+    dialogButton(
+        buttons,
+        Lang.t("update_history_clear_positive"),
+        true,
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+          clearDownloadHistory();
+        });
+    dialogButton(
+        buttons,
+        Lang.t("btn_cancel"),
+        false,
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+        });
+    AlertDialog dialog = buildDialog(box, buttons);
+    holder[0] = dialog;
+    if (!presentDialog(dialog)) return;
+    applyDialogWindow(dialog);
+  }
+
+  /** v0.3.7: removes only the stored download history (pending APK / check history untouched). */
+  private void clearDownloadHistory() {
+    synchronized (DOWNLOAD_HISTORY_LOCK) {
+      getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
+          .edit()
+          .remove(P_DOWNLOAD_HISTORY)
+          .apply();
+    }
+    Toast.makeText(this, Lang.t("update_dl_history_cleared_toast"), Toast.LENGTH_SHORT).show();
+    render();
+  }
+
+  /**
    * v0.3.5 (PadCTS v1.3.11 parity): failure-detail dialog for one failed check-history row — the
    * time, elapsed ms, result, the token-masked full failure reason (up to 400 chars) and the
    * classified next step (offline · HTTP 403 · timeout) on one screen, with [복사] copying the
@@ -9372,6 +9519,15 @@ public final class MainActivity extends Activity {
     String signerFp = installedSignerShort();
     if (!signerFp.isEmpty()) {
       lines.add(Lang.f("update_signer_fingerprint", signerFp));
+    }
+    // v0.3.7: the recent structured download records (at most 3 lines) under their own heading —
+    // 다운로드 기록 (최근 N건): • 성공 · 12-29 21:40 · PadGuard-0.3.7.apk …
+    List<DownloadHistory.Record> dlRecords =
+        DownloadHistory.parse(
+            SafePrefs.text(
+                getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE), P_DOWNLOAD_HISTORY, ""));
+    if (!dlRecords.isEmpty()) {
+      lines.addAll(DownloadHistory.reportLines(dlRecords));
     }
     List<UpdateHistory.Record> records = UpdateHistory.parse(updateCheckHistoryRaw);
     // v0.3.4: one "확인 요약:" line (count badges + recent success rate) before the per-record

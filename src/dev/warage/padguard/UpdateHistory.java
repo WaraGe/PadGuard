@@ -222,14 +222,26 @@ public final class UpdateHistory {
    * v0.3.6 (PadCTS v1.3.13 · PadFont v1.3.10 · NextStop v0.1.32 cross-patch): the value may be a
    * single character ({1,}) — a short {@code X-Api-Key: ab} or {@code X-Auth-Token: z} used to
    * slip past the old {4,} minimum and stay readable. An already-masked "***" stays "***".
+   * v0.3.7 (PadCTS v1.3.14 · PayCal v0.5.9 · PadFont v1.3.11 cross-patch): a value that already
+   * ends in a masked token ({@code ghp_***}, produced by the GitHub-token rule above) or a longer
+   * run of stars ({@code ******}, stored by v0.3.6) is consumed as ONE value, so the header reads
+   * {@code Bearer ***} instead of the double-masked {@code Bearer ******}.
    */
   private static final Pattern AUTH_HEADER =
       Pattern.compile(
           "(?i)\\b((?:proxy-)?authorization\\s*[:=]\\s*|(?:x-api-key|x-auth-token)\\s*[:=]\\s*)"
-              + "(?:(bearer|token|basic)\\s+)?(?:[A-Za-z0-9._~+/=-]{1,}|\\*{3})");
-  /** A bare "Bearer <token>" anywhere in the text (an already-masked "Bearer ***" is left as is). */
+              + "(?:(bearer|token|basic)\\s+)?"
+              + "(?:[A-Za-z0-9._~+/=-]+\\*{3,}|[A-Za-z0-9._~+/=-]{1,}|\\*{3,})");
+  /**
+   * A bare "Bearer <token>" anywhere in the text (an already-masked "Bearer ***" is left as is).
+   * v0.3.7: a masked token tail ({@code ghp_***}) and a legacy run of stars ({@code ******}) also
+   * normalise to the single {@code Bearer ***}.
+   */
   private static final Pattern BEARER =
-      Pattern.compile("(?i)\\b(bearer)\\s+(?:[A-Za-z0-9._~+/=-]{8,}|\\*{3})");
+      Pattern.compile(
+          "(?i)\\b(bearer)\\s+"
+              + "(?:[A-Za-z0-9._~+/=-]{8,}\\*{3,}|[A-Za-z0-9._~+/=-]{8,}"
+              + "|[A-Za-z0-9._~+/=-]+\\*{3,}|\\*{3,})");
   /** Credentials inside a URL: https://user:pass@host → https://***@host. */
   private static final Pattern URL_USERINFO =
       Pattern.compile("(?i)\\b(https?://)[^/\\s:@]+:[^/\\s@]+@");
@@ -594,13 +606,72 @@ public final class UpdateHistory {
 
   /** v0.3.6: TalkBack description of the collapse toggle — 확인 기록 5건 자세히 보기. */
   public static String toggleA11y(List<Record> shown, boolean expanded) {
+    int n = validCount(shown);
+    int hidden = hiddenCount(shown, expanded);
+    // v0.3.7: while collapsed the TalkBack label carries the hidden row count too
+    // ("확인 기록 5건, 아래 4건 더 있음, 자세히 보기").
+    if (hidden > 0) {
+      return Lang.f("update_history_toggle_a11y_hidden", n, hidden, toggleLabel(false));
+    }
+    return Lang.f("update_history_toggle_a11y", n, toggleLabel(expanded));
+  }
+
+  /**
+   * v0.3.7 (v0.3.6 next candidate 3): how many valid rows the collapsed history hides — the valid
+   * record count minus the single visible newest row when the list is collapsible and not
+   * expanded. 0 when expanded, when fewer than {@link #MIN_COLLAPSE_RECORDS} rows exist, or for
+   * a null list; null slots are skipped.
+   */
+  public static int hiddenCount(List<Record> shown, boolean expanded) {
+    int n = validCount(shown);
+    if (expanded || n < MIN_COLLAPSE_RECORDS) return 0;
+    return Math.max(0, n - visibleRecords(shown, false).size());
+  }
+
+  /**
+   * v0.3.7: the caption under the collapsed history — {@code 아래 4건 더 있음} (6 languages)
+   * while rows are hidden, otherwise "" so the card draws nothing.
+   */
+  public static String hiddenCaption(List<Record> shown, boolean expanded) {
+    int hidden = hiddenCount(shown, expanded);
+    return hidden > 0 ? Lang.f("update_history_hidden_more", hidden) : "";
+  }
+
+  /** Number of non-null records in the list (bounded by {@link #MAX_RECORDS}). */
+  private static int validCount(List<Record> shown) {
     int n = 0;
     if (shown != null) {
       for (Record r : shown) {
-        if (r != null) n++;
+        if (r == null) continue;
+        if (++n >= MAX_RECORDS) break;
       }
     }
-    return Lang.f("update_history_toggle_a11y", n, toggleLabel(expanded));
+    return n;
+  }
+
+  /**
+   * v0.3.7 (PadCTS v1.3.14 · PayCal v0.5.9 · PadFont v1.3.11 cross-patch): one localized line of a
+   * download outcome for the card and the diagnostics report — {@code 성공 · 12-29 21:40 ·
+   * PadGuard-0.3.7.apk}, {@code 취소 · 12-29 21:40}, {@code 실패 · 12-29 21:40 · 저장 공간 부족} or
+   * {@code 실패 · 12-29 21:40 · HTTP 503}. An unknown result code or an empty time returns "".
+   * Every value is cleaned before it is formatted; a failure reason goes through {@link
+   * #reasonLabel(String)}.
+   */
+  public static String lastDownloadLine(
+      String result, String fileName, String detail, String timeText) {
+    String r = result == null ? "" : result.trim().toLowerCase(Locale.ROOT);
+    String time = cleanLine(timeText);
+    if (r.isEmpty() || time.isEmpty()) return "";
+    if ("ok".equals(r)) {
+      String file = sanitizeError(fileName);
+      return Lang.f("update_last_dl_ok", time, file.isEmpty() ? "?" : file);
+    }
+    if ("canceled".equals(r)) return Lang.f("update_last_dl_canceled", time);
+    if ("space".equals(r)) return Lang.f("update_last_dl_space", time);
+    if (!"sha".equals(r) && !"failed".equals(r)) return "";
+    String why = reasonLabel(sanitizeDetail(detail));
+    if (why.isEmpty()) why = Lang.t("update_error_unknown");
+    return Lang.f("update_last_dl_failed", time, why);
   }
 
   // ---------------------------------------------------------------- v0.3.5 failure-detail dialog
@@ -868,7 +939,7 @@ public final class UpdateHistory {
   }
 
   /** An integral JSON number inside the sane time range, or -1 (booleans, strings, NaN/1e300 refused). */
-  private static long wholeNumber(Object v) {
+  static long wholeNumber(Object v) {
     if (v instanceof Long || v instanceof Integer || v instanceof Short || v instanceof Byte) {
       return ((Number) v).longValue();
     }
@@ -951,7 +1022,7 @@ public final class UpdateHistory {
   }
 
   /** Minimal JSON string literal (only control / quote / backslash need escaping after sanitizeError). */
-  private static String jsonString(String s) {
+  static String jsonString(String s) {
     if (s == null) return "\"\"";
     StringBuilder b = new StringBuilder("\"");
     for (int i = 0; i < s.length(); i++) {
@@ -975,7 +1046,7 @@ public final class UpdateHistory {
    * non-finite or malformed numbers and unescaped control characters — the same rules the release
    * JSON parser follows, so a tampered pref can only end as an empty history, never as a throw.
    */
-  private static final class Parser {
+  static final class Parser {
     private final String s;
     private int pos;
     private int depth;

@@ -969,6 +969,10 @@ public final class ScoreHistory {
    * how many imported entries were already stored ({@link #duplicates}) and the resulting count
    * ({@link #total} = existing + newKept). {@link #tracked} says whether the app is in the
    * tracked list (false = shown with an opt-out check box).
+   *
+   * <p>v0.3.7 (v0.3.6 next candidate 2): the row also carries the score change the merge brings —
+   * {@link #lastScore} (newest stored score, -1 when none) and {@link #mergedScore} (newest score
+   * after the merge), summarised by {@link #scoreChangeLine()} as {@code 기존 62 → 새 87 (+25)}.
    */
   public static final class AppMergePreview {
     public final String pkg;
@@ -977,15 +981,22 @@ public final class ScoreHistory {
     public final int duplicates;
     public final int total;
     public final boolean tracked;
+    /** v0.3.7: newest stored score before the merge, or -1 when the app has no stored history. */
+    public final int lastScore;
+    /** v0.3.7: newest score after the merge (the union's latest entry), or -1 when none. */
+    public final int mergedScore;
 
     AppMergePreview(
-        String pkg, int existing, int newKept, int duplicates, int total, boolean tracked) {
+        String pkg, int existing, int newKept, int duplicates, int total, boolean tracked,
+        int lastScore, int mergedScore) {
       this.pkg = pkg == null ? "" : pkg;
       this.existing = Math.max(0, existing);
       this.newKept = Math.max(0, newKept);
       this.duplicates = Math.max(0, duplicates);
       this.total = Math.max(0, total);
       this.tracked = tracked;
+      this.lastScore = lastScore < 0 ? -1 : Math.min(ProtectionScore.MAX_SCORE, lastScore);
+      this.mergedScore = mergedScore < 0 ? -1 : Math.min(ProtectionScore.MAX_SCORE, mergedScore);
     }
 
     /** Localized one-line preview: {@code 기존 2개 + 새 3개 → 5개}. */
@@ -996,6 +1007,34 @@ public final class ScoreHistory {
     /** True when this app would gain at least one entry. */
     public boolean hasNew() {
       return newKept > 0;
+    }
+
+    /** v0.3.7: true when the app already has a stored score to compare with. */
+    public boolean hasLastScore() {
+      return lastScore >= 0;
+    }
+
+    /** v0.3.7: mergedScore − lastScore (0 when either side is unknown). */
+    public int delta() {
+      if (lastScore < 0 || mergedScore < 0) return 0;
+      return mergedScore - lastScore;
+    }
+
+    /** v0.3.7: signed change text — {@code +25}, {@code -3} or {@code 0}. */
+    public String deltaText() {
+      int d = delta();
+      return d > 0 ? "+" + d : String.valueOf(d);
+    }
+
+    /**
+     * v0.3.7: the score-change line added to this app's preview row — {@code 기존 62 → 새 87
+     * (+25)} when a stored score exists, {@code 새 87 (첫 기록)} for an app with no stored history,
+     * and "" when the row carries no score at all.
+     */
+    public String scoreChangeLine() {
+      if (mergedScore < 0) return "";
+      if (lastScore < 0) return Lang.f("protect_history_import_app_score_new", mergedScore);
+      return Lang.f("protect_history_import_app_score", lastScore, mergedScore, deltaText());
     }
   }
 
@@ -1070,7 +1109,13 @@ public final class ScoreHistory {
         if (old == null || !old.contains(en)) newKept++;
       }
       boolean inTracked = tracked != null && tracked.contains(pkg);
-      out.add(new AppMergePreview(pkg, existing, newKept, duplicates, union.size(), inTracked));
+      // v0.3.7: score change — newest stored score before the merge and the newest score of the
+      // capped union (both lists are sorted oldest → newest; -1 when the side has no entries).
+      int lastScore = old == null || old.isEmpty() ? -1 : old.get(old.size() - 1).score;
+      int mergedScore = union.isEmpty() ? -1 : union.get(union.size() - 1).score;
+      out.add(
+          new AppMergePreview(
+              pkg, existing, newKept, duplicates, union.size(), inTracked, lastScore, mergedScore));
     }
     return out;
   }

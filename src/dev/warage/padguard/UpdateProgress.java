@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadGuard v0.3.6 — in-app update download progress formatting (pure Java, no Android imports).
+// PadGuard v0.3.7 — in-app update download progress formatting and the horizontal bar state
+// (pure Java, no Android imports).
 package dev.warage.padguard;
 
 /**
@@ -78,5 +79,25 @@ public final class UpdateProgress {
   /** Whole total is already received (and a 100% update must always reach the screen). */
   public static boolean isFinal(long done, long total) {
     return total > 0L && done >= total;
+  }
+
+  // ---- v0.3.7: horizontal progress bar state (PadCTS v1.3.14 · PayCal v0.5.9 · PadFont v1.3.11)
+
+  /** v0.3.7: bar state while the total is unknown — the bar flows indeterminately (no fake %). */
+  public static final int BAR_INDETERMINATE = -1;
+  /** v0.3.7: bar state when there is no active download or it is being cancelled (bar hidden). */
+  public static final int BAR_HIDDEN = -2;
+
+  /**
+   * v0.3.7: state of the solid horizontal bar under the UPDATE card's progress row — {@code
+   * 0..100} ({@link #percent(long, long)}) when a download is active and the response declared a
+   * {@code Content-Length}, {@link #BAR_INDETERMINATE} (-1) while the total is unknown, and
+   * {@link #BAR_HIDDEN} (-2) once there is no active download or the user asked to cancel — so the
+   * bar disappears on cancel, completion and failure instead of staying at a stale percentage.
+   */
+  public static int barState(boolean active, boolean canceling, long done, long total) {
+    if (!active || canceling) return BAR_HIDDEN;
+    if (!isDeterminate(total)) return BAR_INDETERMINATE;
+    return percent(done, total);
   }
 }
