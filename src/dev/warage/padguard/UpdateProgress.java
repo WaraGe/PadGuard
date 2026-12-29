@@ -1,42 +1,43 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// PadGuard — pure-Java formatting for the in-app update download progress (v0.1.11).
-// No Android imports so the known/unknown Content-Length formatting is covered by the JVM tests.
+// PadGuard v0.3.6 — in-app update download progress formatting (pure Java, no Android imports).
 package dev.warage.padguard;
 
-import java.util.Locale;
-
 /**
- * Formats the update download progress the SETTINGS tab shows while an APK is downloading.
+ * Formats the update download progress the SETTINGS UPDATE card shows while the APK streams in.
  *
  * <ul>
- *   <li>{@link #format(long, long)} — {@code "XX% · X.X / Y.Y MB"} when the total size is known
- *       (HTTP {@code Content-Length} or the release asset size);
- *   <li>{@link #isDeterminate(long)} — false when the total is unknown, so the screen shows an
- *       indeterminate progress bar and the byte counter through {@code update_progress_unknown}
- *       instead of inventing a percentage.
+ *   <li>{@link #format(long, long)} — when the response declared a {@code Content-Length}:
+ *       {@code "45% · 621 KB / 1.39 MB"} (decimal KB/MB/GB/TB only — no binary units);</li>
+ *   <li>{@link #size(long)} — the compact decimal size used for a response without
+ *       {@code Content-Length}: bytes only, never an invented percentage;</li>
+ *   <li>{@link #isDeterminate(long)} — false when the total is unknown (0 or negative).</li>
  * </ul>
+ *
+ * <p>v0.3.6 (PadCTS v1.3.13 · NextStop v0.1.31 · PayCal cross-patch parity): the percentage is
+ * computed from the bytes already written to the {@code .part} and the declared Content-Length,
+ * clamped to 0..100 and overflow-safe for very large byte counts. The screen never shows a
+ * fraction larger than the whole (the received amount is clamped to the total) and every size
+ * is decimal ({@code 1 KB = 1,000 B}, {@code 1 MB = 1,000,000 B}).
  */
 public final class UpdateProgress {
   private UpdateProgress() {}
 
-  private static final long BYTES_PER_MB = 1024L * 1024L;
+  /** Decimal unit thresholds — 1 KB = 1,000 B, 1 MB = 1,000,000 B (never 1,024-based units). */
+  private static final long KB = 1_000L;
+  private static final long MB = 1_000_000L;
 
-  /** True when the total size is known and the progress can show a real percentage. */
+  /** True when the total size is known (a positive Content-Length) and a real percentage exists. */
   public static boolean isDeterminate(long total) {
-    return total > 0;
+    return total > 0L;
   }
 
   /**
-   * Percentage 0..100 for {@code done} out of {@code total}; -1 when the total is unknown (0 or
-   * negative). Values past the total clamp to 100, negative byte counts clamp to 0.
-   *
-   * <p>v0.1.13: when {@code done} is larger than {@code Long.MAX_VALUE / 100} the integer
-   * multiplication {@code done * 100} overflowed to a negative number and percent returned 0
-   * (NextStop v0.1.13 catch). Large values now use a floating-point ratio and stay in 0..99
-   * until the total is actually reached.
+   * Percentage 0..100 of {@code done} out of {@code total}; -1 when the total is unknown (0 or
+   * negative). A received amount past the total clamps to 100, a negative one to 0. Large values
+   * use a floating-point ratio so {@code done * 100} can never overflow into a negative result.
    */
   public static int percent(long done, long total) {
-    if (total <= 0) return -1;
+    if (total <= 0L) return -1;
     long d = Math.max(0L, done);
     if (d >= total) return 100;
     long p =
@@ -46,27 +47,32 @@ public final class UpdateProgress {
     return (int) Math.max(0L, Math.min(99L, p));
   }
 
-  /** Size in MB with one decimal place (1024*1024 bytes per MB), e.g. {@code "1.2"}. */
-  public static String megabytes(long bytes) {
-    double mb = Math.max(0L, bytes) / (double) BYTES_PER_MB;
-    return String.format(Locale.ROOT, "%.1f", mb);
+  /**
+   * Compact decimal size: {@code 999 B}, {@code 621 KB}, {@code 1.39 MB}, {@code 1.50 GB},
+   * {@code 2.00 TB}. KB is a whole number; MB and above keep two decimals through {@link
+   * AppUpdater#formatBytes(long)}. A negative count (unknown) returns "".
+   */
+  public static String size(long bytes) {
+    if (bytes < 0L) return "";
+    if (bytes < KB) return bytes + " B";
+    if (bytes < MB) {
+      long kb = Math.round(bytes / 1000.0);
+      // 999,500..999,999 B would print "1000 KB" — hand it to formatBytes, which promotes to
+      // "1.00 MB" instead of a four-digit KB value.
+      if (kb < 1000L) return kb + " KB";
+    }
+    return AppUpdater.formatBytes(bytes);
   }
 
   /**
-   * Known-length progress text: {@code "42% · 0.9 / 2.1 MB"}. Returns {@code ""} when the total is
-   * unknown (use {@link #isDeterminate(long)} and the localized unknown-length caption instead).
+   * Progress text with a known total: {@code "45% · 621 KB / 1.39 MB"}. Returns "" when the total
+   * is unknown — callers show {@link #size(long)} (bytes only) instead. The received amount is
+   * clamped to the total so the text never shows more than the whole file.
    */
   public static String format(long done, long total) {
     if (!isDeterminate(total)) return "";
-    // v0.1.13: clamp the shown byte count to the total — a stream that reports one byte past
-    // the total used to render "100% · 2.2 / 2.1 MB" (received larger than the whole file).
     long shown = Math.max(0L, Math.min(done, total));
-    return percent(done, total)
-        + "% · "
-        + megabytes(shown)
-        + " / "
-        + megabytes(total)
-        + " MB";
+    return percent(done, total) + "% \u00b7 " + size(shown) + " / " + size(total);
   }
 
   /** Whole total is already received (and a 100% update must always reach the screen). */

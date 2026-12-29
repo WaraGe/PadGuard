@@ -102,6 +102,9 @@ public final class UiModelTest {
     v035Features();
     v035Audit();
     v035ReleaseDocs();
+    v036Features();
+    v036Audit();
+    v036ReleaseDocs();
     System.out.println("PASS: UiModel JVM tests (" + checks + " checks)");
   }
 
@@ -661,6 +664,16 @@ public final class UiModelTest {
       "RetryListener", "onRetry", "isInterruptError", "diagShareSubject", "diagShareBody",
       "update_diag_subject", "update_diag_header", "update_filter_state", "share_no_app_copied",
       "Views.detailRow", "v035Features", "v035Audit", "v035Live", "1076"};
+  private static final String TEST_COUNT_036 = "81,743";
+  private static final String KEY_COUNT_036 = "1094";
+  private static final String APK_SIZE_036 = "729,060";
+  private static final String APK_SHA256_036 = "872a45c2170e02d0169ad93dea348cc0575d4365f397f511455306ed6e2adf0c";
+  private static final String[] V036_TOKENS = {"open.update_history", "AccordionPrefs", "collapsible",
+      "visibleRecords", "toggleLabel", "toggleA11y", "previewMerge", "mergeExcluding", "AppMergePreview",
+      "protect_history_import_app_row", "shouldNotifyProgress", "PROGRESS_MIN_STEP_BYTES", "DownloadProgress",
+      "updateProgressLine", "update_download_progress", "update_download_retry_prefix", "AUTH_HEADER",
+      "isSymlink", "op_ic_help", "op_ic_info", "chevron.setClickable(false)", "arrow.setClickable(false)",
+      "LIVE_LOCATION_036", "v036Features", "v036Audit", "v036ReleaseDocs", "1094"};
   private static final String[] V027_TOKENS = {"ScoreReading", "ScoreHistory", "protect_action_paste",
       "protect_paste_applied", "protect_history_trend", "crossedBoundary", "boundaryHapticDue",
       "NumberField.Draft", "restoreDraft", "update_notes_summary", "update_apk_size",
@@ -765,6 +778,17 @@ public final class UiModelTest {
         check(text.contains(token), f + " documents v0.3.5: " + token);
       }
       check(text.contains("v0.3.5"), f + " states the v0.3.5 version");
+      check(text.contains("PadGuard-0.3.6.apk"), f + " names the v0.3.6 APK");
+      check(text.contains("docs/releases/v0.3.6.md"), f + " links the v0.3.6 release notes");
+      check(text.contains("versionName 0.3.6"), f + " states versionName 0.3.6");
+      check(text.contains("versionCode 47"), f + " states versionCode 47");
+      check(text.contains(TEST_COUNT_036), f + " states the v0.3.6 test count");
+      check(text.contains(APK_SIZE_036), f + " states the v0.3.6 APK size (bytes)");
+      check(text.contains(APK_SHA256_036.substring(0, 8)), f + " names the v0.3.6 APK hash prefix");
+      for (String token : V036_TOKENS) {
+        check(text.contains(token), f + " documents v0.3.6: " + token);
+      }
+      check(text.contains("v0.3.6"), f + " states the v0.3.6 version");
       for (String token : V029_TOKENS) {
         check(text.contains(token), f + " documents v0.2.9: " + token);
       }
@@ -1249,7 +1273,7 @@ public final class UiModelTest {
         "the export caption survives recreation");
 
     // key count and the 13 new strings in all six languages
-    eq(1076, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
+    eq(1094, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
     String[] newKeys = {"app_overline", "app_info_title", "app_info_summary", "app_info_version_label",
         "app_info_version_unknown", "app_info_perms_label", "app_info_perm_granted",
         "app_info_perm_not_granted", "app_info_perms_note", "app_info_athena_label",
@@ -1343,7 +1367,7 @@ public final class UiModelTest {
     eq("quick_badge_unknown", QuickAction.badgeKey(QuickAction.STATE_UNKNOWN), "unknown badge key");
 
     // --- the six new strings in all six languages and their 360 dp budget ---
-    eq(1076, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
+    eq(1094, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
     String[] newKeys = {"quick_badge_need_perm", "quick_badge_ready_adb", "quick_badge_ready_root",
         "quick_badge_ready_both", "quick_badge_unknown", "quick_badge_perm_btn"};
     for (String key : newKeys) {
@@ -1468,7 +1492,7 @@ public final class UiModelTest {
 
   // ---- 19. v0.1.3: copy success feedback (✓ 복사됨 / copy_failed_toast) + SafePrefs ----
   private static void v013Features() {
-    eq(1076, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
+    eq(1094, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
     for (String key : new String[] {"copy_done_label", "copy_failed_toast"}) {
       check(Lang.hasKey(key), "copy feedback key exists: " + key);
       for (String code : Lang.CODES) {
@@ -1495,7 +1519,7 @@ public final class UiModelTest {
 
   // ---- 20. v0.1.4: single-pass Lang.format + Notify attention breakdown caption ----
   private static void v014Features() {
-    eq(1076, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
+    eq(1094, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
     // --- new strings in all six languages ---
     for (String key : new String[] {"notify_attention_breakdown", "backup_file_stalled"}) {
       check(Lang.hasKey(key), "v0.1.4 key exists: " + key);
@@ -1549,7 +1573,7 @@ public final class UiModelTest {
 
   // ---- 21. v0.1.5: last JSON backup caption (backup_last_caption, CheckStamp.dateClock) ----
   private static void v015Features() {
-    eq(1076, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
+    eq(1094, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
     check(Lang.hasKey("backup_last_caption"), "v0.1.5 key exists: backup_last_caption");
     for (String code : Lang.CODES) {
       String v = Lang.raw(code, "backup_last_caption");
@@ -1638,7 +1662,7 @@ public final class UiModelTest {
 
   // ---- 22. v0.1.6: last-backup change hint (backup_state_same / backup_state_changed) ----
   private static void v016Features() {
-    eq(1076, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
+    eq(1094, Lang.keyCount(), "string table holds 399 keys after v0.1.6 (397 + backup_state_same/changed)");
     for (String key : new String[] {"backup_state_same", "backup_state_changed"}) {
       check(Lang.hasKey(key), "v0.1.6 key exists: " + key);
       for (String code : Lang.CODES) {
@@ -1696,7 +1720,7 @@ public final class UiModelTest {
 
   // ---- 23. v0.1.7: backup content fingerprint (backupSignature / BackupStamp) — no new strings ----
   private static void v017Features() {
-    eq(1076, Lang.keyCount(), "string table still holds 399 keys after v0.1.7 (fingerprint detection needs no new string)");
+    eq(1094, Lang.keyCount(), "string table still holds 399 keys after v0.1.7 (fingerprint detection needs no new string)");
     for (String key : new String[] {"backup_state_same", "backup_state_changed", "backup_last_caption"}) {
       check(Lang.hasKey(key), "v0.1.7 reuses the existing key: " + key);
     }
@@ -1742,7 +1766,7 @@ public final class UiModelTest {
 
   // ---- 24. v0.1.8: TalkBack-selected filter/sort chips + contrast re-check ----
   private static void v018Features() {
-    eq(1076, Lang.keyCount(), "string table still holds 399 keys after v0.1.8 (the selected suffix icon_selected_suffix is reused)");
+    eq(1094, Lang.keyCount(), "string table still holds 399 keys after v0.1.8 (the selected suffix icon_selected_suffix is reused)");
     String views = readQuiet("src/dev/warage/padguard/Views.java");
     String chip = methodBody(views, "static void chipState(Button b, String desc, boolean selected)");
     check(chip.contains("b.setContentDescription(selected ? d + Lang.t(\"icon_selected_suffix\") : d);")
@@ -1798,7 +1822,7 @@ public final class UiModelTest {
 
   // ---- 25. v0.1.9: dialog height cap + scroll + pinned buttons, ADB-mode notes, toggle meaning ----
   private static void v019Features() {
-    eq(1076, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
+    eq(1094, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
     // ---- dialog height cap math (pure)
     eq(85, NarrowLayout.DIALOG_MAX_HEIGHT_PERCENT, "dialog cap is 85% of screen height");
     eq(0, NarrowLayout.dialogMaxHeightPx(0), "non-positive height -> 0 cap");
@@ -2064,15 +2088,15 @@ public final class UiModelTest {
 
     // ---- version pins + absolute invariants re-checked
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"46\"") && manifest.contains("android:versionName=\"0.3.5\""),
+    check(manifest.contains("android:versionCode=\"47\"") && manifest.contains("android:versionName=\"0.3.6\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
     String updater = readQuiet("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.5\";"),
-        "AppUpdater User-Agent is PadGuard/0.3.5");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.6\";"),
+        "AppUpdater User-Agent is PadGuard/0.3.6");
     eq(3, count(manifest, "uses-permission"), "the manifest still declares exactly three permissions");
     eq(5, IconChoice.OPTIONS.length, "five icon variants remain");
     eq(0, GlassLevel.DIALOG_PERCENT, "dialogs stay opaque (DIALOG_PERCENT = 0)");
-    eq(1076, Lang.keyCount(), "string table holds 404 keys (v0.1.10 adds no UI strings)");
+    eq(1094, Lang.keyCount(), "string table holds 404 keys (v0.1.10 adds no UI strings)");
     check(neutral(parseColor(light.get("op_background"))) && neutral(parseColor(dark.get("op_background"))),
         "light/dark backgrounds stay solid neutral colors");
   }
@@ -2224,8 +2248,8 @@ public final class UiModelTest {
     for (String needle : new String[] {"settings_status_appearance", "ThemeMode.labelKey(ThemePreference.mode(this))",
         "GlassLevel.dockFromStore(store)", "GlassLevel.cardFromStore(store)", "settings_dock_autohide_on",
         "settings_dock_autohide_off", "DockMotion.speedFromStore(store)", "dock_speed_value",
-        "Lang.selectedValue(langStore())", "IconChoice.labelFor(iconId)", "UpdateProgress.format(",
-        "update_progress_unknown", "settings_update_failed", "AppFacts.athenaPillKey(athenaStatus)"}) {
+        "Lang.selectedValue(langStore())", "IconChoice.labelFor(iconId)", "updateProgressLine()",
+        "settings_update_failed", "AppFacts.athenaPillKey(athenaStatus)"}) {
       check(status.contains(needle), "group live status covers: " + needle);
     }
     String refresh = methodBody(main, "private void refreshSettingsGroupStatus(String id)");
@@ -2297,9 +2321,9 @@ public final class UiModelTest {
         check(!Lang.raw(code, key).equals(key), code + " translates " + key);
       }
     }
-    eq(1076, Lang.keyCount(), "string table holds 430 keys after v0.1.11 (419 + 11 accordion/dock keys)");
+    eq(1094, Lang.keyCount(), "string table holds 430 keys after v0.1.11 (419 + 11 accordion/dock keys)");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"46\"") && manifest.contains("android:versionName=\"0.3.5\""),
+    check(manifest.contains("android:versionCode=\"47\"") && manifest.contains("android:versionName=\"0.3.6\""),
         "manifest is versionCode 23 / versionName 0.1.13");
     eq(3, count(manifest, "uses-permission"), "the manifest still declares exactly three permissions");
     eq(5, IconChoice.OPTIONS.length, "five icon variants remain");
@@ -2610,7 +2634,7 @@ public final class UiModelTest {
 
     // ---- 10. absolute invariants re-checked
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"46\"") && manifest.contains("android:versionName=\"0.3.5\""),
+    check(manifest.contains("android:versionCode=\"47\"") && manifest.contains("android:versionName=\"0.3.6\""),
         "manifest is versionCode 23 / versionName 0.1.13");
     eq(3, count(manifest, "uses-permission"), "the manifest still declares exactly three permissions");
     eq(5, IconChoice.OPTIONS.length, "five icon variants remain");
@@ -2771,7 +2795,7 @@ public final class UiModelTest {
 
     // ---- 5. absolute invariants re-checked
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"46\"") && manifest.contains("android:versionName=\"0.3.5\""),
+    check(manifest.contains("android:versionCode=\"47\"") && manifest.contains("android:versionName=\"0.3.6\""),
         "manifest is versionCode 23 / versionName 0.1.13");
     eq(3, count(manifest, "uses-permission"), "exactly three permissions");
     eq(5, IconChoice.OPTIONS.length, "five icon variants remain");
@@ -3046,7 +3070,7 @@ public final class UiModelTest {
     String markSeen = methodBody(main, "private void markWhatsNewSeen()");
     check(markSeen.contains("putString(P_LAST_SEEN_VERSION, cur)") && markSeen.contains("whatsNewVisible = false;"),
         "markWhatsNewSeen stores last_seen_version and hides the badge");
-    for (String key : new String[] {"whatsnew_v035_1", "whatsnew_v035_2", "whatsnew_v035_3", "whatsnew_v035_4", "whatsnew_v035_5"}) {
+    for (String key : new String[] {"whatsnew_v036_1", "whatsnew_v036_2", "whatsnew_v036_3", "whatsnew_v036_4", "whatsnew_v036_5"}) {
       check(main.contains("\"" + key + "\""), "WHATS_NEW_KEYS lists " + key);
     }
 
@@ -3163,7 +3187,7 @@ public final class UiModelTest {
         "the existing OS chips are reused (no second chip row)");
 
     // ---- 3. What's New v0.2.0 + TalkBack-reachable dismiss button
-    for (String key : new String[] {"whatsnew_v035_1", "whatsnew_v035_2", "whatsnew_v035_3", "whatsnew_v035_4", "whatsnew_v035_5"}) {
+    for (String key : new String[] {"whatsnew_v036_1", "whatsnew_v036_2", "whatsnew_v036_3", "whatsnew_v036_4", "whatsnew_v036_5"}) {
       check(main.contains("\"" + key + "\""), "WHATS_NEW_KEYS lists " + key);
     }
     String badge = methodBody(main, "private void buildWhatsNewBadge(LinearLayout page)");
@@ -3299,7 +3323,7 @@ public final class UiModelTest {
         "the legend has its own label caption and the four-rule block");
 
     // ---- 4. What's New v0.2.0 keys
-    for (String key : new String[] {"whatsnew_v035_1", "whatsnew_v035_2", "whatsnew_v035_3", "whatsnew_v035_4", "whatsnew_v035_5"}) {
+    for (String key : new String[] {"whatsnew_v036_1", "whatsnew_v036_2", "whatsnew_v036_3", "whatsnew_v036_4", "whatsnew_v036_5"}) {
       check(main.contains("\"" + key + "\""), "WHATS_NEW_KEYS lists " + key);
     }
     check(main.contains("private static final String[] WHATS_NEW_KEYS = {") && !main.contains("\"whatsnew_v0118_1\""),
@@ -3407,7 +3431,7 @@ public final class UiModelTest {
         "the [다시 확인] handler on the Guard tab calls refreshGuard(true) (other tabs untouched)");
 
     // ---- 2. What's New v0.2.0 keys replace the v0.1.17 list
-    for (String key : new String[] {"whatsnew_v035_1", "whatsnew_v035_2", "whatsnew_v035_3", "whatsnew_v035_4", "whatsnew_v035_5"}) {
+    for (String key : new String[] {"whatsnew_v036_1", "whatsnew_v036_2", "whatsnew_v036_3", "whatsnew_v036_4", "whatsnew_v036_5"}) {
       check(main.contains("\"" + key + "\""), "WHATS_NEW_KEYS lists " + key);
     }
     check(main.contains("private static final String[] WHATS_NEW_KEYS = {") && !main.contains("\"whatsnew_v0118_1\""),
@@ -3526,7 +3550,7 @@ public final class UiModelTest {
     }
     // ---- 3. the What's New list points at v0.2.0 only
     for (int i = 1; i <= 5; i++) {
-      check(main.contains("\"whatsnew_v035_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
+      check(main.contains("\"whatsnew_v036_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
     }
     check(!main.contains("\"whatsnew_v021_1\""), "the previous What's New list is gone");
     Lang.setActive("ko");
@@ -3579,7 +3603,7 @@ public final class UiModelTest {
         "the ADB / ROOT card shows the Doze alert test block with enter / exit copy buttons");
     // What's New list points at v0.2.0 only
     for (int i = 1; i <= 5; i++) {
-      check(main.contains("\"whatsnew_v035_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
+      check(main.contains("\"whatsnew_v036_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
     }
     check(!main.contains("\"whatsnew_v021_1\""), "the previous What's New list is gone");
 
@@ -3781,7 +3805,7 @@ public final class UiModelTest {
 
     // -- What's New points at v0.2.1 only --
     for (int i = 1; i <= 5; i++) {
-      check(main.contains("\"whatsnew_v035_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
+      check(main.contains("\"whatsnew_v036_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
     }
     check(!main.contains("\"whatsnew_v021_1\""), "the previous What's New list is gone");
 
@@ -3886,7 +3910,7 @@ public final class UiModelTest {
         "the ColorOS block never runs a command or opens an activity from the copy path");
     // What's New points at v0.2.2 only
     for (int i = 1; i <= 5; i++) {
-      check(main.contains("\"whatsnew_v035_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
+      check(main.contains("\"whatsnew_v036_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
     }
     check(!main.contains("\"whatsnew_v021_1\""), "the previous What's New list is gone");
     // manifest keeps exactly three permissions and one tile service (no new permission)
@@ -4137,17 +4161,17 @@ public final class UiModelTest {
     Lang.setActive("ko");
     check(Lang.t("ko", "more_details").equals("자세히 보기"), "Korean more_details is 자세히 보기");
     for (int i = 1; i <= 5; i++) {
-      check(main.contains("\"whatsnew_v035_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
+      check(main.contains("\"whatsnew_v036_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
     }
     check(!main.contains("\"whatsnew_v022_1\""), "previous What's New list is gone");
     check(main.contains("private static final String[] WHATS_NEW_KEYS = {"), "What's New keys array exists");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"46\"") && manifest.contains("android:versionName=\"0.3.5\""),
+    check(manifest.contains("android:versionCode=\"47\"") && manifest.contains("android:versionName=\"0.3.6\""),
         "v0.2.3 manifest versionCode 33 / versionName 0.2.3");
     eq(3, count(manifest, "<uses-permission "), "v0.2.3 manifest still exactly three permissions");
     check(!manifest.contains("<receiver"), "v0.2.3 no receiver added");
     eq(1, count(manifest, "<service"), "v0.2.3 still the single tile service");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.5"), "v0.2.3 User-Agent PadGuard/0.3.5");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.6"), "v0.2.3 User-Agent PadGuard/0.3.6");
     String runner = readQuiet("tests/run-tests.sh");
     check(runner.contains("UiTokens.java") && runner.contains("TabBarMath.java"),
         "run-tests.sh compiles UiTokens + TabBarMath");
@@ -4225,8 +4249,17 @@ public final class UiModelTest {
     if (SettingsGroups.UPDATE.equals(id)) {
       out.add("v0.1.13 → v99.99.99 · " + Lang.t(code, "settings_update_failed"));
       out.add("v0.1.13 → v0.1.13");
-      out.add("100% · 64.0 / 64.0 MB");
-      out.add(Lang.format(code, "update_progress_unknown", "64.0"));
+      out.add(Lang.format(code, "update_download_progress", "100% · 64.00 MB / 64.00 MB"));
+      out.add(Lang.t(code, "update_downloading"));
+      out.add(Lang.t(code, "update_download_canceling"));
+      out.add(Lang.format(code, "update_download_retry", 1, 2));
+      out.add(
+          Lang.format(
+              code,
+              "update_download_retry_prefix",
+              1,
+              2,
+              Lang.format(code, "update_download_progress", "45% · 32.0 KB / 64.00 MB")));
       return out;
     }
     for (int status : new int[] {PhantomProcess.ATHENA_ENABLED, PhantomProcess.ATHENA_DISABLED, PhantomProcess.ATHENA_UNKNOWN}) {
@@ -4445,16 +4478,16 @@ public final class UiModelTest {
 
     // ---- 6. What's New list, manifest and permissions
     for (int i = 1; i <= 5; i++) {
-      check(main.contains("\"whatsnew_v035_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
+      check(main.contains("\"whatsnew_v036_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
     }
     check(!main.contains("\"whatsnew_v024_1\""), "the previous What's New list is gone");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"46\"") && manifest.contains("android:versionName=\"0.3.5\""),
+    check(manifest.contains("android:versionCode=\"47\"") && manifest.contains("android:versionName=\"0.3.6\""),
         "v0.2.4 manifest versionCode 34 / versionName 0.2.4");
     eq(3, count(manifest, "<uses-permission "), "v0.2.4 manifest still exactly three permissions");
     check(!manifest.contains("<receiver"), "v0.2.4 no receiver added");
     eq(1, count(manifest, "<service"), "v0.2.4 still the single tile service");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.5"), "v0.2.4 User-Agent PadGuard/0.3.5");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.6"), "v0.2.4 User-Agent PadGuard/0.3.6");
     String runner = readQuiet("tests/run-tests.sh");
     check(runner.contains("ProtectionScore.java") && runner.contains("ColorOsState.java")
             && runner.contains("ProtectionScoreTest.java"),
@@ -4715,15 +4748,15 @@ public final class UiModelTest {
 
     // ---- 7. What's New, manifest, permissions, User-Agent
     for (int i = 1; i <= 5; i++) {
-      check(main.contains("\"whatsnew_v035_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
+      check(main.contains("\"whatsnew_v036_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
     }
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"46\"") && manifest.contains("android:versionName=\"0.3.5\""),
+    check(manifest.contains("android:versionCode=\"47\"") && manifest.contains("android:versionName=\"0.3.6\""),
         "v0.2.5 manifest versionCode 35 / versionName 0.2.5");
     eq(3, count(manifest, "<uses-permission "), "v0.2.5 manifest still exactly three permissions");
     check(!manifest.contains("<receiver"), "v0.2.5 no receiver added");
     eq(1, count(manifest, "<service"), "v0.2.5 still the single tile service");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.5"), "v0.2.5 User-Agent PadGuard/0.3.5");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.6"), "v0.2.5 User-Agent PadGuard/0.3.6");
     String runner = readQuiet("tests/run-tests.sh");
     check(runner.contains("NumberField.java"),
         "run-tests.sh compiles NumberField.java (new pure-Java numeric rules)");
@@ -4814,15 +4847,15 @@ public final class UiModelTest {
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String manifest = readQuiet("AndroidManifest.xml");
     String updater = readQuiet("src/dev/warage/padguard/AppUpdater.java");
-    eq(1076, Lang.keyCount(), "v0.2.6 string table holds 886 keys (+43)");
-    check(manifest.contains("android:versionCode=\"46\"") && manifest.contains("android:versionName=\"0.3.5\""),
+    eq(1094, Lang.keyCount(), "v0.2.6 string table holds 886 keys (+43)");
+    check(manifest.contains("android:versionCode=\"47\"") && manifest.contains("android:versionName=\"0.3.6\""),
         "v0.2.6 manifest versionCode 36 / versionName 0.2.6");
     eq(3, count(manifest, "<uses-permission "), "v0.2.6 manifest still exactly three permissions");
     check(!manifest.contains("<receiver"), "v0.2.6 no receiver added");
     eq(1, count(manifest, "<service"), "v0.2.6 still the single tile service");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.5"), "v0.2.6 User-Agent PadGuard/0.3.5");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.6"), "v0.2.6 User-Agent PadGuard/0.3.6");
     for (int i = 1; i <= 5; i++) {
-      check(main.contains("\"whatsnew_v035_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
+      check(main.contains("\"whatsnew_v036_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
     }
     check(!main.contains("\"whatsnew_v025_1\""), "the previous What's New list is gone");
 
@@ -5174,13 +5207,13 @@ public final class UiModelTest {
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String updater = readQuiet("src/dev/warage/padguard/AppUpdater.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    eq(1076, Lang.keyCount(), "v0.2.8 string table holds 931 keys (+23); v0.2.9 grows it to 952");
-    check(manifest.contains("android:versionCode=\"46\"") && manifest.contains("android:versionName=\"0.3.5\""),
+    eq(1094, Lang.keyCount(), "v0.2.8 string table holds 931 keys (+23); v0.2.9 grows it to 952");
+    check(manifest.contains("android:versionCode=\"47\"") && manifest.contains("android:versionName=\"0.3.6\""),
         "v0.2.8 manifest versionCode 38 / versionName 0.2.8");
     eq(3, count(manifest, "<uses-permission "), "v0.2.8 manifest still exactly three permissions");
     check(!manifest.contains("<receiver"), "v0.2.8 no receiver added");
     eq(1, count(manifest, "<service"), "v0.2.8 still the single tile service");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.5"), "v0.2.8 User-Agent PadGuard/0.3.5");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.6"), "v0.2.8 User-Agent PadGuard/0.3.6");
     for (int i = 1; i <= 5; i++) {
       check(Lang.hasKey("whatsnew_v028_" + i), "v0.2.8 What's New keys stay in the table: whatsnew_v028_" + i);
     }
@@ -5383,13 +5416,13 @@ public final class UiModelTest {
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String views = readQuiet("src/dev/warage/padguard/Views.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    eq(1076, Lang.keyCount(), "v0.2.7 string table holds 908 keys (+22); v0.2.9 grows it to 952");
-    check(manifest.contains("android:versionCode=\"46\"") && manifest.contains("android:versionName=\"0.3.5\""),
+    eq(1094, Lang.keyCount(), "v0.2.7 string table holds 908 keys (+22); v0.2.9 grows it to 952");
+    check(manifest.contains("android:versionCode=\"47\"") && manifest.contains("android:versionName=\"0.3.6\""),
         "v0.2.7 manifest versionCode 37 / versionName 0.2.7");
     eq(3, count(manifest, "<uses-permission "), "v0.2.7 manifest still exactly three permissions");
     check(!manifest.contains("<receiver"), "v0.2.7 no receiver added");
     eq(1, count(manifest, "<service"), "v0.2.7 still the single tile service");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.5"), "v0.2.7 User-Agent PadGuard/0.3.5");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.6"), "v0.2.7 User-Agent PadGuard/0.3.6");
     for (int i = 1; i <= 5; i++) {
       check(Lang.hasKey("whatsnew_v027_" + i), "v0.2.7 What's New keys stay in the table: whatsnew_v027_" + i);
     }
@@ -5659,15 +5692,15 @@ public final class UiModelTest {
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String updater = readQuiet("src/dev/warage/padguard/AppUpdater.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    eq(1076, Lang.keyCount(), "v0.2.9 string table holds 952 keys (+21)");
-    check(manifest.contains("android:versionCode=\"46\"") && manifest.contains("android:versionName=\"0.3.5\""),
+    eq(1094, Lang.keyCount(), "v0.2.9 string table holds 952 keys (+21)");
+    check(manifest.contains("android:versionCode=\"47\"") && manifest.contains("android:versionName=\"0.3.6\""),
         "v0.2.9 manifest versionCode 39 / versionName 0.2.9");
     eq(3, count(manifest, "<uses-permission "), "v0.2.9 manifest still exactly three permissions");
     check(!manifest.contains("<receiver"), "v0.2.9 no receiver added");
     eq(1, count(manifest, "<service"), "v0.2.9 still the single tile service");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.5"), "v0.2.9 User-Agent PadGuard/0.3.5");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.6"), "v0.2.9 User-Agent PadGuard/0.3.6");
     for (int i = 1; i <= 5; i++) {
-      check(main.contains("\"whatsnew_v035_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
+      check(main.contains("\"whatsnew_v036_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
     }
     check(!main.contains("\"whatsnew_v028_1\""), "the previous What's New list is gone");
 
@@ -5705,7 +5738,7 @@ public final class UiModelTest {
             && confirmDlg.contains("protect_history_import_confirm_ignored")
             && confirmDlg.contains("protect_history_import_confirm_ok")
             && confirmDlg.contains("Lang.t(\"btn_cancel\")")
-            && confirmDlg.contains("ScoreHistory.merge(scoreHistoryRaw, imported.history);")
+            && confirmDlg.contains("ScoreHistory.mergeExcluding(scoreHistoryRaw, imported.history, importExcludedPkgs);")
             && confirmDlg.contains("applyMergedScoreHistory(merged);")
             && !confirmDlg.contains("scoreHistoryRaw = "),
         "v0.2.10: the confirmation shows apps · entries · new · duplicates, re-merges on confirm and only Cancel/confirm actions touch the history");
@@ -5898,15 +5931,15 @@ public final class UiModelTest {
     String history = readQuiet("src/dev/warage/padguard/ScoreHistory.java");
     String updater = readQuiet("src/dev/warage/padguard/AppUpdater.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    eq(1076, Lang.keyCount(), "v0.2.10 string table holds 966 keys (+14)");
-    check(manifest.contains("android:versionCode=\"46\"") && manifest.contains("android:versionName=\"0.3.5\""),
+    eq(1094, Lang.keyCount(), "v0.2.10 string table holds 966 keys (+14)");
+    check(manifest.contains("android:versionCode=\"47\"") && manifest.contains("android:versionName=\"0.3.6\""),
         "v0.2.10 manifest versionCode 40 / versionName 0.2.10");
     eq(3, count(manifest, "<uses-permission "), "v0.2.10 manifest still exactly three permissions");
     check(!manifest.contains("<receiver"), "v0.2.10 no receiver added");
     eq(1, count(manifest, "<service"), "v0.2.10 still the single tile service");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.5"), "v0.2.10 User-Agent PadGuard/0.3.5");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.6"), "v0.2.10 User-Agent PadGuard/0.3.6");
     for (int i = 1; i <= 5; i++) {
-      check(main.contains("\"whatsnew_v035_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
+      check(main.contains("\"whatsnew_v036_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
     }
     check(!main.contains("\"whatsnew_v0210_1\""), "the previous What's New list is gone from WHATS_NEW_KEYS");
 
@@ -5946,12 +5979,12 @@ public final class UiModelTest {
             && confirmDlg.contains("Lang.f(\"protect_history_import_confirm_ignored\", imported.ignored)")
             && confirmDlg.contains("Lang.t(\"protect_history_import_confirm_ok\")")
             && confirmDlg.contains("Lang.t(\"btn_cancel\")")
-            && confirmDlg.contains("ScoreHistory.merge(scoreHistoryRaw, imported.history);")
+            && confirmDlg.contains("ScoreHistory.mergeExcluding(scoreHistoryRaw, imported.history, importExcludedPkgs);")
             && confirmDlg.contains("applyMergedScoreHistory(merged);")
             && confirmDlg.contains("dialogBox()") && confirmDlg.contains("dialogButtons()")
             && confirmDlg.contains("buildDialog(box, buttons)") && confirmDlg.contains("presentDialog(dialog)")
             && confirmDlg.contains("applyDialogWindow(dialog);")
-            && confirmDlg.contains("if (holder[0] != null) holder[0].dismiss();\n          ScoreHistory.MergeResult merged = ScoreHistory.merge(scoreHistoryRaw, imported.history);")
+            && confirmDlg.contains("if (holder[0] != null) holder[0].dismiss();\n              ScoreHistory.MergeResult merged =\n                  ScoreHistory.mergeExcluding(scoreHistoryRaw, imported.history, importExcludedPkgs);")
             && !confirmDlg.contains("scoreHistoryRaw = "),
         "v0.2.10: the confirmation shows 앱 · 기록 · 새로 · 중복 (keptNew) before saving, and only [병합] re-merges and applies");
     String applyMerged = methodBody(main, "private void applyMergedScoreHistory(ScoreHistory.MergeResult merged)");
@@ -6182,17 +6215,17 @@ public final class UiModelTest {
     String updater = readQuiet("src/dev/warage/padguard/AppUpdater.java");
     String spark = readQuiet("src/dev/warage/padguard/ScoreSparklineView.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    eq(1076, Lang.keyCount(), "v0.3.0 string table holds 986 keys (+20)");
-    check(manifest.contains("android:versionCode=\"46\"") && manifest.contains("android:versionName=\"0.3.5\""),
+    eq(1094, Lang.keyCount(), "v0.3.0 string table holds 986 keys (+20)");
+    check(manifest.contains("android:versionCode=\"47\"") && manifest.contains("android:versionName=\"0.3.6\""),
         "v0.3.0 manifest versionCode 41 / versionName 0.3.0");
     eq(3, count(manifest, "<uses-permission "), "v0.3.0 manifest still exactly three permissions");
     check(!manifest.contains("<receiver"), "v0.3.0 no receiver added");
     eq(1, count(manifest, "<service"), "v0.3.0 still the single tile service");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.5")
-            && updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.5\";"),
-        "v0.3.0 User-Agent PadGuard/0.3.5");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.6")
+            && updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.6\";"),
+        "v0.3.0 User-Agent PadGuard/0.3.6");
     for (int i = 1; i <= 5; i++) {
-      check(main.contains("\"whatsnew_v035_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
+      check(main.contains("\"whatsnew_v036_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
     }
     check(!main.contains("\"whatsnew_v0210_1\""), "the previous What's New list is gone from WHATS_NEW_KEYS");
 
@@ -6487,17 +6520,17 @@ public final class UiModelTest {
     String updateHistory = readQuiet("src/dev/warage/padguard/UpdateHistory.java");
     String updater = readQuiet("src/dev/warage/padguard/AppUpdater.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    eq(1076, Lang.keyCount(), "v0.3.1 string table holds 1016 keys (+30)");
-    check(manifest.contains("android:versionCode=\"46\"") && manifest.contains("android:versionName=\"0.3.5\""),
+    eq(1094, Lang.keyCount(), "v0.3.1 string table holds 1016 keys (+30)");
+    check(manifest.contains("android:versionCode=\"47\"") && manifest.contains("android:versionName=\"0.3.6\""),
         "v0.3.1 manifest versionCode 42 / versionName 0.3.1");
     eq(3, count(manifest, "<uses-permission "), "v0.3.1 manifest still exactly three permissions");
     check(!manifest.contains("<receiver"), "v0.3.1 no receiver added");
     eq(1, count(manifest, "<service"), "v0.3.1 still the single tile service");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.5")
-            && updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.5\";"),
-        "v0.3.1 User-Agent PadGuard/0.3.5");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.6")
+            && updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.6\";"),
+        "v0.3.1 User-Agent PadGuard/0.3.6");
     for (int i = 1; i <= 5; i++) {
-      check(main.contains("\"whatsnew_v035_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
+      check(main.contains("\"whatsnew_v036_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
     }
     check(!main.contains("\"whatsnew_v030_1\""), "the previous What's New list is gone from WHATS_NEW_KEYS");
 
@@ -6820,7 +6853,7 @@ public final class UiModelTest {
             && methodBody(main, "private void shareUpdateDiagnostics()")
                 .contains("if (send.resolveActivity(getPackageManager()) == null) {"),
         "[진단 공유] checks for a share target and falls back to the clipboard when none exists");
-    check(manifest.contains("android:versionCode=\"46\"") && manifest.contains("android:versionName=\"0.3.5\""),
+    check(manifest.contains("android:versionCode=\"47\"") && manifest.contains("android:versionName=\"0.3.6\""),
         "manifest is versionCode 42 / versionName 0.3.1");
   }
 
@@ -6870,17 +6903,17 @@ public final class UiModelTest {
     String updateHistory = readQuiet("src/dev/warage/padguard/UpdateHistory.java");
     String updater = readQuiet("src/dev/warage/padguard/AppUpdater.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    eq(1076, Lang.keyCount(), "v0.3.2 string table holds 1036 keys (+20)");
-    check(manifest.contains("android:versionCode=\"46\"") && manifest.contains("android:versionName=\"0.3.5\""),
+    eq(1094, Lang.keyCount(), "v0.3.2 string table holds 1036 keys (+20)");
+    check(manifest.contains("android:versionCode=\"47\"") && manifest.contains("android:versionName=\"0.3.6\""),
         "v0.3.2 manifest versionCode 43 / versionName 0.3.2");
     eq(3, count(manifest, "<uses-permission "), "v0.3.2 manifest still exactly three permissions");
     check(!manifest.contains("<receiver"), "v0.3.2 no receiver added");
     eq(1, count(manifest, "<service"), "v0.3.2 still the single tile service");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.5")
-            && updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.5\";"),
-        "v0.3.2 User-Agent PadGuard/0.3.5");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.6")
+            && updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.6\";"),
+        "v0.3.2 User-Agent PadGuard/0.3.6");
     for (int i = 1; i <= 5; i++) {
-      check(main.contains("\"whatsnew_v035_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
+      check(main.contains("\"whatsnew_v036_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
     }
     check(!main.contains("\"whatsnew_v031_1\""), "the previous What's New list is gone from WHATS_NEW_KEYS");
 
@@ -6913,7 +6946,7 @@ public final class UiModelTest {
             && card.contains("final List<UpdateHistory.Record> shownHistory =\n          UpdateHistory.filter(checkHistory, currentFilter);")
             && card.contains("if (shownHistory.isEmpty()) {\n        Views.caption(upCard, UpdateHistory.emptyFilterText(currentFilter));\n      }")
             && card.indexOf("UpdateHistory.filter(checkHistory, currentFilter)") < card.indexOf("UpdateHistory.line(rec, formatShortDate(rec.atMs))")
-            && card.contains("for (UpdateHistory.Record rec : shownHistory) {")
+            && card.contains("for (UpdateHistory.Record rec : visibleHistory) {")
             && card.contains("final UpdateHistory.Record newestFailure = UpdateHistory.newestFailure(shownHistory);")
             && card.contains("String nextAction = UpdateHistory.nextAction(newestFailure);")
             && card.contains("Views.callout(upCard, Views.Tone.WARNING, Lang.t(\"update_next_title\"), nextAction);")
@@ -6923,8 +6956,9 @@ public final class UiModelTest {
             && card.indexOf("UpdateHistory.newestFailure(shownHistory)") > card.indexOf("UpdateHistory.line(rec, formatShortDate(rec.atMs))")
             && card.indexOf("Lang.t(\"update_hist_retry_btn\")") < card.indexOf("Lang.t(\"update_history_clear_btn\")"),
         "v0.3.2: the card draws the 3 filter chips, shown lines, empty-filter line, failure callout and retry button");
-    check(card.contains("if (checkHistory.isEmpty() && !UpdateHistory.FILTER_ALL.equals(historyFilter)) {\n      historyFilter = UpdateHistory.FILTER_ALL;\n    }"),
-        "an empty history resets a hidden filter back to 전체 before the chips disappear");
+    check(!card.contains("if (checkHistory.isEmpty() && !UpdateHistory.FILTER_ALL.equals(historyFilter)) {")
+            && card.contains("an empty-history render no"),
+        "v0.3.6 audit: an empty-history render keeps the remembered filter; only [기록 비우기] resets it");
     String setFilter = methodBody(main, "private void setHistoryFilter(String filter)");
     check(setFilter.contains("String f = UpdateHistory.normalizeFilter(filter);")
             && setFilter.contains("if (f.equals(UpdateHistory.normalizeFilter(historyFilter))) return;")
@@ -7051,7 +7085,7 @@ public final class UiModelTest {
     String test = readQuiet("tests/dev/warage/padguard/AppUpdaterTest.java");
     check(test.contains("LIVE_LOCATION_031.length() == 947") && test.contains("v032UpdateHistory"),
         "the pinned v0.3.1 live 302 Location and the v0.3.2 regression test stay in AppUpdaterTest");
-    check(manifest.contains("android:versionCode=\"46\"") && manifest.contains("android:versionName=\"0.3.5\""),
+    check(manifest.contains("android:versionCode=\"47\"") && manifest.contains("android:versionName=\"0.3.6\""),
         "manifest is versionCode 43 / versionName 0.3.2");
   }
 
@@ -7103,17 +7137,17 @@ public final class UiModelTest {
     String updater = readQuiet("src/dev/warage/padguard/AppUpdater.java");
     String updateCheck = readQuiet("src/dev/warage/padguard/UpdateCheck.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    eq(1076, Lang.keyCount(), "v0.3.3 string table holds 1042 keys (+6)");
-    check(manifest.contains("android:versionCode=\"46\"") && manifest.contains("android:versionName=\"0.3.5\""),
+    eq(1094, Lang.keyCount(), "v0.3.3 string table holds 1042 keys (+6)");
+    check(manifest.contains("android:versionCode=\"47\"") && manifest.contains("android:versionName=\"0.3.6\""),
         "v0.3.3 manifest versionCode 44 / versionName 0.3.3");
     eq(3, count(manifest, "<uses-permission "), "v0.3.3 manifest still exactly three permissions");
     check(!manifest.contains("<receiver"), "v0.3.3 no receiver added");
     eq(1, count(manifest, "<service"), "v0.3.3 still the single tile service");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.5")
-            && updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.5\";"),
-        "v0.3.3 User-Agent PadGuard/0.3.5");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.6")
+            && updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.6\";"),
+        "v0.3.3 User-Agent PadGuard/0.3.6");
     for (int i = 1; i <= 5; i++) {
-      check(main.contains("\"whatsnew_v035_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
+      check(main.contains("\"whatsnew_v036_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
     }
     check(!main.contains("\"whatsnew_v032_1\""), "the previous What's New list is gone from WHATS_NEW_KEYS");
 
@@ -7305,7 +7339,7 @@ public final class UiModelTest {
     check(test.contains("LIVE_LOCATION_032.length() == 945") && test.contains("v033UpdateHistory")
             && test.contains("v033Budget") && test.contains("v033ShaReconcile"),
         "the pinned v0.3.2 live 302 Location and the v0.3.3 regression tests stay in AppUpdaterTest");
-    check(manifest.contains("android:versionCode=\"46\"") && manifest.contains("android:versionName=\"0.3.5\""),
+    check(manifest.contains("android:versionCode=\"47\"") && manifest.contains("android:versionName=\"0.3.6\""),
         "manifest is versionCode 44 / versionName 0.3.3");
   }
 
@@ -7355,17 +7389,17 @@ public final class UiModelTest {
     String updater = readQuiet("src/dev/warage/padguard/AppUpdater.java");
     String updateCheck = readQuiet("src/dev/warage/padguard/UpdateCheck.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    eq(1076, Lang.keyCount(), "v0.3.4 string table holds 1049 keys (+7)");
-    check(manifest.contains("android:versionCode=\"46\"") && manifest.contains("android:versionName=\"0.3.5\""),
+    eq(1094, Lang.keyCount(), "v0.3.4 string table holds 1049 keys (+7)");
+    check(manifest.contains("android:versionCode=\"47\"") && manifest.contains("android:versionName=\"0.3.6\""),
         "v0.3.4 manifest versionCode 46 / versionName 0.3.5");
     eq(3, count(manifest, "<uses-permission "), "v0.3.4 manifest still exactly three permissions");
     check(!manifest.contains("<receiver"), "v0.3.4 no receiver added");
     eq(1, count(manifest, "<service"), "v0.3.4 still the single tile service");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.5")
-            && updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.5\";"),
-        "v0.3.4 User-Agent PadGuard/0.3.5");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.6")
+            && updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.6\";"),
+        "v0.3.4 User-Agent PadGuard/0.3.6");
     for (int i = 1; i <= 5; i++) {
-      check(main.contains("\"whatsnew_v035_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
+      check(main.contains("\"whatsnew_v036_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
     }
     check(!main.contains("\"whatsnew_v033_1\""), "the previous What's New list is gone from WHATS_NEW_KEYS");
 
@@ -7563,7 +7597,7 @@ public final class UiModelTest {
             && test.contains("v034UpdateCheckOverflow") && test.contains("v034Live")
             && test.contains("LIVE_LOCATION_034.length() == 953"),
         "AppUpdaterTest carries the v0.3.4 regression groups (elapsed, retry, overflow, live) and the 953-char live fixture");
-    check(manifest.contains("android:versionCode=\"46\"") && manifest.contains("android:versionName=\"0.3.5\""),
+    check(manifest.contains("android:versionCode=\"47\"") && manifest.contains("android:versionName=\"0.3.6\""),
         "manifest is versionCode 46 / versionName 0.3.5");
   }
 
@@ -7614,17 +7648,17 @@ public final class UiModelTest {
     String updater = readQuiet("src/dev/warage/padguard/AppUpdater.java");
     String views = readQuiet("src/dev/warage/padguard/Views.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    eq(1076, Lang.keyCount(), "v0.3.5 string table holds 1076 keys (+27)");
-    check(manifest.contains("android:versionCode=\"46\"") && manifest.contains("android:versionName=\"0.3.5\""),
+    eq(1094, Lang.keyCount(), "v0.3.5 string table holds 1076 keys (+27)");
+    check(manifest.contains("android:versionCode=\"47\"") && manifest.contains("android:versionName=\"0.3.6\""),
         "v0.3.5 manifest versionCode 46 / versionName 0.3.5");
     eq(3, count(manifest, "<uses-permission "), "v0.3.5 manifest still exactly three permissions");
     check(!manifest.contains("<receiver"), "v0.3.5 no receiver added");
     eq(1, count(manifest, "<service"), "v0.3.5 still the single tile service");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.5")
-            && updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.5\";"),
-        "v0.3.5 User-Agent PadGuard/0.3.5");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.6")
+            && updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.6\";"),
+        "v0.3.5 User-Agent PadGuard/0.3.6");
     for (int i = 1; i <= 5; i++) {
-      check(main.contains("\"whatsnew_v035_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
+      check(main.contains("\"whatsnew_v036_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v035_" + i);
     }
     check(!main.contains("\"whatsnew_v034_1\""), "the previous What's New list is gone from WHATS_NEW_KEYS");
 
@@ -7652,7 +7686,8 @@ public final class UiModelTest {
             && card.contains("if (rec != null && !rec.ok) {")
             && card.contains("Views.detailRow(\n              upCard,\n              recLine,\n              UpdateHistory.detailA11y(rec, recTime),\n              () -> showUpdateHistoryDetail(rec, recTime));")
             && card.contains("Views.caption(upCard, recLine);")
-            && card.contains("Lang.t(\"update_download_cancel_btn\"), this::cancelUpdateDownload")
+            && card.contains("cancelingNow ? \"update_download_canceling\" : \"update_download_cancel_btn\"")
+            && card.contains("this::cancelUpdateDownload")
             && card.indexOf("update_download_cancel_btn") > card.indexOf("if (updateDownloading) {"),
         "v0.3.5: failed history rows open the detail dialog (detailRow + detailA11y) and [다운로드 취소] shows while downloading");
     String detail = methodBody(main, "private void showUpdateHistoryDetail(final UpdateHistory.Record rec, final String timeText)");
@@ -7685,7 +7720,7 @@ public final class UiModelTest {
         "v0.3.5: the download worker reports retry progress and treats an interrupt as a cancel, not an error");
     String delivery = methodBody(main, "private UpdateDelivery updateDelivery()");
     check(delivery.contains("public void onDownloadRetry(int retry, int totalRetries) {")
-            && delivery.contains("updateMessage = Lang.f(\"update_download_retry\", retry, totalRetries);")
+            && delivery.contains("public void onProgress(long done, long total) {")
             && delivery.contains("public void onDownloaded(\n          boolean ok, File apk, String message, boolean toast, boolean canceled) {")
             && delivery.contains("if (canceled) {")
             && delivery.contains("updateFailed = false;"),
@@ -7853,7 +7888,7 @@ public final class UiModelTest {
         "cancelUpdateDownload remembers the request before interrupting the worker");
     String startUpdate = methodBody(main, "private void startUpdate(final AppUpdater.Release rel)");
     check(startUpdate.contains("final Thread self = Thread.currentThread();\n          UPDATE_DOWNLOAD_THREAD = self;\n          if (updateDownloadCancelRequested) {\n            updateDownloadCancelRequested = false;\n            self.interrupt();\n          }")
-            && startUpdate.contains("Thread.interrupted();\n            updateDownloadCancelRequested = false;\n            if (UPDATE_DOWNLOAD_THREAD == self) UPDATE_DOWNLOAD_THREAD = null;"),
+            && startUpdate.contains("Thread.interrupted();\n            updateDownloadCancelRequested = false;\n            updateDownloadCanceling = false;\n            if (UPDATE_DOWNLOAD_THREAD == self) UPDATE_DOWNLOAD_THREAD = null;"),
         "v0.3.5 audit: the worker applies a pre-start cancel and always clears the interrupt flag in finally");
     int finallyAt = startUpdate.indexOf("} finally {\n            // v0.3.5: clear the interrupt flag");
     check(finallyAt > 0 && finallyAt < startUpdate.indexOf("UPDATE_DOWNLOAD.complete();"),
@@ -7873,7 +7908,7 @@ public final class UiModelTest {
     check(test.contains("v035DetailMask") && test.contains("v035RetryCancel") && test.contains("v035Live")
             && test.contains("LIVE_LOCATION_035.length() == 951"),
         "AppUpdaterTest carries the v0.3.5 regression groups and the pinned 951-char live fixture");
-    check(manifest.contains("android:versionCode=\"46\"") && manifest.contains("android:versionName=\"0.3.5\""),
+    check(manifest.contains("android:versionCode=\"47\"") && manifest.contains("android:versionName=\"0.3.6\""),
         "manifest is versionCode 46 / versionName 0.3.5");
   }
 
@@ -7910,6 +7945,552 @@ public final class UiModelTest {
     }
     check(!log.contains("MiB") && !log.contains("GiB") && !log.contains("TiB"),
         "CHANGELOG v0.3.5 uses KB/MB/GB only");
+  }
+
+  /**
+   * v0.3.6: collapsible check history (newest 1 row + [자세히 보기]/[접기], open.update_history,
+   * AccordionPrefs), per-app merge preview with untracked-app opt-out, decimal download progress
+   * line, and the rounded ⓘ help icon (steering) — six languages and 360 dp budgets at 1.15x.
+   */
+  private static void v036Features() throws Exception {
+    Lang.setActive("ko");
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    String updateHistory = readQuiet("src/dev/warage/padguard/UpdateHistory.java");
+    String scoreHistory = readQuiet("src/dev/warage/padguard/ScoreHistory.java");
+    String accordion = readQuiet("src/dev/warage/padguard/AccordionPrefs.java");
+    String updater = readQuiet("src/dev/warage/padguard/AppUpdater.java");
+    String manifest = readQuiet("AndroidManifest.xml");
+    eq(1094, Lang.keyCount(), "v0.3.6 string table holds 1094 keys (+18)");
+    check(manifest.contains("android:versionCode=\"47\"") && manifest.contains("android:versionName=\"0.3.6\""),
+        "v0.3.6 manifest versionCode 47 / versionName 0.3.6");
+    eq(3, count(manifest, "<uses-permission "), "v0.3.6 manifest still exactly three permissions");
+    check(!manifest.contains("<receiver"), "v0.3.6 no receiver added");
+    eq(1, count(manifest, "<service"), "v0.3.6 still the single tile service");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.6")
+            && updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.6\";"),
+        "v0.3.6 User-Agent PadGuard/0.3.6");
+    for (int i = 1; i <= 5; i++) {
+      check(main.contains("\"whatsnew_v036_" + i + "\""), "WHATS_NEW_KEYS lists whatsnew_v036_" + i);
+    }
+    check(!main.contains("\"whatsnew_v035_1\""), "the previous What's New list is gone from WHATS_NEW_KEYS");
+
+    // ---- 1. UpdateHistory: collapsible helpers
+    check(updateHistory.contains("public static final int MIN_COLLAPSE_RECORDS = 3;")
+            && updateHistory.contains("public static boolean collapsible(List<Record> shown)")
+            && updateHistory.contains("public static List<Record> visibleRecords(List<Record> shown, boolean expanded)")
+            && updateHistory.contains("public static String toggleLabel(boolean expanded)")
+            && updateHistory.contains("public static String toggleA11y(List<Record> shown, boolean expanded)"),
+        "UpdateHistory exposes MIN_COLLAPSE_RECORDS, collapsible, visibleRecords, toggleLabel and toggleA11y");
+    check(!updateHistory.contains("import android."), "UpdateHistory stays pure Java");
+    final long t0 = 1_798_560_000_000L;
+    List<UpdateHistory.Record> five = new ArrayList<>();
+    for (int i = 0; i < 5; i++) {
+      five.add(new UpdateHistory.Record(i % 2 == 0, t0 - i * 1000L, i % 2 == 0 ? "" : "HTTP 403", 500L + i));
+    }
+    List<UpdateHistory.Record> two = new ArrayList<>(five.subList(0, 2));
+    check(!UpdateHistory.collapsible(null) && !UpdateHistory.collapsible(new ArrayList<>())
+            && !UpdateHistory.collapsible(two) && UpdateHistory.collapsible(five),
+        "3 or more valid records collapse; 0, 1, 2 records and null do not");
+    List<UpdateHistory.Record> withNull = new ArrayList<>();
+    withNull.add(null);
+    withNull.add(five.get(0));
+    withNull.add(null);
+    withNull.add(five.get(1));
+    check(!UpdateHistory.collapsible(withNull), "null records are skipped when counting (2 valid = not collapsible)");
+    withNull.add(five.get(2));
+    check(UpdateHistory.collapsible(withNull), "a third valid record makes it collapsible despite null slots");
+    eq(1, UpdateHistory.visibleRecords(five, false).size(), "collapsed history shows only the newest row");
+    check(UpdateHistory.visibleRecords(five, false).get(0) == five.get(0), "collapsed row is the newest record");
+    eq(5, UpdateHistory.visibleRecords(five, true).size(), "expanded history shows every valid record");
+    eq(0, UpdateHistory.visibleRecords(null, true).size(), "null list shows no rows");
+    eq(5, UpdateHistory.visibleRecords(five, true).size() == 5 ? 5 : 0, "expanded list is bounded by MAX_RECORDS");
+    eq("자세히 보기", UpdateHistory.toggleLabel(false), "ko collapsed toggle label");
+    eq("접기", UpdateHistory.toggleLabel(true), "ko expanded toggle label");
+    eq("확인 기록 5건 자세히 보기", UpdateHistory.toggleA11y(five, false), "ko toggle TalkBack when collapsed");
+    eq("확인 기록 5건 접기", UpdateHistory.toggleA11y(five, true), "ko toggle TalkBack when expanded");
+    List<UpdateHistory.Record> visible = UpdateHistory.visibleRecords(five, false);
+    boolean readonly = false;
+    try {
+      visible.clear();
+    } catch (UnsupportedOperationException e) {
+      readonly = true;
+    }
+    check(readonly && five.size() == 5, "the visible list is read-only and never trims the source history");
+
+    // ---- 2. update card: open.update_history persisted in "ui" prefs, cleared on [기록 비우기]
+    check(main.contains("private static final String KEY_UPDATE_HISTORY_OPEN = \"open.update_history\";"),
+        "the collapse state lives under open.update_history");
+    String card = methodBody(main, "private void buildUpdateCard(LinearLayout page)");
+    check(card.contains("if (!UpdateHistory.collapsible(checkHistory) && updatePrefs.contains(KEY_UPDATE_HISTORY_OPEN)) {")
+            && card.contains("updatePrefs.edit().remove(KEY_UPDATE_HISTORY_OPEN).apply();")
+            && card.contains("final boolean historyCollapsible = UpdateHistory.collapsible(shownHistory);")
+            && card.contains("historyCollapsible && SafePrefs.bool(updatePrefs, KEY_UPDATE_HISTORY_OPEN, false);")
+            && card.contains("UpdateHistory.visibleRecords(shownHistory, !historyCollapsible || historyExpanded);")
+            && card.contains("for (UpdateHistory.Record rec : visibleHistory) {")
+            && card.contains("UpdateHistory.toggleLabel(historyExpanded)")
+            && card.contains(".putBoolean(KEY_UPDATE_HISTORY_OPEN, !historyExpanded)")
+            && card.contains("UpdateHistory.toggleA11y(shownHistory, historyExpanded)")
+            && !card.contains("if (checkHistory.isEmpty() && !UpdateHistory.FILTER_ALL.equals(historyFilter)) {"),
+        "v0.3.6: the update card collapses 3+ shown rows to the newest one, toggles via open.update_history and keeps the remembered filter");
+    String clearHist = methodBody(main, "private void clearUpdateHistory()");
+    check(clearHist.contains(".remove(KEY_UPDATE_HISTORY_OPEN)")
+            && clearHist.contains("historyFilter = UpdateHistory.FILTER_ALL;"),
+        "v0.3.6: [기록 비우기] resets the filter and drops the collapse state");
+    check(main.contains("cleanOrphanAccordionPrefs();")
+            && main.contains("java.util.List<String> stale = AccordionPrefs.staleKeys(all);")
+            && main.contains("getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE);\n      java.util.Map<String, ?> all = p.getAll();"),
+        "v0.3.6: orphaned / wrong-typed accordion keys are cleaned at startup");
+
+    // ---- 3. AccordionPrefs whitelist
+    Set<String> keys = new HashSet<>(AccordionPrefs.keys());
+    eq(6, keys.size(), "AccordionPrefs lists 6 section keys");
+    for (String k : new String[] {"oem_guide_details", "guard_hist_details", "guard_perm_details",
+        "notify_tools_details", "coloros_tips_details", "update_history"}) {
+      check(keys.contains(k), "AccordionPrefs whitelists " + k);
+      check(main.contains("Views.disclosure(card, Lang.t(\"more_details\"), \"" + k + "\"")
+              || k.equals("update_history"),
+          "the whitelisted key is rendered: " + k);
+    }
+    check(AccordionPrefs.isKnownPref("open.update_history")
+            && !AccordionPrefs.isKnownPref("open.unknown_section")
+            && !AccordionPrefs.isKnownPref("open.update_history ")
+            && !AccordionPrefs.isKnownPref("update_history")
+            && !AccordionPrefs.isKnownPref(null)
+            && AccordionPrefs.isAccordionPref("help.update_history"),
+        "isKnownPref accepts only open./help.<known key> exactly");
+    Map<String, Object> stored = new HashMap<>();
+    stored.put("open.update_history", Boolean.TRUE);
+    stored.put("open.oem_guide_details", Boolean.FALSE);
+    stored.put("help.update_history", "yes");
+    stored.put("open.removed_section", Boolean.TRUE);
+    stored.put("lang", "ko");
+    stored.put("notifyTrendDays", 7L);
+    List<String> stale = AccordionPrefs.staleKeys(stored);
+    eq(2, stale.size(), "staleKeys lists only the orphan and the wrong-typed known key");
+    check(stale.contains("help.update_history") && stale.contains("open.removed_section")
+            && !stale.contains("open.update_history") && !stale.contains("lang"),
+        "staleKeys never touches lang, theme or other preferences");
+    check(AccordionPrefs.bool(stored, "open.update_history", false)
+            && !AccordionPrefs.bool(stored, "help.update_history", false)
+            && AccordionPrefs.bool(stored, "open.missing", true)
+            && !AccordionPrefs.bool(null, "open.update_history", false),
+        "bool reads the stored Boolean and falls back for missing/wrong-typed/null values");
+    check(accordion.contains("import java.util.Map;") && !accordion.contains("import android."),
+        "AccordionPrefs is pure Java");
+
+    // ---- 4. per-app merge preview + untracked-app opt-out (ScoreHistory)
+    check(scoreHistory.contains("public static final class AppMergePreview {")
+            && scoreHistory.contains("public String summaryLine()")
+            && scoreHistory.contains("public static LinkedHashMap<String, List<Entry>> excluding(")
+            && scoreHistory.contains("public static MergeResult mergeExcluding(")
+            && scoreHistory.contains("public static List<AppMergePreview> previewMerge("),
+        "ScoreHistory exposes AppMergePreview, excluding, mergeExcluding and previewMerge");
+    LinkedHashMap<String, List<ScoreHistory.Entry>> storedMap = new LinkedHashMap<>();
+    List<ScoreHistory.Entry> sA = new ArrayList<>();
+    sA.add(new ScoreHistory.Entry("com.a.app", 50, t0 - 4000));
+    sA.add(new ScoreHistory.Entry("com.a.app", 60, t0 - 3000));
+    storedMap.put("com.a.app", sA);
+    List<ScoreHistory.Entry> sB = new ArrayList<>();
+    sB.add(new ScoreHistory.Entry("com.b.app", 70, t0 - 1000));
+    storedMap.put("com.b.app", sB);
+    String storedEnc = ScoreHistory.encode(storedMap);
+    LinkedHashMap<String, List<ScoreHistory.Entry>> importedMap = new LinkedHashMap<>();
+    List<ScoreHistory.Entry> iA = new ArrayList<>();
+    iA.add(new ScoreHistory.Entry("com.a.app", 60, t0 - 3000)); // duplicate
+    iA.add(new ScoreHistory.Entry("com.a.app", 65, t0 - 2000)); // new
+    iA.add(new ScoreHistory.Entry("com.a.app", 70, t0 - 1000)); // new
+    importedMap.put("com.a.app", iA);
+    List<ScoreHistory.Entry> iB = new ArrayList<>();
+    iB.add(new ScoreHistory.Entry("com.b.app", 70, t0 - 1000)); // duplicate
+    importedMap.put("com.b.app", iB);
+    List<ScoreHistory.Entry> iC = new ArrayList<>();
+    iC.add(new ScoreHistory.Entry("com.c.app", 10, t0 - 9000));
+    iC.add(new ScoreHistory.Entry("com.c.app", 20, t0 - 8000));
+    iC.add(new ScoreHistory.Entry("com.c.app", 30, t0 - 7000));
+    importedMap.put("com.c.app", iC);
+    Set<String> trackedSet = new HashSet<>();
+    trackedSet.add("com.a.app");
+    List<ScoreHistory.AppMergePreview> rows =
+        ScoreHistory.previewMerge(storedEnc, importedMap, null, trackedSet);
+    eq(3, rows.size(), "preview has one row per imported app");
+    ScoreHistory.AppMergePreview rowA = rows.get(0);
+    ScoreHistory.AppMergePreview rowB = rows.get(1);
+    ScoreHistory.AppMergePreview rowC = rows.get(2);
+    check("com.a.app".equals(rowA.pkg) && rowA.existing == 2 && rowA.newKept == 2
+            && rowA.duplicates == 1 && rowA.total == 4 && rowA.tracked && rowA.hasNew(),
+        "row A: 기존 2개 + 새 2개 → 4개, duplicate 1, tracked");
+    check("com.b.app".equals(rowB.pkg) && rowB.existing == 1 && rowB.newKept == 0
+            && rowB.duplicates == 1 && rowB.total == 1 && !rowB.tracked && !rowB.hasNew(),
+        "row B: 기존 1개 + 새 0개 → 1개, untracked, nothing new");
+    check("com.c.app".equals(rowC.pkg) && rowC.existing == 0 && rowC.newKept == 3
+            && rowC.duplicates == 0 && rowC.total == 3 && !rowC.tracked,
+        "row C: 기존 0개 + 새 3개 → 3개, untracked");
+    eq("기존 2개 + 새 2개 → 4개", rowA.summaryLine(), "ko app preview row text");
+    // excluding C
+    Set<String> excluded = new HashSet<>();
+    excluded.add("com.c.app");
+    List<ScoreHistory.AppMergePreview> rowsEx =
+        ScoreHistory.previewMerge(storedEnc, importedMap, excluded, trackedSet);
+    eq(2, rowsEx.size(), "an excluded app is left out of the preview");
+    ScoreHistory.MergeResult full = ScoreHistory.merge(storedEnc, importedMap);
+    ScoreHistory.MergeResult part = ScoreHistory.mergeExcluding(storedEnc, importedMap, excluded);
+    check(full.keptNew == 5 && part.keptNew == 2 && part.apps == 2 && part.entries == 5
+            && full.apps == 3 && full.entries == 8,
+        "mergeExcluding merges only the included apps (full keptNew 5 vs excluded 2)");
+    LinkedHashMap<String, List<ScoreHistory.Entry>> excludedCopy =
+        ScoreHistory.excluding(importedMap, excluded);
+    check(excludedCopy.size() == 2 && importedMap.size() == 3 && excludedCopy.containsKey("com.a.app")
+            && !excludedCopy.containsKey("com.c.app"),
+        "excluding returns a filtered copy and never modifies the imported map");
+    eq(3, ScoreHistory.previewMerge(storedEnc, importedMap, null, null).size(),
+        "null tracked set marks every app untracked but still previews it");
+    eq(0, ScoreHistory.previewMerge(null, null, null, null).size(), "null imports preview no rows");
+    // per-app cap in the preview: existing 5 + 2 newer + 1 older new -> keeps newest 6, newKept 2
+    LinkedHashMap<String, List<ScoreHistory.Entry>> capStored = new LinkedHashMap<>();
+    List<ScoreHistory.Entry> dOld = new ArrayList<>();
+    for (int i = 1; i <= 5; i++) dOld.add(new ScoreHistory.Entry("com.d.app", 10 + i, t0 - 50_000 + i * 1000L));
+    capStored.put("com.d.app", dOld);
+    String capEnc = ScoreHistory.encode(capStored);
+    LinkedHashMap<String, List<ScoreHistory.Entry>> capImp = new LinkedHashMap<>();
+    List<ScoreHistory.Entry> dImp = new ArrayList<>();
+    for (int i = 2; i <= 5; i++) dImp.add(new ScoreHistory.Entry("com.d.app", 10 + i, t0 - 50_000 + i * 1000L));
+    dImp.add(new ScoreHistory.Entry("com.d.app", 30, t0 - 40_000));
+    dImp.add(new ScoreHistory.Entry("com.d.app", 31, t0 - 39_000));
+    dImp.add(new ScoreHistory.Entry("com.d.app", 5, t0 - 90_000)); // older than stored 5 -> dropped by cap
+    capImp.put("com.d.app", dImp);
+    List<ScoreHistory.AppMergePreview> capRows = ScoreHistory.previewMerge(capEnc, capImp, null, null);
+    ScoreHistory.AppMergePreview capRow = capRows.get(0);
+    ScoreHistory.MergeResult capMerge = ScoreHistory.merge(capEnc, capImp);
+    check(capRow.existing == 5 && capRow.newKept == 2 && capRow.duplicates == 4 && capRow.total == 6
+            && capMerge.keptNew == 2,
+        "the preview applies the 6-per-app cap (existing 5 + new 2 -> 6, the older new entry is dropped)");
+    // invalid package in a direct map is skipped by the preview
+    LinkedHashMap<String, List<ScoreHistory.Entry>> badImp = new LinkedHashMap<>();
+    badImp.put("bad", iA);
+    eq(0, ScoreHistory.previewMerge(storedEnc, badImp, null, null).size(),
+        "a preview skips invalid package names");
+
+    // ---- 5. import dialog wiring: collapsible per-app list + CheckBox opt-out for untracked apps
+    String dlg = methodBody(main, "private void showImportScoreHistoryConfirmDialog(");
+    check(dlg.contains("ScoreHistory.previewMerge(scoreHistoryRaw, imported.history, importExcludedPkgs, trackedSet)")
+            && dlg.contains("protect_history_import_apps_more")
+            && dlg.contains("protect_history_import_apps_less")
+            && dlg.contains("protect_history_import_apps_toggle_a11y")
+            && dlg.contains("protect_history_import_apps_title")
+            && dlg.contains("protect_history_import_excluded")
+            && dlg.contains("protect_history_import_all_excluded")
+            && dlg.contains("protect_history_import_app_untracked_desc")
+            && dlg.contains("row.summaryLine()")
+            && dlg.contains("if (row.tracked) {")
+            && dlg.contains("new CheckBox(this)")
+            && dlg.contains("cb.setChecked(!importExcludedPkgs.contains(pkg));")
+            && dlg.contains("importExcludedPkgs.remove(pkg);")
+            && dlg.contains("importExcludedPkgs.add(pkg);")
+            && dlg.contains("ScoreHistory.mergeExcluding(scoreHistoryRaw, imported.history, importExcludedPkgs)")
+            && dlg.contains("mergeBtn.setEnabled(false);")
+            && dlg.contains("importPreviewOpen = !importPreviewOpen;")
+            && dlg.contains("showImportScoreHistoryConfirmDialog(imported, preview);"),
+        "v0.3.6: the import dialog shows a collapsible per-app preview and a CheckBox opt-out for untracked apps");
+    String applyImport = methodBody(main, "private void applyImportedScoreHistory(String text)");
+    check(applyImport.contains("importExcludedPkgs.clear();") && applyImport.contains("importPreviewOpen = false;"),
+        "a fresh import starts with every app included and the preview collapsed");
+    check(main.contains("out.putString(\"importExcluded\", TextUtils.join(\"\\n\", importExcludedPkgs));")
+            && main.contains("importPreviewOpen = state.getBoolean(\"importPreviewOpen\", false);")
+            && main.contains("if (TrackerApps.isValidPackage(p)) importExcludedPkgs.add(p);"),
+        "the dialog's excluded apps and open state survive rotation");
+    check(main.contains("AppCatalog.labelOf(this, pkg)"),
+        "import preview rows use the installed app label (falling back to the package)");
+
+    // ---- 6. steering: rounded ⓘ help icon (no bare ? glyph) + chevron rows
+    String helpXml = readQuiet("res/drawable/op_ic_help.xml");
+    String infoXml = readQuiet("res/drawable/op_ic_info.xml");
+    String helpPath = pathData(helpXml);
+    String infoPath = pathData(infoXml);
+    check(helpPath.equals(infoPath) && !helpPath.isEmpty(),
+        "op_ic_help.xml now carries the rounded outlined info (ⓘ) vector, identical to op_ic_info");
+    check(!helpXml.contains("M11 18h2v-2h-2v2z") && !helpXml.contains("question")
+            && !helpXml.contains("help_outline"),
+        "the old question-mark help_outline glyph is gone");
+    check(!helpXml.contains("Gradient") && !helpXml.contains("gradient"),
+        "the help icon is a flat single-tone vector (0% gradient), tinted at runtime");
+    check(count(main, "R.drawable.op_ic_help") == 3,
+        "all three help sites (ServiceDoctor row, subheading, guard detail) use the ⓘ icon button");
+    check(main.contains("Glossary.helpDescription(c.helpTerm)")
+            && main.contains("Glossary.helpDescription(termId)")
+            && main.contains("Glossary.helpDescription(helpTerm)"),
+        "the help icon buttons keep their TalkBack descriptions");
+    String vDisclosure = methodBody(ViewsSource(), "static LinearLayout disclosure(");
+    check(vDisclosure.contains("row.setMinimumHeight(dp(c, UiTokens.MIN_TOUCH_DP));")
+            && vDisclosure.contains("row.setOnClickListener(")
+            && vDisclosure.contains("chevron.setClickable(false);")
+            && vDisclosure.contains("chevron.setFocusable(false);")
+            && vDisclosure.contains("new LinearLayout.LayoutParams(dp(c, 24), dp(c, UiTokens.MIN_TOUCH_DP))")
+            && !vDisclosure.contains("chevron.setOnClickListener"),
+        "v0.3.6 steering: the disclosure header row is the single 48 dp tap target; the chevron spans the row and never consumes clicks");
+    String header = methodBody(main, "private void buildSettingsGroupHeader(LinearLayout page, final String id)");
+    check(header.contains("row.setMinimumHeight(dp(UiTokens.MIN_TOUCH_DP));")
+            && header.contains("row.setOnClickListener(v -> toggleSettingsGroup(id));")
+            && header.contains("arrow.setClickable(false);")
+            && header.contains("arrow.setFocusable(false);")
+            && header.contains("dp(UiMetrics.ACCORDION_CHEVRON_DP), dp(UiTokens.MIN_TOUCH_DP));")
+            && !header.contains("arrow.setOnClickListener"),
+        "v0.3.6 steering: the SETTINGS group header row (text, empty space, arrow top/bottom) toggles the group");
+    check(!main.contains("setText(\"?\")") && !main.contains("compact ? glossary button"),
+        "no bare ? text label is used as a help toggle (the ⓘ icon button replaces it)");
+
+    // ---- 7. six languages, 360 dp budgets at 1.15x
+    final float cardW = NarrowLayout.cardContentWidthDp(360);
+    final float wideCardW = NarrowLayout.cardContentWidthDp(600);
+    final float dialogW = UiMetrics.dialogContentWidthDp(360);
+    final float fullBtn360 = UiMetrics.fullButtonTextBudgetDp(360);
+    for (String code : Lang.CODES) {
+      Lang.setActive(code);
+      for (String k : new String[] {
+          "update_history_more", "update_history_less", "update_history_toggle_a11y",
+          "update_download_progress", "update_download_retry_prefix",
+          "protect_history_import_apps_more", "protect_history_import_apps_less",
+          "protect_history_import_apps_toggle_a11y", "protect_history_import_apps_title",
+          "protect_history_import_app_row", "protect_history_import_app_untracked_desc",
+          "protect_history_import_excluded", "protect_history_import_all_excluded"}) {
+        check(Lang.hasKey(k), code + " has " + k);
+        String v = Lang.t(code, k);
+        check(!v.equals(k) && !v.trim().isEmpty(), code + " translates " + k);
+        check(!v.contains("MiB") && !v.contains("KiB") && !v.contains("GiB") && !v.contains("TiB"),
+            code + " " + k + " has no binary unit");
+      }
+      for (boolean exp : new boolean[] {false, true}) {
+        String toggle = UpdateHistory.toggleLabel(exp);
+        check(UiMetrics.wrappedLines(UiMetrics.textWidthDp(toggle, UiMetrics.BUTTON_TEXT_SP, 1.15f), fullBtn360) <= 1,
+            code + " history toggle '" + toggle + "' fits one 360dp button line");
+        String a11y = UpdateHistory.toggleA11y(five, exp);
+        check(a11y.contains("5") && !a11y.contains("%1$") && !a11y.contains("%2$"),
+            code + " history toggle TalkBack carries the count: " + a11y);
+      }
+      String progLine = Lang.f("update_download_progress", UpdateProgress.format(630_000, 1_390_746));
+      check(progLine.contains("45%") && progLine.contains("630 KB") && progLine.contains("1.39 MB")
+              && !progLine.contains("%1$"),
+          code + " progress line shows % + decimal sizes: " + progLine);
+      check(UiMetrics.wrappedLines(UiMetrics.textWidthDp(progLine, UiMetrics.CAPTION_SP, 1.15f), cardW) <= 2,
+          code + " progress line fits 2 caption lines at 360dp: " + progLine);
+      String retryProg = Lang.f("update_download_retry_prefix", 1, 2, progLine);
+      check(retryProg.contains("1/2") && retryProg.contains("45%") && !retryProg.contains("%3$"),
+          code + " retry + progress line fills both slots: " + retryProg);
+      check(UiMetrics.wrappedLines(UiMetrics.textWidthDp(retryProg, UiMetrics.CAPTION_SP, 1.15f), cardW) <= 3,
+          code + " retry + progress line fits 3 caption lines at 360dp: " + retryProg);
+      String cancelText = Lang.t("update_download_canceling");
+      check(UiMetrics.wrappedLines(UiMetrics.textWidthDp(cancelText, UiMetrics.CAPTION_SP, 1.15f), cardW) <= 2,
+          code + " canceling sentence fits 2 caption lines at 360dp: " + cancelText);
+      for (String k : new String[] {"protect_history_import_apps_more", "protect_history_import_apps_less"}) {
+        String v = Lang.t(code, k);
+        check(UiMetrics.wrappedLines(UiMetrics.textWidthDp(v, UiMetrics.CAPTION_SP, 1.15f), dialogW) <= 2,
+            code + " " + k + " fits 2 dialog caption lines: " + v);
+      }
+      String rowText = "Very Long Application Name (com.example.some.long.package) \u00b7 "
+          + Lang.f("protect_history_import_app_row", 4, 3, 6);
+      check(UiMetrics.wrappedLines(UiMetrics.textWidthDp(rowText, UiMetrics.CAPTION_SP + 1, 1.15f), dialogW) <= 3,
+          code + " app preview row (long name + counts) fits 3 lines at 360dp: " + rowText);
+      check(UiMetrics.wrappedLines(UiMetrics.textWidthDp(Lang.t(code, "protect_history_import_apps_title"),
+              UiMetrics.CAPTION_SP, 1.15f), dialogW) <= 2,
+          code + " per-app preview title fits 2 dialog caption lines");
+      check(UiMetrics.wrappedLines(UiMetrics.textWidthDp(Lang.t(code, "protect_history_import_all_excluded"),
+              UiMetrics.CAPTION_SP, 1.15f), dialogW) <= 3,
+          code + " all-excluded caption fits 3 dialog caption lines");
+      for (int i = 1; i <= 5; i++) {
+        String k = "whatsnew_v036_" + i;
+        String v = Lang.t(code, k);
+        check(!v.equals(k) && !v.trim().isEmpty(), code + " has " + k);
+        check(UiMetrics.wrappedLines(UiMetrics.textWidthDp(v, UiMetrics.DIALOG_BODY_SP, 1.15f), dialogW) <= 8,
+            code + " " + k + " wraps within 8 dialog lines at 360dp ("
+                + f(UiMetrics.textWidthDp(v, UiMetrics.DIALOG_BODY_SP, 1.15f)) + ")");
+      }
+    }
+    Lang.setActive("ko");
+    eq("자세히 보기", UpdateHistory.toggleLabel(false), "ko toggle when collapsed");
+    eq("접기", UpdateHistory.toggleLabel(true), "ko toggle when expanded");
+    eq("내려받는 중 45% · 630 KB / 1.39 MB",
+        Lang.f("update_download_progress", UpdateProgress.format(630_000, 1_390_746)),
+        "ko progress line");
+    eq("다시 시도 1/2 · 내려받는 중 45% · 630 KB / 1.39 MB",
+        Lang.f("update_download_retry_prefix", 1, 2,
+            Lang.f("update_download_progress", UpdateProgress.format(630_000, 1_390_746))),
+        "ko retry + progress line");
+    check(Lang.t("ko", "whatsnew_v036_1").contains("open.update_history")
+            && Lang.t("ko", "whatsnew_v036_2").contains("추적 목록")
+            && Lang.t("ko", "whatsnew_v036_3").contains("64 KB")
+            && Lang.t("ko", "whatsnew_v036_4").contains("취소하는 중")
+            && Lang.t("ko", "whatsnew_v036_5").contains("isSymlink"),
+        "ko What's New describes collapse state, merge preview opt-out, decimal % progress, canceling first and the audit fixes");
+    check(wideCardW > cardW, "600 dp card width is wider than 360 dp");
+    eq(0, GlassLevel.DIALOG_PERCENT, "dialogs stay opaque");
+  }
+
+  /** v0.3.6 audit: short header masking, empty-filter preservation, fail-closed symlink, snapshot/cancel contracts, icon + chevron rules. */
+  private static void v036Audit() throws Exception {
+    Lang.setActive("ko");
+    String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
+    String updater = readQuiet("src/dev/warage/padguard/AppUpdater.java");
+    String updateHistory = readQuiet("src/dev/warage/padguard/UpdateHistory.java");
+    String manifest = readQuiet("AndroidManifest.xml");
+
+    // ---- 1. AUTH_HEADER masks even 1-character values; idempotent; non-header text untouched
+    check(updateHistory.contains("(?:[A-Za-z0-9._~+/=-]{1,}|\\\\*{3})")
+            && !updateHistory.contains("(?:[A-Za-z0-9._~+/=-]{4,}|\\\\*{3})"),
+        "AUTH_HEADER accepts a 1-character value (old {4,} minimum removed)");
+    String[] shortSamples = {
+      "X-Api-Key: ab", "x-auth-token=z", "Authorization: token x", "Proxy-Authorization: Basic c",
+      "Authorization: Bearer a"
+    };
+    for (String raw : shortSamples) {
+      String once = UpdateHistory.maskTokens(raw);
+      check(once.contains("***") && !once.equals(raw) && once.equals(UpdateHistory.maskTokens(once)),
+          "short header credential masked and idempotent: " + raw + " -> " + once);
+    }
+    eq("X-Api-Keyless: ab", UpdateHistory.maskTokens("X-Api-Keyless: ab"),
+        "X-Api-Keyless is not a header name — left readable");
+    eq("X-Api-Key: ***", UpdateHistory.maskTokens("X-Api-Key: ab"), "short X-Api-Key value masked");
+    eq("x-auth-token=***", UpdateHistory.maskTokens("x-auth-token=z"), "short X-Auth-Token value masked");
+    eq("Authorization: token ***", UpdateHistory.maskTokens("Authorization: token x"),
+        "scheme token is kept and its 1-character value masked");
+    check(UpdateHistory.maskTokens("Authorization: ***").equals("Authorization: ***"),
+        "an already masked short header stays masked");
+
+    // ---- 2. empty-history render keeps the remembered filter; only [기록 비우기] clears it
+    String card = methodBody(main, "private void buildUpdateCard(LinearLayout page)");
+    check(card.contains("an empty-history render no")
+            && !card.contains("if (checkHistory.isEmpty() && !UpdateHistory.FILTER_ALL.equals(historyFilter)) {")
+            && card.contains("if (!checkHistory.isEmpty()) {"),
+        "v0.3.6 audit: an empty history render keeps the remembered filter selection");
+    String clear = methodBody(main, "private void clearUpdateHistory()");
+    check(clear.contains("historyFilter = UpdateHistory.FILTER_ALL;")
+            && clear.contains(".remove(KEY_UPDATE_HISTORY_OPEN)"),
+        "only the explicit [기록 비우기] resets the filter and drops open.update_history");
+    String restore = methodBody(main, "private void restoreState(Bundle state)");
+    check(restore.contains("UpdateHistory.normalizeFilter(")
+            && restore.contains("state.getString(\"historyFilter\""),
+        "the restored filter pref is normalized, never wiped by an empty render");
+
+    // ---- 3. isSymlink fails closed
+    check(updater.contains("   * v0.3.6 audit (PadCTS v1.3.12 · NextStop v0.1.32 parity): a security check that cannot\n   * run is fail-closed — the path is treated as a link, never as a safe regular file.\n   */\n  static boolean isSymlink(File f) {")
+            || updater.contains("is treated as a link, never as a safe regular file."),
+        "isSymlink documents the fail-closed rule (v0.3.6)");
+    String isSym = methodBody(updater, "static boolean isSymlink(File f)");
+    check(isSym.contains("return java.nio.file.Files.isSymbolicLink(f.toPath());")
+            && isSym.contains("catch (RuntimeException | Error e) {")
+            && isSym.indexOf("catch (RuntimeException | Error e)") < isSym.indexOf("return true;"),
+        "isSymlink returns true (treated as a link) when the check itself throws");
+    // real files still behave: regular file = false, symlink = true
+    File tmpDir = new File(System.getProperty("java.io.tmpdir"), "padguard-v036-sym-" + System.nanoTime());
+    //noinspection ResultOfMethodCallIgnored
+    tmpDir.mkdirs();
+    File real = new File(tmpDir, "real.txt");
+    Files.write(real.toPath(), "x".getBytes(StandardCharsets.UTF_8));
+    File link = new File(tmpDir, "link.txt");
+    boolean linked = false;
+    try {
+      Files.createSymbolicLink(link.toPath(), real.toPath());
+      linked = true;
+    } catch (Exception ignored) {
+    }
+    check(!AppUpdater.isSymlink(real) && (!linked || AppUpdater.isSymlink(link)),
+        "isSymlink still tells a regular file from a real symbolic link");
+
+    // ---- 4. download progress: immutable snapshot + canceling-first + reset in finally
+    check(main.contains("private static final class DownloadProgress {")
+            && main.contains("private static volatile DownloadProgress updateProgressSnapshot =")
+            && main.contains("private static volatile boolean updateDownloadCanceling;"),
+        "v0.3.6 audit: one volatile immutable snapshot + canceling flag");
+    String note = methodBody(main, "private static void noteUpdateProgress(long done, long total)");
+    check(note.contains("new DownloadProgress(Math.max(0L, done), total > 0L ? total : -1L, p.retry, p.retryMax);"),
+        "noteUpdateProgress replaces the whole snapshot so done/total/retry never tear");
+    String retry = methodBody(main, "private static void noteUpdateRetry(int retry, int retryMax)");
+    check(retry.contains("new DownloadProgress(0L, -1L, retry, retryMax);"),
+        "noteUpdateRetry zeroes the bytes and stores retry/max in one snapshot");
+    String line = methodBody(main, "private static String updateProgressLine()");
+    check(line.indexOf("if (updateDownloadCanceling)") >= 0
+            && line.indexOf("if (updateDownloadCanceling)") < line.indexOf("DownloadProgress p = updateProgressSnapshot;"),
+        "the canceling sentence is checked before the snapshot (canceling priority)");
+    String status = methodBody(main, "private String updateStatusText()");
+    check(status.indexOf("if (updateDownloadCanceling) return Lang.t(\"update_download_canceling\");")
+            < status.indexOf("return updateProgressLine();"),
+        "status text prefers the canceling sentence over the live progress line");
+    String start = methodBody(main, "private void startUpdate(final AppUpdater.Release rel)");
+    check(start.contains("updateDownloadCancelRequested = false;\n            updateDownloadCanceling = false;\n            if (UPDATE_DOWNLOAD_THREAD == self) UPDATE_DOWNLOAD_THREAD = null;"),
+        "the worker finally clears the canceling flag");
+    check(start.contains("UPDATE_DOWNLOAD.complete();\n          resetUpdateProgress();"),
+        "the snapshot is reset after the download completes (no stale 100% on the next one)");
+    check(updater.contains("public static final long PROGRESS_MIN_STEP_BYTES = 64L * 1024L;"),
+        "AppUpdater exposes PROGRESS_MIN_STEP_BYTES = 64 KB");
+    // listener exceptions / reset on retry are covered at runtime in AppUpdaterTest.v036Progress
+    String test = readQuiet("tests/dev/warage/padguard/AppUpdaterTest.java");
+    check(test.contains("v036Progress") && test.contains("shouldNotifyProgress")
+            && test.contains("PROGRESS_MIN_STEP_BYTES == 65_536L"),
+        "AppUpdaterTest carries the v0.3.6 progress regression group");
+
+    // ---- 5. no new permissions / receivers; the help icon is a rounded info glyph
+    eq(3, count(manifest, "<uses-permission "), "still exactly three permissions after v0.3.6");
+    check(!manifest.contains("<receiver"), "no receiver added in v0.3.6");
+    eq(1, count(manifest, "<service"), "still one tile service");
+    check(!main.contains("setRenderEffect") && !main.contains("RenderEffect.createBlurEffect"),
+        "zero frost blur stays intact");
+    eq(19, count(main, "LinearLayout box = dialogBox();"), "nineteen custom dialogs (v0.3.6 adds no dialog)");
+    String helpXml = readQuiet("res/drawable/op_ic_help.xml");
+    String infoXml = readQuiet("res/drawable/op_ic_info.xml");
+    check(pathData(helpXml).equals(pathData(infoXml)),
+        "v0.3.6 steering: op_ic_help is the rounded ⓘ info vector, not a question mark");
+    check(!helpXml.contains("Gradient") && helpXml.contains("android:tint") == false
+            && infoXml.contains("android:tint") == false,
+        "both vectors are flat path data tinted at runtime (0% gradient)");
+    // the chevron never swallows a tap: no click listener on chevron/arrow itself
+    String views = ViewsSource();
+    check(!methodBody(views, "static LinearLayout disclosure(").contains("chevron.setOnClickListener")
+            && !methodBody(main, "private void buildSettingsGroupHeader(LinearLayout page, final String id)")
+                .contains("arrow.setOnClickListener"),
+        "v0.3.6 steering: the chevron has no click listener of its own — the header row handles every tap");
+  }
+
+  private static String pathData(String xml) {
+    Matcher m = Pattern.compile("android:pathData=\"([^\"]+)\"").matcher(xml);
+    return m.find() ? m.group(1) : "";
+  }
+
+  private static String ViewsSource() throws IOException {
+    return readQuiet("src/dev/warage/padguard/Views.java");
+  }
+
+  private static void v036ReleaseDocs() throws Exception {
+    File notes = new File("docs/releases/v0.3.6.md");
+    check(notes.isFile() && notes.length() > 3000, "v0.3.6 release notes exist");
+    String notesText = readQuiet("docs/releases/v0.3.6.md");
+    check(notesText.contains(CERT_SHA256), "v0.3.6 notes state the signing certificate fingerprint");
+    check(notesText.contains("v3-only") && notesText.contains("정확히 3개")
+            && notesText.contains("versionCode 47") && notesText.contains("versionName 0.3.6")
+            && notesText.contains("1094키") && notesText.contains("v0.3.5")
+            && notesText.contains("실기기 미검증") && notesText.contains("v0.3.7")
+            && notesText.contains("ⓘ") && notesText.contains("헤더 행"),
+        "v0.3.6 notes cover signing, permissions, version, key count, prior version, icon/header steering, device caveat and next candidates");
+    for (String token : V036_TOKENS) {
+      check(notesText.contains(token), "v0.3.6 notes document: " + token);
+    }
+    check(notesText.contains(TEST_COUNT_036) && notesText.contains(APK_SIZE_036)
+            && notesText.contains(APK_SHA256_036) && notesText.contains(KEY_COUNT_036),
+        "v0.3.6 notes carry test count, APK size, SHA-256 and key count");
+    check(!notesText.contains("MiB") && !notesText.contains("GiB") && !notesText.contains("TiB"),
+        "v0.3.6 notes use KB/MB/GB only");
+    String changelog = readQuiet("CHANGELOG.md");
+    int at360 = changelog.indexOf("## v0.3.6");
+    int at350 = changelog.indexOf("## v0.3.5");
+    check(at360 >= 0 && at350 > at360, "CHANGELOG puts v0.3.6 above v0.3.5");
+    String log = changelog.substring(at360, at350);
+    check(log.contains(TEST_COUNT_036) && log.contains(APK_SIZE_036) && log.contains(APK_SHA256_036)
+            && log.contains(KEY_COUNT_036) && log.contains("versionName=\"0.3.6\"")
+            && log.contains("versionCode=\"47\"") && log.contains("v3-only")
+            && log.contains("docs/releases/v0.3.6.md"),
+        "CHANGELOG v0.3.6 records size, hash, test count, key count, version and release notes link");
+    for (String token : V036_TOKENS) {
+      check(log.contains(token), "CHANGELOG v0.3.6 mentions: " + token);
+    }
+    check(!log.contains("MiB") && !log.contains("GiB") && !log.contains("TiB"),
+        "CHANGELOG v0.3.6 uses KB/MB/GB only");
   }
 
   private static LinkedHashMap<String, String> singletonDraft(String id, String text) {

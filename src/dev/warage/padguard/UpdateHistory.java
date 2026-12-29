@@ -217,11 +217,16 @@ public final class UpdateHistory {
   /** GitHub tokens (ghp_/gho_/ghu_/ghs_/ghr_/github_pat_) — the whole token after the prefix is masked. */
   private static final Pattern GITHUB_TOKEN =
       Pattern.compile("(?i)\\b(gh[pousr]_|github_pat_)[A-Za-z0-9_]{8,}");
-  /** "Authorization: Bearer x" / "authorization=token x" / "X-Api-Key: x" header values. */
+  /**
+   * "Authorization: Bearer x" / "authorization=token x" / "X-Api-Key: x" header values.
+   * v0.3.6 (PadCTS v1.3.13 · PadFont v1.3.10 · NextStop v0.1.32 cross-patch): the value may be a
+   * single character ({1,}) — a short {@code X-Api-Key: ab} or {@code X-Auth-Token: z} used to
+   * slip past the old {4,} minimum and stay readable. An already-masked "***" stays "***".
+   */
   private static final Pattern AUTH_HEADER =
       Pattern.compile(
           "(?i)\\b((?:proxy-)?authorization\\s*[:=]\\s*|(?:x-api-key|x-auth-token)\\s*[:=]\\s*)"
-              + "(?:(bearer|token|basic)\\s+)?(?:[A-Za-z0-9._~+/=-]{4,}|\\*{3})");
+              + "(?:(bearer|token|basic)\\s+)?(?:[A-Za-z0-9._~+/=-]{1,}|\\*{3})");
   /** A bare "Bearer <token>" anywhere in the text (an already-masked "Bearer ***" is left as is). */
   private static final Pattern BEARER =
       Pattern.compile("(?i)\\b(bearer)\\s+(?:[A-Za-z0-9._~+/=-]{8,}|\\*{3})");
@@ -543,6 +548,59 @@ public final class UpdateHistory {
     if (rec == null || rec.ok) return "";
     String key = nextActionKey(rec.error);
     return key.isEmpty() ? "" : Lang.t(key);
+  }
+
+  // ---------------------------------------------------------------- v0.3.6 collapsible history
+
+  /**
+   * v0.3.6 (PadCTS v1.3.11 · NextStop v0.1.32 parity): the shown history collapses to its newest
+   * row once it has at least this many valid records (3 or more).
+   */
+  public static final int MIN_COLLAPSE_RECORDS = 3;
+
+  /**
+   * v0.3.6: true when the shown history has at least {@link #MIN_COLLAPSE_RECORDS} (3) valid
+   * records and can be collapsed to the newest one. Null lists and null records are skipped.
+   */
+  public static boolean collapsible(List<Record> shown) {
+    if (shown == null) return false;
+    int n = 0;
+    for (Record r : shown) {
+      if (r != null && ++n >= MIN_COLLAPSE_RECORDS) return true;
+    }
+    return false;
+  }
+
+  /**
+   * v0.3.6: the rows to draw — collapsed ({@code expanded=false}) keeps only the newest valid
+   * record, expanded returns every valid record (at most {@link #MAX_RECORDS}). Null lists and
+   * null records are skipped; the result is read-only and the source list is never trimmed.
+   */
+  public static List<Record> visibleRecords(List<Record> shown, boolean expanded) {
+    List<Record> out = new ArrayList<>();
+    if (shown == null) return Collections.unmodifiableList(out);
+    for (Record r : shown) {
+      if (r == null) continue;
+      out.add(r);
+      if (!expanded || out.size() >= MAX_RECORDS) break;
+    }
+    return Collections.unmodifiableList(out);
+  }
+
+  /** v0.3.6: the collapse toggle label — 자세히 보기 when collapsed, 접기 when expanded. */
+  public static String toggleLabel(boolean expanded) {
+    return Lang.t(expanded ? "update_history_less" : "update_history_more");
+  }
+
+  /** v0.3.6: TalkBack description of the collapse toggle — 확인 기록 5건 자세히 보기. */
+  public static String toggleA11y(List<Record> shown, boolean expanded) {
+    int n = 0;
+    if (shown != null) {
+      for (Record r : shown) {
+        if (r != null) n++;
+      }
+    }
+    return Lang.f("update_history_toggle_a11y", n, toggleLabel(expanded));
   }
 
   // ---------------------------------------------------------------- v0.3.5 failure-detail dialog

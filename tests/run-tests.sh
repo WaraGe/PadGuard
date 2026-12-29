@@ -58,6 +58,7 @@ mkdir -p build/test-classes
   src/dev/warage/padguard/ScoreHistory.java \
   src/dev/warage/padguard/ScoreTrend.java \
   src/dev/warage/padguard/UpdateHistory.java \
+  src/dev/warage/padguard/AccordionPrefs.java \
   src/dev/warage/padguard/UpdateCheck.java \
   tests/dev/warage/padguard/PhantomProcessTest.java \
   tests/dev/warage/padguard/TrackerTest.java \

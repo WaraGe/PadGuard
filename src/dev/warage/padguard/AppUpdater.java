@@ -28,7 +28,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.3.5}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.3.6}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -66,7 +66,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.3.5";
+  public static final String USER_AGENT = "PadGuard/0.3.6";
   public static final int TIMEOUT_MS = 8000;
   /**
    * v0.3.4 (PayCal v0.5.6 · NextStop v0.1.30 · PadRemote v0.1.28 cross-patch): the whole time
@@ -95,6 +95,13 @@ public final class AppUpdater {
   public static final int MAX_DOWNLOAD_BYTES = 4 * 1024 * 1024;
   public static final int DOWNLOAD_READ_TIMEOUT_MS = 30000;
   public static final long MAX_APK_BYTES = 64L * 1024L * 1024L;
+  /**
+   * v0.3.6 (PadCTS v1.3.13 · NextStop v0.1.32 cross-patch): the minimum new bytes between two
+   * progress callbacks. The body is read in 64 KB chunks; a progress post needs at least this
+   * many new bytes AND a whole-percent change (or the final byte), so a fast connection posts a
+   * handful of times instead of once per chunk.
+   */
+  public static final long PROGRESS_MIN_STEP_BYTES = 64L * 1024L;
 
   /**
    * v0.2.10 (PadCTS v1.3.5 · SmoothOS v0.4.4 · PayCal v0.4.9 cross-patch): true for a plausible
@@ -2853,6 +2860,8 @@ public final class AppUpdater {
         throw new IOException("unsafe dest file");
       }
       notifyProgress(listener, 0L, contentLength);
+      boolean notified = false;
+      long lastNotifiedDone = 0L;
       final int bodyWait =
           UpdateCheck.hopTimeout(DOWNLOAD_READ_TIMEOUT_MS, deadlineNanos, System.nanoTime());
       if (bodyWait <= 0) throw new IOException("download timeout");
@@ -2893,6 +2902,19 @@ public final class AppUpdater {
           total += n;
           if (total > MAX_APK_BYTES) throw new IOException("APK is larger than 64 MB");
           out.write(buf, 0, n);
+          // v0.3.6: throttled progress — first 0 bytes (posted above), whole percent changes of
+          // at least PROGRESS_MIN_STEP_BYTES, and the final byte. A slow listener cannot stall
+          // the transfer — exceptions are swallowed by notifyProgress.
+          if (shouldNotifyProgress(notified, lastNotifiedDone, total, contentLength)) {
+            lastNotifiedDone = total;
+            notified = true;
+            notifyProgress(listener, total, contentLength);
+          }
+        }
+        // v0.3.6 audit: with an unknown total (or a file shorter than one step) the last bytes
+        // may be below the step, so the stream's end is reported once more — the row ends on
+        // the final byte count instead of stopping at the last throttled step.
+        if (lastNotifiedDone != total) {
           notifyProgress(listener, total, contentLength);
         }
       }
@@ -2956,6 +2978,22 @@ public final class AppUpdater {
       }
     } catch (IOException | RuntimeException ignored) {
     }
+  }
+
+  /**
+   * v0.3.6 (PadCTS v1.3.13 parity): true when the download progress callback should fire —
+   * the first call always; after that only when the whole total is reached, or at least
+   * {@link #PROGRESS_MIN_STEP_BYTES} more bytes arrived AND (for a known total) the whole
+   * percent changed. Without a known total only the byte step decides.
+   */
+  static boolean shouldNotifyProgress(boolean hasLast, long lastDone, long done, long total) {
+    if (!hasLast) return true;
+    long d = Math.max(0L, done);
+    long prev = Math.max(0L, lastDone);
+    if (total > 0L && d >= total) return true;
+    if (d - prev < PROGRESS_MIN_STEP_BYTES) return false;
+    if (total > 0L) return UpdateProgress.percent(d, total) != UpdateProgress.percent(prev, total);
+    return true;
   }
 
   private static void notifyProgress(ProgressListener listener, long done, long total) {
@@ -3990,7 +4028,9 @@ public final class AppUpdater {
     try {
       return java.nio.file.Files.isSymbolicLink(f.toPath());
     } catch (RuntimeException | Error e) {
-      return false;
+      // v0.3.6 audit (PadCTS v1.3.12 · NextStop v0.1.32 parity): a security check that cannot
+      // run is fail-closed — the path is treated as a link, never as a safe regular file.
+      return true;
     }
   }
 

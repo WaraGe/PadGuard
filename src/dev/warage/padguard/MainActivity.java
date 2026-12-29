@@ -102,6 +102,11 @@ public final class MainActivity extends Activity {
   private static final String P_UPDATE_LAST_ERROR = "update_last_error";
   /** v0.3.1: last three update-check results (UpdateHistory JSON) — success/failure, time, reason. */
   private static final String P_UPDATE_HISTORY = "update_check_history";
+  /**
+   * v0.3.6: check-history collapse state ("ui" prefs). Opens with the "open." prefix and is
+   * whitelisted in {@link AccordionPrefs} as {@code update_history}, so orphan cleanup keeps it.
+   */
+  private static final String KEY_UPDATE_HISTORY_OPEN = "open.update_history";
   private static final String P_UPDATE_MSG = "update_msg";
   private static final String P_UPDATE_TAG = "update_tag";
   private static final String P_UPDATE_NEWER = "update_newer";
@@ -138,6 +143,32 @@ public final class MainActivity extends Activity {
   private static volatile Thread UPDATE_DOWNLOAD_THREAD;
   /** v0.3.5: set by cancelUpdateDownload() before the worker starts so an early cancel is never lost. */
   private static volatile boolean updateDownloadCancelRequested;
+  /**
+   * v0.3.6 audit: true from [다운로드 취소] until the worker finishes. The progress line shows
+   * the "다운로드를 취소하는 중…" sentence instead of the last percentage, even after a re-render.
+   */
+  private static volatile boolean updateDownloadCanceling;
+  /**
+   * v0.3.6: immutable download-progress snapshot (the worker replaces it, the UI reads it). One
+   * volatile reference means the screen never sees a mixed state like retry=1 with the previous
+   * try's byte count — retry, bytes and total always change together.
+   */
+  private static final class DownloadProgress {
+    final long done;
+    final long total;
+    final int retry;
+    final int retryMax;
+
+    DownloadProgress(long done, long total, int retry, int retryMax) {
+      this.done = done;
+      this.total = total;
+      this.retry = retry;
+      this.retryMax = retryMax;
+    }
+  }
+
+  private static volatile DownloadProgress updateProgressSnapshot =
+      new DownloadProgress(0L, -1L, 0, 0);
   private static final SingleFlight<CheckDelivery> UPDATE_CHECK = new SingleFlight<>();
   private static final ExecutorService UPDATE_CHECK_WORKER = Executors.newSingleThreadExecutor();
   private static final Handler UPDATE_CHECK_MAIN = new Handler(Looper.getMainLooper());
@@ -243,7 +274,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v035_1", "whatsnew_v035_2", "whatsnew_v035_3", "whatsnew_v035_4", "whatsnew_v035_5"
+    "whatsnew_v036_1", "whatsnew_v036_2", "whatsnew_v036_3", "whatsnew_v036_4", "whatsnew_v036_5"
   };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
@@ -451,9 +482,9 @@ public final class MainActivity extends Activity {
   private boolean updateDownloading;
   /** v0.1.11: last update check/download failed; the card shows [다시 시도]. */
   private boolean updateFailed;
-  /** v0.1.11: live download progress (done/total bytes; total -1 when Content-Length is unknown). */
-  private long updateProgressDone = -1L;
-  private long updateProgressTotal = -1L;
+  /** v0.3.6: remembered collapsed/expanded per-app preview state of the import dialog. */
+  private final Set<String> importExcludedPkgs = new java.util.LinkedHashSet<>();
+  private boolean importPreviewOpen;
   private ProgressBar updateProgressBar;
   private TextView updateStatusView;
   private String updateMessage = "";
@@ -498,6 +529,9 @@ public final class MainActivity extends Activity {
     GlassLevel.migrate(langStore());
     iconId = enabledIconFromPackage();
     loadUpdateState();
+    // v0.3.6 (PadCTS v1.3.9 parity): remove orphaned / wrong-typed open.*·help.* accordion keys
+    // (including a non-Boolean open.update_history); every other preference stays untouched.
+    cleanOrphanAccordionPrefs();
     initWhatsNew(uiPrefs, firstRun);
     loadLastBackup();
     // v0.1.18: the persisted [다시 확인] time for the Service Doctor card (clamped on load).
@@ -598,6 +632,8 @@ public final class MainActivity extends Activity {
     out.putBoolean("notifySortLowScore", notifySortLowScore);
     out.putInt("notifyTrendDays", notifyTrendDays);
     out.putString("historyFilter", historyFilter);
+    out.putBoolean("importPreviewOpen", importPreviewOpen);
+    out.putString("importExcluded", TextUtils.join("\n", importExcludedPkgs));
     out.putString("backupExportNotice", backupExportNotice);
     out.putString("settingsExpanded", settingsExpanded);
     out.putLong("guardCheckMs", lastGuardCheckMs);
@@ -651,6 +687,14 @@ public final class MainActivity extends Activity {
     historyFilter =
         UpdateHistory.normalizeFilter(
             state.getString("historyFilter", UpdateHistory.FILTER_ALL));
+    importPreviewOpen = state.getBoolean("importPreviewOpen", false);
+    importExcludedPkgs.clear();
+    String excludedRaw = state.getString("importExcluded", "");
+    if (excludedRaw != null) {
+      for (String p : excludedRaw.split("\n", -1)) {
+        if (TrackerApps.isValidPackage(p)) importExcludedPkgs.add(p);
+      }
+    }
     String notice = state.getString("backupExportNotice");
     backupExportNotice = notice == null ? "" : notice;
     settingsExpanded = SettingsGroups.normalize(state.getString("settingsExpanded"));
@@ -2178,7 +2222,7 @@ public final class MainActivity extends Activity {
     applyDialogWindow(dialog);
   }
 
-  /** v0.1.15: subheading with a compact ? glossary button on the right (e.g. Athena). */
+  /** v0.1.15: subheading with a compact ⓘ glossary button on the right (e.g. Athena). */
   private void subheadingWithHelp(LinearLayout card, String text, final String termId) {
     LinearLayout row = new LinearLayout(this);
     row.setOrientation(LinearLayout.HORIZONTAL);
@@ -2492,7 +2536,7 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * v0.1.15: same block with a compact ? glossary button beside the label for the hard terms
+   * v0.1.15: same block with a compact ⓘ glossary button beside the label for the hard terms
    * (settings_enable_monitor_phantom_procs, max_phantom_processes=32, device_config,
    * WRITE_SECURE_SETTINGS).
    */
@@ -4629,6 +4673,9 @@ public final class MainActivity extends Activity {
           .show();
       return;
     }
+    // v0.3.6: a fresh import starts with every app included and the per-app list collapsed.
+    importExcludedPkgs.clear();
+    importPreviewOpen = false;
     showImportScoreHistoryConfirmDialog(imported, preview);
   }
 
@@ -4664,25 +4711,95 @@ public final class MainActivity extends Activity {
     if (imported.ignored > 0) {
       Views.caption(box, Lang.f("protect_history_import_confirm_ignored", imported.ignored));
     }
+    // v0.3.6 (v0.3.5 next candidate 1): per-app merge preview — a collapsible list of
+    // "기존 N개 + 새 K개 → M개" rows. Apps not in the tracked list get a check box so they can be
+    // left out of this merge; unticking recomputes the summary and the final merge without them.
+    final java.util.Set<String> trackedSet = new java.util.HashSet<>(tracked);
+    final List<ScoreHistory.AppMergePreview> appRows =
+        ScoreHistory.previewMerge(scoreHistoryRaw, imported.history, importExcludedPkgs, trackedSet);
+    if (!appRows.isEmpty()) {
+      Views.detailRow(
+          box,
+          Lang.t(
+              importPreviewOpen
+                  ? "protect_history_import_apps_less"
+                  : "protect_history_import_apps_more"),
+          Lang.f(
+                  "protect_history_import_apps_toggle_a11y",
+                  appRows.size(),
+                  Lang.t(
+                      importPreviewOpen
+                          ? "protect_history_import_apps_less"
+                          : "protect_history_import_apps_more"))
+              + (importPreviewOpen ? Lang.t("a11y_expanded") : Lang.t("a11y_collapsed")),
+          () -> {
+            importPreviewOpen = !importPreviewOpen;
+            showImportScoreHistoryConfirmDialog(imported, preview);
+          });
+      if (importPreviewOpen) {
+        Views.caption(box, Lang.f("protect_history_import_apps_title", appRows.size()));
+        for (ScoreHistory.AppMergePreview row : appRows) {
+          final String pkg = row.pkg;
+          final String appLabel = AppCatalog.labelOf(this, pkg);
+          final String nameText =
+              appLabel == null || appLabel.isEmpty() || appLabel.equals(pkg)
+                  ? pkg
+                  : appLabel + " (" + pkg + ")";
+          final String lineText = nameText + " \u00b7 " + row.summaryLine();
+          if (row.tracked) {
+            Views.caption(box, lineText);
+          } else {
+            final CheckBox cb = new CheckBox(this);
+            cb.setText(lineText);
+            cb.setTextColor(ink(R.color.op_text));
+            Views.textSize(cb, Views.CAPTION + 1);
+            cb.setPadding(0, dp(2), 0, dp(2));
+            cb.setChecked(!importExcludedPkgs.contains(pkg));
+            cb.setContentDescription(Lang.f("protect_history_import_app_untracked_desc", lineText));
+            cb.setOnCheckedChangeListener(
+                (btn, checked) -> {
+                  if (checked) importExcludedPkgs.remove(pkg);
+                  else importExcludedPkgs.add(pkg);
+                  ScoreHistory.MergeResult next =
+                      ScoreHistory.mergeExcluding(scoreHistoryRaw, imported.history, importExcludedPkgs);
+                  showImportScoreHistoryConfirmDialog(imported, next);
+                });
+            box.addView(cb);
+          }
+        }
+        if (!importExcludedPkgs.isEmpty()) {
+          Views.caption(box, Lang.f("protect_history_import_excluded", importExcludedPkgs.size()));
+        }
+      }
+    }
+    if (preview.keptNew <= 0) {
+      Views.caption(box, Lang.t("protect_history_import_all_excluded"));
+    }
     final AlertDialog[] holder = new AlertDialog[1];
     LinearLayout buttons = dialogButtons();
-    dialogButton(
-        buttons,
-        Lang.t("protect_history_import_confirm_ok"),
-        true,
-        () -> {
-          if (holder[0] != null) holder[0].dismiss();
-          ScoreHistory.MergeResult merged = ScoreHistory.merge(scoreHistoryRaw, imported.history);
-          if (merged.keptNew <= 0) {
-            Toast.makeText(
-                    this,
-                    Lang.f("protect_history_import_none", imported.apps, imported.entries, merged.duplicates),
-                    Toast.LENGTH_LONG)
-                .show();
-            return;
-          }
-          applyMergedScoreHistory(merged);
-        });
+    final Button mergeBtn =
+        dialogButton(
+            buttons,
+            Lang.t("protect_history_import_confirm_ok"),
+            true,
+            () -> {
+              if (holder[0] != null) holder[0].dismiss();
+              ScoreHistory.MergeResult merged =
+                  ScoreHistory.mergeExcluding(scoreHistoryRaw, imported.history, importExcludedPkgs);
+              if (merged.keptNew <= 0) {
+                Toast.makeText(
+                        this,
+                        Lang.f("protect_history_import_none", imported.apps, imported.entries, merged.duplicates),
+                        Toast.LENGTH_LONG)
+                    .show();
+                return;
+              }
+              applyMergedScoreHistory(merged);
+            });
+    if (preview.keptNew <= 0) {
+      mergeBtn.setEnabled(false);
+      mergeBtn.setAlpha(0.5f);
+    }
     dialogButton(
         buttons,
         Lang.t("btn_cancel"),
@@ -6776,9 +6893,16 @@ public final class MainActivity extends Activity {
     arrow.setImageResource(R.drawable.op_ic_expand_more);
     arrow.setImageTintList(ColorStateList.valueOf(ink(R.color.op_primary)));
     arrow.setRotation(expanded ? 180f : 0f);
+    // v0.3.6 steering: the arrow fills the row's full 48 dp height, is not clickable/focusable
+    // and has no listener of its own — the whole header row (text, empty space, arrow top or
+    // bottom) toggles the group through row's single OnClickListener.
+    arrow.setScaleType(ImageView.ScaleType.CENTER);
+    arrow.setClickable(false);
+    arrow.setFocusable(false);
+    arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     LinearLayout.LayoutParams alp =
         new LinearLayout.LayoutParams(
-            dp(UiMetrics.ACCORDION_CHEVRON_DP), dp(UiMetrics.ACCORDION_CHEVRON_DP));
+            dp(UiMetrics.ACCORDION_CHEVRON_DP), dp(UiTokens.MIN_TOUCH_DP));
     if (stacked) alp.setMargins(dp(UiMetrics.ACCORDION_CHEVRON_GAP_DP), 0, 0, 0);
     row.addView(arrow, alp);
     card.addView(row, new LinearLayout.LayoutParams(-1, -2));
@@ -6828,11 +6952,7 @@ public final class MainActivity extends Activity {
     if (ver.isEmpty()) ver = Lang.t("app_info_version_unknown");
     if (SettingsGroups.UPDATE.equals(id)) {
       if (updateDownloading) {
-        return UpdateProgress.isDeterminate(updateProgressTotal)
-            ? UpdateProgress.format(updateProgressDone, updateProgressTotal)
-            : Lang.f(
-                "update_progress_unknown",
-                UpdateProgress.megabytes(Math.max(0L, updateProgressDone)));
+        return updateProgressLine();
       }
       String status = ver;
       // v0.1.13: compare the installed version against the tag with AppUpdater.isNewer (semver)
@@ -7243,9 +7363,12 @@ public final class MainActivity extends Activity {
       int accent = ink(R.color.op_primary);
       progress.setProgressTintList(ColorStateList.valueOf(accent));
       progress.setIndeterminateTintList(ColorStateList.valueOf(accent));
-      if (UpdateProgress.isDeterminate(updateProgressTotal)) {
+      // v0.3.6: the bar reads the immutable progress snapshot (never a mixed done/total pair);
+      // a cancel request keeps the last bar position while the status says 취소하는 중….
+      final DownloadProgress dlp = updateProgressSnapshot;
+      if (UpdateProgress.isDeterminate(dlp.total)) {
         progress.setIndeterminate(false);
-        progress.setProgress(UpdateProgress.percent(updateProgressDone, updateProgressTotal));
+        progress.setProgress(UpdateProgress.percent(dlp.done, dlp.total));
       } else {
         progress.setIndeterminate(true);
       }
@@ -7255,11 +7378,18 @@ public final class MainActivity extends Activity {
       updateProgressBar = progress;
       // v0.3.5: while a download (or its retry pause) runs, [다운로드 취소] interrupts the worker.
       // The download stops at once, removes only its .part and leaves any earlier APK untouched.
+      // v0.3.6: after the cancel tap the button reads 취소하는 중… and is disabled until the worker stops.
       LinearLayout cancelRow = Views.actions(upCard);
+      final boolean cancelingNow = updateDownloadCanceling;
       Button cancelBtn =
           Views.button(
-              cancelRow, Lang.t("update_download_cancel_btn"), this::cancelUpdateDownload);
-      cancelBtn.setContentDescription(Lang.t("update_download_cancel_btn"));
+              cancelRow,
+              Lang.t(cancelingNow ? "update_download_canceling" : "update_download_cancel_btn"),
+              this::cancelUpdateDownload);
+      cancelBtn.setContentDescription(
+          Lang.t(cancelingNow ? "update_download_canceling" : "update_download_cancel_btn"));
+      cancelBtn.setEnabled(!cancelingNow);
+      cancelBtn.setAlpha(cancelingNow ? 0.5f : 1f);
     }
     // v0.1.11: one-tap retry after a failed check / download / SHA-256 verification.
     if (updateFailed && !running) {
@@ -7280,12 +7410,10 @@ public final class MainActivity extends Activity {
     // timed out …), the newest first — with a counted [기록 비우기] confirmation and
     // [진단 복사] · [진단 공유] (no new permission, ACTION_SEND only).
     final List<UpdateHistory.Record> checkHistory = UpdateHistory.parse(updateCheckHistoryRaw);
-    // v0.3.2 audit: with zero records the filter chips are hidden, so a leftover 성공/실패
-    // selection cannot be seen or undone — an empty history falls back to 전체 (a fresh record
-    // after a cleared history is shown instead of the "empty filter" line).
-    if (checkHistory.isEmpty() && !UpdateHistory.FILTER_ALL.equals(historyFilter)) {
-      historyFilter = UpdateHistory.FILTER_ALL;
-    }
+    // v0.3.6 audit (PadCTS v1.3.13 · PadFont v1.3.10 cross-patch): an empty-history render no
+    // longer deletes the remembered filter — the restored selection survives until the next
+    // check fills the history. Only the explicit [기록 비우기] clears the filter and the collapse
+    // state. No chips are drawn while the history is empty (the block below is skipped).
     if (!checkHistory.isEmpty()) {
       Views.caption(upCard, Lang.f("update_history_title", checkHistory.size()));
       // v0.3.3: one-line recent success rate over the stored history (up to 5 records) —
@@ -7329,7 +7457,21 @@ public final class MainActivity extends Activity {
       if (shownHistory.isEmpty()) {
         Views.caption(upCard, UpdateHistory.emptyFilterText(currentFilter));
       }
-      for (UpdateHistory.Record rec : shownHistory) {
+      // v0.3.6 (PadCTS v1.3.11 · NextStop v0.1.32 parity): collapsible history — three or more
+      // shown rows collapse to the newest one and expand on request. The open state lives in
+      // "ui" prefs open.update_history (whitelisted in AccordionPrefs) and is dropped as soon as
+      // the full history can no longer collapse, so the next history starts collapsed again.
+      if (!UpdateHistory.collapsible(checkHistory) && updatePrefs.contains(KEY_UPDATE_HISTORY_OPEN)) {
+        updatePrefs.edit().remove(KEY_UPDATE_HISTORY_OPEN).apply();
+      }
+      final boolean historyCollapsible = UpdateHistory.collapsible(shownHistory);
+      final boolean historyExpanded =
+          historyCollapsible && SafePrefs.bool(updatePrefs, KEY_UPDATE_HISTORY_OPEN, false);
+      // A list shorter than the collapse threshold (e.g. a filter with 2 hits) is always shown
+      // in full — passing the collapsed flag there would hide the second row with no toggle.
+      final List<UpdateHistory.Record> visibleHistory =
+          UpdateHistory.visibleRecords(shownHistory, !historyCollapsible || historyExpanded);
+      for (UpdateHistory.Record rec : visibleHistory) {
         // v0.3.5 (PadCTS v1.3.11 parity): tapping a failed line opens the token-masked
         // failure-detail dialog (48 dp touch, TalkBack); successful lines stay plain captions.
         final String recLine = "\u2022 " + UpdateHistory.line(rec, formatShortDate(rec.atMs));
@@ -7343,6 +7485,21 @@ public final class MainActivity extends Activity {
         } else {
           Views.caption(upCard, recLine);
         }
+      }
+      if (historyCollapsible) {
+        Button historyToggleBtn =
+            Views.button(
+                Views.actions(upCard),
+                UpdateHistory.toggleLabel(historyExpanded),
+                () -> {
+                  updatePrefs
+                      .edit()
+                      .putBoolean(KEY_UPDATE_HISTORY_OPEN, !historyExpanded)
+                      .apply();
+                  render();
+                });
+        historyToggleBtn.setContentDescription(
+            UpdateHistory.toggleA11y(shownHistory, historyExpanded));
       }
       // v0.3.2 (PadCTS v1.3.8 cross-patch): when a failed record is in view, a one-line next
       // step for offline · HTTP 403 · timed out and a one-tap retry of the manual check.
@@ -7882,8 +8039,6 @@ public final class MainActivity extends Activity {
     // or bigger than any real APK (Long.MAX_VALUE showed "9223.37 TB"); cleanAssetSize keeps
     // only 1..MAX_APK_BYTES and turns anything else into 0 (unknown, hidden).
     updateApkSize = AppUpdater.cleanAssetSize(prefLong(p, P_UPDATE_SIZE, 0L));
-    updateProgressDone = -1L;
-    updateProgressTotal = -1L;
     pendingInstall = null;
     // v0.1.3: a symbolic link at cache/updates itself is never trusted — pending files are
     // neither read nor deleted through it, and orphaned partial downloads older than six hours
@@ -8385,7 +8540,7 @@ public final class MainActivity extends Activity {
     }
     if (!UPDATE_DOWNLOAD.begin(updateDelivery())) {
       updateDownloading = true;
-      updateMessage = Lang.t("update_downloading");
+      updateMessage = "";
       saveUpdateState();
       UPDATE_DOWNLOAD.adopt(updateDelivery());
       if (Tabs.SETTINGS.equals(tab)) render();
@@ -8396,12 +8551,14 @@ public final class MainActivity extends Activity {
     final String apkName = rel.apkName;
     // v0.3.5: clear a stale cancel request before anything can observe this download (the
     // [다운로드 취소] button becomes visible with the render below).
+    // v0.3.6: a new download starts from zero bytes and is not canceling; the progress line
+    // reads the immutable snapshot instead of a stale message.
     updateDownloadCancelRequested = false;
+    updateDownloadCanceling = false;
+    resetUpdateProgress();
     updateDownloading = true;
     updateFailed = false;
-    updateProgressDone = -1L;
-    updateProgressTotal = -1L;
-    updateMessage = Lang.t("update_downloading");
+    updateMessage = "";
     saveUpdateState();
     if (Tabs.SETTINGS.equals(tab)) render();
     final Context app = getApplicationContext();
@@ -8453,28 +8610,16 @@ public final class MainActivity extends Activity {
               throw new IOException(Lang.t("update_no_asset"));
             }
 
-            // v0.1.11: progress posts are throttled on the worker (every percentage point when
-            // the total is known, at most ~6/s when Content-Length is unknown) and delivered
-            // through UPDATE_DOWNLOAD.peek() so a recreated screen keeps receiving them. The
-            // .part file is size- and SHA-256-verified before it atomically replaces any old APK.
-            // v0.1.13: the final callback (done >= total, 100%) is NEVER throttled away, so the
-            // bar and "100% · X.X / X.X MB" line always reach 100% instead of stopping at 99%.
-            final long[] lastPostMs = {0L};
-            final int[] lastPct = {-1};
+            // v0.3.6 (PadCTS v1.3.13 parity): AppUpdater itself throttles the progress callback
+            // (first 0 bytes, whole percent changes of >= 64 KB, and the final byte), so every
+            // callback updates the immutable snapshot and is handed to whichever screen owns the
+            // download. The .part file is size- and SHA-256-verified before it atomically
+            // replaces any old APK.
             AppUpdater.ProgressListener progress =
                 new AppUpdater.ProgressListener() {
                   @Override
                   public void onProgress(long done, long total) {
-                    int pct = UpdateProgress.percent(done, total);
-                    long now = System.currentTimeMillis();
-                    boolean isLast = UpdateProgress.isFinal(done, total);
-                    if (UpdateProgress.isDeterminate(total)) {
-                      if (!isLast && pct == lastPct[0]) return;
-                      lastPct[0] = pct;
-                    } else if (!isLast && now - lastPostMs[0] < 150L) {
-                      return;
-                    }
-                    lastPostMs[0] = now;
+                    noteUpdateProgress(done, total);
                     UPDATE_MAIN.post(
                         () -> {
                           UpdateDelivery t = UPDATE_DOWNLOAD.peek();
@@ -8498,6 +8643,9 @@ public final class MainActivity extends Activity {
                 new AppUpdater.RetryListener() {
                   @Override
                   public void onRetry(final int retry, final int totalRetries) {
+                    // v0.3.6: the retry number and the zeroed byte progress change in one
+                    // snapshot before the UI hears about it.
+                    noteUpdateRetry(retry, totalRetries);
                     UPDATE_MAIN.post(
                         () -> {
                           UpdateDelivery t = UPDATE_DOWNLOAD.peek();
@@ -8536,11 +8684,15 @@ public final class MainActivity extends Activity {
           } finally {
             // v0.3.5: clear the interrupt flag so the pooled worker thread stays reusable, and
             // forget this thread reference unless a newer download already took it over.
+            // v0.3.6: the canceling flag ends with the worker so the next download is not stuck
+            // reading 취소하는 중….
             Thread.interrupted();
             updateDownloadCancelRequested = false;
+            updateDownloadCanceling = false;
             if (UPDATE_DOWNLOAD_THREAD == self) UPDATE_DOWNLOAD_THREAD = null;
           }
           UPDATE_DOWNLOAD.complete();
+          resetUpdateProgress();
           final boolean fOk = ok;
           final boolean fCanceled = canceled;
           final File fApk = apk;
@@ -8564,13 +8716,8 @@ public final class MainActivity extends Activity {
   private void cancelUpdateDownload() {
     if (!UPDATE_DOWNLOAD.isBusy()) return;
     updateDownloadCancelRequested = true;
-    updateMessage = Lang.t("update_download_canceling");
-    if (Tabs.SETTINGS.equals(tab)) {
-      if (updateStatusView != null && updateStatusView.isAttachedToWindow()) {
-        updateStatusView.setText(updateMessage);
-      }
-      render();
-    }
+    updateDownloadCanceling = true;
+    if (Tabs.SETTINGS.equals(tab)) render();
     final Thread t = UPDATE_DOWNLOAD_THREAD;
     if (t != null) t.interrupt();
   }
@@ -8578,9 +8725,51 @@ public final class MainActivity extends Activity {
   private void adoptUpdateDownload() {
     if (!UPDATE_DOWNLOAD.isBusy()) return;
     updateDownloading = true;
-    updateMessage = Lang.t("update_downloading");
+    updateMessage = "";
     saveUpdateState();
     UPDATE_DOWNLOAD.adopt(updateDelivery());
+  }
+
+  /** v0.3.6: clears the immutable download-progress snapshot (a new download starts at 0 of unknown size). */
+  private static void resetUpdateProgress() {
+    updateProgressSnapshot = new DownloadProgress(0L, -1L, 0, 0);
+  }
+
+  /** v0.3.6: records the bytes received so far in one snapshot (keeps the current retry counters). */
+  private static void noteUpdateProgress(long done, long total) {
+    DownloadProgress p = updateProgressSnapshot;
+    updateProgressSnapshot =
+        new DownloadProgress(Math.max(0L, done), total > 0L ? total : -1L, p.retry, p.retryMax);
+  }
+
+  /** v0.3.6: starts a retry attempt — zeroes the byte progress and remembers retry/max. */
+  private static void noteUpdateRetry(int retry, int retryMax) {
+    updateProgressSnapshot = new DownloadProgress(0L, -1L, retry, retryMax);
+  }
+
+  /**
+   * v0.3.6: the UPDATE card's progress line: {@code 내려받는 중 45% · 621 KB / 1.39 MB} when the
+   * Content-Length was declared, {@code 내려받는 중 621 KB} (bytes only) without one, the retry
+   * sentence while a retry is about to start, and {@code 다운로드를 취소하는 중…} first once the
+   * user asked to cancel — a re-render after [다운로드 취소] never brings the percentage back.
+   */
+  private static String updateProgressLine() {
+    if (updateDownloadCanceling) return Lang.t("update_download_canceling");
+    DownloadProgress p = updateProgressSnapshot;
+    String body;
+    if (UpdateProgress.isDeterminate(p.total)) {
+      body = Lang.f("update_download_progress", UpdateProgress.format(p.done, p.total));
+    } else if (p.done > 0L) {
+      body = Lang.f("update_download_progress", UpdateProgress.size(p.done));
+    } else {
+      return p.retry > 0
+          ? Lang.f("update_download_retry", p.retry, p.retryMax)
+          : Lang.t("update_downloading");
+    }
+    if (p.retry > 0) {
+      body = Lang.f("update_download_retry_prefix", p.retry, p.retryMax, body);
+    }
+    return body;
   }
 
   private UpdateDelivery updateDelivery() {
@@ -8590,13 +8779,9 @@ public final class MainActivity extends Activity {
         if (isDestroyed() || isFinishing()) return;
         if (!updateDownloading) return;
         // v0.3.5: once a cancel is requested the status keeps saying so until the worker stops.
+        // v0.3.6: the progress snapshot is already updated by the worker — the row only reads it.
         if (updateDownloadCancelRequested) return;
-        updateProgressDone = done;
-        updateProgressTotal = total;
-        updateMessage =
-            UpdateProgress.isDeterminate(total)
-                ? UpdateProgress.format(done, total)
-                : Lang.f("update_progress_unknown", UpdateProgress.megabytes(done));
+        updateMessage = "";
         if (Tabs.SETTINGS.equals(tab)) applyUpdateProgressUi();
       }
 
@@ -8606,17 +8791,17 @@ public final class MainActivity extends Activity {
         if (!updateDownloading) return;
         if (updateDownloadCancelRequested) return;
         // v0.3.5: "다시 시도 1/2 — 연결이 끊겨 다시 내려받는 중…" while the retry pause runs.
-        updateProgressDone = 0L;
-        updateProgressTotal = -1L;
-        updateMessage = Lang.f("update_download_retry", retry, totalRetries);
+        // v0.3.6: the snapshot already carries the retry label and zeroed bytes.
+        updateMessage = "";
         if (Tabs.SETTINGS.equals(tab)) applyUpdateProgressUi();
       }
 
       @Override
       public void onVerifying() {
         if (isDestroyed() || isFinishing()) return;
+        if (updateDownloadCancelRequested) return;
         updateMessage = Lang.t("update_verifying");
-        if (Tabs.SETTINGS.equals(tab)) render();
+        if (Tabs.SETTINGS.equals(tab)) applyUpdateProgressUi();
       }
 
       @Override
@@ -8642,6 +8827,7 @@ public final class MainActivity extends Activity {
         if (canceled) {
           // v0.3.5: a user cancel is not a failure — no [다시 시도] button, just the notice.
           updateDownloading = false;
+          updateDownloadCanceling = false;
           updateFailed = false;
           updateMessage = message == null ? "" : message;
           saveUpdateState();
@@ -8655,10 +8841,11 @@ public final class MainActivity extends Activity {
 
   /** v0.1.11: updates the progress bar and status text in place during a download. */
   private void applyUpdateProgressUi() {
+    final DownloadProgress p = updateProgressSnapshot;
     if (updateProgressBar != null && updateProgressBar.isAttachedToWindow()) {
-      if (UpdateProgress.isDeterminate(updateProgressTotal)) {
+      if (UpdateProgress.isDeterminate(p.total)) {
         updateProgressBar.setIndeterminate(false);
-        updateProgressBar.setProgress(UpdateProgress.percent(updateProgressDone, updateProgressTotal));
+        updateProgressBar.setProgress(UpdateProgress.percent(p.done, p.total));
       } else {
         updateProgressBar.setIndeterminate(true);
       }
@@ -9076,12 +9263,35 @@ public final class MainActivity extends Activity {
     applyDialogWindow(dialog);
   }
 
+  /**
+   * v0.3.6 (PadCTS v1.3.9 parity): removes orphaned accordion keys ({@code open.*}/{@code help.*}
+   * not in {@link AccordionPrefs#KEYS}) and known accordion keys whose stored value is not a
+   * Boolean. A damaged prefs snapshot is ignored, never thrown.
+   */
+  private void cleanOrphanAccordionPrefs() {
+    try {
+      SharedPreferences p = getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE);
+      java.util.Map<String, ?> all = p.getAll();
+      java.util.List<String> stale = AccordionPrefs.staleKeys(all);
+      if (stale.isEmpty()) return;
+      SharedPreferences.Editor ed = p.edit();
+      for (String k : stale) ed.remove(k);
+      ed.apply();
+    } catch (RuntimeException ignored) {
+    }
+  }
+
   /** v0.3.1: removes only the update check history (last result / pending update untouched). */
   private void clearUpdateHistory() {
     updateCheckHistoryRaw = "";
     // v0.3.2: after clearing the history the filter chips are gone — start at 전체 again.
     historyFilter = UpdateHistory.FILTER_ALL;
-    getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE).edit().remove(P_UPDATE_HISTORY).apply();
+    // v0.3.6: the collapse state (open.update_history) is dropped with the history too.
+    getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
+        .edit()
+        .remove(P_UPDATE_HISTORY)
+        .remove(KEY_UPDATE_HISTORY_OPEN)
+        .apply();
     Toast.makeText(this, Lang.t("update_history_cleared_toast"), Toast.LENGTH_SHORT).show();
     render();
   }
@@ -9227,7 +9437,13 @@ public final class MainActivity extends Activity {
 
   private String updateStatusText() {
     if (updateChecking) return Lang.t("update_checking");
-    if (updateDownloading && !updateMessage.isEmpty()) return updateMessage;
+    if (updateDownloading) {
+      // v0.3.6: canceling wins over everything while the worker stops; then the verifying
+      // sentence; then the live snapshot line (내려받는 중 45% · 324 KB / 0.72 MB).
+      if (updateDownloadCanceling) return Lang.t("update_download_canceling");
+      if (!updateMessage.isEmpty()) return updateMessage;
+      return updateProgressLine();
+    }
     StringBuilder sb = new StringBuilder();
     if (!lastUpdateOk && lastUpdateCheckMs > 0) {
       // v0.3.2 audit (PadCTS v1.3.8 cross-patch): a failed last check must never show a stale

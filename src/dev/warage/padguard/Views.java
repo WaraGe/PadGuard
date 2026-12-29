@@ -1037,7 +1037,16 @@ final class Views {
     label.setTextColor(color(c, R.color.op_text));
     row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
     ImageView chevron = icon(c, R.drawable.op_ic_expand_more, color(c, R.color.op_text_secondary), 24);
-    row.addView(chevron);
+    // v0.3.6 steering: the chevron spans the whole 48 dp row height and never takes its own
+    // click or focus — the header row itself is the single tap target, so the text, the empty
+    // space and the chevron's top or bottom all expand/collapse the section the same way.
+    chevron.setScaleType(ImageView.ScaleType.CENTER);
+    chevron.setClickable(false);
+    chevron.setFocusable(false);
+    chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    row.addView(
+        chevron,
+        new LinearLayout.LayoutParams(dp(c, 24), dp(c, UiTokens.MIN_TOUCH_DP)));
     LinearLayout content = new LinearLayout(c);
     content.setOrientation(LinearLayout.VERTICAL);
     boolean open;

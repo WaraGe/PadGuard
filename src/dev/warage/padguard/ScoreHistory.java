@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TimeZone;
 
 /**
@@ -958,6 +959,120 @@ public final class ScoreHistory {
     int finalApps = after.size();
     int dropped = Math.max(0, before + added - finalEntries);
     return new MergeResult(out, added, duplicates, finalApps, finalEntries, dropped, keptNew);
+  }
+
+  // ------------------------------------- v0.3.6 per-app merge preview · opt-out
+
+  /**
+   * v0.3.6: one app's row in the pre-merge preview — how many entries are stored now
+   * ({@link #existing}), how many imported entries survive the caps as new ({@link #newKept}),
+   * how many imported entries were already stored ({@link #duplicates}) and the resulting count
+   * ({@link #total} = existing + newKept). {@link #tracked} says whether the app is in the
+   * tracked list (false = shown with an opt-out check box).
+   */
+  public static final class AppMergePreview {
+    public final String pkg;
+    public final int existing;
+    public final int newKept;
+    public final int duplicates;
+    public final int total;
+    public final boolean tracked;
+
+    AppMergePreview(
+        String pkg, int existing, int newKept, int duplicates, int total, boolean tracked) {
+      this.pkg = pkg == null ? "" : pkg;
+      this.existing = Math.max(0, existing);
+      this.newKept = Math.max(0, newKept);
+      this.duplicates = Math.max(0, duplicates);
+      this.total = Math.max(0, total);
+      this.tracked = tracked;
+    }
+
+    /** Localized one-line preview: {@code 기존 2개 + 새 3개 → 5개}. */
+    public String summaryLine() {
+      return Lang.f("protect_history_import_app_row", existing, newKept, total);
+    }
+
+    /** True when this app would gain at least one entry. */
+    public boolean hasNew() {
+      return newKept > 0;
+    }
+  }
+
+  /**
+   * v0.3.6: the imported history without the excluded packages — the same order, a null import
+   * or null excluded set returns an equal copy. The input map is never modified.
+   */
+  public static LinkedHashMap<String, List<Entry>> excluding(
+      Map<String, List<Entry>> imported, Set<String> excluded) {
+    LinkedHashMap<String, List<Entry>> out = new LinkedHashMap<>();
+    if (imported == null) return out;
+    for (Map.Entry<String, List<Entry>> e : imported.entrySet()) {
+      String pkg = e.getKey();
+      if (pkg == null || e.getValue() == null) continue;
+      if (excluded != null && excluded.contains(pkg)) continue;
+      out.put(pkg, e.getValue());
+    }
+    return out;
+  }
+
+  /**
+   * v0.3.6: merges only the imported apps that are not in {@code excluded} (same rules and caps
+   * as {@link #merge(String, Map)}). The dialog's opt-out check boxes pass the unchecked
+   * packages here so an untracked app the user unticked is never written.
+   */
+  public static MergeResult mergeExcluding(
+      String encoded, Map<String, List<Entry>> imported, Set<String> excluded) {
+    return merge(encoded, excluding(imported, excluded));
+  }
+
+  /**
+   * v0.3.6: per-app preview for the import confirmation dialog, in the imported history's order
+   * (newest app first). For each app that is not excluded (and is a valid package): existing =
+   * stored entries now, newKept = imported entries that survive the 6-per-app cap as new,
+   * duplicates = imported entries already stored, total = existing + newKept. Null lists,
+   * excluded packages and invalid packages are skipped; never mutates the stored history.
+   */
+  public static List<AppMergePreview> previewMerge(
+      String encoded,
+      Map<String, List<Entry>> imported,
+      Set<String> excluded,
+      Set<String> tracked) {
+    List<AppMergePreview> out = new ArrayList<>();
+    if (imported == null) return out;
+    LinkedHashMap<String, List<Entry>> stored = decode(encoded);
+    for (Map.Entry<String, List<Entry>> e : stored.entrySet()) {
+      e.setValue(dedupeSorted(e.getValue()));
+    }
+    for (Map.Entry<String, List<Entry>> e : imported.entrySet()) {
+      String pkg = e.getKey();
+      List<Entry> imp = e.getValue();
+      if (pkg == null || imp == null || !TrackerApps.isValidPackage(pkg)) continue;
+      if (excluded != null && excluded.contains(pkg)) continue;
+      List<Entry> old = stored.get(pkg);
+      int existing = old == null ? 0 : old.size();
+      // Union the stored entries and the valid imported entries, then apply the same cap as
+      // merge/encode so the row's total is what the stored history will actually hold.
+      List<Entry> union = new ArrayList<>();
+      if (old != null) union.addAll(old);
+      int duplicates = 0;
+      for (Entry en : dedupeSorted(imp)) {
+        if (union.contains(en)) {
+          duplicates++;
+        } else {
+          union.add(en);
+        }
+      }
+      java.util.Collections.sort(union, (x, y) -> Long.compare(x.atMs, y.atMs));
+      while (union.size() > MAX_PER_APP) union.remove(0);
+      int newKept = 0;
+      for (Entry en : union) {
+        if (old == null || !old.contains(en)) newKept++;
+      }
+      boolean inTracked = tracked != null && tracked.contains(pkg);
+      out.add(new AppMergePreview(pkg, existing, newKept, duplicates, union.size(), inTracked));
+    }
+    return out;
   }
 
   /** Exact-duplicate-free, time-ordered copy with the newest {@link #MAX_PER_APP} entries kept. */
