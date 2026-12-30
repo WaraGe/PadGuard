@@ -10165,7 +10165,7 @@ public final class UiModelTest {
   }
 
 
-  private static final String TEST_COUNT_0310 = "88,637";
+  private static final String TEST_COUNT_0310 = "88,659";
   private static final String KEY_COUNT_0310 = "1184";
   private static final String APK_SIZE_0310 = "757,732";
   private static final String APK_SHA256_0310 = "35d304f6384ef7fed97d85fae8539af4039925ae5f284091f25d94c96e1fcb9b";
