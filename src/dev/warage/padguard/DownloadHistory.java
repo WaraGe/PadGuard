@@ -7,6 +7,7 @@ package dev.warage.padguard;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -61,12 +62,35 @@ public final class DownloadHistory {
   public static final int MAX_RECORDS = 3;
   /** Result code of a verified download (the newest pending APK is on disk). */
   public static final String RESULT_OK = "ok";
-  /** v0.3.10: download-history filter values (전체 · 성공 · 실패), same chip words as the check history. */
+  /** v0.3.11: every stored record (newest first, at most {@link #MAX_RECORDS}). */
   public static final String FILTER_ALL = "all";
-  /** v0.3.10: only successful ({@code ok}) download records. */
+  /** v0.3.11: only successful ({@code ok}) download records. */
   public static final String FILTER_OK = "ok";
-  /** v0.3.10: only failed download records (space · sha · failed) — canceled shows under 전체 only. */
-  public static final String FILTER_FAIL = "fail";
+  /** v0.3.11: only failures classified as HTTP 403. */
+  public static final String FILTER_HTTP_403 = "http403";
+  /** v0.3.11: only failures classified as a timeout. */
+  public static final String FILTER_TIMEOUT = "timeout";
+  /** v0.3.11: only checksum / API digest verification mismatches. */
+  public static final String FILTER_CHECKSUM = "checksum";
+  /** v0.3.11: only damaged published checksum files ({@code sha-asset:*}). */
+  public static final String FILTER_SHA_ASSET = "shaasset";
+  /** v0.3.11: only storage-space failures. */
+  public static final String FILTER_SPACE = "space";
+  private static final String[] FILTER_KEYS = {
+    FILTER_ALL, FILTER_OK, FILTER_HTTP_403, FILTER_TIMEOUT, FILTER_CHECKSUM, FILTER_SHA_ASSET,
+    FILTER_SPACE
+  };
+  /**
+   * v0.3.11 (v0.3.10 next candidate 2 · PadCTS v1.3.19 parity): the shared "ui" preference that
+   * remembers the selected download filter across app restarts — the same key PadCTS and PayCal
+   * use ({@code download_history_filter}). Accepts only one of the seven filter keys and at most
+   * {@link #MAX_FILTER_CHARS} characters ({@link #sanitizeStoredFilter(String)}); a damaged or
+   * unknown value is cleaned away at start-up, and [기록 비우기] / a class filter whose records
+   * have rotated out reset it to 전체 ({@link #effectiveFilter(String, List)}).
+   */
+  public static final String PREF_FILTER = "download_history_filter";
+  /** v0.3.11: longest stored filter value accepted (the longest real key is "checksum" = 8). */
+  public static final int MAX_FILTER_CHARS = 16;
   /** Longest stored JSON text read back ({@code 3} worst-case records round-trip comfortably). */
   public static final int MAX_RAW_CHARS = 4096;
   /** Longest file name kept in one record. */
@@ -162,18 +186,75 @@ public final class DownloadHistory {
 
   // ---- v0.3.10: success / failure filter chips + pending-APK summary + delete + share
 
-  /** v0.3.10: normalizes a stored / restored download filter — unknown values fall back to 전체. */
-  public static String normalizeFilter(String filter) {
-    if (FILTER_OK.equals(filter)) return FILTER_OK;
-    if (FILTER_FAIL.equals(filter)) return FILTER_FAIL;
-    return FILTER_ALL;
+  /**
+   * v0.3.11 (PadCTS v1.3.19 · PayCal v0.6.4 parity): the failure class of one failed record —
+   * {@link #FILTER_HTTP_403} · {@link #FILTER_TIMEOUT} · {@link #FILTER_CHECKSUM} ·
+   * {@link #FILTER_SHA_ASSET} · {@link #FILTER_SPACE}, or "" for a success, a cancel or an
+   * unclassified failure (those show under 전체 only). The result code wins for a full volume;
+   * a damaged checksum asset is its own class before the generic checksum rule; a {@code sha}
+   * failure whose reason names no class still counts as a checksum mismatch.
+   */
+  public static String failureClassOf(Record rec) {
+    if (rec == null) return "";
+    String res = normalizeResult(rec.result);
+    if (res.isEmpty() || RESULT_OK.equals(res) || "canceled".equals(res)) return "";
+    if ("space".equals(res) || AppUpdater.isSpaceFailure(rec.detail)) return FILTER_SPACE;
+    String key = UpdateHistory.failureReasonKey(rec.detail);
+    if ("update_reason_sha_asset".equals(key)) return FILTER_SHA_ASSET;
+    if ("update_reason_checksum_mismatch".equals(key)
+        || "update_reason_digest_mismatch".equals(key)) {
+      return FILTER_CHECKSUM;
+    }
+    if ("sha".equals(res)) return FILTER_CHECKSUM;
+    if ("update_reason_http_403".equals(key)) return FILTER_HTTP_403;
+    if ("update_reason_http".equals(key) && UpdateHistory.httpStatus(rec.detail) == 403) {
+      return FILTER_HTTP_403;
+    }
+    if ("update_reason_timeout".equals(key)) return FILTER_TIMEOUT;
+    return "";
   }
 
-  /** Lang key of a download filter chip label (전체 · 성공 · 실패 — the same short words as the check filters). */
+  /** v0.3.11: number of filter chip keys (전체·성공·HTTP 403·시간 초과·체크섬·체크섬 파일 손상·저장 공간 부족). */
+  public static int filterCount() {
+    return FILTER_KEYS.length;
+  }
+
+  /** v0.3.11: the filter key at {@code index}, or "" out of range. */
+  public static String filterKeyAt(int index) {
+    return index < 0 || index >= FILTER_KEYS.length ? "" : FILTER_KEYS[index];
+  }
+
+  /** v0.3.11: true when {@code raw} is exactly one of the seven filter keys within the length cap. */
+  public static boolean isValidFilter(String raw) {
+    if (raw == null || raw.isEmpty() || raw.length() > MAX_FILTER_CHARS) return false;
+    for (String k : FILTER_KEYS) {
+      if (k.equals(raw)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * v0.3.11: a filter value read back from prefs — the key itself when it is valid, or "" for a
+   * damaged / unknown / over-long value so the caller removes it instead of keeping garbage.
+   */
+  public static String sanitizeStoredFilter(String raw) {
+    return isValidFilter(raw) ? raw : "";
+  }
+
+  /** v0.3.11: normalizes a stored / restored download filter — unknown values fall back to 전체. */
+  public static String normalizeFilter(String filter) {
+    return isValidFilter(filter) ? filter : FILTER_ALL;
+  }
+
+  /** Lang key of a download filter chip label — 전체 · 성공 · the failure class names. */
   public static String filterLabelKey(String filter) {
     String f = normalizeFilter(filter);
     if (FILTER_OK.equals(f)) return "update_hist_filter_success";
-    if (FILTER_FAIL.equals(f)) return "update_hist_filter_failure";
+    if (FILTER_HTTP_403.equals(f)) return "update_dl_class_http_403";
+    if (FILTER_TIMEOUT.equals(f)) return "update_dl_class_timeout";
+    if (FILTER_CHECKSUM.equals(f)) return "update_dl_class_checksum";
+    if (FILTER_SHA_ASSET.equals(f)) return "update_dl_class_sha_asset";
+    if (FILTER_SPACE.equals(f)) return "update_dl_class_space";
     return "update_hist_filter_all";
   }
 
@@ -183,55 +264,242 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.3.10: the download records shown under one filter, in the original newest-first order.
-   * 성공 keeps only {@code ok} records, 실패 keeps only the failure codes (space · sha · failed — a
-   * canceled download is neither and shows under 전체 only), 전체 keeps everything. Null entries
-   * are skipped; the source list is never modified.
+   * v0.3.11 (PadCTS v1.3.19 parity): the records matching the selected filter in their
+   * newest-first order (at most {@link #MAX_RECORDS}). 성공 keeps only {@code ok} records, a class
+   * filter keeps only failures of that class ({@link #failureClassOf(Record)}), 전체 keeps
+   * everything. Null entries, unknown results and records past the cap are skipped; the source
+   * list is never modified.
    */
   public static List<Record> filter(List<Record> source, String filter) {
     List<Record> out = new ArrayList<>();
     if (source == null) return Collections.unmodifiableList(out);
     String f = normalizeFilter(filter);
+    int n = 0;
     for (Record r : source) {
       if (r == null) continue;
-      if (FILTER_OK.equals(f) && !RESULT_OK.equals(r.result)) continue;
-      if (FILTER_FAIL.equals(f) && !isFailure(r)) continue;
+      String res = normalizeResult(r.result);
+      if (res.isEmpty()) continue;
+      if (n >= MAX_RECORDS) break;
+      n++;
+      if (FILTER_OK.equals(f)) {
+        if (!RESULT_OK.equals(res)) continue;
+      } else if (!FILTER_ALL.equals(f)) {
+        if (!f.equals(failureClassOf(r))) continue;
+      }
       out.add(r);
     }
     return Collections.unmodifiableList(out);
   }
 
-  /** v0.3.10: number of stored records matching a filter. */
+  /** v0.3.11: how many stored records match a filter (chip badge). */
   public static int count(List<Record> source, String filter) {
     return filter(source, filter).size();
   }
 
-  /** v0.3.10: count badge of one filter chip — {@code 전체 3} · {@code 성공 1} · {@code 실패 1}. */
+  /** v0.3.11: count badge of one filter chip — {@code 전체 3} · {@code 성공 1} · {@code HTTP 403 1}. */
   public static String chipLabel(String filter, List<Record> records) {
     String f = normalizeFilter(filter);
     return filterLabel(f) + " " + count(records, f);
   }
 
-  /** v0.3.10: Lang key of a filter chip's TalkBack description (with its count slot). */
+  /**
+   * v0.3.11 (PadCTS v1.3.19 parity): the chips the card draws — 전체 and 성공 always, then each
+   * failure class that has at least one matching record (a zero-count class badge never clutters
+   * the card). The currently selected filter stays in the list even when its count drops to 0 so
+   * the selected chip is always visible and the user can switch away.
+   */
+  public static List<String> visibleFilters(List<Record> records, String selected) {
+    List<String> out = new ArrayList<>();
+    String current = normalizeFilter(selected);
+    out.add(FILTER_ALL);
+    out.add(FILTER_OK);
+    for (int i = 2; i < FILTER_KEYS.length; i++) {
+      String k = FILTER_KEYS[i];
+      if (k.equals(current) || count(records, k) > 0) out.add(k);
+    }
+    return out;
+  }
+
+  /**
+   * v0.3.11 audit (PadCTS v1.3.19 parity): the filter that is actually shown — a remembered
+   * class filter whose records have all rotated out of the newest-3 window falls back to 전체 so
+   * new records are never hidden behind a filter chip that is no longer on the card. 전체 and
+   * 성공 are always drawn, so those selections are kept as they are.
+   */
+  public static String effectiveFilter(String saved, List<Record> records) {
+    String f = normalizeFilter(saved);
+    if (FILTER_ALL.equals(f) || FILTER_OK.equals(f) || count(records, f) > 0) return f;
+    return FILTER_ALL;
+  }
+
+  /** v0.3.10: Lang key of a base filter chip's TalkBack description (with its count slot). */
   public static String filterDescKey(String filter) {
     String f = normalizeFilter(filter);
     if (FILTER_OK.equals(f)) return "update_dl_filter_success_desc";
-    if (FILTER_FAIL.equals(f)) return "update_dl_filter_failure_desc";
     return "update_dl_filter_all_desc";
   }
 
-  /** v0.3.10: Lang key of the honest empty-filter line, or "" for 전체. */
-  public static String emptyFilterKey(String filter) {
+  /**
+   * v0.3.11: localized TalkBack description of any download filter chip — the base chips reuse
+   * their counted sentences and a failure class reads {@code HTTP 403 다운로드 기록 1건 보기}.
+   */
+  public static String filterDesc(String filter, List<Record> records) {
     String f = normalizeFilter(filter);
-    if (FILTER_OK.equals(f)) return "update_dl_empty_success";
-    if (FILTER_FAIL.equals(f)) return "update_dl_empty_failure";
-    return "";
+    int n = count(records, f);
+    if (FILTER_ALL.equals(f) || FILTER_OK.equals(f)) return Lang.f(filterDescKey(f), n);
+    return Lang.f("update_dl_filter_class_desc", filterLabel(f), n);
   }
 
-  /** v0.3.10: localized empty-filter line ("" for 전체). Never null. */
+  /** v0.3.11: localized empty-filter line ("" for 전체). Never null. */
   public static String emptyFilterText(String filter) {
-    String key = emptyFilterKey(filter);
-    return key.isEmpty() ? "" : Lang.t(key);
+    String f = normalizeFilter(filter);
+    if (FILTER_ALL.equals(f)) return "";
+    if (FILTER_OK.equals(f)) return Lang.t("update_dl_empty_success");
+    return Lang.f("update_dl_filter_empty", filterLabel(f));
+  }
+
+  /**
+   * v0.3.11: the download-history caption — {@code 다운로드 기록 · HTTP 403 1건 / 전체 3건} while a
+   * filter is selected (six languages), or the plain {@code 다운로드 기록 (최근 3건)} for 전체.
+   */
+  public static String filteredTitle(String filter, List<Record> records) {
+    String f = normalizeFilter(filter);
+    if (FILTER_ALL.equals(f)) return Lang.f("update_dl_history_title", validCount(records));
+    return Lang.f(
+        "update_dl_history_filtered", filterLabel(f), count(records, f), validCount(records));
+  }
+
+  /** v0.3.11 (PadCTS v1.3.19 parity): the newest failed record (first failure in newest-first order), or null. */
+  public static Record newestFailure(List<Record> records) {
+    if (records == null) return null;
+    int n = 0;
+    for (Record r : records) {
+      if (r == null) continue;
+      if (normalizeResult(r.result).isEmpty()) continue;
+      if (n >= MAX_RECORDS) break;
+      n++;
+      if (isFailure(r)) return r;
+    }
+    return null;
+  }
+
+  /** v0.3.11: the localized short label of the newest failure, or "" when every record is ok / canceled. */
+  public static String newestFailureLabel(List<Record> records) {
+    Record fail = newestFailure(records);
+    if (fail == null) return "";
+    return failureReasonLabel(fail);
+  }
+
+  /**
+   * v0.3.11 (PadCTS v1.3.19 parity): true when {@code rec} is the newest failed record among the
+   * stored download records — only that one is offered the [다시 다운로드] shortcut, older
+   * failures stay read-only. Compared by value because the dialog parses the records afresh.
+   */
+  public static boolean isNewestFailure(Record rec, List<Record> records) {
+    if (rec == null) return false;
+    Record newest = newestFailure(records);
+    return newest != null
+        && newest.result.equals(rec.result)
+        && newest.atMs == rec.atMs
+        && newest.elapsedMs == rec.elapsedMs
+        && newest.file.equals(rec.file)
+        && newest.detail.equals(rec.detail)
+        && newest.shaExpected.equals(rec.shaExpected)
+        && newest.shaActual.equals(rec.shaActual);
+  }
+
+  /**
+   * v0.3.11 (PadCTS v1.3.19 parity): the localized short label of one failed record's reason —
+   * full volume · damaged checksum file · API digest mismatch · checksum mismatch · classified
+   * text (HTTP 403 · 시간 초과 (16초 예산) · HTTP 5xx …) · the cleaned reason itself. "" for non-failures.
+   */
+  private static String failureReasonLabel(Record rec) {
+    if (rec == null || !isFailure(rec)) return "";
+    if ("space".equals(rec.result)) return Lang.t("update_dl_reason_space");
+    String key = UpdateHistory.failureReasonKey(rec.detail);
+    if (!key.isEmpty()) {
+      if ("update_reason_timeout".equals(key)) return UpdateHistory.timeoutBudgetLabel();
+      if ("update_reason_http".equals(key)) {
+        return Lang.f("update_reason_http", UpdateHistory.httpStatus(rec.detail));
+      }
+      return Lang.t(key);
+    }
+    if ("sha".equals(rec.result)) return Lang.t("update_reason_checksum_mismatch");
+    String d = cleanDetail(rec.detail);
+    if (d.isEmpty()) return Lang.t("update_error_unknown");
+    return d.length() > 40 ? d.substring(0, 39).trim() + "\u2026" : d;
+  }
+
+  /**
+   * v0.3.11: compact label of one failed record for the counts line — the filter chip's class
+   * name when the failure is classified (HTTP 403 · 시간 초과 · 체크섬 · 체크섬 파일 손상 · 저장 공간
+   * 부족), otherwise the full failure label ({@code HTTP 503} · the cleaned reason).
+   */
+  private static String countsReasonLabel(Record rec) {
+    String cls = failureClassOf(rec);
+    if (!cls.isEmpty()) return filterLabel(cls);
+    return failureReasonLabel(rec);
+  }
+
+  /**
+   * v0.3.11 (PadCTS v1.3.19 parity): per-outcome counts of the stored records —
+   * {@code 성공 1 · 취소 1 · 실패 1 · 체크섬 파일 손상 ×1}. Reasons are listed in first-seen order.
+   * "" for an empty list.
+   */
+  public static String countsLine(List<Record> records) {
+    if (records == null) return "";
+    int total = 0;
+    int ok = 0;
+    int canceled = 0;
+    int failed = 0;
+    Map<String, Integer> reasons = new LinkedHashMap<>();
+    for (Record r : records) {
+      if (r == null) continue;
+      if (total >= MAX_RECORDS) break;
+      total++;
+      if (RESULT_OK.equals(r.result)) {
+        ok++;
+      } else if ("canceled".equals(r.result)) {
+        canceled++;
+      } else {
+        failed++;
+        String why = countsReasonLabel(r);
+        if (!why.isEmpty()) {
+          Integer prev = reasons.get(why);
+          reasons.put(why, prev == null ? 1 : prev + 1);
+        }
+      }
+    }
+    if (total == 0) return "";
+    StringBuilder sb = new StringBuilder(Lang.f("update_dl_counts", ok, canceled, failed));
+    if (!reasons.isEmpty()) {
+      sb.append(" \u00b7 ");
+      boolean first = true;
+      for (Map.Entry<String, Integer> e : reasons.entrySet()) {
+        if (!first) sb.append(", ");
+        first = false;
+        sb.append(UpdateHistory.cleanLine(e.getKey())).append(" \u00d7").append(e.getValue());
+      }
+    }
+    return sb.toString();
+  }
+
+  /**
+   * v0.3.11 (PayCal v0.6.3 · PadCTS v1.3.19 parity): the signing-key line of the waiting APK —
+   * {@code 대기 APK 서명 키 · 612dfbf9…32948c · 일치}. The fingerprint must have the short shape
+   * (8 hex + … + 6 hex = 15 chars, as {@link AppUpdater#shortFingerprint(String)} produces); the
+   * state word comes from {@link InstallCheck#signerSummaryKey(int)}. "" for any other shape.
+   */
+  public static String signerLine(String fingerprint, int signerState) {
+    if (fingerprint == null) return "";
+    String fp = fingerprint.trim().toLowerCase(Locale.ROOT);
+    if (fp.length() != 15 || fp.charAt(8) != '\u2026') return "";
+    for (int i = 0; i < fp.length(); i++) {
+      if (i == 8) continue;
+      char c = fp.charAt(i);
+      if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return "";
+    }
+    return Lang.f("update_dl_signer_line", fp, Lang.t(InstallCheck.signerSummaryKey(signerState)));
   }
 
   /**
@@ -561,6 +829,27 @@ public final class DownloadHistory {
     String pending = pendingSummary(pendingName, pendingSizeBytes, pendingSha256);
     if (pending.isEmpty()) return base;
     return base + "\n\n" + pending;
+  }
+
+  /**
+   * v0.3.11 (PayCal v0.6.3 · PadCTS v1.3.19 parity): the same detail body with the waiting APK's
+   * signing-key line ({@link #signerLine(String, int)}) under the pending summary, so a success
+   * detail shows whether the downloaded APK carries the installed app's signing key before it is
+   * installed. When the fingerprint is missing or malformed this is exactly the 5-argument body.
+   */
+  public static String detailMessage(
+      Record rec,
+      String timeText,
+      String pendingName,
+      long pendingSizeBytes,
+      String pendingSha256,
+      String pendingFingerprint,
+      int signerState) {
+    String base = detailMessage(rec, timeText, pendingName, pendingSizeBytes, pendingSha256);
+    if (base.isEmpty()) return "";
+    String signer = signerLine(pendingFingerprint, signerState);
+    if (signer.isEmpty()) return base;
+    return base + "\n" + signer;
   }
 
   /**

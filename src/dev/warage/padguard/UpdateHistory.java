@@ -992,6 +992,112 @@ public final class UpdateHistory {
         + chipLabel(FILTER_FAILURE, top) + " \u00b7 " + summaryLine(top);
   }
 
+  // ---------------------------------------------------------------- v0.3.11 [기록 요약] dialog
+
+  /**
+   * v0.3.11 (PadCTS v1.3.19 parity): one line of check statistics for the summary dialog —
+   * {@code 최근 5건 중 성공 3건 (60%) · 평균 1,200 ms} over the newest {@link #MAX_RECORDS}
+   * records, or the rate-only sentence when no record carries a sane elapsed time. "" for no record.
+   */
+  public static String checkStatsLine(List<Record> records) {
+    if (records == null) return "";
+    int total = 0;
+    int ok = 0;
+    long sum = 0L;
+    int timed = 0;
+    for (Record r : records) {
+      if (r == null) continue;
+      if (total >= MAX_RECORDS) break;
+      total++;
+      if (r.ok) ok++;
+      long e = cleanElapsed(r.elapsedMs);
+      if (e > 0L) {
+        sum += e;
+        timed++;
+      }
+    }
+    if (total == 0) return "";
+    int pct = percent(ok, total);
+    if (timed == 0) return Lang.f("update_hist_summary", total, ok, pct);
+    long avg = Math.round((double) sum / timed);
+    if (avg < 0L) avg = 0L;
+    return Lang.f(
+        "update_summary_check_stats", total, ok, pct, String.format(Locale.ROOT, "%,d", avg));
+  }
+
+  /** v0.3.11: the newest (at most {@link #MAX_RECORDS}) valid records of a check history. */
+  private static List<Record> topChecks(List<Record> records) {
+    List<Record> top = new ArrayList<>();
+    if (records == null) return top;
+    for (Record r : records) {
+      if (r == null) continue;
+      top.add(r);
+      if (top.size() >= MAX_RECORDS) break;
+    }
+    return top;
+  }
+
+  /**
+   * v0.3.11: the check outcome counts for the summary dialog — {@code 전체 3 · 성공 2 · 실패 1}
+   * (the same counted chip labels the card uses). "" for no record.
+   */
+  public static String checkCountsLine(List<Record> records) {
+    List<Record> top = topChecks(records);
+    if (top.isEmpty()) return "";
+    return chipLabel(FILTER_ALL, top) + " \u00b7 " + chipLabel(FILTER_SUCCESS, top) + " \u00b7 "
+        + chipLabel(FILTER_FAILURE, top);
+  }
+
+  /**
+   * v0.3.11: the short label of the newest failed check (its classified reason, or the cleaned
+   * error text), or "" when every stored check succeeded / the list is empty.
+   */
+  public static String newestFailureLabel(List<Record> records) {
+    Record fail = newestFailure(records);
+    if (fail == null) return "";
+    String raw = sanitizeDetail(fail.detail);
+    if (raw.isEmpty()) raw = sanitizeDetail(fail.error);
+    String why = reasonLabel(raw);
+    return why.isEmpty() ? Lang.t("update_error_unknown") : why;
+  }
+
+  /**
+   * v0.3.11 ([기록 요약] dialog, PadCTS v1.3.19 · PayCal v0.6.3 parity): both record blocks in
+   * one screen — recent success rate · average ms, outcome counts and the newest failure of the
+   * check history and of the download history, each side shown as 없음 when it has no record.
+   * Pure Java; every value is cleaned to one line. Always returns a non-empty body.
+   */
+  public static String summaryDialogBody(
+      List<Record> checks, List<DownloadHistory.Record> downloads) {
+    String none = Lang.t("update_summary_none");
+    StringBuilder sb = new StringBuilder();
+    String checkStats = checkStatsLine(checks);
+    sb.append(Lang.f("update_summary_check_head", checkStats.isEmpty() ? none : checkStats));
+    if (!checkStats.isEmpty()) {
+      List<Record> top = topChecks(checks);
+      String counts = cleanLine(checkCountsLine(top));
+      if (!counts.isEmpty()) {
+        sb.append('\n').append(Lang.f("update_summary_counts", counts));
+      }
+      String fail = cleanLine(newestFailureLabel(top));
+      sb.append('\n')
+          .append(Lang.f("update_summary_newest_check_fail", fail.isEmpty() ? none : fail));
+    }
+    sb.append("\n\n");
+    String dlStats = DownloadHistory.statsLine(downloads);
+    sb.append(Lang.f("update_summary_dl_head", dlStats.isEmpty() ? none : dlStats));
+    if (!dlStats.isEmpty()) {
+      String counts = cleanLine(DownloadHistory.countsLine(downloads));
+      if (!counts.isEmpty()) {
+        sb.append('\n').append(Lang.f("update_summary_counts", counts));
+      }
+      String fail = cleanLine(DownloadHistory.newestFailureLabel(downloads));
+      sb.append('\n')
+          .append(Lang.f("update_summary_newest_dl_fail", fail.isEmpty() ? none : fail));
+    }
+    return sb.toString();
+  }
+
   /** Reads the stored history (newest first, at most MAX_RECORDS). A damaged value is an empty list. */
   public static List<Record> parse(String raw) {
     List<Record> out = new ArrayList<>();

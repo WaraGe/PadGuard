@@ -657,6 +657,49 @@ final class Views {
     b.setSelected(selected);
   }
 
+  /**
+   * v0.3.11 (PadCTS v1.3.19 parity): flowing filter chip for a {@link #chipFlow(Context)} row —
+   * a 48 dp tall rounded pill whose selected state is filled with the primary container and
+   * outlined in the primary colour (single colour, no gradient). The download-history filter
+   * chips (전체 · 성공 · HTTP 403 · 시간 초과 · 체크섬 · 체크섬 파일 손상 · 저장 공간 부족) wrap onto
+   * extra lines in a narrow window instead of squeezing into one row. The caller passes the full
+   * TalkBack description (count included); the selected suffix is appended here.
+   */
+  static TextView filterChip(
+      Context c, String label, String desc, boolean selected, Runnable onClick) {
+    TextView t = new TextView(c);
+    t.setText(label);
+    textSize(t, CAPTION);
+    t.setTypeface(medium());
+    t.setTextColor(color(c, selected ? R.color.op_primary : R.color.op_text));
+    GradientDrawable bg = new GradientDrawable();
+    bg.setCornerRadius(dp(c, 999));
+    if (selected) {
+      bg.setColor(color(c, R.color.op_primary_container));
+      bg.setStroke(dp(c, 2), color(c, R.color.op_primary));
+    } else {
+      bg.setColor(color(c, R.color.op_choice_fill));
+      bg.setStroke(Math.max(1, dp(c, 1)), color(c, R.color.op_choice_stroke));
+    }
+    t.setBackground(
+        new RippleDrawable(ColorStateList.valueOf(color(c, R.color.op_outline)), bg, null));
+    t.setPadding(dp(c, 14), 0, dp(c, 14), 0);
+    t.setMinHeight(dp(c, UiTokens.MIN_TOUCH_DP));
+    t.setMinimumHeight(dp(c, UiTokens.MIN_TOUCH_DP));
+    t.setMinWidth(dp(c, UiTokens.MIN_TOUCH_DP));
+    t.setGravity(Gravity.CENTER);
+    t.setClickable(true);
+    t.setFocusable(true);
+    t.setSelected(selected);
+    String d = desc == null ? "" : desc;
+    t.setContentDescription(selected ? d + Lang.t("icon_selected_suffix") : d);
+    t.setOnClickListener(v -> onClick.run());
+    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
+    p.setMargins(0, dp(c, 4), dp(c, 8), 0);
+    t.setLayoutParams(p);
+    return t;
+  }
+
   /** Button for removal, restore-to-stock and other actions that undo work. */
   static Button dangerButton(LinearLayout l, String title, Runnable action) {
     return styledButton(l, title, action, R.color.op_danger_container, R.color.op_danger);

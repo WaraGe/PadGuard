@@ -137,6 +137,140 @@ public final class UpdateProgress {
     return size(Math.max(0L, done));
   }
 
+  // ---- v0.3.11: remaining time from the recent window (3~5 s) rate — PadCTS v1.3.19 parity
+
+  /** v0.3.11: the sliding window of recent progress samples used by {@link EtaWindow} (4 s). */
+  public static final long ETA_WINDOW_MS = 4_000L;
+  /** v0.3.11: most samples kept in the window (a sample arrives at most every 64 KB / 1 %). */
+  public static final int ETA_WINDOW_MAX_SAMPLES = 32;
+
+  /**
+   * v0.3.11 (v0.3.10 next candidate 3): recent-window remaining time. The v0.3.10 estimate used
+   * the average speed since the download started, so one stalled or bursty second at the start
+   * distorted every later estimate. This window remembers the (elapsed ms, bytes) samples of the
+   * last {@link #ETA_WINDOW_MS} (4 s, inside the 3~5 s target) and estimates from the bytes
+   * received over that span: {@code rate = (doneNow - doneOld) / (elapsedNow - elapsedOld)}. The
+   * span is always at least {@link #ETA_MIN_ELAPSED_MS} (1 s) — older samples are pulled in if
+   * the samples inside the window are closer than 1 s — and an estimate above
+   * {@link #ETA_MAX_SECONDS} (1 hour), a stall (no bytes over the span), an unknown total or a
+   * finished download returns -1 (omit). Samples are synchronized: the download worker adds them
+   * and the main thread reads the estimate. A negative or out-of-order sample is ignored and at
+   * most {@link #ETA_WINDOW_MAX_SAMPLES} samples are kept.
+   */
+  public static final class EtaWindow {
+    private final long[] elapsed = new long[ETA_WINDOW_MAX_SAMPLES];
+    private final long[] done = new long[ETA_WINDOW_MAX_SAMPLES];
+    private int count;
+
+    /** Forgets every sample (new download, retry attempt, cancel). */
+    public synchronized void reset() {
+      count = 0;
+    }
+
+    /** Adds one progress sample; monotonic (elapsed not earlier, done not behind) or ignored. */
+    public synchronized void add(long doneBytes, long elapsedMs) {
+      if (doneBytes < 0L || elapsedMs < 0L) return;
+      if (count > 0) {
+        int last = count - 1;
+        if (elapsedMs < elapsed[last] || doneBytes < done[last]) return;
+        if (elapsedMs == elapsed[last] && doneBytes == done[last]) return;
+      }
+      if (count == ETA_WINDOW_MAX_SAMPLES) {
+        System.arraycopy(elapsed, 1, elapsed, 0, count - 1);
+        System.arraycopy(done, 1, done, 0, count - 1);
+        count--;
+      }
+      elapsed[count] = elapsedMs;
+      done[count] = doneBytes;
+      count++;
+    }
+
+    /** Number of samples held right now (0..{@link #ETA_WINDOW_MAX_SAMPLES}). */
+    public synchronized int size() {
+      return count;
+    }
+
+    /**
+     * Seconds left at the rate of the recent window, rounded up, or -1 to omit: no sample yet,
+     * unknown or finished total, a span shorter than {@link #ETA_MIN_ELAPSED_MS}, no bytes over
+     * the span (a stall — never an infinite estimate), or an estimate above
+     * {@link #ETA_MAX_SECONDS}. A double ratio keeps huge byte counts overflow-safe. Time counts
+     * up to the newest sample's own elapsed time; see {@link #etaSeconds(long, long)} for a
+     * stalled transfer.
+     */
+    public synchronized long etaSeconds(long total) {
+      return etaSeconds(total, count < 1 ? 0L : elapsed[count - 1]);
+    }
+
+    /**
+     * v0.3.11: the same estimate with the attempt's current elapsed time ({@code nowElapsedMs}).
+     * Time that passed without a new progress sample (a stall) counts against the rate, so the
+     * estimate grows instead of staying frozen at the last sample's value; an earlier value than
+     * the newest sample is ignored.
+     */
+    public synchronized long etaSeconds(long total, long nowElapsedMs) {
+      if (count < 1 || total <= 0L) return -1L;
+      int last = count - 1;
+      long dNow = done[last];
+      long eNow = Math.max(elapsed[last], nowElapsedMs);
+      if (dNow <= 0L || dNow >= total) return -1L;
+      int first = last;
+      while (first > 0 && eNow - elapsed[first - 1] <= ETA_WINDOW_MS) first--;
+      while (first > 0 && eNow - elapsed[first] < ETA_MIN_ELAPSED_MS) first--;
+      long span = eNow - elapsed[first];
+      long bytes = dNow - done[first];
+      if (span < ETA_MIN_ELAPSED_MS || bytes <= 0L) return -1L;
+      double rate = (double) bytes / (double) span; // bytes per ms
+      if (!(rate > 0.0) || Double.isNaN(rate) || Double.isInfinite(rate)) return -1L;
+      double remainMs = (double) (total - dNow) / rate;
+      if (Double.isNaN(remainMs) || Double.isInfinite(remainMs) || remainMs <= 0.0) return -1L;
+      double secs = Math.ceil(remainMs / 1000.0);
+      if (secs > (double) ETA_MAX_SECONDS) return -1L;
+      long out = (long) secs;
+      return out <= 0L ? 1L : out;
+    }
+
+    /** Localized remaining-time sentence of the window ({@code 남은 시간 약 2초}) or "". */
+    public synchronized String etaText(long total) {
+      return etaText(total, count < 1 ? 0L : elapsed[count - 1]);
+    }
+
+    /** v0.3.11: localized sentence with the attempt's current elapsed time (stall-aware). */
+    public synchronized String etaText(long total, long nowElapsedMs) {
+      long secs = etaSeconds(total, nowElapsedMs);
+      if (secs <= 0L) return "";
+      return Lang.f("update_download_eta", String.valueOf(secs));
+    }
+  }
+
+  /**
+   * v0.3.11: the progress body using the recent-window estimate — {@code 45% · 630 KB / 1.39 MB
+   * · 남은 시간 약 2초} while the total is known (the ETA omitted when the window has no estimate
+   * yet), or the received decimal size alone for a chunked response.
+   */
+  public static String progressBody(long done, long total, EtaWindow window) {
+    if (isDeterminate(total)) {
+      String body = format(done, total);
+      String eta = window == null ? "" : window.etaText(total);
+      return eta.isEmpty() ? body : body + " \u00b7 " + eta;
+    }
+    return size(Math.max(0L, done));
+  }
+
+  /**
+   * v0.3.11: the same body with the attempt's current elapsed time ({@code nowElapsedMs}) so a
+   * stalled transfer shows an honest, growing estimate (or none once it would exceed an hour).
+   */
+  public static String progressBody(
+      long done, long total, EtaWindow window, long nowElapsedMs) {
+    if (isDeterminate(total)) {
+      String body = format(done, total);
+      String eta = window == null ? "" : window.etaText(total, nowElapsedMs);
+      return eta.isEmpty() ? body : body + " \u00b7 " + eta;
+    }
+    return size(Math.max(0L, done));
+  }
+
   // ---- v0.3.7: horizontal progress bar state (PadCTS v1.3.14 · PayCal v0.5.9 · PadFont v1.3.11)
 
   /** v0.3.7: bar state while the total is unknown — the bar flows indeterminately (no fake %). */

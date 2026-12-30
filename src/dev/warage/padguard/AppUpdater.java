@@ -28,7 +28,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.3.10}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.3.11}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -66,7 +66,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.3.10";
+  public static final String USER_AGENT = "PadGuard/0.3.11";
   public static final int TIMEOUT_MS = 8000;
   /**
    * v0.3.4 (PayCal v0.5.6 · NextStop v0.1.30 · PadRemote v0.1.28 cross-patch): the whole time
@@ -4336,6 +4336,80 @@ public final class AppUpdater {
   public static long regularFileSize(File f) {
     BasicFileAttributes a = regularNoFollow(f);
     return a == null ? 0L : Math.max(0L, a.size());
+  }
+
+  /**
+   * v0.3.11 (PayCal v0.6.4 · PadCTS v1.3.19 parity): a one-entry cache for the waiting APK's
+   * signing-key lookup — the short fingerprint text and its relation to the installed app's
+   * signer ({@link InstallCheck#signerState(String, String)}). The key is the path, the NOFOLLOW
+   * size and the NOFOLLOW modification time; a symbolic link, a special file, an empty file, a
+   * file larger than {@link #MAX_APK_BYTES} or a missing time stamp is never cached or returned.
+   * {@link #hits} counts renders answered without a PackageManager archive lookup and
+   * {@link #misses} new lookups stored. A new pending file, [파일 지우기] or a cleared slot calls
+   * {@link #clear()}.
+   */
+  public static final class SignerCache {
+    /** One remembered lookup: the archive's canonical signer fingerprint text and the state code. */
+    public static final class Entry {
+      public final String fingerprint;
+      public final int state;
+
+      public Entry(String fingerprint, int state) {
+        this.fingerprint = fingerprint == null ? "" : fingerprint;
+        this.state = state;
+      }
+    }
+
+    private String key = "";
+    private String fingerprint = "";
+    private int state;
+    private boolean has;
+    /** Renders answered from the cache (no PackageManager archive lookup). */
+    public int hits;
+    /** New lookups stored in the cache. */
+    public int misses;
+
+    /** The remembered entry when the file key is unchanged, or null (the caller looks it up and puts it). */
+    public synchronized Entry get(File file) {
+      String k = cacheKey(file);
+      if (k.isEmpty() || !has || !k.equals(key)) return null;
+      hits++;
+      return new Entry(fingerprint, state);
+    }
+
+    /** Remembers one lookup result under the file key. Links and irregular / empty files are ignored. */
+    public synchronized void put(File file, String fingerprint, int state) {
+      String k = cacheKey(file);
+      if (k.isEmpty()) return;
+      key = k;
+      this.fingerprint = fingerprint == null ? "" : fingerprint;
+      this.state = state;
+      has = true;
+      misses++;
+    }
+
+    /** Drops the remembered entry (new pending APK, cleared slot, [파일 지우기], SHA mismatch). */
+    public synchronized void clear() {
+      key = "";
+      fingerprint = "";
+      state = 0;
+      has = false;
+    }
+
+    /**
+     * Cache key — absolute path · NOFOLLOW size · NOFOLLOW modification time. "" for a missing
+     * file, a symbolic link, a directory or special file, an empty file, a file over the 64 MB
+     * cap, or a zero / negative time stamp (never cached).
+     */
+    static String cacheKey(File file) {
+      if (file == null) return "";
+      BasicFileAttributes a = regularNoFollow(file);
+      if (a == null) return "";
+      long len = a.size();
+      long mtime = a.lastModifiedTime().toMillis();
+      if (len <= 0L || len > MAX_APK_BYTES || mtime <= 0L) return "";
+      return file.getAbsolutePath() + "|" + len + "|" + mtime;
+    }
   }
 
   /**

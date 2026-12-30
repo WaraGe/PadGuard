@@ -191,6 +191,20 @@ public final class MainActivity extends Activity {
    */
   private static volatile long updateDownloadStartNanos = 0L;
   /**
+   * v0.3.11: recent-window (last 4 s) samples for the download remaining-time estimate — the
+   * worker adds each progress event and the main thread reads the estimate. Reset when a
+   * download starts and when a retry attempt begins.
+   */
+  private static final UpdateProgress.EtaWindow UPDATE_ETA_WINDOW = new UpdateProgress.EtaWindow();
+  /**
+   * v0.3.11 (PayCal v0.6.4 · PadCTS v1.3.19 parity): one-entry cache of the pending APK's
+   * signer fingerprint + match state (key = absolute path · NOFOLLOW size · NOFOLLOW mtime), so a
+   * re-render does not query PackageManager for the archive again. Cleared whenever the pending
+   * file changes (new download, [파일 지우기], cleared slot).
+   */
+  private static final AppUpdater.SignerCache PENDING_SIGNER_CACHE =
+      new AppUpdater.SignerCache();
+  /**
    * v0.3.7 audit: the download history pref is a read-modify-write (worker appends an outcome,
    * the main thread clears it) — both sides hold this lock so a clear can never be undone by a
    * concurrent append or lose a record.
@@ -308,7 +322,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v0310_1", "whatsnew_v0310_2", "whatsnew_v0310_3", "whatsnew_v0310_4", "whatsnew_v0310_5"
+    "whatsnew_v0311_1", "whatsnew_v0311_2", "whatsnew_v0311_3", "whatsnew_v0311_4", "whatsnew_v0311_5"
   };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
@@ -513,7 +527,12 @@ public final class MainActivity extends Activity {
   private String updateCheckHistoryRaw = "";
   /** v0.3.2: filter chip on the check history (전체 · 성공 · 실패); rotation only, reset on clear. */
   private String historyFilter = UpdateHistory.FILTER_ALL;
-  /** v0.3.10: filter chip on the download history (전체 · 성공 · 실패); rotation only, reset on clear. */
+  /**
+   * v0.3.11: filter chip on the download history (전체 · 성공 · HTTP 403 · 시간 초과 · 체크섬 ·
+   * 체크섬 파일 손상 · 저장 공간 부족). Saved in the shared "ui" prefs
+   * ({@link DownloadHistory#PREF_FILTER}) so the choice survives an app restart; the render
+   * re-reads it into this field and resets it on [기록 비우기].
+   */
   private String downloadFilter = DownloadHistory.FILTER_ALL;
   private boolean updateDownloading;
   /** v0.1.11: last update check/download failed; the card shows [다시 시도]. */
@@ -541,9 +560,6 @@ public final class MainActivity extends Activity {
   /** v0.3.0: memoized SHA-256 of the verified pending APK (key = name:length:lastModified). */
   private String pendingShaKey = "";
   private String pendingShaCache = "";
-  /** v0.3.0: memoized signer set of the verified pending APK (same file key). */
-  private String pendingSignerKey = "";
-  private String pendingSignerCache = "";
   private boolean lastRenderedDark = true;
 
   // ---------------------------------------------------------------- lifecycle
@@ -576,6 +592,9 @@ public final class MainActivity extends Activity {
     // v0.3.6 (PadCTS v1.3.9 parity): remove orphaned / wrong-typed open.*·help.* accordion keys
     // (including a non-Boolean open.update_history); every other preference stays untouched.
     cleanOrphanAccordionPrefs();
+    // v0.3.11: a damaged / unknown / over-long download_history_filter value is removed here and
+    // the stored download filter is restored into the field (전체 when missing).
+    cleanDownloadFilterPref(uiPrefs);
     initWhatsNew(uiPrefs, firstRun);
     loadLastBackup();
     // v0.1.18: the persisted [다시 확인] time for the Service Doctor card (clamped on load).
@@ -7627,43 +7646,51 @@ public final class MainActivity extends Activity {
     // download outcomes (result · time · file · reason) with their own [기록 비우기]. The same
     // lines go into the diagnostics report ([진단 복사]/[진단 공유]).
     if (!recordsCompressed && !downloadHistory.isEmpty()) {
-      Views.caption(upCard, Lang.f("update_dl_history_title", downloadHistory.size()));
+      // v0.3.11 (v0.3.10 next candidate 2 · PadCTS v1.3.19 · PayCal v0.6.4 parity): the selected
+      // filter is remembered in the "ui" prefs (download_history_filter) across app restarts.
+      // Only a valid key of at most 16 characters is accepted (sanitizeStoredFilter); a class
+      // filter whose records have all rotated out of the newest-3 window falls back to 전체 and
+      // the pref is rewritten, so new records are never hidden behind a chip that is gone.
+      final String savedDlFilter =
+          DownloadHistory.sanitizeStoredFilter(
+              SafePrefs.text(updatePrefs, DownloadHistory.PREF_FILTER, DownloadHistory.FILTER_ALL));
+      final String currentDlFilter = DownloadHistory.effectiveFilter(savedDlFilter, downloadHistory);
+      if (!currentDlFilter.equals(savedDlFilter)) {
+        updatePrefs.edit().putString(DownloadHistory.PREF_FILTER, currentDlFilter).apply();
+      }
+      downloadFilter = currentDlFilter;
+      Views.caption(upCard, DownloadHistory.filteredTitle(currentDlFilter, downloadHistory));
+      final List<DownloadHistory.Record> shownDownloads =
+          DownloadHistory.filter(downloadHistory, currentDlFilter);
       // v0.3.9 (PadCTS v1.3.16 · PadFont v1.3.14 · PayCal v0.6.1 parity): one line of recent
       // download statistics right under the title — 최근 3건 중 성공 1건 (33%) · 평균 189 ms.
-      String dlStats = DownloadHistory.statsLine(downloadHistory);
+      // v0.3.11: over the records the selected filter shows.
+      String dlStats = DownloadHistory.statsLine(shownDownloads);
       if (!dlStats.isEmpty()) Views.caption(upCard, dlStats);
-      // v0.3.10 (v0.3.9 next candidate 2): 전체 · 성공 · 실패 filter chips with counts, like the
-      // check history. Display only — the stored records are never trimmed; the selection lives
-      // in the instance state (rotation) and resets to 전체 when the history is cleared.
-      final String currentDlFilter = DownloadHistory.normalizeFilter(downloadFilter);
-      LinearLayout dlFilterRow = new LinearLayout(this);
-      dlFilterRow.setOrientation(LinearLayout.HORIZONTAL);
-      final String[] dlFilters = {
-        DownloadHistory.FILTER_ALL, DownloadHistory.FILTER_OK, DownloadHistory.FILTER_FAIL
-      };
-      for (int i = 0; i < dlFilters.length; i++) {
-        final String df = dlFilters[i];
+      // v0.3.11 (PadCTS v1.3.19 parity): per-outcome counts — 성공 1 · 취소 1 · 실패 1 ·
+      // 체크섬 파일 손상 ×1.
+      String dlCounts = DownloadHistory.countsLine(shownDownloads);
+      if (!dlCounts.isEmpty()) Views.caption(upCard, dlCounts);
+      // v0.3.11 (PadCTS v1.3.19 · PayCal v0.6.4 parity): failure-class filter chips with count
+      // badges — 전체 · 성공 plus every class that has records (HTTP 403 · 시간 초과 · 체크섬 ·
+      // 체크섬 파일 손상 · 저장 공간 부족). The row flows onto extra lines in a narrow window
+      // (Views.chipFlow · Views.filterChip) instead of squeezing six chips into one row.
+      // Display only — the stored records are never trimmed.
+      ViewGroup dlFilterRow = Views.chipFlow(this);
+      for (String df : DownloadHistory.visibleFilters(downloadHistory, currentDlFilter)) {
+        final String chipFilter = df;
         boolean active = df.equals(currentDlFilter);
-        Button chip =
-            active
-                ? Views.primaryButton(
-                    dlFilterRow,
-                    "\u2713 " + DownloadHistory.chipLabel(df, downloadHistory),
-                    () -> setDownloadFilter(df))
-                : Views.button(
-                    dlFilterRow,
-                    DownloadHistory.chipLabel(df, downloadHistory),
-                    () -> setDownloadFilter(df));
-        Views.chipState(
-            chip,
-            Lang.f(DownloadHistory.filterDescKey(df), DownloadHistory.count(downloadHistory, df)),
-            active);
+        dlFilterRow.addView(
+            Views.filterChip(
+                this,
+                (active ? "\u2713 " : "") + DownloadHistory.chipLabel(df, downloadHistory),
+                DownloadHistory.filterDesc(df, downloadHistory),
+                active,
+                () -> setDownloadFilter(chipFilter)));
       }
       LinearLayout.LayoutParams dflp = new LinearLayout.LayoutParams(-1, -2);
       dflp.setMargins(0, dp(4), 0, 0);
       upCard.addView(dlFilterRow, dflp);
-      final List<DownloadHistory.Record> shownDownloads =
-          DownloadHistory.filter(downloadHistory, currentDlFilter);
       if (shownDownloads.isEmpty()) {
         Views.caption(upCard, DownloadHistory.emptyFilterText(currentDlFilter));
       }
@@ -7713,6 +7740,16 @@ public final class MainActivity extends Activity {
               });
       recordsCollapse.setContentDescription(
           UpdateHistory.recordsToggleA11y(checkHistory, downloadHistory, true));
+    }
+    // v0.3.11 (PadCTS v1.3.19 · PayCal v0.6.3 parity): [기록 요약] — one dialog with the check
+    // and download record summaries (success rate · average ms · counts · newest failure) and
+    // [복사] · [공유] · [닫기]. Shown whenever either history holds a record, outside the record
+    // blocks so it stays reachable while they are compressed.
+    if (!checkHistory.isEmpty() || !downloadHistory.isEmpty()) {
+      LinearLayout summaryRow = Views.actions(upCard);
+      Button summaryBtn =
+          Views.button(summaryRow, Lang.t("update_summary_btn"), this::showUpdateSummaryDialog);
+      summaryBtn.setContentDescription(Lang.t("update_summary_btn_a11y"));
     }
     LinearLayout diagTools = pairRow(upCard);
     Views.button(diagTools, Lang.t("update_diag_copy_btn"), this::copyUpdateDiagnostics);
@@ -8322,8 +8359,8 @@ public final class MainActivity extends Activity {
     // v0.3.0: the pending file changed (or cleared) — forget the memoized SHA-256 / signer.
     pendingShaKey = "";
     pendingShaCache = "";
-    pendingSignerKey = "";
-    pendingSignerCache = "";
+    // v0.3.11: the signer cache is keyed on the file itself; a new / cleared pending slot drops it.
+    PENDING_SIGNER_CACHE.clear();
     SharedPreferences.Editor ed =
         getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
             .edit()
@@ -9064,16 +9101,25 @@ public final class MainActivity extends Activity {
     updateProgressSnapshot = new DownloadProgress(0L, -1L, 0, 0);
     // v0.3.10: a new download starts its own monotonic clock for the remaining-time estimate.
     updateDownloadStartNanos = 0L;
+    // v0.3.11: a new download starts with an empty recent-window (last 4 s) sample set.
+    UPDATE_ETA_WINDOW.reset();
   }
 
   /**
    * v0.3.6: records the bytes received so far in one snapshot (keeps the current retry counters).
    * v0.3.10: the first event of a download (or a re-started attempt after a retry pause) sets
-   * the monotonic start time used by the average-speed remaining-time estimate.
+   * the monotonic start time used by the remaining-time estimate.
+   * v0.3.11: each event also feeds the recent-window estimate ({@link UpdateProgress.EtaWindow})
+   * with (done, elapsed since the attempt started); a new attempt resets the window.
    */
   private static void noteUpdateProgress(long done, long total) {
     DownloadProgress p = updateProgressSnapshot;
-    if (done <= 0L || updateDownloadStartNanos == 0L) updateDownloadStartNanos = System.nanoTime();
+    if (done <= 0L || updateDownloadStartNanos == 0L) {
+      updateDownloadStartNanos = System.nanoTime();
+      UPDATE_ETA_WINDOW.reset();
+    }
+    long elapsed = UpdateProgress.elapsedMs(updateDownloadStartNanos, System.nanoTime());
+    UPDATE_ETA_WINDOW.add(Math.max(0L, done), elapsed);
     updateProgressSnapshot =
         new DownloadProgress(Math.max(0L, done), total > 0L ? total : -1L, p.retry, p.retryMax);
   }
@@ -9083,6 +9129,8 @@ public final class MainActivity extends Activity {
     updateProgressSnapshot = new DownloadProgress(0L, -1L, retry, retryMax);
     // v0.3.10: the retry pause is not transfer time — restart the estimate clock.
     updateDownloadStartNanos = System.nanoTime();
+    // v0.3.11: the retry attempt gets a fresh recent window (no ETA until 1 s of its own).
+    UPDATE_ETA_WINDOW.reset();
   }
 
   /**
@@ -9094,20 +9142,25 @@ public final class MainActivity extends Activity {
    * estimate {@code · 남은 시간 약 N초} once the download has run for at least 1 s (never while a
    * retry attempt is running — elapsed 0), and a chunked response shows the received decimal
    * size instead of a made-up percentage.
+   * v0.3.11: the estimate comes from the recent 4-second window ({@link UpdateProgress.EtaWindow})
+   * — the window is reset when a retry attempt begins, so a retry shows its ETA only after a
+   * full second of its own transfer.
    */
   private static String updateProgressLine() {
     if (updateDownloadCanceling) return Lang.t("update_download_canceling");
     DownloadProgress p = updateProgressSnapshot;
+    // v0.3.11: the attempt's elapsed time up to now — passed to the recent-window estimate so a
+    // stalled transfer grows its remaining time instead of keeping the last sample's value.
     long start = updateDownloadStartNanos;
-    long elapsed = p.retry > 0 || start == 0L ? 0L : UpdateProgress.elapsedMs(start, System.nanoTime());
+    long elapsedNow = start == 0L ? 0L : UpdateProgress.elapsedMs(start, System.nanoTime());
     String body;
     if (UpdateProgress.isDeterminate(p.total)) {
       body =
           Lang.f(
               "update_download_progress",
-              UpdateProgress.progressBody(p.done, p.total, elapsed));
+              UpdateProgress.progressBody(p.done, p.total, UPDATE_ETA_WINDOW, elapsedNow));
     } else if (p.done > 0L) {
-      body = Lang.f("update_download_progress", UpdateProgress.progressBody(p.done, -1L, elapsed));
+      body = Lang.f("update_download_progress", UpdateProgress.progressBody(p.done, -1L, 0L));
     } else {
       return p.retry > 0
           ? Lang.f("update_download_retry", p.retry, p.retryMax)
@@ -9340,14 +9393,18 @@ public final class MainActivity extends Activity {
   }
 
   /**
-   * v0.3.0: full canonical signer set of the verified pending APK, memoized by file key
-   * (name:length:lastModified) so a render never re-parses the archive for the summary and the
-   * short fingerprint caption. Empty when the archive cannot be read (unknown, never guessed).
+   * v0.3.11 (PayCal v0.6.4 · PadCTS v1.3.19 parity): the waiting APK's signing key — the full
+   * canonical signer set and its match state against the installed app — through the one-entry
+   * {@link AppUpdater.SignerCache} keyed on path · NOFOLLOW size · NOFOLLOW mtime. A symbolic
+   * link or non-regular entry is never read; an unreadable archive (empty fingerprint) is not
+   * cached so a transient failure is retried on the next render.
    */
-  private String pendingSignerFull(File apk) {
-    String key = AppUpdater.regularFileKey(apk);
-    if (key.isEmpty()) return "";
-    if (key.equals(pendingSignerKey)) return pendingSignerCache;
+  private AppUpdater.SignerCache.Entry pendingSignerInfo(File apk) {
+    AppUpdater.SignerCache.Entry none =
+        new AppUpdater.SignerCache.Entry("", InstallCheck.SIGNER_STATE_UNKNOWN);
+    if (apk == null || AppUpdater.isSymlink(apk) || !AppUpdater.isRegularNoFollow(apk)) return none;
+    AppUpdater.SignerCache.Entry hit = PENDING_SIGNER_CACHE.get(apk);
+    if (hit != null) return hit;
     String fp = "";
     try {
       android.content.pm.PackageInfo archive =
@@ -9358,9 +9415,18 @@ public final class MainActivity extends Activity {
     } catch (RuntimeException e) {
       fp = "";
     }
-    pendingSignerKey = key;
-    pendingSignerCache = fp;
-    return fp;
+    if (fp.isEmpty()) return none;
+    int state = InstallCheck.signerState(installedSignerFull(), fp);
+    PENDING_SIGNER_CACHE.put(apk, fp, state);
+    return new AppUpdater.SignerCache.Entry(fp, state);
+  }
+
+  /**
+   * v0.3.0, v0.3.11: full canonical signer set of the verified pending APK through the
+   * {@link AppUpdater.SignerCache}. Empty when the archive cannot be read (unknown, never guessed).
+   */
+  private String pendingSignerFull(File apk) {
+    return pendingSignerInfo(apk).fingerprint;
   }
 
   /** v0.2.8: short fingerprint of the verified pending APK's signing certificate, or "". */
@@ -9840,8 +9906,18 @@ public final class MainActivity extends Activity {
           copyDetail.run();
         });
     final boolean failure = DownloadHistory.isFailure(rec);
+    // v0.3.11 (PadCTS v1.3.19 parity): [다시 다운로드] is offered only on the NEWEST failed
+    // record — an older failure stays read-only ([복사] · [닫기] · [파일 지우기]).
+    final List<DownloadHistory.Record> dlHistoryNow =
+        DownloadHistory.parse(
+            SafePrefs.text(
+                getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE), P_DOWNLOAD_HISTORY, ""));
     boolean canRetry =
-        failure && DownloadHistory.retryable(rec) && lastUpdateHadNewer && !lastUpdateTag.isEmpty();
+        failure
+            && DownloadHistory.retryable(rec)
+            && DownloadHistory.isNewestFailure(rec, dlHistoryNow)
+            && lastUpdateHadNewer
+            && !lastUpdateTag.isEmpty();
     if (canRetry) {
       dialogButton(
           buttons,
@@ -9886,12 +9962,19 @@ public final class MainActivity extends Activity {
     String name = "";
     long size = 0L;
     String sha = "";
+    String fpShort = "";
+    int signerState = InstallCheck.SIGNER_STATE_UNKNOWN;
     if (hasPending && pendingInstall != null) {
       name = pendingInstall.getName();
       size = AppUpdater.regularFileSize(pendingInstall);
       sha = pendingApkSha(pendingInstall);
+      // v0.3.11 (PayCal v0.6.3 · PadCTS v1.3.19 parity): the success detail also names the
+      // waiting APK's signing key and whether it matches the installed app.
+      AppUpdater.SignerCache.Entry signer = pendingSignerInfo(pendingInstall);
+      fpShort = shortFirstSigner(signer.fingerprint);
+      signerState = signer.state;
     }
-    return DownloadHistory.detailMessage(rec, timeText, name, size, sha);
+    return DownloadHistory.detailMessage(rec, timeText, name, size, sha, fpShort, signerState);
   }
 
   /**
@@ -10002,12 +10085,133 @@ public final class MainActivity extends Activity {
     }
   }
 
-  /** v0.3.10: selects a download-history filter chip (전체 · 성공 · 실패) and re-renders the card. */
+  /**
+   * v0.3.11 (PadCTS v1.3.19 · PayCal v0.6.3 parity): [기록 요약] — the check history and the
+   * download history in one dialog: recent success rate · average ms, outcome counts and the
+   * newest failure of both, with [복사] · [공유] · [닫기] in one stacked column. The body is the
+   * same text [복사] copies and [공유] sends.
+   */
+  private void showUpdateSummaryDialog() {
+    if (isDestroyed() || isFinishing()) return;
+    List<UpdateHistory.Record> checks = UpdateHistory.parse(updateCheckHistoryRaw);
+    List<DownloadHistory.Record> downloads =
+        DownloadHistory.parse(
+            SafePrefs.text(
+                getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE), P_DOWNLOAD_HISTORY, ""));
+    final String msg = UpdateHistory.summaryDialogBody(checks, downloads);
+    if (msg.isEmpty()) return;
+    final String cur = AppUpdater.normalizeVersion(versionLabel());
+    final String version = cur.isEmpty() ? "?" : cur;
+    final String subject = Lang.f("update_summary_share_subject", version);
+    LinearLayout box = dialogBox();
+    dialogText(Views.overline(box, Lang.t("update_overline")), R.color.op_primary);
+    dialogText(Views.title(box, Lang.t("update_summary_title")), R.color.op_text);
+    TextView body = new TextView(this);
+    body.setText(msg);
+    Views.textSize(body, UiMetrics.DIALOG_BODY_SP);
+    dialogText(body, R.color.op_text_secondary);
+    body.setLineSpacing(0, 1.18f);
+    body.setPadding(0, dp(4), 0, dp(4));
+    box.addView(
+        Views.cappedScroll(
+            this,
+            body,
+            Math.min(
+                dp(420),
+                (int) (getResources().getDisplayMetrics().heightPixels * 0.5f))));
+    final AlertDialog[] holder = new AlertDialog[1];
+    LinearLayout buttons = dialogButtons();
+    dialogButton(
+        buttons,
+        Lang.t("update_summary_copy_btn"),
+        false,
+        () -> {
+          boolean copied = copyToClipboard(msg);
+          Toast.makeText(
+                  this,
+                  Lang.t(copied ? "update_summary_copied_toast" : "copy_failed_toast"),
+                  Toast.LENGTH_SHORT)
+              .show();
+        });
+    dialogButton(
+        buttons, Lang.t("update_dl_share_btn"), false, () -> shareSummaryText(subject, msg));
+    dialogButton(
+        buttons,
+        Lang.t("update_detail_close"),
+        true,
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+        });
+    AlertDialog dialog = buildDialog(box, buttons);
+    holder[0] = dialog;
+    if (!presentDialog(dialog)) return;
+    applyDialogWindow(dialog);
+  }
+
+  /**
+   * v0.3.11: [공유] of the records summary — ACTION_SEND text/plain (no new permission). When no
+   * share target is found or the share fails, the same body is copied to the clipboard with an
+   * honest toast (share_no_app_copied / copy_failed_toast).
+   */
+  private void shareSummaryText(String subject, String body) {
+    if (body == null || body.isEmpty()) return;
+    try {
+      Intent send = new Intent(Intent.ACTION_SEND);
+      send.setType("text/plain");
+      send.putExtra(Intent.EXTRA_SUBJECT, subject);
+      send.putExtra(Intent.EXTRA_TEXT, body);
+      if (send.resolveActivity(getPackageManager()) == null) {
+        copyWithToast(body, "share_no_app_copied", "copy_failed_toast");
+        return;
+      }
+      startActivity(Intent.createChooser(send, Lang.t("update_summary_share_chooser")));
+    } catch (RuntimeException e) {
+      copyWithToast(body, "share_no_app_copied", "copy_failed_toast");
+    }
+  }
+
+  /** v0.3.11: selects a download-history filter chip and remembers it in the "ui" prefs. */
   private void setDownloadFilter(String filter) {
     String f = DownloadHistory.normalizeFilter(filter);
     if (f.equals(DownloadHistory.normalizeFilter(downloadFilter))) return;
     downloadFilter = f;
+    persistDownloadFilter(f);
     render();
+  }
+
+  /** v0.3.11: stores the selected download filter (a valid key of at most 16 chars) in "ui" prefs. */
+  private void persistDownloadFilter(String filter) {
+    String f = DownloadHistory.normalizeFilter(filter);
+    try {
+      getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
+          .edit()
+          .putString(DownloadHistory.PREF_FILTER, f)
+          .apply();
+    } catch (RuntimeException ignored) {
+    }
+  }
+
+  /**
+   * v0.3.11: start-up hygiene for the remembered download filter — a value that is not a String,
+   * is not one of the seven keys, or is longer than {@link DownloadHistory#MAX_FILTER_CHARS} is
+   * removed; a valid key is restored into {@link #downloadFilter} so the first render after a
+   * restart already shows the remembered selection.
+   */
+  private void cleanDownloadFilterPref(SharedPreferences prefs) {
+    downloadFilter = DownloadHistory.FILTER_ALL;
+    if (prefs == null) return;
+    try {
+      if (!prefs.contains(DownloadHistory.PREF_FILTER)) return;
+      java.util.Map<String, ?> all = prefs.getAll();
+      Object raw = all == null ? null : all.get(DownloadHistory.PREF_FILTER);
+      String valid = raw instanceof String ? DownloadHistory.sanitizeStoredFilter((String) raw) : "";
+      if (valid.isEmpty()) {
+        prefs.edit().remove(DownloadHistory.PREF_FILTER).apply();
+        return;
+      }
+      downloadFilter = valid;
+    } catch (RuntimeException ignored) {
+    }
   }
 
   /**
@@ -10092,6 +10296,8 @@ public final class MainActivity extends Activity {
           .edit()
           .remove(P_DOWNLOAD_HISTORY)
           .remove(KEY_UPDATE_RECORDS_OPEN)
+          // v0.3.11: [기록 비우기] also resets the remembered download filter to 전체.
+          .putString(DownloadHistory.PREF_FILTER, DownloadHistory.FILTER_ALL)
           .apply();
     }
     // v0.3.10: the download filter chips disappear with the history — start at 전체 again.
