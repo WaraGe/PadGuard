@@ -1389,12 +1389,40 @@ public final class Lang {
     };
   }
 
+  /** v0.3.16 rows kept in their own table so the main ROWS array initializer stays under the JVM 64 KB method limit. */
+  private static final String[][] ROWS_V0316 = rowsV0316();
+
+  private static String[][] rowsV0316() {
+    return new String[][] {
+      {"update_pending_install_btn", "업데이트 설치", "Install update", "安装更新", "アップデートをインストール", "Установить обновление", "ติดตั้งอัปเดต"},
+      {"update_install_blocked_btn", "설치할 수 없어요", "Can't install", "无法安装", "インストールできません", "Установить нельзя", "ติดตั้งไม่ได้"},
+      {"update_pending_delete_hint", "[파일 지우기]로 지우고 공식 릴리스를 다시 확인해 주세요.", "Delete it with [Delete file] and check the official release again.", "请用 [删除文件] 删除后重新确认官方发布。", "[ファイルを削除] で削除し、公式リリースをもう一度確認してください。", "Удалите его через [Удалить файл] и ещё раз проверьте официальный релиз.", "ลบด้วย [ลบไฟล์] แล้วตรวจสอบรีลีสทางการอีกครั้ง"},
+      {"update_summary_shortcut_a11y", "필터 적용: %1$s", "Apply filter: %1$s", "应用筛选：%1$s", "フィルターを適用: %1$s", "Применить фильтр: %1$s", "ใช้ตัวกรอง: %1$s"},
+      {"update_storage_title", "저장 공간 정리", "Storage cleanup", "存储空间整理", "ストレージの整理", "Очистка памяти", "จัดการพื้นที่เก็บข้อมูล"},
+      {"update_storage_pending", "받아 둔 업데이트 파일 %1$s", "Downloaded update file %1$s", "已下载的更新文件 %1$s", "ダウンロード済みの更新ファイル %1$s", "Загруженный файл обновления %1$s", "ไฟล์อัปเดตที่ดาวน์โหลดไว้ %1$s"},
+      {"update_storage_leftover", "오래된 .idsig/.part %1$d건 %2$s", "Old .idsig/.part: %1$d files, %2$s", "旧的 .idsig/.part %1$d 个，%2$s", "古い .idsig/.part %1$d 件 %2$s", "Старые .idsig/.part: %1$d шт., %2$s", ".idsig/.part เก่า %1$d ไฟล์ %2$s"},
+      {"update_storage_no_leftover", "오래된 .idsig/.part 없음", "No old .idsig/.part", "没有旧的 .idsig/.part", "古い .idsig/.part なし", "Старых .idsig/.part нет", "ไม่มี .idsig/.part เก่า"},
+      {"update_storage_clean_btn", "오래된 파일 정리", "Clean old files", "清理旧文件", "古いファイルを整理", "Очистить старые файлы", "ล้างไฟล์เก่า"},
+      {"update_storage_clean_a11y", "오래된 .idsig·.part 파일 %1$d건 (%2$s) 정리", "Clean %1$d old .idsig/.part files (%2$s)", "清理 %1$d 个旧的 .idsig/.part 文件（%2$s）", "古い .idsig/.part ファイル %1$d 件（%2$s）を整理", "Очистить старые файлы .idsig/.part: %1$d (%2$s)", "ล้างไฟล์ .idsig/.part เก่า %1$d ไฟล์ (%2$s)"},
+      {"update_storage_clean_none", "정리할 오래된 파일이 없어요.", "No old files to clean.", "没有要清理的旧文件。", "整理する古いファイルはありません。", "Старых файлов для очистки нет.", "ไม่มีไฟล์เก่าที่ต้องล้าง"},
+      {"update_storage_clean_failed", "오래된 파일을 지우지 못했습니다", "Couldn't delete the old files", "无法删除旧文件", "古いファイルを削除できませんでした", "Не удалось удалить старые файлы", "ลบไฟล์เก่าไม่สำเร็จ"},
+      {"update_storage_clean_partial", "오래된 파일 %1$d건 정리 · %2$d건은 지우지 못했습니다", "Cleaned %1$d old files · couldn't delete %2$d", "已清理 %1$d 个旧文件 · %2$d 个无法删除", "古いファイル %1$d 件を整理 · %2$d 件は削除できませんでした", "Очищено старых файлов: %1$d · не удалось удалить: %2$d", "ล้างไฟล์เก่า %1$d ไฟล์ · ลบไม่ได้ %2$d ไฟล์"},
+      {"update_storage_clean_done", "오래된 파일 %1$d건 · %2$s를 정리했습니다", "Cleaned %1$d old files · %2$s", "已清理 %1$d 个旧文件 · %2$s", "古いファイル %1$d 件 · %2$s を整理しました", "Очищено старых файлов: %1$d · %2$s", "ล้างไฟล์เก่า %1$d ไฟล์ · %2$s"},
+      {"update_storage_busy_toast", "다운로드 중에는 정리할 수 없습니다", "Can't clean while downloading", "下载中无法清理", "ダウンロード中は整理できません", "Во время загрузки очистка недоступна", "กำลังดาวน์โหลด จึงล้างไม่ได้"},
+      {"whatsnew_v0316_1", "대기 중인 업데이트 파일이 이 기기에 설치할 수 없는 상태(서명 불일치·minSdk 초과·같은 versionCode)면 카드에서 미리 알려 주고 [설치할 수 없어요] 버튼을 비활성으로 두며 [파일 지우기]로 안내해요.", "If the waiting update file cannot be installed on this device (signer mismatch, minSdk too new, same versionCode), the card now says why up front, keeps the [Can't install] button disabled, and points to [Delete file].", "如果待安装的更新文件无法安装到本机（签名不一致、minSdk 过高、versionCode 相同），卡片会提前说明原因，停用 [无法安装] 按钮，并提示用 [删除文件] 删除。", "待機中の更新ファイルがこの端末にインストールできない状態（署名不一致・minSdk 超過・同じ versionCode）なら、カードで先に知らせ、[インストールできません] ボタンを無効にし、[ファイルを削除] を案内します。", "Если ожидающий файл обновления нельзя установить на это устройство (другая подпись, minSdk новее, тот же versionCode), карточка заранее объяснит причину, оставит кнопку [Установить нельзя] неактивной и укажет на [Удалить файл].", "ถ้าไฟล์อัปเดตที่รออยู่ติดตั้งบนเครื่องนี้ไม่ได้ (ลายเซ็นไม่ตรง minSdk สูงเกิน หรือ versionCode เท่ากัน) การ์ดจะแจ้งล่วงหน้า ปิดปุ่ม [ติดตั้งไม่ได้] และแนะนำให้ใช้ [ลบไฟล์]"},
+      {"whatsnew_v0316_2", "분류 칩을 누르거나 [기록 요약]의 바로가기를 누르면 다시 그린 카드에서 TalkBack 포커스가 그 칩으로 돌아가고, 바로가기 버튼에 '필터 적용: …' 설명이 붙어요.", "After tapping a class chip or a [Records summary] shortcut, TalkBack focus returns to that chip in the redrawn card, and shortcut buttons announce 'Apply filter: …'.", "点按分类标签或 [记录摘要] 的快捷按钮后，重新绘制的卡片会把 TalkBack 焦点移回该标签，快捷按钮也会朗读“应用筛选：…”。", "分類チップや [記録の要約] のショートカットを押すと、再描画されたカードで TalkBack のフォーカスがそのチップに戻り、ショートカットボタンに「フィルターを適用: …」の説明が付きます。", "После нажатия чипа класса или ярлыка [Сводка записей] фокус TalkBack возвращается на этот чип в перерисованной карточке, а кнопки-ярлыки озвучивают «Применить фильтр: …».", "เมื่อแตะชิปประเภทหรือปุ่มทางลัดใน [สรุปรายการ] โฟกัส TalkBack จะกลับไปที่ชิปนั้นในการ์ดที่วาดใหม่ และปุ่มทางลัดจะอ่านว่า 'ใช้ตัวกรอง: …'"},
+      {"whatsnew_v0316_3", "업데이트 카드에 저장 공간 정리 줄을 더했어요 — 받아 둔 업데이트 파일과 오래된 .idsig/.part 잔존 용량을 십진 KB·MB로 보여 주고 [오래된 파일 정리]로 한 번에 지워요.", "The update card now shows a storage cleanup line: the waiting update file and old .idsig/.part leftovers in decimal KB/MB, with [Clean old files] to remove them in one tap.", "更新卡片新增存储空间整理行：以十进制 KB·MB 显示已下载的更新文件与旧的 .idsig/.part 残留大小，并可用 [清理旧文件] 一键清理。", "アップデートカードにストレージ整理の行を追加しました。待機中の更新ファイルと古い .idsig/.part の残り容量を十進 KB·MB で示し、[古いファイルを整理] でまとめて削除します。", "В карточку обновления добавлена строка очистки памяти: файл ожидающего обновления и старые остатки .idsig/.part в десятичных KB/MB, а [Очистить старые файлы] удаляет их одним нажатием.", "การ์ดอัปเดตมีบรรทัดจัดการพื้นที่เก็บข้อมูลแล้ว แสดงไฟล์อัปเดตที่รออยู่และไฟล์ .idsig/.part เก่าเป็น KB·MB แบบทศนิยม และล้างได้ในแตะเดียวด้วย [ล้างไฟล์เก่า]"},
+      {"whatsnew_v0316_4", "[기록 요약]의 다운로드 건수 줄은 사유별 나열을 빼고 성공·취소·실패만 적어 10건 요약이 짧아졌어요(실패 분류 줄이 바로 아래에 있어요).", "The download counts line in [Records summary] now shows only OK · canceled · failed (the reason list is gone), so a ten-record summary is shorter — the failure-class line sits right below it.", "[记录摘要]的下载数量行去掉了按原因列出的内容，只写成功·取消·失败，10 条摘要更短了（失败分类行就在其下方）。", "[記録の要約] のダウンロード件数の行は理由ごとの列挙をやめて成功・キャンセル・失敗だけを書き、10 件の要約が短くなりました（失敗分類の行がすぐ下にあります）。", "Строка счёта загрузок в [Сводке записей] теперь показывает только успешно · отменено · ошибок без списка причин — сводка из 10 записей стала короче (строка классов ошибок рядом).", "บรรทัดจำนวนการดาวน์โหลดใน [สรุปรายการ] ตัดรายการตามสาเหตุออก เหลือเพียงสำเร็จ · ยกเลิก · ล้มเหลว สรุป 10 รายการจึงสั้นลง (บรรทัดประเภทความล้มเหลวอยู่ถัดลงไป)"},
+      {"whatsnew_v0316_5", "심층 감사로 기록이 비어 있는 값([])일 때 [되돌리기]가 막히던 경우와 요약 바로가기의 필터 입력 경계를 고치고 회귀 테스트로 고정했어요.", "A deep audit fixed [Undo] being blocked when the stored history held no valid records (like []), tightened the summary shortcut filter input, and pinned both with regression tests.", "深度审计修复了记录内容为空值（[]）时 [撤销] 被阻止的问题，收紧了摘要快捷按钮的筛选输入，并用回归测试固定。", "深い監査で、記録が空の値（[]）のときに [元に戻す] が止まる問題と、要約ショートカットのフィルター入力の境界を直し、回帰テストで固定しました。", "Глубокая проверка исправила блокировку [Отменить] при пустом значении истории ([]), уточнила ввод фильтра в ярлыках сводки и закрепила оба случая тестами.", "การตรวจเชิงลึกแก้ปัญหา [ย้อนกลับ] ถูกบล็อกเมื่อค่าประวัติว่าง ([ ]) ปรับขอบเขตการกรองของปุ่มทางลัดสรุป และยืนยันด้วยการทดสอบถดถอย"},
+    };
+  }
+
   static {
     Map<String, String[]> byKey = new LinkedHashMap<>();
     Map<String, Map<String, String>> byLang = new LinkedHashMap<>();
     for (String code : CODES) byLang.put(code, new LinkedHashMap<String, String>());
     List<String> keys = new ArrayList<>();
-    for (String[][] table : new String[][][] {ROWS, ROWS_V0313, ROWS_V0314, ROWS_V0315}) {
+    for (String[][] table : new String[][][] {ROWS, ROWS_V0313, ROWS_V0314, ROWS_V0315, ROWS_V0316}) {
       for (String[] row : table) {
         String key = row[0];
         byKey.put(key, row);

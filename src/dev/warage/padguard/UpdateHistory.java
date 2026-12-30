@@ -1528,7 +1528,7 @@ public final class UpdateHistory {
         String dfs = cleanLine(DownloadHistory.filterStateLine(downloadFilter, downloads));
         if (!dfs.isEmpty()) sb.append('\n').append(dfs);
       }
-      String counts = cleanLine(DownloadHistory.countsLine(downloads));
+      String counts = cleanLine(DownloadHistory.summaryCountsLine(downloads));
       if (!counts.isEmpty()) {
         sb.append('\n').append(Lang.f("update_summary_counts", counts));
       }
@@ -1632,10 +1632,12 @@ public final class UpdateHistory {
    * v0.3.14: true when a rotation-recreated screen may re-show the [되돌리기] confirmation for
    * the remembered stash — the stash still holds records, its count is positive, and no new
    * record has filled the history in between (the same conditions undoClear* enforces).
+   * v0.3.16 audit (SmoothOS v0.6.4 parity): a stored value that parses to no valid record
+   * ({@code "[]"}, {@code "[{}]"} or damaged JSON) does not block the undo.
    */
   public static boolean canUndo(String stashRaw, int count, String storedRaw) {
     if (stashRaw == null || stashRaw.isEmpty() || count <= 0) return false;
-    return storedRaw == null || storedRaw.trim().isEmpty();
+    return parse(storedRaw).isEmpty();
   }
 
   /** Reads the stored history (newest first, at most MAX_RECORDS). A damaged value is an empty list. */

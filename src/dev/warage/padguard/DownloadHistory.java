@@ -356,10 +356,13 @@ public final class DownloadHistory {
    * v0.3.14: true when a rotation-recreated screen may re-show the [되돌리기] confirmation for
    * the remembered download stash — the stash still holds records, its count is positive, and
    * no new download outcome filled the history in between.
+   * v0.3.16 audit (SmoothOS v0.6.4 parity): a stored value that parses to no valid record
+   * ({@code "[]"}, {@code "[{}]"} or damaged JSON) does not block the undo — only a real new
+   * record does.
    */
   public static boolean canUndo(String stashRaw, int count, String storedRaw) {
     if (stashRaw == null || stashRaw.isEmpty() || count <= 0) return false;
-    return storedRaw == null || storedRaw.trim().isEmpty();
+    return parse(storedRaw).isEmpty();
   }
 
   /** v0.3.11: normalizes a stored / restored download filter — unknown values fall back to 전체. */
@@ -707,6 +710,37 @@ public final class DownloadHistory {
       }
     }
     return sb.toString();
+  }
+
+  /**
+   * v0.3.16 ([기록 요약] 줄 나눔 최적화): the compact download counts line for the summary dialog —
+   * {@code 성공 1 · 취소 1 · 실패 8} without the per-reason breakdown. The failure-class line
+   * right under it already names every class, so repeating long reason labels (checksum file
+   * damaged · 65-char hash …) only pushed the ten-record summary to 26 lines. The card and the
+   * share text keep {@link #countsLine(List)}. "" for no valid record.
+   */
+  public static String summaryCountsLine(List<Record> records) {
+    if (records == null) return "";
+    int total = 0;
+    int ok = 0;
+    int canceled = 0;
+    int failed = 0;
+    for (Record r : records) {
+      if (r == null) continue;
+      String res = normalizeResult(r.result);
+      if (res.isEmpty()) continue;
+      if (total >= MAX_RECORDS) break;
+      total++;
+      if (RESULT_OK.equals(res)) {
+        ok++;
+      } else if ("canceled".equals(res)) {
+        canceled++;
+      } else {
+        failed++;
+      }
+    }
+    if (total == 0) return "";
+    return Lang.f("update_dl_counts", ok, canceled, failed);
   }
 
   /**

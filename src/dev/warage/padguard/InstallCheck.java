@@ -194,4 +194,42 @@ public final class InstallCheck {
     if (CORRUPT.equals(reason)) return "update_corrupt_status";
     return "";
   }
+
+  /** v0.3.16 (SmoothOS v0.6.4 · PadCTS v1.3.25 · PayCal v0.6.10 parity): the waiting APK's minSdk is newer than this device. */
+  public static final String MIN_SDK = "minsdk";
+  /** v0.3.16: the waiting APK's versionCode equals the installed app's, so installing changes nothing. */
+  public static final String SAME_VERSION = "same";
+
+  /**
+   * v0.3.16 (SmoothOS v0.6.4 · PadCTS v1.3.25 · PayCal v0.6.10 parity): one decision for whether
+   * the waiting APK can be installed at all. An install-check block ({@link #SIGNER_MISMATCH} ·
+   * {@link #DOWNGRADE} · {@link #PACKAGE_MISMATCH} · {@link #CORRUPT}) comes first, then a minSdk
+   * newer than the device SDK ({@link #MIN_SDK}) and finally a versionCode equal to the installed
+   * app's ({@link #SAME_VERSION}); unknown values (0) never raise a false block and minSdk is
+   * checked before the same versionCode. Returns {@link #OK} when the install may proceed.
+   */
+  public static String pendingBlock(
+      String blockReason,
+      int minSdk,
+      long archiveVersionCode,
+      int deviceSdk,
+      long installedVersionCode) {
+    if (blockReason != null
+        && !blockReason.trim().isEmpty()
+        && !OK.equals(blockReason.trim())) {
+      return blockReason.trim();
+    }
+    if (minSdk > 0 && deviceSdk > 0 && minSdk > deviceSdk) return MIN_SDK;
+    if (archiveVersionCode > 0L
+        && installedVersionCode > 0L
+        && archiveVersionCode == installedVersionCode) {
+      return SAME_VERSION;
+    }
+    return OK;
+  }
+
+  /** v0.3.16: true when {@code block} is any blocking reason (not null, not blank, not OK). */
+  public static boolean isBlocked(String block) {
+    return block != null && !block.trim().isEmpty() && !OK.equals(block.trim());
+  }
 }

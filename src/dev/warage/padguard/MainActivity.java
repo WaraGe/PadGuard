@@ -247,6 +247,11 @@ public final class MainActivity extends Activity {
    */
   private String undoDialogKind = "";
   /**
+   * v0.3.16 (SmoothOS v0.6.4 · PadCTS v1.3.25 parity): tag of the rebuilt filter chip that should
+   * receive TalkBack focus after the next render() — "check-chip:<filter>" or "dl-chip:<filter>".
+   */
+  private String pendingChipFocusTag = "";
+  /**
    * v0.3.12 audit (PayCal v0.6.5 parity): the check history pref is also a read-modify-write —
    * the check worker appends its outcome on its own thread while the main thread can clear the
    * history ([기록 비우기] on the card or the [기록 요약] shortcut). Both sides hold this lock so a
@@ -365,7 +370,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v0315_1", "whatsnew_v0315_2", "whatsnew_v0315_3", "whatsnew_v0315_4", "whatsnew_v0315_5"
+    "whatsnew_v0316_1", "whatsnew_v0316_2", "whatsnew_v0316_3", "whatsnew_v0316_4", "whatsnew_v0316_5"
   };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
@@ -1231,7 +1236,8 @@ public final class MainActivity extends Activity {
     reconcileUpdateState();
     if (pendingInstall != null
         && Build.VERSION.SDK_INT >= 26
-        && getPackageManager().canRequestPackageInstalls()) {
+        && getPackageManager().canRequestPackageInstalls()
+        && !InstallCheck.isBlocked(installCompatibility(pendingInstall))) {
       File apk = pendingInstall;
       pendingInstall = null;
       savePendingInstall(null);
@@ -1461,6 +1467,19 @@ public final class MainActivity extends Activity {
     frame.addView(shell, new FrameLayout.LayoutParams(-1, -1));
 
     frame.addView(GlassDock.wrap(scroll, buildNavBar(), 3), navLayoutParams());
+    // v0.3.16 (SmoothOS v0.6.4 · PadCTS v1.3.25 parity): move TalkBack focus to the rebuilt filter
+    // chip the user just chose (or back to 전체 when a class chip was cleared) and bring it on screen.
+    final String chipFocusTag = pendingChipFocusTag;
+    pendingChipFocusTag = "";
+    if (!chipFocusTag.isEmpty()) {
+      final ScrollView chipHost = scroll;
+      chipHost.post(
+          () -> {
+            if (chipHost != scroll) return;
+            View chip = chipHost.findViewWithTag(chipFocusTag);
+            if (chip != null) focusChipView(chip);
+          });
+    }
     final ScrollView target = scroll;
     if (oldY > 0) {
       target.addOnLayoutChangeListener(
@@ -1779,6 +1798,19 @@ public final class MainActivity extends Activity {
   private static String message(Throwable t) {
     String raw = t == null ? "" : (t.getMessage() == null ? t.toString() : t.getMessage());
     return PhantomProcess.oneLine(raw, PhantomProcess.MAX_DETAIL_CHARS);
+  }
+
+  /**
+   * v0.3.16 (SmoothOS v0.6.4 · PadCTS v1.3.25 parity): focuses one filter chip in the freshly
+   * rebuilt card and asks its scrolling ancestors to bring it on screen, so TalkBack follows the
+   * chip the user tapped (or 전체 after a class chip was cleared).
+   */
+  private static void focusChipView(View chip) {
+    chip.setFocusableInTouchMode(true);
+    chip.requestFocus();
+    android.graphics.Rect r = new android.graphics.Rect();
+    chip.getDrawingRect(r);
+    chip.requestRectangleOnScreen(r, false);
   }
 
   // ---------------------------------------------------------------- GUARD tab
@@ -7671,6 +7703,7 @@ public final class MainActivity extends Activity {
             chip,
             Lang.f(histFilterDescs[i], UpdateHistory.count(checkHistory, hf)),
             active);
+        chip.setTag("check-chip:" + hf);
       }
       LinearLayout.LayoutParams hflp = new LinearLayout.LayoutParams(-1, -2);
       hflp.setMargins(0, dp(4), 0, 0);
@@ -7685,13 +7718,17 @@ public final class MainActivity extends Activity {
         for (String cf : checkCatFilters) {
           final String chipFilter = cf;
           boolean active = cf.equals(currentFilter);
-          histCatRow.addView(
+          TextView catChip =
               Views.filterChip(
                   this,
                   (active ? "\u2713 " : "") + UpdateHistory.chipLabel(cf, checkHistory),
                   UpdateHistory.filterDesc(cf, checkHistory),
                   active,
-                  () -> toggleHistoryCategoryFilter(chipFilter)));
+                  () -> toggleHistoryCategoryFilter(chipFilter));
+          // v0.3.16 (SmoothOS v0.6.4 · PadCTS v1.3.25 parity): tagged so the rebuilt chip can take
+          // TalkBack focus back after render().
+          catChip.setTag("check-chip:" + cf);
+          histCatRow.addView(catChip);
         }
         LinearLayout.LayoutParams hclp = new LinearLayout.LayoutParams(-1, -2);
         hclp.setMargins(0, dp(4), 0, 0);
@@ -7809,7 +7846,7 @@ public final class MainActivity extends Activity {
       for (String df : DownloadHistory.visibleFilters(downloadHistory, currentDlFilter)) {
         final String chipFilter = df;
         boolean active = df.equals(currentDlFilter);
-        dlFilterRow.addView(
+        TextView dlChip =
             Views.filterChip(
                 this,
                 (active ? "\u2713 " : "") + DownloadHistory.chipLabel(df, downloadHistory),
@@ -7817,7 +7854,10 @@ public final class MainActivity extends Activity {
                 active,
                 DownloadHistory.isClassFilter(df)
                     ? () -> toggleDownloadCategoryFilter(chipFilter)
-                    : () -> setDownloadFilter(chipFilter)));
+                    : () -> setDownloadFilter(chipFilter));
+        // v0.3.16 (SmoothOS v0.6.4 · PadCTS v1.3.25 parity): tagged for TalkBack focus restore.
+        dlChip.setTag("dl-chip:" + df);
+        dlFilterRow.addView(dlChip);
       }
       LinearLayout.LayoutParams dflp = new LinearLayout.LayoutParams(-1, -2);
       dflp.setMargins(0, dp(4), 0, 0);
@@ -8005,6 +8045,47 @@ public final class MainActivity extends Activity {
                 meta.minSdk, meta.versionCode, Build.VERSION.SDK_INT, installedVersionCode());
         if (!compatNotice.isEmpty()) Views.caption(upCard, compatNotice);
       }
+      // v0.3.16 (SmoothOS v0.6.4 · PadCTS v1.3.25 · PayCal v0.6.10 parity): one block decision for
+      // the card's install button — the install check (signer · downgrade · package), a minSdk
+      // newer than this device, or a versionCode equal to the installed app. A blocked file keeps
+      // [설치할 수 없어요] disabled and tells the user to delete it with [파일 지우기].
+      final String pendingBlock = installCompatibility(pendingInstall);
+      if (InstallCheck.isBlocked(pendingBlock)) {
+        String blockWhy =
+            InstallCheck.MIN_SDK.equals(pendingBlock)
+                    || InstallCheck.SAME_VERSION.equals(pendingBlock)
+                ? (meta == null
+                    ? ""
+                    : DownloadHistory.pendingCompatNotice(
+                        meta.minSdk,
+                        meta.versionCode,
+                        Build.VERSION.SDK_INT,
+                        installedVersionCode()))
+                : Lang.t(InstallCheck.messageKey(pendingBlock));
+        if (blockWhy.isEmpty()) blockWhy = Lang.t("update_blocked_title");
+        Views.callout(
+            upCard,
+            Views.Tone.WARNING,
+            Lang.t("update_blocked_title"),
+            blockWhy + "\n" + Lang.t("update_pending_delete_hint"));
+        LinearLayout pendingInstallRow = Views.actions(upCard);
+        Button blockedBtn =
+            Views.primaryButton(
+                pendingInstallRow,
+                Lang.t("update_install_blocked_btn"),
+                this::onBlockedInstallClick);
+        blockedBtn.setEnabled(false);
+        blockedBtn.setAlpha(0.45f);
+      } else {
+        LinearLayout pendingInstallRow = Views.actions(upCard);
+        Button pendingInstallBtn =
+            Views.primaryButton(
+                pendingInstallRow,
+                Lang.t("update_pending_install_btn"),
+                this::onPendingInstallClick);
+        pendingInstallBtn.setEnabled(!running);
+        pendingInstallBtn.setAlpha(running ? 0.5f : 1f);
+      }
       String pendingFp = pendingSignerShort(pendingInstall);
       if (!pendingFp.isEmpty()) {
         Views.caption(upCard, Lang.f("update_pending_signer_fingerprint", pendingFp));
@@ -8037,6 +8118,37 @@ public final class MainActivity extends Activity {
           Views.button(
               deletePendingRow, Lang.t("update_dl_delete_btn"), this::confirmDeletePendingApk);
       deletePendingBtn.setContentDescription(Lang.t("update_dl_delete_a11y"));
+    }
+    // v0.3.16 (NextStop v0.1.42 parity): storage cleanup line — the waiting update file and old
+    // .idsig/.part leftovers in decimal KB/MB, with a one-tap [오래된 파일 정리] (NOFOLLOW, directory
+    // safe) only while leftovers exist. Disabled while a check/download is in flight.
+    final File updatesDirNow = new File(getCacheDir(), "updates");
+    final String pendingKeep =
+        pendingInstall == null || !UpdateFileProvider.safeApkName(pendingInstall.getName())
+            ? ""
+            : pendingInstall.getName();
+    final List<UpdateStorage.Leftover> staleLeftovers =
+        UpdateStorage.scan(updatesDirNow, pendingKeep, System.currentTimeMillis());
+    final long staleBytes = UpdateStorage.totalBytes(staleLeftovers);
+    final String storageLine =
+        UpdateStorage.spaceLine(
+            pendingInstall != null,
+            pendingInstall == null ? 0L : AppUpdater.regularFileSize(pendingInstall),
+            staleLeftovers.size(),
+            staleBytes);
+    if (!storageLine.isEmpty()) {
+      Views.caption(upCard, storageLine);
+      if (!staleLeftovers.isEmpty()) {
+        LinearLayout cleanRow = Views.actions(upCard);
+        Button cleanBtn =
+            Views.button(
+                cleanRow, Lang.t("update_storage_clean_btn"), this::cleanStaleUpdateFiles);
+        cleanBtn.setContentDescription(
+            UpdateStorage.cleanButtonA11y(staleLeftovers.size(), staleBytes));
+        boolean cleanEnabled = !updateChecking && !updateDownloading && !UPDATE_DOWNLOAD.isBusy();
+        cleanBtn.setEnabled(cleanEnabled);
+        cleanBtn.setAlpha(cleanEnabled ? 1f : 0.45f);
+      }
     }
   }
 
@@ -8585,12 +8697,48 @@ public final class MainActivity extends Activity {
 
   private void onInstallUpdateClick() {
     if (updateChecking || updateDownloading) return;
+    // v0.3.16 audit: a verified waiting APK for the newer release is installed straight away —
+    // before, the top [업데이트 설치] button always re-downloaded the same file (wasting ~0.8 MB
+    // and needing the network) even though the checksum-verified APK was already on disk.
+    if (pendingInstall != null
+        && pendingInstall.isFile()
+        && !lastUpdateTag.isEmpty()
+        && AppUpdater.isNewer(versionLabel(), lastUpdateTag)) {
+      String block = installCompatibility(pendingInstall);
+      if (InstallCheck.isBlocked(block)) {
+        showPendingBlockedDialog(block);
+        return;
+      }
+      beginInstall(pendingInstall);
+      return;
+    }
     AppUpdater.Release rel = pendingRelease;
     if (rel != null && AppUpdater.isNewer(versionLabel(), rel.tagName)) {
       startUpdate(rel);
       return;
     }
     checkThenInstall();
+  }
+
+  /**
+   * v0.3.16 (SmoothOS v0.6.4 · PadCTS v1.3.25 parity): [업데이트 설치] in the waiting-file block —
+   * opens the installer for the already verified pending APK (the same checks and permission
+   * round-trip as an automatic install).
+   */
+  private void onPendingInstallClick() {
+    if (updateChecking || updateDownloading) return;
+    if (pendingInstall == null) return;
+    beginInstall(pendingInstall);
+  }
+
+  /**
+   * v0.3.16: the disabled [설치할 수 없어요] button keeps a real listener (no no-op control) — if it
+   * is ever reached it re-explains the block and the [파일 지우기] hint.
+   */
+  private void onBlockedInstallClick() {
+    if (pendingInstall == null) return;
+    String block = installCompatibility(pendingInstall);
+    if (InstallCheck.isBlocked(block)) showPendingBlockedDialog(block);
   }
 
   /**
@@ -9512,16 +9660,11 @@ public final class MainActivity extends Activity {
   }
 
   private String installCompatibility(File apk) {
-    String mineSigners = "";
-    long mineCode = 0;
-    try {
-      android.content.pm.PackageInfo mine =
-          getPackageManager()
-              .getPackageInfo(getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
-      mineSigners = signerFingerprints(mine);
-      mineCode = mine.getLongVersionCode();
-    } catch (PackageManager.NameNotFoundException | RuntimeException e) {
-    }
+    // v0.3.16 audit: the waiting-file card now calls this on every render, so the installed
+    // signer set and versionCode come from their process-lifetime caches instead of querying
+    // PackageManager again each time.
+    String mineSigners = installedSignerFull();
+    long mineCode = installedVersionCode();
     // v0.3.13 (PadFont v1.3.19 · PayCal v0.6.6 parity): the archive fields come from the cache or
     // the one shared read (readPendingArchive · SignerCache · PendingMetaCache ·
     // InstallArchiveCache) instead of a second getPackageArchiveInfo call right before install.
@@ -9550,8 +9693,17 @@ public final class MainActivity extends Activity {
     long archiveCode = parsed && install != null ? install.versionCode : 0L;
     // v0.0.4: an APK Android cannot parse at all (truncated / corrupt download) is reported as
     // CORRUPT instead of passing as "unknown archive info".
-    return InstallCheck.checkParsed(
-        parsed, getPackageName(), archivePkg, mineSigners, archiveSigners, mineCode, archiveCode);
+    // v0.3.16 (SmoothOS v0.6.4 · PadCTS v1.3.25 · PayCal v0.6.10 parity): the same decision also
+    // blocks an APK whose minSdk is newer than this device or whose versionCode equals the
+    // installed app's (installing changes nothing). Unknown archive values never block.
+    String base =
+        InstallCheck.checkParsed(
+            parsed, getPackageName(), archivePkg, mineSigners, archiveSigners, mineCode, archiveCode);
+    if (!InstallCheck.OK.equals(base)) return base;
+    AppUpdater.PendingMeta meta = readPendingMeta(apk);
+    int minSdk = meta == null ? 0 : meta.minSdk;
+    long code = archiveCode > 0L ? archiveCode : (meta == null ? 0L : meta.versionCode);
+    return InstallCheck.pendingBlock(base, minSdk, code, Build.VERSION.SDK_INT, installedVersionCode());
   }
 
   private static String shortFirstSigner(String signers) {
@@ -9840,6 +9992,25 @@ public final class MainActivity extends Activity {
     }
     final String reason = installCompatibility(apk);
     if (!InstallCheck.OK.equals(reason)) {
+      if (InstallCheck.MIN_SDK.equals(reason) || InstallCheck.SAME_VERSION.equals(reason)) {
+        // v0.3.16 (SmoothOS v0.6.4 · PadCTS v1.3.25 parity): a valid file that this device cannot
+        // install (minSdk newer) or that would change nothing (same versionCode) is kept in the
+        // pending slot — the card shows the blocked [설치할 수 없어요] button and the [파일 지우기]
+        // hint instead of deleting a verified download behind the user's back.
+        pendingInstall = apk;
+        savePendingInstall(apk);
+        AppUpdater.PendingMeta pmeta = readPendingMeta(apk);
+        String compat =
+            pmeta == null
+                ? ""
+                : DownloadHistory.pendingCompatNotice(
+                    pmeta.minSdk, pmeta.versionCode, Build.VERSION.SDK_INT, installedVersionCode());
+        updateMessage = compat.isEmpty() ? Lang.t("update_blocked_title") : compat;
+        saveUpdateState();
+        if (Tabs.SETTINGS.equals(tab)) render();
+        showPendingBlockedDialog(reason);
+        return;
+      }
       // v0.0.4: a corrupt/unreadable archive (or an APK that cannot be installed over this app)
       // is deleted instead of being retried from the cache or the pending slot.
       //noinspection ResultOfMethodCallIgnored
@@ -9881,12 +10052,43 @@ public final class MainActivity extends Activity {
     launchInstaller(apk);
   }
 
+  /**
+   * v0.3.16 (SmoothOS v0.6.4 · PadCTS v1.3.25 parity): body of the install-blocked dialog — the
+   * install-check explanation, the waiting APK's own compat notice for minSdk / same-versionCode
+   * blocks (falling back to the blocked title), and the [파일 지우기] hint in every case.
+   */
+  private String installBlockedBody(final String reason) {
+    String body = Lang.t(InstallCheck.messageKey(reason));
+    if (body.isEmpty()
+        || InstallCheck.MIN_SDK.equals(reason)
+        || InstallCheck.SAME_VERSION.equals(reason)) {
+      String compat = "";
+      if (pendingInstall != null) {
+        AppUpdater.PendingMeta meta = readPendingMeta(pendingInstall);
+        if (meta != null) {
+          compat =
+              DownloadHistory.pendingCompatNotice(
+                  meta.minSdk, meta.versionCode, Build.VERSION.SDK_INT, installedVersionCode());
+        }
+      }
+      body = compat.isEmpty() ? Lang.t("update_blocked_title") : compat;
+    }
+    String hint = Lang.t("update_pending_delete_hint");
+    if (!hint.isEmpty()) body = body + "\n\n" + hint;
+    return body;
+  }
+
+  /** v0.3.16: a minSdk / same-versionCode block keeps the verified file pending and explains it. */
+  private void showPendingBlockedDialog(final String reason) {
+    showInstallBlockedDialog(reason);
+  }
+
   private void showInstallBlockedDialog(final String reason) {
     LinearLayout box = dialogBox();
     dialogText(Views.overline(box, Lang.t("update_overline")), R.color.op_primary);
     dialogText(Views.title(box, Lang.t("update_blocked_title")), R.color.op_text);
     TextView body = new TextView(this);
-    body.setText(Lang.t(InstallCheck.messageKey(reason)));
+    body.setText(installBlockedBody(reason));
     Views.textSize(body, UiMetrics.DIALOG_BODY_SP);
     dialogText(body, R.color.op_text_secondary);
     body.setLineSpacing(0, 1.18f);
@@ -10052,6 +10254,8 @@ public final class MainActivity extends Activity {
     historyFilter = f;
     // v0.3.12 (PadCTS v1.3.20 parity): remember the choice in the "ui" prefs before re-rendering.
     persistCheckFilter(f);
+    // v0.3.16 (SmoothOS v0.6.4 · PadCTS v1.3.25 parity): the rebuilt chip takes TalkBack focus.
+    pendingChipFocusTag = "check-chip:" + f;
     render();
   }
 
@@ -10249,7 +10453,9 @@ public final class MainActivity extends Activity {
       if (stash == null || stash.isEmpty() || count <= 0) return 0;
       try {
         SharedPreferences sp = getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE);
-        if (!SafePrefs.text(sp, P_UPDATE_HISTORY, "").isEmpty()) return 0;
+        // v0.3.16 audit (SmoothOS v0.6.4 parity): the same rule as canUndo — only a real new
+        // record blocks the restore; "[]", "[{}]" or damaged JSON hold no record.
+        if (!UpdateHistory.canUndo(stash, count, SafePrefs.text(sp, P_UPDATE_HISTORY, ""))) return 0;
         sp.edit().putString(P_UPDATE_HISTORY, stash).apply();
         updateCheckHistoryRaw = stash;
         return count;
@@ -10496,6 +10702,33 @@ public final class MainActivity extends Activity {
   }
 
   /**
+   * v0.3.16 (NextStop v0.1.42 parity): one-tap cleanup of old .idsig/.part leftovers in
+   * cache/updates. Refused while a download is in flight (the button is disabled too); follows
+   * the NOFOLLOW / directory-safe rules of {@link UpdateStorage#clean} and toasts the honest
+   * result before redrawing.
+   */
+  private void cleanStaleUpdateFiles() {
+    if (isDestroyed() || isFinishing()) return;
+    if (updateDownloading || UPDATE_DOWNLOAD.isBusy()) {
+      Toast.makeText(this, Lang.t("update_storage_busy_toast"), Toast.LENGTH_SHORT).show();
+      return;
+    }
+    File dir = new File(getCacheDir(), "updates");
+    String keep =
+        pendingInstall == null || !UpdateFileProvider.safeApkName(pendingInstall.getName())
+            ? ""
+            : pendingInstall.getName();
+    UpdateStorage.CleanResult res =
+        UpdateStorage.clean(dir, keep, System.currentTimeMillis());
+    Toast.makeText(
+            this,
+            UpdateStorage.cleanToast(res.removedCount, res.freedBytes, res.failedCount),
+            Toast.LENGTH_SHORT)
+        .show();
+    render();
+  }
+
+  /**
    * v0.3.10 (v0.3.9 next candidate 3): [공유] for the download records only — the heading, the
    * masked record lines and the statistics line go through the system share sheet (ACTION_SEND
    * text/plain, no new permission). No share target or a runtime failure falls back to the
@@ -10613,23 +10846,32 @@ public final class MainActivity extends Activity {
             checks, downloads, checkFilterNow, dlFilterNow, maxShortcuts)) {
       final String shortcutKey = sc.filter;
       if (sc.downloads) {
-        dialogButton(
-            buttons,
-            DownloadHistory.filterShortcutLabel(shortcutKey, downloads),
-            false,
-            () -> {
-              if (holder[0] != null) holder[0].dismiss();
-              applyDownloadFilterShortcut(shortcutKey);
-            });
+        String shortcutLabel = DownloadHistory.filterShortcutLabel(shortcutKey, downloads);
+        Button shortcutBtn =
+            dialogButton(
+                buttons,
+                shortcutLabel,
+                false,
+                () -> {
+                  if (holder[0] != null) holder[0].dismiss();
+                  applyDownloadFilterShortcut(shortcutKey);
+                });
+        // v0.3.16 (SmoothOS v0.6.4 · PadCTS v1.3.25 parity): TalkBack says what the shortcut does.
+        shortcutBtn.setContentDescription(
+            Lang.f("update_summary_shortcut_a11y", shortcutLabel));
       } else {
-        dialogButton(
-            buttons,
-            UpdateHistory.filterShortcutLabel(shortcutKey, checks),
-            false,
-            () -> {
-              if (holder[0] != null) holder[0].dismiss();
-              applyCheckFilterShortcut(shortcutKey);
-            });
+        String shortcutLabel = UpdateHistory.filterShortcutLabel(shortcutKey, checks);
+        Button shortcutBtn =
+            dialogButton(
+                buttons,
+                shortcutLabel,
+                false,
+                () -> {
+                  if (holder[0] != null) holder[0].dismiss();
+                  applyCheckFilterShortcut(shortcutKey);
+                });
+        shortcutBtn.setContentDescription(
+            Lang.f("update_summary_shortcut_a11y", shortcutLabel));
       }
     }
     dialogButton(
@@ -10684,6 +10926,8 @@ public final class MainActivity extends Activity {
    */
   private void applyDownloadFilterShortcut(String filter) {
     String f = DownloadHistory.normalizeFilter(filter);
+    // v0.3.16 audit: only a failure-class filter may be applied from a shortcut.
+    if (!DownloadHistory.isClassFilter(f)) return;
     downloadFilter = f;
     persistDownloadFilter(f);
     getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
@@ -10691,6 +10935,7 @@ public final class MainActivity extends Activity {
         .putBoolean(KEY_UPDATE_RECORDS_OPEN, true)
         .putBoolean(KEY_DOWNLOAD_HISTORY_OPEN, true)
         .apply();
+    pendingChipFocusTag = "dl-chip:" + f;
     render();
   }
 
@@ -10700,6 +10945,8 @@ public final class MainActivity extends Activity {
    */
   private void applyCheckFilterShortcut(String filter) {
     String f = UpdateHistory.normalizeFilter(filter);
+    // v0.3.16 audit: only a failure-class filter may be applied from a shortcut.
+    if (!UpdateHistory.isCategoryFilter(f)) return;
     historyFilter = f;
     persistCheckFilter(f);
     getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
@@ -10707,6 +10954,7 @@ public final class MainActivity extends Activity {
         .putBoolean(KEY_UPDATE_RECORDS_OPEN, true)
         .putBoolean(KEY_UPDATE_HISTORY_OPEN, true)
         .apply();
+    pendingChipFocusTag = "check-chip:" + f;
     render();
   }
 
@@ -10716,6 +10964,8 @@ public final class MainActivity extends Activity {
     if (f.equals(DownloadHistory.normalizeFilter(downloadFilter))) return;
     downloadFilter = f;
     persistDownloadFilter(f);
+    // v0.3.16 (SmoothOS v0.6.4 · PadCTS v1.3.25 parity): the rebuilt chip takes TalkBack focus.
+    pendingChipFocusTag = "dl-chip:" + f;
     render();
   }
 
@@ -10920,7 +11170,9 @@ public final class MainActivity extends Activity {
       if (stash == null || stash.isEmpty() || count <= 0) return 0;
       try {
         SharedPreferences sp = getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE);
-        if (!SafePrefs.text(sp, P_DOWNLOAD_HISTORY, "").isEmpty()) return 0;
+        // v0.3.16 audit (SmoothOS v0.6.4 parity): the same rule as canUndo — only a real new
+        // outcome blocks the restore; "[]", "[{}]" or damaged JSON hold no record.
+        if (!DownloadHistory.canUndo(stash, count, SafePrefs.text(sp, P_DOWNLOAD_HISTORY, ""))) return 0;
         sp.edit().putString(P_DOWNLOAD_HISTORY, stash).apply();
         return count;
       } catch (RuntimeException e) {
