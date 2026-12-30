@@ -211,6 +211,13 @@ public final class MainActivity extends Activity {
    */
   private static final Object DOWNLOAD_HISTORY_LOCK = new Object();
   /**
+   * v0.3.12 audit (PayCal v0.6.5 parity): the check history pref is also a read-modify-write —
+   * the check worker appends its outcome on its own thread while the main thread can clear the
+   * history ([기록 비우기] on the card or the [기록 요약] shortcut). Both sides hold this lock so a
+   * clear can never be undone by a concurrent append that read the older list before it.
+   */
+  private static final Object CHECK_HISTORY_LOCK = new Object();
+  /**
    * v0.3.9 audit (PadCTS v1.3.16 · PadFont v1.3.14 · PayCal v0.6.1 cross-patch): serialises
    * [다운로드 취소] against the start of a new download and the worker's completion, so a cancel
    * that loses the race to a finished download never leaves updateDownloadCanceling stuck true,
@@ -322,7 +329,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v0311_1", "whatsnew_v0311_2", "whatsnew_v0311_3", "whatsnew_v0311_4", "whatsnew_v0311_5"
+    "whatsnew_v0312_1", "whatsnew_v0312_2", "whatsnew_v0312_3", "whatsnew_v0312_4", "whatsnew_v0312_5"
   };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
@@ -525,7 +532,11 @@ public final class MainActivity extends Activity {
   private String lastUpdateError = "";
   /** v0.3.1: encoded last three update-check results ({@link UpdateHistory} JSON, "ui" prefs). */
   private String updateCheckHistoryRaw = "";
-  /** v0.3.2: filter chip on the check history (전체 · 성공 · 실패); rotation only, reset on clear. */
+  /**
+   * v0.3.2: filter chip on the check history (전체 · 성공 · 실패). v0.3.12 (PadCTS v1.3.20
+   * parity): saved in the shared "ui" prefs ({@link UpdateHistory#PREF_FILTER}) so the choice
+   * survives an app restart; the render re-reads it into this field and [기록 비우기] resets it.
+   */
   private String historyFilter = UpdateHistory.FILTER_ALL;
   /**
    * v0.3.11: filter chip on the download history (전체 · 성공 · HTTP 403 · 시간 초과 · 체크섬 ·
@@ -595,6 +606,8 @@ public final class MainActivity extends Activity {
     // v0.3.11: a damaged / unknown / over-long download_history_filter value is removed here and
     // the stored download filter is restored into the field (전체 when missing).
     cleanDownloadFilterPref(uiPrefs);
+    // v0.3.12: the same start-up hygiene for the remembered check filter (update_history_filter).
+    cleanCheckFilterPref(uiPrefs);
     initWhatsNew(uiPrefs, firstRun);
     loadLastBackup();
     // v0.1.18: the persisted [다시 확인] time for the Service Doctor card (clamped on load).
@@ -7539,9 +7552,19 @@ public final class MainActivity extends Activity {
       // v0.3.2 (NextStop v0.1.28 cross-patch): 전체 · 성공 · 실패 filter chips — drawn only
       // while there is at least one record; the selection survives rotation and resets to 전체
       // when the history is cleared. Display only: the stored history is never trimmed.
-      // v0.3.3: each chip carries its count (전체 5 · 성공 3 · 실패 2) and TalkBack reads the
-      // count with the selected state.
-      final String currentFilter = UpdateHistory.normalizeFilter(historyFilter);
+      // v0.3.3: each chip carries its count (전체 10 · 성공 6 · 실패 4) and TalkBack reads the
+      // count with the selected state. v0.3.12 (PadCTS v1.3.20 parity): the selected filter is
+      // remembered in the "ui" prefs (update_history_filter) across app restarts; only 전체 ·
+      // 성공 · 실패 within 16 chars are accepted, and all three chips are always drawn so the
+      // restored filter is kept even with 0 successes or an empty history (effectiveFilter).
+      final String savedCheckFilter =
+          UpdateHistory.sanitizeStoredFilter(
+              SafePrefs.text(updatePrefs, UpdateHistory.PREF_FILTER, UpdateHistory.FILTER_ALL));
+      final String currentFilter = UpdateHistory.effectiveFilter(savedCheckFilter, checkHistory);
+      if (!currentFilter.equals(savedCheckFilter)) {
+        updatePrefs.edit().putString(UpdateHistory.PREF_FILTER, currentFilter).apply();
+      }
+      historyFilter = currentFilter;
       LinearLayout histFilterRow = new LinearLayout(this);
       histFilterRow.setOrientation(LinearLayout.HORIZONTAL);
       final String[] histFilters = {
@@ -8544,15 +8567,17 @@ public final class MainActivity extends Activity {
     boolean ok = res.ok;
     String err = ok ? "" : UpdateHistory.sanitizeError(res.error);
     try {
-      SharedPreferences sp = app.getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE);
-      sp.edit()
-          .putLong(P_UPDATE_LAST_MS, checkedAt)
-          .putBoolean(P_UPDATE_LAST_OK, ok)
-          .putString(P_UPDATE_LAST_ERROR, err)
-          .putString(
-              P_UPDATE_HISTORY,
-              UpdateHistory.append(SafePrefs.text(sp, P_UPDATE_HISTORY, ""), ok, checkedAt, err, elapsedMs))
-          .apply();
+      synchronized (CHECK_HISTORY_LOCK) {
+        SharedPreferences sp = app.getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE);
+        sp.edit()
+            .putLong(P_UPDATE_LAST_MS, checkedAt)
+            .putBoolean(P_UPDATE_LAST_OK, ok)
+            .putString(P_UPDATE_LAST_ERROR, err)
+            .putString(
+                P_UPDATE_HISTORY,
+                UpdateHistory.append(SafePrefs.text(sp, P_UPDATE_HISTORY, ""), ok, checkedAt, err, elapsedMs))
+            .apply();
+      }
     } catch (RuntimeException ignored) {
     }
   }
@@ -9752,7 +9777,46 @@ public final class MainActivity extends Activity {
     String f = UpdateHistory.normalizeFilter(filter);
     if (f.equals(UpdateHistory.normalizeFilter(historyFilter))) return;
     historyFilter = f;
+    // v0.3.12 (PadCTS v1.3.20 parity): remember the choice in the "ui" prefs before re-rendering.
+    persistCheckFilter(f);
     render();
+  }
+
+  /** v0.3.12: stores the selected check filter (a valid key of at most 16 chars) in "ui" prefs. */
+  private void persistCheckFilter(String filter) {
+    String f = UpdateHistory.normalizeFilter(filter);
+    try {
+      getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
+          .edit()
+          .putString(UpdateHistory.PREF_FILTER, f)
+          .apply();
+    } catch (RuntimeException ignored) {
+    }
+  }
+
+  /**
+   * v0.3.12 (PadCTS v1.3.20 parity): start-up hygiene for the remembered check filter — a value
+   * that is not a String, is not one of 전체 · 성공 · 실패, or is longer than
+   * {@link UpdateHistory#MAX_FILTER_CHARS} is removed; a valid key is restored into
+   * {@link #historyFilter} so the first render after a restart already shows the remembered
+   * selection.
+   */
+  private void cleanCheckFilterPref(SharedPreferences prefs) {
+    historyFilter = UpdateHistory.FILTER_ALL;
+    if (prefs == null) return;
+    try {
+      if (!prefs.contains(UpdateHistory.PREF_FILTER)) return;
+      java.util.Map<String, ?> all = prefs.getAll();
+      Object raw = all == null ? null : all.get(UpdateHistory.PREF_FILTER);
+      String valid =
+          raw instanceof String ? UpdateHistory.sanitizeStoredFilter((String) raw) : "";
+      if (valid.isEmpty()) {
+        prefs.edit().remove(UpdateHistory.PREF_FILTER).apply();
+        return;
+      }
+      historyFilter = valid;
+    } catch (RuntimeException ignored) {
+    }
   }
 
   /**
@@ -9820,14 +9884,20 @@ public final class MainActivity extends Activity {
   private void clearUpdateHistory() {
     updateCheckHistoryRaw = "";
     // v0.3.2: after clearing the history the filter chips are gone — start at 전체 again.
+    // v0.3.12: the remembered ui pref resets to 전체 too, so the next check record is never hidden.
     historyFilter = UpdateHistory.FILTER_ALL;
     // v0.3.6: the collapse state (open.update_history) is dropped with the history too.
-    getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
-        .edit()
-        .remove(P_UPDATE_HISTORY)
-        .remove(KEY_UPDATE_HISTORY_OPEN)
-        .remove(KEY_UPDATE_RECORDS_OPEN)
-        .apply();
+    // v0.3.12 audit: the same CHECK_HISTORY_LOCK the check worker holds — a check finishing at
+    // the moment of the clear can no longer write its pre-clear list back over the clear.
+    synchronized (CHECK_HISTORY_LOCK) {
+      getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
+          .edit()
+          .remove(P_UPDATE_HISTORY)
+          .remove(KEY_UPDATE_HISTORY_OPEN)
+          .remove(KEY_UPDATE_RECORDS_OPEN)
+          .putString(UpdateHistory.PREF_FILTER, UpdateHistory.FILTER_ALL)
+          .apply();
+    }
     Toast.makeText(this, Lang.t("update_history_cleared_toast"), Toast.LENGTH_SHORT).show();
     render();
   }
@@ -10133,6 +10203,29 @@ public final class MainActivity extends Activity {
                   Toast.LENGTH_SHORT)
               .show();
         });
+    // v0.3.12 (PadCTS v1.3.20 · PayCal v0.6.5 parity): shortcuts that clear the check records or
+    // the download records right from the summary — each opens its own counted confirmation
+    // dialog first (the summary dialog closes so the confirmation is the only dialog on screen).
+    if (!checks.isEmpty()) {
+      dialogButton(
+          buttons,
+          Lang.t("update_summary_clear_checks"),
+          false,
+          () -> {
+            if (holder[0] != null) holder[0].dismiss();
+            showClearUpdateHistoryDialog();
+          });
+    }
+    if (!downloads.isEmpty()) {
+      dialogButton(
+          buttons,
+          Lang.t("update_summary_clear_downloads"),
+          false,
+          () -> {
+            if (holder[0] != null) holder[0].dismiss();
+            showClearDownloadHistoryDialog();
+          });
+    }
     dialogButton(
         buttons, Lang.t("update_dl_share_btn"), false, () -> shareSummaryText(subject, msg));
     dialogButton(
@@ -10438,9 +10531,15 @@ public final class MainActivity extends Activity {
     String cur = AppUpdater.normalizeVersion(versionLabel());
     String version = cur.isEmpty() ? "?" : cur;
     List<UpdateHistory.Record> hist = UpdateHistory.parse(updateCheckHistoryRaw);
+    List<DownloadHistory.Record> dlHist =
+        DownloadHistory.parse(
+            SafePrefs.text(
+                getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE), P_DOWNLOAD_HISTORY, ""));
+    // v0.3.12 (PadCTS v1.3.20 · PayCal v0.6.5 parity): the second header line summarises the
+    // download failure-class counts and the success-rate trend (diagShareBody 5-arg).
     String body =
         UpdateHistory.diagShareBody(
-            version, report, UpdateHistory.normalizeFilter(historyFilter), hist);
+            version, report, UpdateHistory.normalizeFilter(historyFilter), hist, dlHist);
     if (body.isEmpty()) return;
     String subject = UpdateHistory.diagShareSubject(version);
     try {

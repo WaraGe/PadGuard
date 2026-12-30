@@ -3,6 +3,9 @@
 // file · reason · masked SHA prefixes) with a failed-row detail dialog, [다시 다운로드]
 // shortcut, [복사] / long-press copy, one-line statistics and a masked expected/actual SHA-256
 // summary, pure Java. PadCTS v1.3.16 · PadFont v1.3.14 · PayCal v0.6.1 parity.
+// v0.3.12 — ten download records (drop-oldest guard at 16,384 JSON chars), HTTP 5xx · 그 밖의
+// 실패 classes (every failure in exactly one chip), success-rate trend line and failure-class
+// counts line, effectiveFilter keeps a restored filter on an empty history.
 package dev.warage.padguard;
 
 import java.util.ArrayList;
@@ -58,8 +61,8 @@ import java.util.Map;
 public final class DownloadHistory {
   private DownloadHistory() {}
 
-  /** Records kept for the card and the diagnostics report (최근 3건). */
-  public static final int MAX_RECORDS = 3;
+  /** Records kept for the card and the diagnostics report (v0.3.12: 최근 10건 — was 3). */
+  public static final int MAX_RECORDS = 10;
   /** Result code of a verified download (the newest pending APK is on disk). */
   public static final String RESULT_OK = "ok";
   /** v0.3.11: every stored record (newest first, at most {@link #MAX_RECORDS}). */
@@ -68,6 +71,8 @@ public final class DownloadHistory {
   public static final String FILTER_OK = "ok";
   /** v0.3.11: only failures classified as HTTP 403. */
   public static final String FILTER_HTTP_403 = "http403";
+  /** v0.3.12 (PadCTS v1.3.20 · PayCal v0.6.5 parity): only failures classified as HTTP 5xx (500–599). */
+  public static final String FILTER_HTTP_5XX = "http5xx";
   /** v0.3.11: only failures classified as a timeout. */
   public static final String FILTER_TIMEOUT = "timeout";
   /** v0.3.11: only checksum / API digest verification mismatches. */
@@ -76,23 +81,25 @@ public final class DownloadHistory {
   public static final String FILTER_SHA_ASSET = "shaasset";
   /** v0.3.11: only storage-space failures. */
   public static final String FILTER_SPACE = "space";
+  /** v0.3.12: every remaining failure (offline · TLS · 4xx other than 403 · blocked · bad response). */
+  public static final String FILTER_OTHER = "other";
   private static final String[] FILTER_KEYS = {
-    FILTER_ALL, FILTER_OK, FILTER_HTTP_403, FILTER_TIMEOUT, FILTER_CHECKSUM, FILTER_SHA_ASSET,
-    FILTER_SPACE
+    FILTER_ALL, FILTER_OK, FILTER_HTTP_403, FILTER_HTTP_5XX, FILTER_TIMEOUT, FILTER_CHECKSUM,
+    FILTER_SHA_ASSET, FILTER_SPACE, FILTER_OTHER
   };
   /**
    * v0.3.11 (v0.3.10 next candidate 2 · PadCTS v1.3.19 parity): the shared "ui" preference that
    * remembers the selected download filter across app restarts — the same key PadCTS and PayCal
-   * use ({@code download_history_filter}). Accepts only one of the seven filter keys and at most
+   * use ({@code download_history_filter}). Accepts only one of the filter keys and at most
    * {@link #MAX_FILTER_CHARS} characters ({@link #sanitizeStoredFilter(String)}); a damaged or
    * unknown value is cleaned away at start-up, and [기록 비우기] / a class filter whose records
    * have rotated out reset it to 전체 ({@link #effectiveFilter(String, List)}).
    */
   public static final String PREF_FILTER = "download_history_filter";
-  /** v0.3.11: longest stored filter value accepted (the longest real key is "checksum" = 8). */
+  /** v0.3.11: longest stored filter value accepted (the longest real key is "shaasset" = 8). */
   public static final int MAX_FILTER_CHARS = 16;
-  /** Longest stored JSON text read back ({@code 3} worst-case records round-trip comfortably). */
-  public static final int MAX_RAW_CHARS = 4096;
+  /** Longest stored JSON text read back (v0.3.12: 10 worst-case records round-trip comfortably). */
+  public static final int MAX_RAW_CHARS = 16384;
   /** Longest file name kept in one record. */
   public static final int MAX_FILE_CHARS = 80;
   /** Longest failure/cancel reason kept in one record. */
@@ -188,11 +195,14 @@ public final class DownloadHistory {
 
   /**
    * v0.3.11 (PadCTS v1.3.19 · PayCal v0.6.4 parity): the failure class of one failed record —
-   * {@link #FILTER_HTTP_403} · {@link #FILTER_TIMEOUT} · {@link #FILTER_CHECKSUM} ·
-   * {@link #FILTER_SHA_ASSET} · {@link #FILTER_SPACE}, or "" for a success, a cancel or an
-   * unclassified failure (those show under 전체 only). The result code wins for a full volume;
-   * a damaged checksum asset is its own class before the generic checksum rule; a {@code sha}
-   * failure whose reason names no class still counts as a checksum mismatch.
+   * {@link #FILTER_HTTP_403} · {@link #FILTER_HTTP_5XX} · {@link #FILTER_TIMEOUT} ·
+   * {@link #FILTER_CHECKSUM} · {@link #FILTER_SHA_ASSET} · {@link #FILTER_SPACE} ·
+   * {@link #FILTER_OTHER}, or "" for a success or a cancel. v0.3.12: HTTP 5xx and the catch-all
+   * 그 밖의 실패 were added so EVERY failure lands in exactly one class (offline · TLS · HTTP 4xx
+   * other than 403 · blocked · bad response · unknown all read as {@link #FILTER_OTHER}). The
+   * result code wins for a full volume; a damaged checksum asset is its own class before the
+   * generic checksum rule; a {@code sha} failure whose reason names no class still counts as a
+   * checksum mismatch.
    */
   public static String failureClassOf(Record rec) {
     if (rec == null) return "";
@@ -207,14 +217,16 @@ public final class DownloadHistory {
     }
     if ("sha".equals(res)) return FILTER_CHECKSUM;
     if ("update_reason_http_403".equals(key)) return FILTER_HTTP_403;
-    if ("update_reason_http".equals(key) && UpdateHistory.httpStatus(rec.detail) == 403) {
-      return FILTER_HTTP_403;
+    int status = UpdateHistory.httpStatus(rec.detail);
+    if ("update_reason_http".equals(key) || status > 0) {
+      if (status == 403) return FILTER_HTTP_403;
+      if (status >= 500 && status <= 599) return FILTER_HTTP_5XX;
     }
     if ("update_reason_timeout".equals(key)) return FILTER_TIMEOUT;
-    return "";
+    return FILTER_OTHER;
   }
 
-  /** v0.3.11: number of filter chip keys (전체·성공·HTTP 403·시간 초과·체크섬·체크섬 파일 손상·저장 공간 부족). */
+  /** v0.3.12: number of filter chip keys (전체·성공·HTTP 403·HTTP 5xx·시간 초과·체크섬·체크섬 파일 손상·저장 공간 부족·그 밖의 실패 = 9). */
   public static int filterCount() {
     return FILTER_KEYS.length;
   }
@@ -224,7 +236,7 @@ public final class DownloadHistory {
     return index < 0 || index >= FILTER_KEYS.length ? "" : FILTER_KEYS[index];
   }
 
-  /** v0.3.11: true when {@code raw} is exactly one of the seven filter keys within the length cap. */
+  /** v0.3.12: true when {@code raw} is exactly one of the nine filter keys within the length cap. */
   public static boolean isValidFilter(String raw) {
     if (raw == null || raw.isEmpty() || raw.length() > MAX_FILTER_CHARS) return false;
     for (String k : FILTER_KEYS) {
@@ -251,10 +263,12 @@ public final class DownloadHistory {
     String f = normalizeFilter(filter);
     if (FILTER_OK.equals(f)) return "update_hist_filter_success";
     if (FILTER_HTTP_403.equals(f)) return "update_dl_class_http_403";
+    if (FILTER_HTTP_5XX.equals(f)) return "update_dl_class_http_5xx";
     if (FILTER_TIMEOUT.equals(f)) return "update_dl_class_timeout";
     if (FILTER_CHECKSUM.equals(f)) return "update_dl_class_checksum";
     if (FILTER_SHA_ASSET.equals(f)) return "update_dl_class_sha_asset";
     if (FILTER_SPACE.equals(f)) return "update_dl_class_space";
+    if (FILTER_OTHER.equals(f)) return "update_dl_class_other";
     return "update_hist_filter_all";
   }
 
@@ -321,14 +335,17 @@ public final class DownloadHistory {
   }
 
   /**
-   * v0.3.11 audit (PadCTS v1.3.19 parity): the filter that is actually shown — a remembered
-   * class filter whose records have all rotated out of the newest-3 window falls back to 전체 so
-   * new records are never hidden behind a filter chip that is no longer on the card. 전체 and
-   * 성공 are always drawn, so those selections are kept as they are.
+   * v0.3.11 audit, v0.3.12 (PadCTS v1.3.20 · PayCal v0.6.5 parity): the filter that is actually
+   * shown — 전체 and 성공 are always drawn, so those selections are kept as they are, and a
+   * restored filter on an empty history (no valid records yet) is kept too so the first new
+   * record is not silently unhidden. Only a failure-class filter whose records have all rotated
+   * out of the newest window falls back to 전체.
    */
   public static String effectiveFilter(String saved, List<Record> records) {
     String f = normalizeFilter(saved);
-    if (FILTER_ALL.equals(f) || FILTER_OK.equals(f) || count(records, f) > 0) return f;
+    if (FILTER_ALL.equals(f) || FILTER_OK.equals(f)) return f;
+    if (validCount(records) == 0) return f;
+    if (count(records, f) > 0) return f;
     return FILTER_ALL;
   }
 
@@ -432,8 +449,9 @@ public final class DownloadHistory {
 
   /**
    * v0.3.11: compact label of one failed record for the counts line — the filter chip's class
-   * name when the failure is classified (HTTP 403 · 시간 초과 · 체크섬 · 체크섬 파일 손상 · 저장 공간
-   * 부족), otherwise the full failure label ({@code HTTP 503} · the cleaned reason).
+   * name when the failure is classified (HTTP 403 · HTTP 5xx · 시간 초과 · 체크섬 · 체크섬 파일 손상 ·
+   * 저장 공간 부족 · 그 밖의 실패), otherwise the full failure label. v0.3.12: every failure has
+   * a class now, so the compact class name is always used.
    */
   private static String countsReasonLabel(Record rec) {
     String cls = failureClassOf(rec);
@@ -455,11 +473,15 @@ public final class DownloadHistory {
     Map<String, Integer> reasons = new LinkedHashMap<>();
     for (Record r : records) {
       if (r == null) continue;
+      // v0.3.12 audit: a record whose result code is unknown (normalized to "") is not a valid
+      // outcome — filter(), trendLine() and parse() already skip it, so the counts skip it too.
+      String res = normalizeResult(r.result);
+      if (res.isEmpty()) continue;
       if (total >= MAX_RECORDS) break;
       total++;
-      if (RESULT_OK.equals(r.result)) {
+      if (RESULT_OK.equals(res)) {
         ok++;
-      } else if ("canceled".equals(r.result)) {
+      } else if ("canceled".equals(res)) {
         canceled++;
       } else {
         failed++;
@@ -916,9 +938,12 @@ public final class DownloadHistory {
     long sum = 0L;
     for (Record r : records) {
       if (r == null) continue;
+      // v0.3.12 audit: unknown result codes are skipped, the same window filter() / trendLine() use.
+      String res = normalizeResult(r.result);
+      if (res.isEmpty()) continue;
       if (total >= MAX_RECORDS) break;
       total++;
-      if (RESULT_OK.equals(r.result)) ok++;
+      if (RESULT_OK.equals(res)) ok++;
       long e = cleanElapsed(r.elapsedMs);
       if (e > 0L) {
         sum += e;
@@ -935,12 +960,78 @@ public final class DownloadHistory {
     return Lang.f("update_dl_stats", total, ok, pct, String.format(Locale.ROOT, "%,d", avg));
   }
 
+  /**
+   * v0.3.12 (PayCal v0.6.5 · PadCTS v1.3.20 parity): failure-class counts for the [진단 공유]
+   * header — {@code HTTP 403 1 · HTTP 5xx 0 · 시간 초과 1 · 체크섬 0 · 체크섬 파일 손상 0 · 저장 공간 부족 0 · 그 밖의 실패 0}
+   * in chip order with the same localized names. "" when there is no valid record; the
+   * no-failure sentence when no record failed.
+   */
+  public static String categoryCountsLine(List<Record> records) {
+    if (validCount(records) == 0) return "";
+    int failures = 0;
+    int seen = 0;
+    if (records != null) {
+      for (Record r : records) {
+        if (r == null) continue;
+        if (seen >= MAX_RECORDS) break;
+        seen++;
+        String res = normalizeResult(r.result);
+        if (res.isEmpty() || RESULT_OK.equals(res) || "canceled".equals(res)) continue;
+        failures++;
+      }
+    }
+    if (failures == 0) return Lang.t("update_dl_no_failures");
+    StringBuilder sb = new StringBuilder();
+    for (int i = 2; i < FILTER_KEYS.length; i++) {
+      String k = FILTER_KEYS[i];
+      if (sb.length() > 0) sb.append(" \u00b7 ");
+      sb.append(filterLabel(k)).append(' ').append(count(records, k));
+    }
+    return sb.toString();
+  }
+
+  /**
+   * v0.3.12 (PayCal v0.6.4 · PadCTS v1.3.20 parity): the success-rate trend within the stored
+   * window (at most {@link #MAX_RECORDS}) — how the newest record compares with the older ones,
+   * e.g. {@code 성공률 추세 · 이전 2건 50% → 최신 1건 100% (상승)} (six languages). A success is the
+   * {@code ok} result; canceled and failed records count as non-success. Empty when fewer than
+   * two valid records exist.
+   */
+  public static String trendLine(List<Record> records) {
+    List<Record> valid = new ArrayList<>();
+    if (records != null) {
+      for (Record r : records) {
+        if (r == null) continue;
+        if (normalizeResult(r.result).isEmpty()) continue;
+        valid.add(r);
+        if (valid.size() >= MAX_RECORDS) break;
+      }
+    }
+    if (valid.size() < 2) return "";
+    int newestPct = RESULT_OK.equals(normalizeResult(valid.get(0).result)) ? 100 : 0;
+    int olderOk = 0;
+    for (int i = 1; i < valid.size(); i++) {
+      if (RESULT_OK.equals(normalizeResult(valid.get(i).result))) olderOk++;
+    }
+    int olderTotal = valid.size() - 1;
+    int olderPct = (int) Math.round(olderOk * 100.0 / olderTotal);
+    if (olderPct < 0) olderPct = 0;
+    if (olderPct > 100) olderPct = 100;
+    String dir =
+        newestPct > olderPct
+            ? Lang.t("update_trend_up")
+            : (newestPct < olderPct ? Lang.t("update_trend_down") : Lang.t("update_trend_same"));
+    return Lang.f("update_dl_trend", olderTotal, olderPct, newestPct, dir);
+  }
+
   /** v0.3.9: number of valid (non-null) records, bounded by {@link #MAX_RECORDS}. */
   public static int validCount(List<Record> records) {
     int n = 0;
     if (records != null) {
       for (Record r : records) {
         if (r == null) continue;
+        // v0.3.12 audit: an unknown result code ("") is not a valid outcome.
+        if (normalizeResult(r.result).isEmpty()) continue;
         if (++n >= MAX_RECORDS) break;
       }
     }
@@ -1079,6 +1170,19 @@ public final class DownloadHistory {
       if (r != null) all.add(r);
     }
     if (all.isEmpty()) return "";
+    String json = serialize(all);
+    // v0.3.12 audit (PayCal v0.6.5 parity): ten sanitized records fit in MAX_RAW_CHARS (16,384),
+    // but if a hostile value ever overflows it, drop the oldest records instead of writing a
+    // value parse() would reject whole on the next read.
+    while (json.length() > MAX_RAW_CHARS && all.size() > 1) {
+      all.remove(all.size() - 1);
+      json = serialize(all);
+    }
+    return json.length() <= MAX_RAW_CHARS ? json : "";
+  }
+
+  /** v0.3.12: one place that serialises the download records as compact JSON. */
+  private static String serialize(List<Record> all) {
     StringBuilder b = new StringBuilder("[");
     for (int i = 0; i < all.size(); i++) {
       Record r = all.get(i);

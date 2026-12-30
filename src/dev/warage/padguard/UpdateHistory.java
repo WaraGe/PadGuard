@@ -6,6 +6,9 @@
 // v0.3.4 elapsed ms measured on the monotonic clock + diagnostics check summary (PayCal v0.5.6),
 // and v0.3.5 token masking + full failure detail + failure-detail dialog helpers + timeout budget
 // label + diagnostics share template (PadCTS v1.3.11/v1.3.12 · NextStop v0.1.31 · PadRemote v0.1.29).
+// v0.3.12 — ten check records (drop-oldest guard at 16,384 JSON chars), check filter remembered
+// in the "ui" prefs (update_history_filter), success-rate trend line, [진단 공유] header with the
+// download failure-class counts + trend (PadCTS v1.3.20 · PayCal v0.6.5 parity).
 package dev.warage.padguard;
 
 import java.util.ArrayList;
@@ -72,8 +75,8 @@ import java.util.regex.Pattern;
 public final class UpdateHistory {
   private UpdateHistory() {}
 
-  /** Entries kept for the card (v0.3.3: five lines; was three). */
-  public static final int MAX_RECORDS = 5;
+  /** Entries kept for the card (v0.3.3: five lines; v0.3.12: ten lines). */
+  public static final int MAX_RECORDS = 10;
   /** v0.3.3: GitHub hosts whose bare host name is a desktop-JVM UnknownHostException message. */
   private static final String[] GITHUB_HOSTS = {
     "api.github.com", "github.com", "objects.githubusercontent.com",
@@ -83,6 +86,16 @@ public final class UpdateHistory {
   public static final String FILTER_ALL = "all";
   public static final String FILTER_SUCCESS = "success";
   public static final String FILTER_FAILURE = "failure";
+  /**
+   * v0.3.12 (PadCTS v1.3.20 · PayCal v0.6.5 parity): the shared "ui" preference that remembers
+   * the selected check-history filter across app restarts — the same key PadCTS and PayCal use
+   * ({@code update_history_filter}). Accepts only one of the three filter keys and at most
+   * {@link #MAX_FILTER_CHARS} characters ({@link #sanitizeStoredFilter(String)}); a damaged or
+   * unknown value is cleaned away at start-up, and [기록 비우기] resets it to 전체.
+   */
+  public static final String PREF_FILTER = "update_history_filter";
+  /** v0.3.12: longest stored filter value accepted (the longest real key is "failure" = 7). */
+  public static final int MAX_FILTER_CHARS = 16;
   /** Longest failure reason on one line (surrogate-safe clip with an ellipsis). */
   public static final int MAX_ERROR_CHARS = 120;
   /** v0.3.5: longest failure reason shown in the detail dialog (stored as JSON "detail"). */
@@ -98,9 +111,10 @@ public final class UpdateHistory {
    * <p>v0.3.5: raised from 4,096 to 8,192 so five worst-case records (120-char error + 400-char
    * detail, each quote/backslash JSON-escaped to two characters) still round-trip; at 4,096 a
    * hostile failure text could push the stored JSON over the limit and the next check would
-   * silently drop the four older records.
+   * silently drop the four older records. v0.3.12: raised to 16,384 for ten records, and
+   * {@link #append} now drops the oldest records whenever the serialized value would exceed it.
    */
-  public static final int MAX_RAW_CHARS = 8192;
+  public static final int MAX_RAW_CHARS = 16384;
   /** Longest raw failure text inspected before cleaning (guards against huge exception text). */
   static final int MAX_RAW_ERROR_CHARS = 4096;
   /**
@@ -498,6 +512,30 @@ public final class UpdateHistory {
     return FILTER_ALL;
   }
 
+  /** v0.3.12: true when {@code raw} is exactly one of the three check-filter keys within the length cap. */
+  public static boolean isValidFilter(String raw) {
+    if (raw == null || raw.isEmpty() || raw.length() > MAX_FILTER_CHARS) return false;
+    return FILTER_ALL.equals(raw) || FILTER_SUCCESS.equals(raw) || FILTER_FAILURE.equals(raw);
+  }
+
+  /**
+   * v0.3.12: a filter value read back from prefs — the key itself when valid, or "" for a
+   * damaged / unknown / over-long value so the caller removes it instead of keeping garbage.
+   */
+  public static String sanitizeStoredFilter(String raw) {
+    return isValidFilter(raw) ? raw : "";
+  }
+
+  /**
+   * v0.3.12 (PadCTS v1.3.20 · PayCal v0.6.5 parity): the filter actually shown for the check
+   * history. All three chips (전체 · 성공 · 실패) are always drawn, so the restored selection is
+   * kept as it is even with 0 successes or an empty history; only an unknown value falls back
+   * to 전체 ({@link #normalizeFilter(String)}).
+   */
+  public static String effectiveFilter(String saved, List<Record> records) {
+    return normalizeFilter(saved);
+  }
+
   /**
    * Lang key of a filter chip label (전체 · 성공 · 실패). Dedicated short chip words (Pass · Fail ·
    * Сбой · ผ่าน · พลาด) keep the active "✓ …" label on one 360 dp third-cell line at 1.15×; the
@@ -524,8 +562,12 @@ public final class UpdateHistory {
     List<Record> out = new ArrayList<>();
     if (source == null) return Collections.unmodifiableList(out);
     String f = normalizeFilter(filter);
+    int seen = 0;
     for (Record r : source) {
       if (r == null) continue;
+      // v0.3.12: the filter never looks past the newest MAX_RECORDS (10) stored records.
+      if (seen >= MAX_RECORDS) break;
+      seen++;
       if (FILTER_SUCCESS.equals(f) && !r.ok) continue;
       if (FILTER_FAILURE.equals(f) && r.ok) continue;
       out.add(r);
@@ -550,8 +592,13 @@ public final class UpdateHistory {
   /** v0.3.2: the newest failed record in a newest-first list, or null when every check succeeded. */
   public static Record newestFailure(List<Record> source) {
     if (source == null) return null;
+    int seen = 0;
     for (Record r : source) {
-      if (r != null && !r.ok) return r;
+      if (r == null) continue;
+      // v0.3.12: only the newest MAX_RECORDS (10) records are considered.
+      if (seen >= MAX_RECORDS) break;
+      seen++;
+      if (!r.ok) return r;
     }
     return null;
   }
@@ -868,7 +915,9 @@ public final class UpdateHistory {
     if (records == null) return "";
     int valid = 0;
     for (Record r : records) {
-      if (r != null) valid++;
+      if (r == null) continue;
+      // v0.3.12 audit: the same newest-MAX_RECORDS window count() and filter() use.
+      if (++valid >= MAX_RECORDS) break;
     }
     if (valid == 0) return "";
     String f = normalizeFilter(filter);
@@ -888,6 +937,21 @@ public final class UpdateHistory {
    */
   public static String diagShareBody(
       String version, String report, String filter, List<Record> records) {
+    return diagShareBody(version, report, filter, records, null);
+  }
+
+  /**
+   * v0.3.12 (PayCal v0.6.5 parity): the same share body with a second header line for the
+   * download history — {@code 다운로드 실패 분류: HTTP 403 1 · HTTP 5xx 0 · 시간 초과 1 · 체크섬 0 ·
+   * 체크섬 파일 손상 0 · 저장 공간 부족 0 · 그 밖의 실패 0 · 성공률 추세 · 이전 9건 89% → 최신 1건 0% (하락)}
+   * ({@link #diagShareDownloadLine}). Without download records this is exactly the 4-argument body.
+   */
+  public static String diagShareBody(
+      String version,
+      String report,
+      String filter,
+      List<Record> records,
+      List<DownloadHistory.Record> downloads) {
     String rep = report == null ? "" : report.trim();
     if (rep.isEmpty()) return "";
     String v = safeShareVersion(version);
@@ -908,7 +972,24 @@ public final class UpdateHistory {
         if (!sum.isEmpty()) header.append(" \u00b7 ").append(cleanLine(sum));
       }
     }
+    String dlLine = diagShareDownloadLine(downloads);
+    if (!dlLine.isEmpty()) header.append('\n').append(cleanLine(dlLine));
     return header + "\n\n" + rep;
+  }
+
+  /**
+   * v0.3.12 (PayCal v0.6.5 parity): the download summary line of the [진단 공유] header — the
+   * failure-class counts of the stored download records ({@link DownloadHistory#categoryCountsLine})
+   * followed by the success-rate trend when two or more records exist. Empty when there is no
+   * download record.
+   */
+  public static String diagShareDownloadLine(List<DownloadHistory.Record> downloads) {
+    String counts = DownloadHistory.categoryCountsLine(downloads);
+    if (counts.isEmpty()) return "";
+    String line = Lang.f("update_diag_dl_classes", counts);
+    String trend = DownloadHistory.trendLine(downloads);
+    if (!trend.isEmpty()) line += " \u00b7 " + trend;
+    return line;
   }
 
   /** A clean, short version string for the share subject/header (never raw stored text). */
@@ -936,8 +1017,12 @@ public final class UpdateHistory {
     if (source == null) return 0;
     String f = normalizeFilter(filter);
     int n = 0;
+    int seen = 0;
     for (Record r : source) {
       if (r == null) continue;
+      // v0.3.12: counted over the newest MAX_RECORDS (10) records only, the same window as filter().
+      if (seen >= MAX_RECORDS) break;
+      seen++;
       if (FILTER_SUCCESS.equals(f) && !r.ok) continue;
       if (FILTER_FAILURE.equals(f) && r.ok) continue;
       n++;
@@ -1062,10 +1147,35 @@ public final class UpdateHistory {
   }
 
   /**
+   * v0.3.12 (PayCal v0.6.5 · PadCTS v1.3.20 parity): the success-rate trend within the stored
+   * check window (at most {@link #MAX_RECORDS}) — how the newest check compares with the older
+   * ones, e.g. {@code 확인 성공률 추세 · 이전 2건 50% → 최신 1건 100% (상승)} (six languages).
+   * Empty when fewer than two valid records exist.
+   */
+  public static String checkTrendLine(List<Record> records) {
+    List<Record> valid = topChecks(records);
+    if (valid.size() < 2) return "";
+    int newestPct = valid.get(0).ok ? 100 : 0;
+    int olderOk = 0;
+    for (int i = 1; i < valid.size(); i++) {
+      if (valid.get(i).ok) olderOk++;
+    }
+    int olderTotal = valid.size() - 1;
+    int olderPct = percent(olderOk, olderTotal);
+    String dir =
+        newestPct > olderPct
+            ? Lang.t("update_trend_up")
+            : (newestPct < olderPct ? Lang.t("update_trend_down") : Lang.t("update_trend_same"));
+    return Lang.f("update_check_trend", olderTotal, olderPct, newestPct, dir);
+  }
+
+  /**
    * v0.3.11 ([기록 요약] dialog, PadCTS v1.3.19 · PayCal v0.6.3 parity): both record blocks in
    * one screen — recent success rate · average ms, outcome counts and the newest failure of the
    * check history and of the download history, each side shown as 없음 when it has no record.
-   * Pure Java; every value is cleaned to one line. Always returns a non-empty body.
+   * v0.3.12: each side with two or more records also carries its success-rate trend line right
+   * under the stats line ({@link #checkTrendLine} · {@link DownloadHistory#trendLine}). Pure
+   * Java; every value is cleaned to one line. Always returns a non-empty body.
    */
   public static String summaryDialogBody(
       List<Record> checks, List<DownloadHistory.Record> downloads) {
@@ -1075,6 +1185,8 @@ public final class UpdateHistory {
     sb.append(Lang.f("update_summary_check_head", checkStats.isEmpty() ? none : checkStats));
     if (!checkStats.isEmpty()) {
       List<Record> top = topChecks(checks);
+      String checkTrend = cleanLine(checkTrendLine(top));
+      if (!checkTrend.isEmpty()) sb.append('\n').append(checkTrend);
       String counts = cleanLine(checkCountsLine(top));
       if (!counts.isEmpty()) {
         sb.append('\n').append(Lang.f("update_summary_counts", counts));
@@ -1087,6 +1199,8 @@ public final class UpdateHistory {
     String dlStats = DownloadHistory.statsLine(downloads);
     sb.append(Lang.f("update_summary_dl_head", dlStats.isEmpty() ? none : dlStats));
     if (!dlStats.isEmpty()) {
+      String dlTrend = cleanLine(DownloadHistory.trendLine(downloads));
+      if (!dlTrend.isEmpty()) sb.append('\n').append(dlTrend);
       String counts = cleanLine(DownloadHistory.countsLine(downloads));
       if (!counts.isEmpty()) {
         sb.append('\n').append(Lang.f("update_summary_counts", counts));
@@ -1144,16 +1258,16 @@ public final class UpdateHistory {
     return -1L;
   }
 
-  /** An integral JSON number inside the sane time range, or -1 (booleans, strings, NaN/1e300 refused). */
+  /**
+   * v0.3.4, v0.3.12 audit: the stored check time must be a true JSON integer literal
+   * (Long/Integer/Short/Byte) inside the sane range — an exponent ({@code 1.7e12}) or a
+   * fractional literal the parser read as a Double is refused, the same rule
+   * {@link DownloadHistory} applies to its own {@code at} field.
+   */
   static long wholeNumber(Object v) {
     if (v instanceof Long || v instanceof Integer || v instanceof Short || v instanceof Byte) {
-      return ((Number) v).longValue();
-    }
-    if (v instanceof Number) {
-      double d = ((Number) v).doubleValue();
-      if (Double.isNaN(d) || Double.isInfinite(d) || d != Math.rint(d)) return -1L;
-      if (d <= 0.0 || d > (double) MAX_AT_MS) return -1L;
-      return (long) d;
+      long n = ((Number) v).longValue();
+      return n <= 0L || n > MAX_AT_MS ? -1L : n;
     }
     return -1L;
   }
@@ -1183,6 +1297,19 @@ public final class UpdateHistory {
       if (r != null) all.add(r);
     }
     if (all.isEmpty()) return "";
+    String json = serialize(all);
+    // v0.3.12 audit (PayCal v0.6.5 parity): ten sanitized records fit in MAX_RAW_CHARS (16,384),
+    // but if a hostile value ever overflows it, drop the oldest records instead of writing a
+    // value parse() would reject whole on the next read.
+    while (json.length() > MAX_RAW_CHARS && all.size() > 1) {
+      all.remove(all.size() - 1);
+      json = serialize(all);
+    }
+    return json.length() <= MAX_RAW_CHARS ? json : "";
+  }
+
+  /** v0.3.12: one place that serialises the check records as compact JSON. */
+  private static String serialize(List<Record> all) {
     StringBuilder b = new StringBuilder("[");
     for (int i = 0; i < all.size(); i++) {
       Record r = all.get(i);
