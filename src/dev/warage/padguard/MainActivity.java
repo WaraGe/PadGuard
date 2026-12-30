@@ -365,7 +365,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v0314_1", "whatsnew_v0314_2", "whatsnew_v0314_3", "whatsnew_v0314_4", "whatsnew_v0314_5"
+    "whatsnew_v0315_1", "whatsnew_v0315_2", "whatsnew_v0315_3", "whatsnew_v0315_4", "whatsnew_v0315_5"
   };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
@@ -7691,7 +7691,7 @@ public final class MainActivity extends Activity {
                   (active ? "\u2713 " : "") + UpdateHistory.chipLabel(cf, checkHistory),
                   UpdateHistory.filterDesc(cf, checkHistory),
                   active,
-                  () -> setHistoryFilter(chipFilter)));
+                  () -> toggleHistoryCategoryFilter(chipFilter)));
         }
         LinearLayout.LayoutParams hclp = new LinearLayout.LayoutParams(-1, -2);
         hclp.setMargins(0, dp(4), 0, 0);
@@ -7815,7 +7815,9 @@ public final class MainActivity extends Activity {
                 (active ? "\u2713 " : "") + DownloadHistory.chipLabel(df, downloadHistory),
                 DownloadHistory.filterDesc(df, downloadHistory),
                 active,
-                () -> setDownloadFilter(chipFilter)));
+                DownloadHistory.isClassFilter(df)
+                    ? () -> toggleDownloadCategoryFilter(chipFilter)
+                    : () -> setDownloadFilter(chipFilter)));
       }
       LinearLayout.LayoutParams dflp = new LinearLayout.LayoutParams(-1, -2);
       dflp.setMargins(0, dp(4), 0, 0);
@@ -7996,6 +7998,12 @@ public final class MainActivity extends Activity {
                 meta.versionCodeLabel(),
                 meta.minSdkLabel(),
                 AppUpdater.formatBytes(meta.sizeBytes)));
+        // v0.3.15 (SmoothOS v0.6.3 parity): advance notice when the waiting APK's minSdk is above
+        // this device or its versionCode equals the installed app (installing changes nothing).
+        String compatNotice =
+            DownloadHistory.pendingCompatNotice(
+                meta.minSdk, meta.versionCode, Build.VERSION.SDK_INT, installedVersionCode());
+        if (!compatNotice.isEmpty()) Views.caption(upCard, compatNotice);
       }
       String pendingFp = pendingSignerShort(pendingInstall);
       if (!pendingFp.isEmpty()) {
@@ -8898,6 +8906,27 @@ public final class MainActivity extends Activity {
           Views.caption(box, Lang.f("update_apk_size", AppUpdater.formatBytes(rel.apkSize))),
           R.color.op_text_muted);
     }
+    // v0.3.15 (SmoothOS v0.6.3 parity): when the verified waiting APK is exactly this release,
+    // the popup also shows its manifest info (versionCode · minSdk) and a notice if it cannot be
+    // installed on this device or is the same versionCode as the installed app.
+    if (pendingInstall != null) {
+      AppUpdater.PendingMeta pmeta = readPendingMeta(pendingInstall);
+      if (pmeta != null
+          && !pmeta.versionName.isEmpty()
+          && AppUpdater.normalizeVersion(pmeta.versionName)
+              .equals(AppUpdater.normalizeVersion(rel.version))) {
+        String metaInfo = DownloadHistory.pendingMetaInfoLine(pmeta.versionCode, pmeta.minSdk);
+        if (!metaInfo.isEmpty()) {
+          dialogText(Views.caption(box, metaInfo), R.color.op_text_muted);
+        }
+        String notice =
+            DownloadHistory.pendingCompatNotice(
+                pmeta.minSdk, pmeta.versionCode, Build.VERSION.SDK_INT, installedVersionCode());
+        if (!notice.isEmpty()) {
+          dialogText(Views.caption(box, notice), R.color.op_warning);
+        }
+      }
+    }
     dialogText(Views.subheading(box, Lang.t("update_dialog_notes_title")), R.color.op_text);
     // v0.1.13: size the release-notes summary to the viewport and font scale (phone ≤ 320,
     // tablet ≤ 480 chars, minimum 160) instead of a fixed 6 × 140-char wall of text.
@@ -9557,6 +9586,26 @@ public final class MainActivity extends Activity {
     }
   }
 
+  /**
+   * v0.3.15 (SmoothOS v0.6.3 parity): the installed app's versionCode, cached for the process
+   * lifetime (an update restarts the process). 0 when unknown; failures are not cached.
+   */
+  private static volatile long installedVersionCodeCache = 0L;
+
+  private long installedVersionCode() {
+    long cached = installedVersionCodeCache;
+    if (cached > 0L) return cached;
+    try {
+      android.content.pm.PackageInfo mine =
+          getPackageManager().getPackageInfo(getPackageName(), 0);
+      long code = Build.VERSION.SDK_INT >= 28 ? mine.getLongVersionCode() : mine.versionCode;
+      if (code > 0L) installedVersionCodeCache = code;
+      return code;
+    } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+      return 0L;
+    }
+  }
+
   /** v0.2.8: short fingerprint of the installed app's signing certificate ("612dfbf9…32948c"), or "". */
   private String installedSignerShort() {
     return shortFirstSigner(installedSignerFull());
@@ -9988,6 +10037,14 @@ public final class MainActivity extends Activity {
     }
   }
 
+  /**
+   * v0.3.15 (SmoothOS v0.6.3 parity): a check failure-class chip tap — selects that class, or
+   * clears back to 전체 when the already selected class chip is tapped again.
+   */
+  private void toggleHistoryCategoryFilter(String filter) {
+    setHistoryFilter(UpdateHistory.toggleClassFilter(historyFilter, filter));
+  }
+
   /** v0.3.2: selects a check-history filter chip (전체 · 성공 · 실패) and re-renders the card. */
   private void setHistoryFilter(String filter) {
     String f = UpdateHistory.normalizeFilter(filter);
@@ -10334,6 +10391,8 @@ public final class MainActivity extends Activity {
     String sha = "";
     String fpShort = "";
     int signerState = InstallCheck.SIGNER_STATE_UNKNOWN;
+    String metaInfo = "";
+    String compatNotice = "";
     if (hasPending && pendingInstall != null) {
       name = pendingInstall.getName();
       size = AppUpdater.regularFileSize(pendingInstall);
@@ -10343,8 +10402,18 @@ public final class MainActivity extends Activity {
       AppUpdater.SignerCache.Entry signer = pendingSignerInfo(pendingInstall);
       fpShort = shortFirstSigner(signer.fingerprint);
       signerState = signer.state;
+      // v0.3.15 (SmoothOS v0.6.3 parity): the waiting APK's manifest info line (versionCode ·
+      // minSdk) and an advance notice when installing cannot run or changes nothing.
+      AppUpdater.PendingMeta meta = readPendingMeta(pendingInstall);
+      if (meta != null) {
+        metaInfo = DownloadHistory.pendingMetaInfoLine(meta.versionCode, meta.minSdk);
+        compatNotice =
+            DownloadHistory.pendingCompatNotice(
+                meta.minSdk, meta.versionCode, Build.VERSION.SDK_INT, installedVersionCode());
+      }
     }
-    return DownloadHistory.detailMessage(rec, timeText, name, size, sha, fpShort, signerState);
+    return DownloadHistory.detailMessage(
+        rec, timeText, name, size, sha, fpShort, signerState, metaInfo, compatNotice);
   }
 
   /**
@@ -10531,31 +10600,37 @@ public final class MainActivity extends Activity {
             showClearDownloadHistoryDialog();
           });
     }
-    // v0.3.14 (PayCal v0.6.7 · SmoothOS v0.6.2 parity): shortcut buttons jump from the check
-    // failure-class counts to the card filter — at most two, keeping the whole button column at
-    // six or fewer so a short landscape window never pushes the last button off screen.
+    // v0.3.14 (PayCal v0.6.7 · SmoothOS v0.6.2 parity): shortcut buttons jump from the failure
+    // classes to the card filter — at most two, keeping the whole button column at six or fewer
+    // so a short landscape window never pushes the last button off screen.
+    // v0.3.15 (SmoothOS v0.6.3 parity): check AND download failure-class shortcuts share that
+    // budget — one free slot goes to the side with the newer failure, two alternate check →
+    // download (UpdateHistory.summaryFilterShortcuts).
     final int baseButtons = 3 + (checks.isEmpty() ? 0 : 1) + (downloads.isEmpty() ? 0 : 1);
     final int maxShortcuts = Math.min(2, Math.max(0, 6 - baseButtons));
-    int shortcuts = 0;
-    for (String key : UpdateHistory.visibleCategoryFilters(checks, checkFilterNow)) {
-      if (shortcuts >= maxShortcuts) break;
-      final String shortcutKey = key;
-      dialogButton(
-          buttons,
-          UpdateHistory.filterShortcutLabel(key, checks),
-          false,
-          () -> {
-            if (holder[0] != null) holder[0].dismiss();
-            historyFilter = shortcutKey;
-            persistCheckFilter(shortcutKey);
-            getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
-                .edit()
-                .putBoolean(KEY_UPDATE_RECORDS_OPEN, true)
-                .putBoolean(KEY_UPDATE_HISTORY_OPEN, true)
-                .apply();
-            render();
-          });
-      shortcuts++;
+    for (UpdateHistory.SummaryShortcut sc :
+        UpdateHistory.summaryFilterShortcuts(
+            checks, downloads, checkFilterNow, dlFilterNow, maxShortcuts)) {
+      final String shortcutKey = sc.filter;
+      if (sc.downloads) {
+        dialogButton(
+            buttons,
+            DownloadHistory.filterShortcutLabel(shortcutKey, downloads),
+            false,
+            () -> {
+              if (holder[0] != null) holder[0].dismiss();
+              applyDownloadFilterShortcut(shortcutKey);
+            });
+      } else {
+        dialogButton(
+            buttons,
+            UpdateHistory.filterShortcutLabel(shortcutKey, checks),
+            false,
+            () -> {
+              if (holder[0] != null) holder[0].dismiss();
+              applyCheckFilterShortcut(shortcutKey);
+            });
+      }
     }
     dialogButton(
         buttons, Lang.t("update_dl_share_btn"), false, () -> shareSummaryText(subject, msg));
@@ -10592,6 +10667,47 @@ public final class MainActivity extends Activity {
     } catch (RuntimeException e) {
       copyWithToast(body, "share_no_app_copied", "copy_failed_toast");
     }
+  }
+
+  /**
+   * v0.3.15 (SmoothOS v0.6.3 parity): a download failure-class chip tap — selects that class, or
+   * clears back to 전체 when the already selected class chip is tapped again.
+   */
+  private void toggleDownloadCategoryFilter(String filter) {
+    setDownloadFilter(DownloadHistory.toggleClassFilter(downloadFilter, filter));
+  }
+
+  /**
+   * v0.3.15 (SmoothOS v0.6.3 parity): a [기록 요약] shortcut [다운로드 · HTTP 5xx 1] turns that
+   * download failure-class filter on, expands the record area and the download history fold if
+   * needed, and redraws the card so the filtered download rows show at once.
+   */
+  private void applyDownloadFilterShortcut(String filter) {
+    String f = DownloadHistory.normalizeFilter(filter);
+    downloadFilter = f;
+    persistDownloadFilter(f);
+    getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
+        .edit()
+        .putBoolean(KEY_UPDATE_RECORDS_OPEN, true)
+        .putBoolean(KEY_DOWNLOAD_HISTORY_OPEN, true)
+        .apply();
+    render();
+  }
+
+  /**
+   * v0.3.15 (SmoothOS v0.6.3 parity): a [기록 요약] shortcut [확인 · HTTP 5xx 1] turns that check
+   * failure-class filter on, expands the record area and the check history fold, and redraws.
+   */
+  private void applyCheckFilterShortcut(String filter) {
+    String f = UpdateHistory.normalizeFilter(filter);
+    historyFilter = f;
+    persistCheckFilter(f);
+    getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
+        .edit()
+        .putBoolean(KEY_UPDATE_RECORDS_OPEN, true)
+        .putBoolean(KEY_UPDATE_HISTORY_OPEN, true)
+        .apply();
+    render();
   }
 
   /** v0.3.11: selects a download-history filter chip and remembers it in the "ui" prefs. */
@@ -10885,6 +11001,16 @@ public final class MainActivity extends Activity {
               + AppUpdater.formatBytes(AppUpdater.regularFileSize(pendingInstall))
               + (pendingSha.isEmpty() ? "" : " \u00b7 " + AppUpdater.shortSha(pendingSha));
       lines.add(Lang.f("update_diag_pending", pendingMeta));
+      // v0.3.15: the waiting APK's manifest info and a compatibility notice go into the report too.
+      AppUpdater.PendingMeta pmeta = readPendingMeta(pendingInstall);
+      if (pmeta != null) {
+        String metaInfo = DownloadHistory.pendingMetaInfoLine(pmeta.versionCode, pmeta.minSdk);
+        if (!metaInfo.isEmpty()) lines.add(metaInfo);
+        String notice =
+            DownloadHistory.pendingCompatNotice(
+                pmeta.minSdk, pmeta.versionCode, Build.VERSION.SDK_INT, installedVersionCode());
+        if (!notice.isEmpty()) lines.add(notice);
+      }
     }
     String signerFp = installedSignerShort();
     if (!signerFp.isEmpty()) {

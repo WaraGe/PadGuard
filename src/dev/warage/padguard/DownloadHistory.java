@@ -81,11 +81,16 @@ public final class DownloadHistory {
   public static final String FILTER_SHA_ASSET = "shaasset";
   /** v0.3.11: only storage-space failures. */
   public static final String FILTER_SPACE = "space";
-  /** v0.3.12: every remaining failure (offline · TLS · 4xx other than 403 · blocked · bad response). */
+  /**
+   * v0.3.15 (PayCal v0.6.9 · PadCTS v1.3.24 parity): only failures classified as a secure
+   * connection (TLS) failure — its own chip and count, separate from {@link #FILTER_OTHER}.
+   */
+  public static final String FILTER_TLS = "tls";
+  /** v0.3.12: every remaining failure (offline · 4xx other than 403 · blocked · bad response). */
   public static final String FILTER_OTHER = "other";
   private static final String[] FILTER_KEYS = {
     FILTER_ALL, FILTER_OK, FILTER_HTTP_403, FILTER_HTTP_5XX, FILTER_TIMEOUT, FILTER_CHECKSUM,
-    FILTER_SHA_ASSET, FILTER_SPACE, FILTER_OTHER
+    FILTER_SHA_ASSET, FILTER_SPACE, FILTER_TLS, FILTER_OTHER
   };
   /**
    * v0.3.11 (v0.3.10 next candidate 2 · PadCTS v1.3.19 parity): the shared "ui" preference that
@@ -232,10 +237,33 @@ public final class DownloadHistory {
       if (status >= 500 && status <= 599) return FILTER_HTTP_5XX;
     }
     if ("update_reason_timeout".equals(key)) return FILTER_TIMEOUT;
+    // v0.3.15 (PayCal v0.6.9 parity): a secure-connection (TLS) failure is its own class next to
+    // 그 밖의 실패 — HTTP status and timeout were already decided above, so HTTP 503 / SSL is 5xx.
+    if ("update_reason_tls".equals(key)) return FILTER_TLS;
     return FILTER_OTHER;
   }
 
-  /** v0.3.12: number of filter chip keys (전체·성공·HTTP 403·HTTP 5xx·시간 초과·체크섬·체크섬 파일 손상·저장 공간 부족·그 밖의 실패 = 9). */
+  /**
+   * v0.3.15: true when {@code filter} is one of the download failure-class keys (everything
+   * except 전체 and 성공). Used for the tap-again-to-clear chips and the summary shortcuts.
+   */
+  public static boolean isClassFilter(String filter) {
+    if (!isValidFilter(filter)) return false;
+    return !FILTER_ALL.equals(filter) && !FILTER_OK.equals(filter);
+  }
+
+  /**
+   * v0.3.15 (SmoothOS v0.6.3 parity): the download filter after one chip tap — tapping the
+   * already selected failure-class chip clears back to 전체, any other tap selects the tapped
+   * filter (normalized). The base chips 전체 · 성공 never toggle off.
+   */
+  public static String toggleClassFilter(String current, String tapped) {
+    String f = normalizeFilter(tapped);
+    if (!isClassFilter(f)) return f;
+    return f.equals(normalizeFilter(current)) ? FILTER_ALL : f;
+  }
+
+  /** v0.3.12: number of filter chip keys (전체·성공·HTTP 403·HTTP 5xx·시간 초과·체크섬·체크섬 파일 손상·저장 공간 부족·TLS·그 밖의 실패 = 10). */
   public static int filterCount() {
     return FILTER_KEYS.length;
   }
@@ -349,6 +377,7 @@ public final class DownloadHistory {
     if (FILTER_CHECKSUM.equals(f)) return "update_dl_class_checksum";
     if (FILTER_SHA_ASSET.equals(f)) return "update_dl_class_sha_asset";
     if (FILTER_SPACE.equals(f)) return "update_dl_class_space";
+    if (FILTER_TLS.equals(f)) return "update_dl_class_tls";
     if (FILTER_OTHER.equals(f)) return "update_dl_class_other";
     return "update_hist_filter_all";
   }
@@ -395,6 +424,49 @@ public final class DownloadHistory {
   public static String chipLabel(String filter, List<Record> records) {
     String f = normalizeFilter(filter);
     return filterLabel(f) + " " + count(records, f);
+  }
+
+  /**
+   * v0.3.15: the download failure-class keys that hold one or more records in the newest
+   * window, in chip order (전체 · 성공 · zero-count classes excluded) — the classes the [기록 요약]
+   * shortcut list may offer.
+   */
+  public static List<String> visibleClassFilters(List<Record> records) {
+    List<String> out = new ArrayList<>();
+    if (validCount(records) == 0) return out;
+    for (int i = 2; i < FILTER_KEYS.length; i++) {
+      String k = FILTER_KEYS[i];
+      if (count(records, k) > 0) out.add(k);
+    }
+    return Collections.unmodifiableList(out);
+  }
+
+  /**
+   * v0.3.15 (PadCTS v1.3.24 · PadFont v1.3.21 parity): the compact [기록 요약] download
+   * failure-class line — only the classes that actually have records, in chip order (e.g.
+   * {@code HTTP 5xx 1 · TLS 1}). "" when nothing failed.
+   */
+  public static String summaryCategoryLine(List<Record> records) {
+    if (failureCount(records) == 0) return "";
+    StringBuilder sb = new StringBuilder();
+    for (int i = 2; i < FILTER_KEYS.length; i++) {
+      String k = FILTER_KEYS[i];
+      int n = count(records, k);
+      if (n <= 0) continue;
+      if (sb.length() > 0) sb.append(" \u00b7 ");
+      sb.append(filterLabel(k)).append(' ').append(n);
+    }
+    return sb.toString();
+  }
+
+  /**
+   * v0.3.15 (PadCTS v1.3.24 · PadFont v1.3.21 parity): the [기록 요약] shortcut button label of
+   * one download failure class — {@code 다운로드 · HTTP 5xx 1}. "" for 전체 · 성공 · unknown.
+   */
+  public static String filterShortcutLabel(String filter, List<Record> records) {
+    if (!isClassFilter(filter)) return "";
+    String f = normalizeFilter(filter);
+    return Lang.f("update_summary_dl_shortcut", filterLabel(f), count(records, f));
   }
 
   /**
@@ -656,6 +728,52 @@ public final class DownloadHistory {
   }
 
   /**
+   * v0.3.15 (SmoothOS v0.6.3 parity): the waiting APK's manifest metadata as one short value —
+   * {@code versionCode 56 · minSdk 28}. Unknown (0) fields are left out; "" when both are 0.
+   */
+  public static String pendingMetaLine(long versionCode, int minSdk) {
+    StringBuilder b = new StringBuilder();
+    if (versionCode > 0L) b.append("versionCode ").append(Math.min(versionCode, 9_999_999_999L));
+    if (minSdk > 0) {
+      if (b.length() > 0) b.append(" \u00b7 ");
+      b.append("minSdk ").append(Math.min(minSdk, 999));
+    }
+    return b.toString();
+  }
+
+  /**
+   * v0.3.15 (SmoothOS v0.6.3 parity): the localized waiting-APK info line used by the download
+   * detail and the update popup — {@code 대기 APK 정보 · versionCode 56 · minSdk 28}; "" when the
+   * metadata is unknown.
+   */
+  public static String pendingMetaInfoLine(long versionCode, int minSdk) {
+    String meta = pendingMetaLine(versionCode, minSdk);
+    return meta.isEmpty() ? "" : Lang.f("update_pending_meta_line", meta);
+  }
+
+  /**
+   * v0.3.15 (SmoothOS v0.6.3 · PadCTS v1.3.23 parity): the advance notice for the waiting APK
+   * when its manifest metadata says the install cannot help or cannot run on this device — the
+   * APK's minSdk is higher than the device SDK, or its versionCode equals the installed app's
+   * (installing changes nothing). "" when both are fine or unknown (0), so a missing value never
+   * raises a false alarm. The minSdk notice wins when both apply.
+   */
+  public static String pendingCompatNotice(
+      int minSdk, long versionCode, int deviceSdk, long installedVersionCode) {
+    if (minSdk > 0 && deviceSdk > 0 && minSdk > deviceSdk) {
+      return Lang.f(
+          "update_pending_warn_minsdk", Math.min(minSdk, 999), Math.min(deviceSdk, 999));
+    }
+    if (versionCode > 0L
+        && installedVersionCode > 0L
+        && versionCode == installedVersionCode) {
+      return Lang.f(
+          "update_pending_warn_same", Math.min(versionCode, 9_999_999_999L));
+    }
+    return "";
+  }
+
+  /**
    * v0.3.10 (PayCal v0.6.2 · PadCTS v1.3.18 parity): one line of the waiting update file —
    * {@code 받아 둔 업데이트 파일 · PadGuard-0.3.10.apk · 0.75 MB · SHA-256 08a17368523b…}. The
    * decimal size (KB/MB/GB/TB) and the first-12-hex digest are omitted when unknown; "" when the
@@ -888,6 +1006,9 @@ public final class DownloadHistory {
       if (code >= 500 && code <= 599) return Lang.t("update_dl_next_5xx");
       return Lang.t("update_dl_next_4xx");
     }
+    // v0.3.15 (PayCal v0.6.9 · PadCTS v1.3.24 parity): a TLS (secure connection) failure has its
+    // own next step instead of the generic [다시 다운로드] sentence.
+    if ("update_reason_tls".equals(key)) return Lang.t("update_dl_next_tls");
     if ("update_reason_blocked".equals(key)) return Lang.t("update_dl_next_blocked");
     return Lang.t("update_dl_next_failed");
   }
@@ -1013,11 +1134,37 @@ public final class DownloadHistory {
       String pendingSha256,
       String pendingFingerprint,
       int signerState) {
+    return detailMessage(
+        rec, timeText, pendingName, pendingSizeBytes, pendingSha256, pendingFingerprint,
+        signerState, "", "");
+  }
+
+  /**
+   * v0.3.15 (SmoothOS v0.6.3 parity): the same detail body with the waiting APK's info line
+   * ({@link #pendingMetaInfoLine}) and, when the install cannot run or changes nothing, the
+   * advance notice ({@link #pendingCompatNotice}) appended under the signer line. Empty extras
+   * give exactly the 7-argument body.
+   */
+  public static String detailMessage(
+      Record rec,
+      String timeText,
+      String pendingName,
+      long pendingSizeBytes,
+      String pendingSha256,
+      String pendingFingerprint,
+      int signerState,
+      String pendingMetaInfo,
+      String compatNotice) {
     String base = detailMessage(rec, timeText, pendingName, pendingSizeBytes, pendingSha256);
     if (base.isEmpty()) return "";
+    StringBuilder sb = new StringBuilder(base);
     String signer = signerLine(pendingFingerprint, signerState);
-    if (signer.isEmpty()) return base;
-    return base + "\n" + signer;
+    if (!signer.isEmpty()) sb.append('\n').append(signer);
+    String meta = UpdateHistory.cleanLine(pendingMetaInfo == null ? "" : pendingMetaInfo);
+    if (!meta.isEmpty()) sb.append('\n').append(meta);
+    String notice = UpdateHistory.cleanLine(compatNotice == null ? "" : compatNotice);
+    if (!notice.isEmpty()) sb.append('\n').append(notice);
+    return sb.toString();
   }
 
   /**

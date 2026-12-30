@@ -95,9 +95,14 @@ public final class UpdateHistory {
   public static final String FILTER_HTTP_5XX = "http5xx";
   public static final String FILTER_TIMEOUT = "timeout";
   public static final String FILTER_OFFLINE = "offline";
+  /**
+   * v0.3.15 (PayCal v0.6.9 · PadCTS v1.3.24 parity): check-history failure-class key for a
+   * secure connection (TLS) failure — its own chip and count, separate from 그 밖의 실패.
+   */
+  public static final String FILTER_TLS = "tls";
   public static final String FILTER_OTHER = "other";
   private static final String[] CATEGORY_FILTER_KEYS = {
-    FILTER_HTTP_403, FILTER_HTTP_5XX, FILTER_TIMEOUT, FILTER_OFFLINE, FILTER_OTHER
+    FILTER_HTTP_403, FILTER_HTTP_5XX, FILTER_TIMEOUT, FILTER_OFFLINE, FILTER_TLS, FILTER_OTHER
   };
   /**
    * v0.3.12 (PadCTS v1.3.20 · PayCal v0.6.5 parity): the shared "ui" preference that remembers
@@ -548,6 +553,17 @@ public final class UpdateHistory {
     return index < 0 || index >= CATEGORY_FILTER_KEYS.length ? "" : CATEGORY_FILTER_KEYS[index];
   }
 
+  /**
+   * v0.3.15 (SmoothOS v0.6.3 parity): the check filter after one chip tap — tapping the already
+   * selected failure-class chip clears back to 전체, any other tap selects the tapped filter
+   * (normalized). Base chips (전체 · 성공 · 실패) never toggle off.
+   */
+  public static String toggleClassFilter(String current, String tapped) {
+    String f = normalizeFilter(tapped);
+    if (!isCategoryFilter(f)) return f;
+    return f.equals(normalizeFilter(current)) ? FILTER_ALL : f;
+  }
+
   /** v0.3.13: true when {@code filter} is one of the five check failure-class keys. */
   public static boolean isCategoryFilter(String filter) {
     if (filter == null) return false;
@@ -579,6 +595,9 @@ public final class UpdateHistory {
     }
     if ("update_reason_timeout".equals(key)) return FILTER_TIMEOUT;
     if ("update_reason_offline".equals(key)) return FILTER_OFFLINE;
+    // v0.3.15 (PayCal v0.6.9 · PadCTS v1.3.24 parity): TLS (secure connection) failures get their
+    // own class instead of hiding inside 그 밖의 실패. HTTP status and timeout were decided above.
+    if ("update_reason_tls".equals(key)) return FILTER_TLS;
     return FILTER_OTHER;
   }
 
@@ -615,6 +634,7 @@ public final class UpdateHistory {
         if (FILTER_HTTP_5XX.equals(k)) return Lang.t("update_dl_class_http_5xx");
         if (FILTER_TIMEOUT.equals(k)) return Lang.t("update_dl_class_timeout");
         if (FILTER_OFFLINE.equals(k)) return Lang.t("update_reason_offline");
+        if (FILTER_TLS.equals(k)) return Lang.t("update_dl_class_tls");
         return Lang.t("update_dl_class_other");
       }
     }
@@ -670,6 +690,7 @@ public final class UpdateHistory {
     if (FILTER_HTTP_5XX.equals(f)) return "update_dl_class_http_5xx";
     if (FILTER_TIMEOUT.equals(f)) return "update_dl_class_timeout";
     if (FILTER_OFFLINE.equals(f)) return "update_reason_offline";
+    if (FILTER_TLS.equals(f)) return "update_dl_class_tls";
     if (FILTER_OTHER.equals(f)) return "update_dl_class_other";
     return "update_hist_filter_all";
   }
@@ -774,6 +795,24 @@ public final class UpdateHistory {
     return sb.toString();
   }
 
+  /**
+   * v0.3.15 (PadCTS v1.3.24 · PadFont v1.3.21 parity): the compact [기록 요약] check failure-class
+   * line — only the classes that actually have records, in chip order (e.g. {@code HTTP 5xx 1}).
+   * "" when nothing failed. The zero-padded list stays in {@link #categoryCountsLine} for the
+   * [진단 공유] header.
+   */
+  public static String summaryCategoryLine(List<Record> records) {
+    if (failureCount(records) == 0) return "";
+    StringBuilder sb = new StringBuilder();
+    for (String k : CATEGORY_FILTER_KEYS) {
+      int n = count(records, k);
+      if (n <= 0) continue;
+      if (sb.length() > 0) sb.append(" \u00b7 ");
+      sb.append(categoryLabel(k)).append(' ').append(n);
+    }
+    return sb.toString();
+  }
+
   /** v0.3.13: [진단 공유] header line for the check failure classes — {@code 확인 실패 분류: …}; "" for no record. */
   public static String diagShareCheckLine(List<Record> records) {
     String counts = categoryCountsLine(records);
@@ -826,6 +865,9 @@ public final class UpdateHistory {
     // v0.3.13 (PayCal v0.6.6 · SmoothOS v0.6.1 parity): an HTTP 5xx check failure names the
     // server error and points at [업데이트 확인] again shortly.
     if (isHttp5xx(rawError)) return "update_next_http_5xx";
+    // v0.3.15 (PayCal v0.6.9 · PadCTS v1.3.24 parity): a TLS (secure connection) failure has its
+    // own sentence now that TLS is a separate class.
+    if ("update_reason_tls".equals(key)) return "update_next_tls";
     if (sanitizeDetail(rawError).isEmpty()) return "";
     return "update_next_other";
   }
@@ -839,6 +881,7 @@ public final class UpdateHistory {
     if (FILTER_HTTP_5XX.equals(category)) return "update_next_http_5xx";
     if (FILTER_TIMEOUT.equals(category)) return "update_next_timeout";
     if (FILTER_OFFLINE.equals(category)) return "update_next_offline";
+    if (FILTER_TLS.equals(category)) return "update_next_tls";
     if (FILTER_OTHER.equals(category)) return "update_next_other";
     return "";
   }
@@ -1465,13 +1508,14 @@ public final class UpdateHistory {
       sb.append('\n')
           .append(Lang.f("update_summary_newest_check_fail", fail.isEmpty() ? none : fail));
       // v0.3.13 (PayCal v0.6.6 parity): the check failure classes are summarised under the
-      // newest-failure line whenever at least one check failed.
+      // newest-failure line whenever at least one check failed. v0.3.15: compact — only the
+      // classes that actually have records (PadCTS v1.3.24 · PadFont v1.3.21 parity).
       if (failureCount(top) > 0) {
         sb.append('\n')
             .append(
                 Lang.f(
                     "update_summary_check_classes",
-                    cleanLine(categoryCountsLine(top))));
+                    cleanLine(summaryCategoryLine(top))));
       }
     }
     sb.append("\n\n");
@@ -1491,8 +1535,88 @@ public final class UpdateHistory {
       String fail = cleanLine(DownloadHistory.newestFailureLabel(downloads));
       sb.append('\n')
           .append(Lang.f("update_summary_newest_dl_fail", fail.isEmpty() ? none : fail));
+      // v0.3.15 (PadCTS v1.3.24 · PadFont v1.3.21 parity): the download failure classes are
+      // summarised under the newest-failure line too, compact and only when something failed.
+      if (DownloadHistory.failureCount(downloads) > 0) {
+        sb.append('\n')
+            .append(
+                Lang.f(
+                    "update_summary_dl_classes",
+                    cleanLine(DownloadHistory.summaryCategoryLine(downloads))));
+      }
     }
     return sb.toString();
+  }
+
+  /**
+   * v0.3.15: one [기록 요약] failure-class shortcut — a check class (downloads=false) or a
+   * download class (downloads=true).
+   */
+  public static final class SummaryShortcut {
+    public final boolean downloads;
+    public final String filter;
+
+    public SummaryShortcut(boolean downloads, String filter) {
+      this.downloads = downloads;
+      this.filter = filter;
+    }
+  }
+
+  /**
+   * v0.3.15 (SmoothOS v0.6.3 parity): the [기록 요약] failure-class shortcut buttons within the
+   * remaining button budget ({@code max}). Only classes with at least one matching record are
+   * offered (chip order). When the budget leaves one slot and both sides have a failure class,
+   * the side whose newest failure is more recent goes first (a tie gives the slot to check); with
+   * two or more slots both sides get one first, alternating check → download → check …, so a
+   * download shortcut is reachable whenever the download history has a failure class. Null/empty
+   * histories and max <= 0 give an empty list.
+   */
+  public static List<SummaryShortcut> summaryFilterShortcuts(
+      List<Record> checks,
+      List<DownloadHistory.Record> downloads,
+      String checkFilter,
+      String downloadFilter,
+      int max) {
+    List<SummaryShortcut> out = new ArrayList<>();
+    if (max <= 0) return out;
+    List<String> c = new ArrayList<>();
+    for (String k : visibleCategoryFilters(checks, effectiveFilter(checkFilter, checks))) {
+      if (isCategoryFilter(k) && count(checks, k) > 0) c.add(k);
+    }
+    List<String> d = new ArrayList<>();
+    for (String k : DownloadHistory.visibleClassFilters(downloads)) {
+      if (DownloadHistory.count(downloads, k) > 0) d.add(k);
+    }
+    boolean dlFirst =
+        !c.isEmpty()
+            && !d.isEmpty()
+            && max == 1
+            && newestDownloadFailureAt(downloads) > newestCheckFailureAt(checks);
+    int ci = 0;
+    int di = 0;
+    while (out.size() < max && (ci < c.size() || di < d.size())) {
+      if (dlFirst) {
+        if (di < d.size()) out.add(new SummaryShortcut(true, d.get(di++)));
+        else if (ci < c.size()) out.add(new SummaryShortcut(false, c.get(ci++)));
+      } else {
+        if (ci < c.size()) out.add(new SummaryShortcut(false, c.get(ci++)));
+        else if (di < d.size()) out.add(new SummaryShortcut(true, d.get(di++)));
+      }
+      dlFirst = !dlFirst;
+    }
+    return out;
+  }
+
+  /** v0.3.15: newest failed check record's time, or 0 when there is none. */
+  private static long newestCheckFailureAt(List<Record> checks) {
+    Record r = newestFailure(checks);
+    return r == null ? 0L : r.atMs;
+  }
+
+  /** v0.3.15: newest failed (not canceled) download record's time, or 0 when there is none. */
+  private static long newestDownloadFailureAt(List<DownloadHistory.Record> downloads) {
+    DownloadHistory.Record r = DownloadHistory.newestFailure(downloads);
+    return r == null ? 0L : r.atMs;
   }
 
   /**
