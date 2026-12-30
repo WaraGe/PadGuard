@@ -5618,8 +5618,8 @@ public final class AppUpdaterTest {
   private static final int LIVE_LOCATION_0315_LEN = 949;
   /** v0.3.16: the live signed GitHub 302 Location captured from the v0.3.16 probe (release-assets.githubusercontent.com). */
   private static final String LIVE_LOCATION_0316 =
-      "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/00000000-0000-0000-0000-000000000000?filename%3DPadGuard-0.3.16.apk&response-content-disposition=attachment";
-  private static final int LIVE_LOCATION_0316_LEN = 195;
+      "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/6c2dc6bf-b071-4838-814f-b9027a7d62e2?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-30T09%3A57%3A39Z&rscd=attachment%3B+filename%3DPadGuard-0.3.16.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-30T08%3A57%3A17Z&ske=2026-12-30T09%3A57%3A39Z&sks=b&skv=2018-11-09&sig=aKjyJJFxIn9F36kR1mF8rsD48r43GuM45O0Jdi7H%2BEk%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODYyMjE3MywibmJmIjoxNzk4NjIxODczLCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.pq8hbna6DFCWHaHqHomP7mbNl1TZkiuOb6-IDu98IEI&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.3.16.apk&response-content-type=application%2Fvnd.android.package-archive";
+  private static final int LIVE_LOCATION_0316_LEN = 949;
 
   /** v0.3.10: the live signed GitHub 302 Location captured from the v0.3.10 probe (949 chars, release-assets.githubusercontent.com). */
   private static final String LIVE_LOCATION_0310 =
