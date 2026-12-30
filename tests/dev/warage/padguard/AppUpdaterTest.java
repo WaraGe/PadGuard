@@ -1288,6 +1288,7 @@ public final class AppUpdaterTest {
     v0313Progress();
     v0313Live();
     v0314Progress();
+    v0314Live();
     System.out.println("PASS: AppUpdater + manifest JVM tests (" + checks + " checks)");
   }
 
@@ -5603,6 +5604,10 @@ public final class AppUpdaterTest {
   private static final String LIVE_LOCATION_0313 =
       "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/c7e83640-3071-4ace-94ee-c8e127ce6275?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-30T06%3A27%3A41Z&rscd=attachment%3B+filename%3DPadGuard-0.3.13.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-30T05%3A27%3A35Z&ske=2026-12-30T06%3A27%3A41Z&sks=b&skv=2018-11-09&sig=XN0nzUQMsuSi%2BSfywtRmvFBJbKITZyvG%2BWU2P4odhsw%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODYwOTc3OCwibmJmIjoxNzk4NjA5NDc4LCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.Bn09uOy-gYuoQ8eSpzlXIHQeZe5juwnjNeip6Tgd_ok&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.3.13.apk&response-content-type=application%2Fvnd.android.package-archive";
   private static final int LIVE_LOCATION_0313_LEN = 951;
+  /** v0.3.14: the live signed GitHub 302 Location captured from the v0.3.14 probe (947 chars, release-assets.githubusercontent.com). */
+  private static final String LIVE_LOCATION_0314 =
+      "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/e5d9be21-29ed-4603-9145-4584d8828e70?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-30T07%3A30%3A26Z&rscd=attachment%3B+filename%3DPadGuard-0.3.14.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-30T06%3A30%3A13Z&ske=2026-12-30T07%3A30%3A26Z&sks=b&skv=2018-11-09&sig=kyzXJhuOeMoREinQDq6tgCDhCJLqtqOCUlnSW6BudV0%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODYxMzY3NSwibmJmIjoxNzk4NjEzMzc1LCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.JFbADBzgTFOzDUpTOETxUvisIdbmv1s8g7ugoy_4nJI&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.3.14.apk&response-content-type=application%2Fvnd.android.package-archive";
+  private static final int LIVE_LOCATION_0314_LEN = 947;
 
   /** v0.3.10: the live signed GitHub 302 Location captured from the v0.3.10 probe (949 chars, release-assets.githubusercontent.com). */
   private static final String LIVE_LOCATION_0310 =
@@ -9529,6 +9534,114 @@ public final class AppUpdaterTest {
     eq(3, count(manifest, "<uses-permission "), "manifest still exactly three permissions");
     check(!manifest.contains("<receiver"), "no receiver added");
     eq(1, count(manifest, "<service"), "single service kept");
+    Lang.setActive("ko");
+  }
+
+
+  /**
+   * v0.3.14 live: the real GitHub release v0.3.14 shapes recorded in docs/releases/v0.3.14.md and
+   * the captured 302 Location pinned as LIVE_LOCATION_0314.
+   */
+  private static void v0314Live() throws Exception {
+    Lang.setActive("ko");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.14"), "v0.3.14 live User-Agent");
+    check(LIVE_LOCATION_0314.length() == LIVE_LOCATION_0314_LEN, "v0.3.14 live 302 Location length pinned (" + LIVE_LOCATION_0314_LEN + ")");
+    check(LIVE_LOCATION_0314.startsWith("https://release-assets.githubusercontent.com/")
+            && LIVE_LOCATION_0314.contains("PadGuard-0.3.14.apk")
+            && LIVE_LOCATION_0314.contains("response-content-disposition=attachment"),
+        "v0.3.14 live 302 Location points at the signed release asset");
+    check(AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_0314) && AppUpdater.hasUrlSafeChars(LIVE_LOCATION_0314),
+        "v0.3.14: the live signed 302 Location passes isAllowedDownloadUrl and hasUrlSafeChars");
+    AppUpdater.Release fallback = AppUpdater.fallbackRelease("v0.3.14");
+    check(fallback.apkUrl.endsWith("/v0.3.14/PadGuard-0.3.14.apk"), "fallbackRelease(v0.3.14) builds the canonical download URL");
+    String notes = read("docs/releases/v0.3.14.md");
+    check(notes.contains(LIVE_LOCATION_0314) && notes.contains("1258키") && notes.contains("v0.3.15")
+            && notes.contains("실기기 미검증"),
+        "v0.3.14 release notes record the measured live Location, key count, next candidates and device caveat");
+    check(notes.contains("790,500") && notes.contains("848 ms") && notes.contains("370 ms")
+            && notes.contains("947자") && notes.contains("14개") && notes.contains("11개"),
+        "v0.3.14 release notes record the measured size, probe timings, Location length, progress events and TalkBack buckets");
+    long now = 1_798_620_000_000L;
+    check("update_next_other".equals(UpdateHistory.nextActionKey("SSL handshake failed"))
+            && "update_next_other".equals(UpdateHistory.nextActionKey("invalid release json"))
+            && "update_next_other".equals(UpdateHistory.nextActionKey("blocked redirect"))
+            && "update_next_other".equals(UpdateHistory.nextActionKey("HTTP 404"))
+            && "update_next_http_403".equals(UpdateHistory.nextActionKey("HTTP 403"))
+            && "update_next_http_5xx".equals(UpdateHistory.nextActionKey("HTTP 503"))
+            && "".equals(UpdateHistory.nextActionKey("")),
+        "v0.3.14 live shapes: check next action keys including the other-class guidance");
+    check(Lang.t("update_next_other").startsWith("보안 연결(TLS)·응답 형식·차단")
+            && "update_next_other".equals(UpdateHistory.categoryNextActionKey("other"))
+            && UpdateHistory.categoryNextAction("other").equals(Lang.t("update_next_other")),
+        "v0.3.14 live shapes: other-class next action sentence");
+    List<UpdateHistory.Record> checks = new ArrayList<>();
+    checks.add(new UpdateHistory.Record(true, now, "", 100L));
+    checks.add(new UpdateHistory.Record(false, now - 1000, "HTTP 403"));
+    checks.add(new UpdateHistory.Record(false, now - 2000, "HTTP 503"));
+    checks.add(new UpdateHistory.Record(false, now - 3000, "connect timed out"));
+    checks.add(new UpdateHistory.Record(false, now - 4000, "Unable to resolve host api.github.com"));
+    checks.add(new UpdateHistory.Record(false, now - 5000, "HTTP 404"));
+    List<DownloadHistory.Record> dls = java.util.Arrays.asList(
+        new DownloadHistory.Record("ok", now, 305L, "PadGuard-0.3.14.apk", ""),
+        new DownloadHistory.Record("failed", now - 1000, 900L, "", "HTTP 503"),
+        new DownloadHistory.Record("failed", now - 2000, 900L, "", "HTTP 403"));
+    String s4 = UpdateHistory.summaryDialogBody(checks, dls, "all", "all");
+    check(s4.contains("필터 선택: 전체 6") && s4.contains("필터 선택: 전체 3")
+            && !s4.contains("%1$") && !s4.contains("%4$"),
+        "v0.3.14 live shapes: 4-arg summary filter state lines");
+    check("확인 · HTTP 5xx 1".equals(UpdateHistory.filterShortcutLabel("http5xx", checks))
+            && "확인 · 그 밖의 실패 1".equals(UpdateHistory.filterShortcutLabel("other", checks))
+            && UpdateHistory.filterShortcutLabel("all", checks).isEmpty(),
+        "v0.3.14 live shapes: summary shortcut labels");
+    check("http5xx".equals(UpdateHistory.migrateStoredFilter(" http5xx "))
+            && UpdateHistory.migrateStoredFilter("bogus").isEmpty()
+            && UpdateHistory.migrateStoredFilter(null).isEmpty()
+            && "timeout".equals(DownloadHistory.migrateStoredFilter(" timeout "))
+            && DownloadHistory.migrateStoredFilter("fail").isEmpty(),
+        "v0.3.14 live shapes: filter pref migration");
+    List<DownloadHistory.Record> ten = new ArrayList<>();
+    for (int i = 0; i < 10; i++) ten.add(new DownloadHistory.Record(i % 2 == 0 ? "ok" : "failed", now - i * 1000L, 200L,
+        i % 2 == 0 ? "PadGuard-0.3.14.apk" : "", i % 2 == 0 ? "" : "HTTP 503"));
+    check(DownloadHistory.collapsible(ten) && !DownloadHistory.collapsible(ten.subList(0, 5))
+            && DownloadHistory.visibleRecords(ten, false).size() == 5
+            && DownloadHistory.visibleRecords(ten, true).size() == 10
+            && "자세히 보기".equals(DownloadHistory.toggleLabel(false))
+            && "접기".equals(DownloadHistory.toggleLabel(true))
+            && "다운로드 기록 10건 자세히 보기".equals(DownloadHistory.toggleA11y(ten, false)),
+        "v0.3.14 live shapes: download 6→5 fold");
+    check(NarrowLayout.dialogBoxCapPx(2040, 1200, 840) == 2040
+            && NarrowLayout.dialogBoxCapPx(306, 360, 72) == 432
+            && NarrowLayout.dialogBoxCapPx(2040, 2600, 72) == 2672
+            && NarrowLayout.dialogBoxCapPx(0, 0, 0) == 0,
+        "v0.3.14 live shapes: dialogBoxCapPx floor");
+    List<DownloadHistory.Record> damaged = new ArrayList<>();
+    for (int i = 0; i < 10; i++) damaged.add(new DownloadHistory.Record("weird", now - i * 1000L, 50L, "", "HTTP 403"));
+    damaged.add(new DownloadHistory.Record("failed", now - 20_000L, 900L, "", "HTTP 503"));
+    check(DownloadHistory.validCount(damaged) == 1 && DownloadHistory.failureCount(damaged) == 1
+            && DownloadHistory.categoryCountsLine(damaged).contains("HTTP 5xx 1")
+            && "HTTP 5xx · HTTP 503".equals(DownloadHistory.newestFailureLabel(damaged))
+            && UpdateHistory.recordsSummary(java.util.Collections.singletonList(new UpdateHistory.Record(true, now, "", 100L)), damaged)
+                .equals("확인 1건(성공률 100%) · 다운로드 1건(성공률 0%)"),
+        "v0.3.14 live shapes: unknown download outcomes excluded from the window and recordsSummary");
+    StringBuilder pad = new StringBuilder();
+    for (int i = 0; i < 130; i++) pad.append('q');
+    String lr = pad + " HTTP 503";
+    UpdateHistory.Record longRec = new UpdateHistory.Record(false, now, UpdateHistory.sanitizeError(lr), 100L, lr);
+    check(UpdateHistory.nextAction(longRec).equals(Lang.t("update_next_http_5xx"))
+            && "확인 실패 상세 · HTTP 503".equals(UpdateHistory.detailTitle(longRec))
+            && UpdateHistory.line(longRec, "12-30 15:00").endsWith("— HTTP 503"),
+        "v0.3.14 live shapes: 400-char detail classification on every check surface");
+    check(UpdateHistory.canUndo("raw", 3, "") && !UpdateHistory.canUndo("raw", 3, "[{}]")
+            && DownloadHistory.canUndo("raw", 2, "  ") && !DownloadHistory.canUndo("", 2, ""),
+        "v0.3.14 live shapes: canUndo re-surface rule");
+    check("필터 선택: 전체 1".equals(UpdateHistory.filterStateLine("http5xx", java.util.Collections.singletonList(checks.get(1))))
+            && "필터 선택: HTTP 403 1".equals(UpdateHistory.filterStateLine("http403", java.util.Collections.singletonList(checks.get(1))))
+            && UpdateHistory.diagShareBody("0.3.14", "REPORT", "http5xx", java.util.Collections.singletonList(checks.get(1)))
+                .startsWith("PadGuard v0.3.14 업데이트 진단 · 필터 선택: 전체 1 · 최근 1건 중 성공 0건 (0%)")
+            && "필터 선택: HTTP 5xx 1".equals(DownloadHistory.filterStateLine("http5xx", dls)),
+        "v0.3.14 live shapes: effectiveFilter on filter state lines and share header");
+    check(Lang.keyCount() == 1258 && AppUpdater.MAX_APK_BYTES == 67108864L,
+        "v0.3.14 live shapes: 1258 keys and the 64 MB APK cap");
     Lang.setActive("ko");
   }
 

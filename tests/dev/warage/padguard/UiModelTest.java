@@ -128,6 +128,7 @@ public final class UiModelTest {
     v0313ReleaseDocs();
     v0314Features();
     v0314Audit();
+    v0314ReleaseDocs();
     System.out.println("PASS: UiModel JVM tests (" + checks + " checks)");
   }
 
@@ -12986,6 +12987,71 @@ public final class UiModelTest {
     }
     check(true, "fuzz: 5,000 random download histories kept the fold / window / filter invariants");
     Lang.setActive("ko");
+  }
+
+
+  private static final String TEST_COUNT_0314 = "95,020";
+  private static final String KEY_COUNT_0314 = "1258";
+  private static final String APK_SIZE_0314 = "790,500";
+  private static final String APK_SHA256_0314 = "e5c2db2e597707d0214309eb02ec18ff3f70a224a0e15e9247a4bc15e4fd31a8";
+  private static final String[] V0314_TOKENS = {"migrateStoredFilter", "dialogBoxCapPx",
+      "COLLAPSED_VISIBLE_RECORDS", "MIN_COLLAPSE_RECORDS", "visibleRecords", "update_next_other",
+      "categoryNextActionKey", "categoryNextAction", "classifySource", "filterShortcutLabel",
+      "summaryDialogBody", "filterStateLine", "canUndo", "undoDialogKind", "restoreUndoDialogAfterRecreate",
+      "update_dl_history_toggle_a11y", "update_summary_check_shortcut", "open.update_dl_history",
+      "effectiveFilter", "normalizeResult", "recordsSummary", "LIVE_LOCATION_0314", "v0314Features",
+      "v0314Audit", "v0314ReleaseDocs", "v0314Progress", "v0314Live", "1258"};
+
+  private static void v0314ReleaseDocs() throws Exception {
+    File notes = new File("docs/releases/v0.3.14.md");
+    check(notes.isFile() && notes.length() > 3000, "v0.3.14 release notes exist");
+    String notesText = readQuiet("docs/releases/v0.3.14.md");
+    check(notesText.contains(CERT_SHA256), "v0.3.14 notes state the signing certificate fingerprint");
+    check(notesText.contains("v3-only") && notesText.contains("정확히 3개")
+            && notesText.contains("versionCode 55") && notesText.contains("versionName 0.3.14")
+            && notesText.contains("1258키") && notesText.contains("v0.3.13")
+            && notesText.contains("실기기 미검증") && notesText.contains("v0.3.15"),
+        "v0.3.14 notes cover signing, permissions, version, key count, prior version, device caveat and next candidates");
+    for (String token : V0314_TOKENS) {
+      check(notesText.contains(token), "v0.3.14 notes document: " + token);
+    }
+    check(notesText.contains(TEST_COUNT_0314) && notesText.contains(APK_SIZE_0314)
+            && notesText.contains(APK_SHA256_0314) && notesText.contains(KEY_COUNT_0314),
+        "v0.3.14 notes carry test count, APK size, SHA-256 and key count");
+    check(!notesText.contains("MiB") && !notesText.contains("GiB") && !notesText.contains("TiB"),
+        "v0.3.14 notes use KB/MB/GB only");
+    String changelog = readQuiet("CHANGELOG.md");
+    int at314 = changelog.indexOf("## v0.3.14");
+    int at313 = changelog.indexOf("## v0.3.13");
+    check(at314 >= 0 && at313 > at314, "CHANGELOG puts v0.3.14 above v0.3.13");
+    String log = changelog.substring(at314, at313);
+    check(log.contains(TEST_COUNT_0314) && log.contains(APK_SIZE_0314) && log.contains(APK_SHA256_0314)
+            && log.contains(KEY_COUNT_0314) && log.contains("versionName=\"0.3.14\"")
+            && log.contains("versionCode=\"55\"") && log.contains("v3-only")
+            && log.contains("docs/releases/v0.3.14.md"),
+        "CHANGELOG v0.3.14 records size, hash, test count, key count, version and release notes link");
+    for (String token : V0314_TOKENS) {
+      check(log.contains(token), "CHANGELOG v0.3.14 mentions: " + token);
+    }
+    check(!log.contains("MiB") && !log.contains("GiB") && !log.contains("TiB"),
+        "CHANGELOG v0.3.14 uses KB/MB/GB only");
+    String[] readmes = {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md",
+        "README.ja.md", "README.ru.md", "README.th.md"};
+    for (String f : readmes) {
+      String r = readQuiet(f);
+      check(r.contains("docs/releases/v0.3.14.md") && r.contains("PadGuard-0.3.14.apk")
+              && r.contains("**v0.3.14**") && r.contains("versionName 0.3.14") && r.contains("versionCode 55")
+              && r.contains("1258") && r.contains(TEST_COUNT_0314) && r.contains("LIVE_LOCATION_0314"),
+          f + " carries the v0.3.14 block (notes link, APK, version, key count, tests, live pin)");
+      check(!r.contains("MiB") && !r.contains("KiB") && !r.contains("GiB") && !r.contains("TiB"),
+          f + " has no binary units");
+      for (String other : readmes) {
+        if (!other.equals(f)) check(r.contains("(" + other + ")"), f + " links " + other);
+      }
+      check(r.contains("v0.3.13") && r.contains("docs/releases/v0.3.13.md"), f + " keeps the v0.3.13 history");
+    }
+    check(notesText.contains(TEST_COUNT_0314) && log.contains(TEST_COUNT_0314),
+        "total suite check count matches the documented " + TEST_COUNT_0314 + " (running " + checks + ")");
   }
 
   private static void v0312ReleaseDocs() throws Exception {
