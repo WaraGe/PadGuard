@@ -42,7 +42,7 @@ public final class AppUpdaterTest {
         "https://api.github.com/repos/WaraGe/PadGuard/releases/latest"
             .equals(AppUpdater.RELEASES_LATEST_API),
         "latest release API URL");
-    check("PadGuard/0.3.9".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.3.9");
+    check("PadGuard/0.3.10".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.3.10");
     // v1.1.9: only a manual check / check-then-install shows the busy state (busy line +
     // disabled update buttons); the silent daily auto check must not touch the UI state.
     check(!AppUpdater.checkShowsBusy(false, false),
@@ -378,7 +378,7 @@ public final class AppUpdaterTest {
     // ---- 6. Static source checks: timeouts, User-Agent, no cleartext ----
     String updaterSrc = read("src/dev/warage/padguard/AppUpdater.java");
     for (String needle : new String[] {
-      "https://api.github.com/repos/", "PadGuard/0.3.9", "setConnectTimeout(connectTimeoutMs)",
+      "https://api.github.com/repos/", "PadGuard/0.3.10", "setConnectTimeout(connectTimeoutMs)",
       "setReadTimeout(readTimeoutMs)", "MessageDigest.getInstance(\"SHA-256\")",
       "setRequestProperty(\"User-Agent\", USER_AGENT)", "MAX_NOTES_LINES = 6", "TIMEOUT_MS = 8000",
       "MAX_JSON_DEPTH = 64", "private void enter() throws IOException", "JSON nesting too deep"
@@ -1120,8 +1120,8 @@ public final class AppUpdaterTest {
         "no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission");
     check(!manifest.contains("READ_LOGS") && !manifest.contains("BIND_ACCESSIBILITY_SERVICE"),
         "no log or accessibility permissions");
-    check(manifest.contains("android:versionName=\"0.3.9\""), "manifest versionName 0.1.11");
-    check(manifest.contains("android:versionCode=\"50\""), "manifest versionCode 21");
+    check(manifest.contains("android:versionName=\"0.3.10\""), "manifest versionName 0.1.11");
+    check(manifest.contains("android:versionCode=\"51\""), "manifest versionCode 21");
     check(manifest.contains("android:name=\".UpdateFileProvider\""), "UpdateFileProvider declared");
     check(manifest.contains("android:authorities=\"dev.warage.padguard.updates\""),
         "UpdateFileProvider authority");
@@ -1279,6 +1279,7 @@ public final class AppUpdaterTest {
     v038Live();
     v039Progress();
     v039Live();
+    v0310Progress();
     System.out.println("PASS: AppUpdater + manifest JVM tests (" + checks + " checks)");
   }
 
@@ -1291,9 +1292,9 @@ public final class AppUpdaterTest {
             && !AppUpdater.isNewer("v0.1.14", "v0.1.14") && !AppUpdater.isNewer("v0.1.15", "0.1.14"),
         "semver: 0.1.14 is newer than 0.1.13 and equal to its own tag");
     String manifest = readText("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"50\"") && manifest.contains("android:versionName=\"0.3.9\""),
+    check(manifest.contains("android:versionCode=\"51\"") && manifest.contains("android:versionName=\"0.3.10\""),
         "manifest is versionCode 24 / versionName 0.1.14");
-    eq("PadGuard/0.3.9", AppUpdater.USER_AGENT, "User-Agent is PadGuard/0.3.9");
+    eq("PadGuard/0.3.10", AppUpdater.USER_AGENT, "User-Agent is PadGuard/0.3.10");
     String notes = readText("docs/releases/v0.1.14.md");
     String json = "{\"tag_name\":\"v0.1.14\",\"name\":\"PadGuard v0.1.14\",\"body\":\""
         + notes.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
@@ -1325,11 +1326,11 @@ public final class AppUpdaterTest {
             && !AppUpdater.isNewer("0.1.15", "0.1.14"),
         "semver: 0.1.15 is newer than 0.1.14 and equal to its own tag");
     String manifest = readText("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"50\"") && manifest.contains("android:versionName=\"0.3.9\""),
+    check(manifest.contains("android:versionCode=\"51\"") && manifest.contains("android:versionName=\"0.3.10\""),
         "manifest is versionCode 25 / versionName 0.1.15");
-    eq("PadGuard/0.3.9", AppUpdater.USER_AGENT, "User-Agent is PadGuard/0.3.9");
+    eq("PadGuard/0.3.10", AppUpdater.USER_AGENT, "User-Agent is PadGuard/0.3.10");
     String updater = readText("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("User-Agent: PadGuard/0.3.9"), "AppUpdater javadoc names PadGuard/0.3.9");
+    check(updater.contains("User-Agent: PadGuard/0.3.10"), "AppUpdater javadoc names PadGuard/0.3.10");
     String notes = readText("docs/releases/v0.1.15.md");
     String json = "{\"tag_name\":\"v0.1.15\",\"name\":\"PadGuard v0.1.15\",\"body\":\""
         + notes.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
@@ -2033,14 +2034,14 @@ public final class AppUpdaterTest {
 
     // --- 5. source contracts ---
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.9\";"), "User-Agent is PadGuard/0.3.9");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.10\";"), "User-Agent is PadGuard/0.3.10");
     check(updater.contains("private static boolean isShaLineBreak(char c)")
             && updater.contains("c == '\\n' || c == '\\r' || c == '\\u2028' || c == '\\u2029'")
             && updater.contains("if (ch <= 0x1F || (ch >= 0x7F && ch <= 0x9F)) return null;")
             && updater.contains("if (ch == '\\u2028' || ch == '\\u2029' || ch == '\\u3000' || ch == '\\uFEFF') {"),
         "parseSha256File uses the shared line-break helper and rejects control/invisible filename characters (v0.1.5 widened to C1)");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"50\"") && manifest.contains("android:versionName=\"0.3.9\""),
+    check(manifest.contains("android:versionCode=\"51\"") && manifest.contains("android:versionName=\"0.3.10\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -2240,9 +2241,9 @@ public final class AppUpdaterTest {
 
     // manifest / User-Agent pins for v0.1.5
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"50\"") && manifest.contains("android:versionName=\"0.3.9\""),
+    check(manifest.contains("android:versionCode=\"51\"") && manifest.contains("android:versionName=\"0.3.10\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.9\";"), "User-Agent is PadGuard/0.3.9");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.10\";"), "User-Agent is PadGuard/0.3.10");
   }
 
   /**
@@ -2466,9 +2467,9 @@ public final class AppUpdaterTest {
 
     // manifest / User-Agent pins for v0.1.6
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"50\"") && manifest.contains("android:versionName=\"0.3.9\""),
+    check(manifest.contains("android:versionCode=\"51\"") && manifest.contains("android:versionName=\"0.3.10\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.9\";"), "User-Agent is PadGuard/0.3.9");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.10\";"), "User-Agent is PadGuard/0.3.10");
   }
 
   /**
@@ -2697,9 +2698,9 @@ public final class AppUpdaterTest {
           "sha256Hex / verifySha256 / apkFileIntact still refuse a symbolic link through NOFOLLOW_LINKS");
     }
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"50\"") && manifest.contains("android:versionName=\"0.3.9\""),
+    check(manifest.contains("android:versionCode=\"51\"") && manifest.contains("android:versionName=\"0.3.10\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.9\";"), "User-Agent is PadGuard/0.3.9");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.10\";"), "User-Agent is PadGuard/0.3.10");
   }
 
   /**
@@ -2908,9 +2909,9 @@ public final class AppUpdaterTest {
 
     // --- 6. version pins ---
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"50\"") && manifest.contains("android:versionName=\"0.3.9\""),
+    check(manifest.contains("android:versionCode=\"51\"") && manifest.contains("android:versionName=\"0.3.10\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.9\";"), "User-Agent is PadGuard/0.3.9");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.10\";"), "User-Agent is PadGuard/0.3.10");
   }
 
   /**
@@ -2951,14 +2952,14 @@ public final class AppUpdaterTest {
     eq("PadGuard-0.1.9.apk", fb.apkName, "web fallback names PadGuard-0.1.9.apk");
     eq("https://github.com/WaraGe/PadGuard/releases/download/v0.1.9/PadGuard-0.1.9.apk",
         fb.apkUrl, "web fallback download URL points at the v0.1.9 tag");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.9"), "User-Agent is PadGuard/0.3.9");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.10"), "User-Agent is PadGuard/0.3.10");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"50\"") && manifest.contains("android:versionName=\"0.3.9\""),
+    check(manifest.contains("android:versionCode=\"51\"") && manifest.contains("android:versionName=\"0.3.10\""),
         "manifest is versionCode 23 / versionName 0.1.13");
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.9\";"),
-        "USER_AGENT constant is PadGuard/0.3.9");
-    check(updater.contains("User-Agent: PadGuard/0.3.9"), "AppUpdater javadoc names PadGuard/0.3.9");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.10\";"),
+        "USER_AGENT constant is PadGuard/0.3.10");
+    check(updater.contains("User-Agent: PadGuard/0.3.10"), "AppUpdater javadoc names PadGuard/0.3.10");
   }
 
   /**
@@ -3001,15 +3002,15 @@ public final class AppUpdaterTest {
     eq("PadGuard-0.1.10.apk", fb.apkName, "web fallback names PadGuard-0.1.10.apk");
     eq("https://github.com/WaraGe/PadGuard/releases/download/v0.1.10/PadGuard-0.1.10.apk",
         fb.apkUrl, "web fallback download URL points at the v0.1.10 tag");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.9"), "User-Agent is PadGuard/0.3.9");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.10"), "User-Agent is PadGuard/0.3.10");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"50\"") && manifest.contains("android:versionName=\"0.3.9\""),
+    check(manifest.contains("android:versionCode=\"51\"") && manifest.contains("android:versionName=\"0.3.10\""),
         "manifest is versionCode 23 / versionName 0.1.13");
     check(eq3(manifest, 3), "manifest still declares exactly three permissions");
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.9\";"),
-        "USER_AGENT constant is PadGuard/0.3.9");
-    check(updater.contains("User-Agent: PadGuard/0.3.9"), "AppUpdater javadoc names PadGuard/0.3.9");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.10\";"),
+        "USER_AGENT constant is PadGuard/0.3.10");
+    check(updater.contains("User-Agent: PadGuard/0.3.10"), "AppUpdater javadoc names PadGuard/0.3.10");
   }
 
   private static boolean eq3(String manifest, int want) {
@@ -3315,7 +3316,7 @@ public final class AppUpdaterTest {
     eq("PadGuard-0.1.12.apk", fb12.apkName, "web fallback names PadGuard-0.1.12.apk");
     eq("https://github.com/WaraGe/PadGuard/releases/download/v0.1.12/PadGuard-0.1.12.apk",
         fb12.apkUrl, "web fallback download URL points at the v0.1.12 tag");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.9"), "User-Agent is PadGuard/0.3.9");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.10"), "User-Agent is PadGuard/0.3.10");
   }
 
   /**
@@ -3375,9 +3376,9 @@ public final class AppUpdaterTest {
 
     // ---- 3. manifest + User-Agent + version pins
     String manifest = readText("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"50\"") && manifest.contains("android:versionName=\"0.3.9\""),
+    check(manifest.contains("android:versionCode=\"51\"") && manifest.contains("android:versionName=\"0.3.10\""),
         "manifest is versionCode 23 / versionName 0.1.13");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.9"), "User-Agent is PadGuard/0.3.9");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.10"), "User-Agent is PadGuard/0.3.10");
   }
 
   /**
@@ -3589,9 +3590,9 @@ public final class AppUpdaterTest {
     check(AppUpdater.isNewer("0.1.12", rel13.tagName) && !AppUpdater.isNewer("0.1.13", rel13.tagName),
         "v0.1.13 is newer than v0.1.12 and not newer than itself");
     String manifest = readText("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"50\"") && manifest.contains("android:versionName=\"0.3.9\""),
+    check(manifest.contains("android:versionCode=\"51\"") && manifest.contains("android:versionName=\"0.3.10\""),
         "manifest is versionCode 23 / versionName 0.1.13");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.9"), "User-Agent is PadGuard/0.3.9");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.10"), "User-Agent is PadGuard/0.3.10");
     eq(3, count(manifest, "uses-permission"), "the manifest still declares exactly three permissions");
   }
 
@@ -6528,9 +6529,10 @@ public final class AppUpdaterTest {
     String main = read("src/dev/warage/padguard/MainActivity.java");
     String startUpdate = methodBody(main, "private void startUpdate(final AppUpdater.Release rel)");
     check(startUpdate.contains("String expected = AppUpdater.reconcileSha(digest, shaText);")
-            && startUpdate.contains("throw new IOException(\"SHA-256 asset and API digest disagree\");")
+            && startUpdate.contains("throw new IOException(\"digest-disagree\");")
+            && startUpdate.contains("throw new IOException(AppUpdater.SHA_ASSET + \":\" + parsedSha.cause);")
             && !startUpdate.contains("assetSha != null && digest != null"),
-        "v0.3.3: startUpdate verifies through reconcileSha and refuses disagreeing sources");
+        "v0.3.3/v0.3.10: startUpdate verifies through reconcileSha and refuses disagreeing sources (digest-disagree) or a damaged checksum asset");
   }
 
   /**
@@ -7533,7 +7535,7 @@ public final class AppUpdaterTest {
    */
   private static void v035Live() throws Exception {
     Lang.setActive("ko");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.9"), "v0.3.5 User-Agent");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.10"), "v0.3.5 User-Agent");
     check(LIVE_LOCATION_035.length() == 951, "v0.3.5 live 302 Location is 951 chars");
     check(LIVE_LOCATION_035.startsWith("https://release-assets.githubusercontent.com/")
             && LIVE_LOCATION_035.contains("PadGuard-0.3.5.apk")
@@ -7805,10 +7807,10 @@ public final class AppUpdaterTest {
     String line = methodBody(main, "private static String updateProgressLine()");
     check(line.indexOf("if (updateDownloadCanceling) return Lang.t(\"update_download_canceling\");")
             < line.indexOf("DownloadProgress p = updateProgressSnapshot;")
-            && line.contains("Lang.f(\"update_download_progress\", UpdateProgress.format(p.done, p.total))")
-            && line.contains("Lang.f(\"update_download_progress\", UpdateProgress.size(p.done))")
+            && line.contains("UpdateProgress.progressBody(p.done, p.total, elapsed)")
+            && line.contains("UpdateProgress.progressBody(p.done, -1L, elapsed)")
             && line.contains("Lang.f(\"update_download_retry_prefix\", p.retry, p.retryMax, body)"),
-        "v0.3.6: the progress line reports canceling first, then % · decimal sizes or bytes-only, with a retry prefix");
+        "v0.3.6/v0.3.10: the progress line reports canceling first, then % · decimal sizes (with ETA) or bytes-only, with a retry prefix");
     String status = methodBody(main, "private String updateStatusText()");
     check(status.contains("if (updateDownloading) {\n      // v0.3.6: canceling wins over everything")
             && status.indexOf("if (updateDownloadCanceling) return Lang.t(\"update_download_canceling\");")
@@ -7846,7 +7848,7 @@ public final class AppUpdaterTest {
    */
   private static void v036Live() throws Exception {
     Lang.setActive("ko");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.9"), "v0.3.6 User-Agent");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.10"), "v0.3.6 User-Agent");
     check(LIVE_LOCATION_036.length() == 951, "v0.3.6 live 302 Location is 951 chars");
     check(LIVE_LOCATION_036.startsWith("https://release-assets.githubusercontent.com/")
             && LIVE_LOCATION_036.contains("PadGuard-0.3.6.apk")
@@ -7954,8 +7956,8 @@ public final class AppUpdaterTest {
             && lines.get(1).contains("성공") && lines.get(1).contains("PadGuard-0.3.7.apk")
             && lines.get(2).contains("실패") && lines.get(3).contains("실패"),
         "report block: heading + 3 newest-first outcome lines: " + lines);
-    check(lines.get(2).contains("HTTP 503") && lines.get(3).contains("SHA-256"),
-        "failed / sha lines classify their reason: " + lines.subList(1, 4));
+    check(lines.get(2).contains("HTTP 503") && lines.get(3).contains("체크섬 불일치"),
+        "failed / sha lines classify their reason (v0.3.10 localizes the checksum mismatch label): " + lines.subList(1, 4));
     // the report block goes through UpdateHistory.diagnostics with every line bounded
     List<String> reportLines = new ArrayList<>();
     reportLines.add(Lang.f("update_diag_current", "0.3.7"));
@@ -7985,7 +7987,7 @@ public final class AppUpdaterTest {
 
   private static void v037Live() throws Exception {
     Lang.setActive("ko");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.9"), "v0.3.7 User-Agent");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.10"), "v0.3.7 User-Agent");
     check(LIVE_LOCATION_037.length() == 949, "v0.3.7 live 302 Location is 949 chars");
     check(LIVE_LOCATION_037.startsWith("https://release-assets.githubusercontent.com/")
             && LIVE_LOCATION_037.contains("PadGuard-0.3.7.apk")
@@ -8183,7 +8185,7 @@ public final class AppUpdaterTest {
 
   private static void v038Live() throws Exception {
     Lang.setActive("ko");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.9"), "v0.3.8 User-Agent");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.10"), "v0.3.8 User-Agent");
     check(LIVE_LOCATION_038.length() == 947, "v0.3.8 live 302 Location is 947 chars");
     check(LIVE_LOCATION_038.startsWith("https://release-assets.githubusercontent.com/")
             && LIVE_LOCATION_038.contains("PadGuard-0.3.8.apk")
@@ -8375,7 +8377,7 @@ public final class AppUpdaterTest {
    */
   private static void v039Live() throws Exception {
     Lang.setActive("ko");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.9"), "v0.3.9 User-Agent");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.10"), "v0.3.9 User-Agent");
     check(LIVE_LOCATION_039.length() == 947, "v0.3.9 live 302 Location is 947 chars");
     check(LIVE_LOCATION_039.startsWith("https://release-assets.githubusercontent.com/")
             && LIVE_LOCATION_039.contains("PadGuard-0.3.9.apk")
@@ -8420,8 +8422,8 @@ public final class AppUpdaterTest {
     check(shaLive.contains("\"shaWant\":\"08a17368523b3d60\"")
             && shaLive.contains("\"shaGot\":\"c3d7f12dcdb1c68a\"")
             && shaBody.contains("SHA 기대 08a17368… · 실제 c3d7f12d…")
-            && shaBody.length() == 137 && !shaBody.contains("08a17368523b3d607db54aa1b015cba1"),
-        "live-shaped SHA failure keeps 16 hex per side and shows the 137-char body with masked prefixes: " + shaBody.length());
+            && shaBody.length() == 128 && !shaBody.contains("08a17368523b3d607db54aa1b015cba1"),
+        "live-shaped SHA failure keeps 16 hex per side and shows the body with the localized checksum-mismatch reason and masked prefixes (v0.3.10: 128 chars, was 137 with the raw token): " + shaBody.length());
     List<UpdateHistory.Record> checks5 = new ArrayList<>();
     for (int i = 0; i < 5; i++) checks5.add(new UpdateHistory.Record(i % 2 == 0, now - i * 1000L, i % 2 == 0 ? "" : "HTTP 403", 120L));
     check(UpdateHistory.recordsCompressible(checks5, live)
@@ -8430,6 +8432,284 @@ public final class AppUpdaterTest {
             && "기록 접기".equals(UpdateHistory.recordsToggleLabel(true))
             && "기록 요약, 확인 5건 · 다운로드 3건, 기록 펼치기".equals(UpdateHistory.recordsToggleA11y(checks5, live, false)),
         "live-shaped record area compression: summary line + toggle labels + TalkBack");
+  }
+
+
+  /**
+   * v0.3.10: average-speed ETA + chunked decimal size (UpdateProgress), damaged .sha256 asset causes
+   * (parseSha256Asset), checksum / digest / damaged-asset labels, pending summary + [파일 지우기] +
+   * deletePendingFile (symlink link-only, directory preserved), success detail, download filter
+   * chips, records-only share body and the strict integer-literal `at` boundary.
+   */
+  private static void v0310Progress() throws Exception {
+    Lang.setActive("ko");
+    final long t0 = 1_798_560_000_000L;
+    final String h = "f143b8e059ef43bdb9cf801b7c32b3b5068018a01bc7f50ff6aa5c964d831146";
+
+    // ---- 1. ETA + chunked decimal size
+    check(UpdateProgress.ETA_MIN_ELAPSED_MS == 1_000L && UpdateProgress.ETA_MAX_SECONDS == 3_600L,
+        "v0.3.10 ETA bounds (1 s minimum elapsed, 1 h cap)");
+    eq(-1L, UpdateProgress.etaSeconds(0L, 1_000L, 2_000L), "eta: nothing received yet -> omitted");
+    eq(-1L, UpdateProgress.etaSeconds(500L, 0L, 2_000L), "eta: unknown total (0) -> omitted");
+    eq(-1L, UpdateProgress.etaSeconds(500L, -1L, 2_000L), "eta: unknown total (-1) -> omitted");
+    eq(-1L, UpdateProgress.etaSeconds(1_000L, 1_000L, 2_000L), "eta: finished -> omitted");
+    eq(-1L, UpdateProgress.etaSeconds(1_500L, 1_000L, 2_000L), "eta: done past total -> omitted");
+    eq(-1L, UpdateProgress.etaSeconds(500L, 1_000L, 999L), "eta: less than 1 s elapsed -> omitted");
+    eq(-1L, UpdateProgress.etaSeconds(500L, 1_000L, -5L), "eta: negative elapsed -> omitted");
+    eq(1L, UpdateProgress.etaSeconds(500_000L, 1_000_000L, 1_000L), "eta: 500 KB in 1 s -> 1 s left");
+    eq(3L, UpdateProgress.etaSeconds(300_000L, 1_000_000L, 1_000L), "eta: 700 KB left at 300 KB/s -> ceil 3 s");
+    eq(63L, UpdateProgress.etaSeconds(10_000L, 640_000L, 1_000L), "eta: 10 KB/s of 640 KB -> 63 s");
+    eq(-1L, UpdateProgress.etaSeconds(1L, 10_000_000L, 1_000L), "eta: above 1 h -> omitted");
+    eq(1L, UpdateProgress.etaSeconds(5_000_000_000L, 10_000_000_000L, 1_000L),
+        "eta: multi-GB byte counts cannot overflow");
+    eq("남은 시간 약 3초", UpdateProgress.etaText(300_000L, 1_000_000L, 1_000L), "ko ETA sentence");
+    eq("", UpdateProgress.etaText(300_000L, 1_000_000L, 500L), "etaText of an omitted estimate is empty");
+    Lang.setActive("en");
+    check(UpdateProgress.etaText(300_000L, 1_000_000L, 1_000L).contains("3 s"), "en ETA sentence");
+    Lang.setActive("ru");
+    check(UpdateProgress.etaText(300_000L, 1_000_000L, 1_000L).contains("3"), "ru ETA sentence");
+    Lang.setActive("ko");
+    eq("45% · 630 KB / 1.39 MB", UpdateProgress.progressBody(630_000L, 1_390_746L, 500L),
+        "progressBody before 1 s: no ETA, existing format unchanged");
+    eq("45% · 630 KB / 1.39 MB · 남은 시간 약 2초",
+        UpdateProgress.progressBody(630_000L, 1_390_746L, 1_000L),
+        "progressBody with a known total adds the average-speed ETA");
+    eq("45% · 630 KB / 1.39 MB", UpdateProgress.progressBody(630_000L, 1_390_746L, 0L),
+        "progressBody with elapsed 0 (retry attempt) omits the ETA");
+    eq("621 KB", UpdateProgress.progressBody(621_000L, -1L, 1_000L), "chunked body: decimal received size");
+    eq("1.41 MB", UpdateProgress.progressBody(1_410_000L, 0L, 1_000L), "chunked body: decimal MB at 1 MB+");
+    eq("0 B", UpdateProgress.progressBody(0L, -1L, 0L), "chunked body at 0 bytes: 0 B");
+    eq("999.60 KB", UpdateProgress.size(999_600L), "size never prints 1000 KB — formatBytes keeps 999.60 KB");
+    eq("1.00 MB", UpdateProgress.size(999_996L), "size promotes 999,996 B to 1.00 MB");
+    eq("999 KB", UpdateProgress.size(999_499L), "size stays 999 KB just below the promotion point");
+
+    // ---- 2. damaged .sha256 asset causes
+    AppUpdater.ShaAsset good = AppUpdater.parseSha256Asset(h + "  PadGuard-0.3.10.apk\n");
+    check(good.ok() && h.equals(good.digest) && good.cause.isEmpty(),
+        "a valid checksum line returns the digest with an empty cause");
+    check(h.equals(AppUpdater.parseSha256File(h + "  PadGuard-0.3.10.apk\n")),
+        "parseSha256File still returns the same digest through parseSha256Asset");
+    eq("len65", AppUpdater.parseSha256Asset(h + "a").cause, "65-hex run -> len65");
+    eq("len65", AppUpdater.parseSha256Asset("sha256:" + h + "a").cause, "sha256: + 65 hex -> len65");
+    eq("len65", AppUpdater.parseSha256Asset(h + "\n" + rep('a', 65)).cause, "a later 65-hex line -> len65");
+    eq("name", AppUpdater.parseSha256Asset("PadGuard-0.3.10.apk " + h).cause, "digest after a label -> name");
+    eq("name", AppUpdater.parseSha256Asset("zz" + h + "  PadGuard-0.3.10.apk").cause, "digest inside a token -> name");
+    eq("name", AppUpdater.parseSha256Asset(h + "\nPadGuard " + h).cause, "digest embedded on a later line -> name");
+    eq("two", AppUpdater.parseSha256Asset(h + "\n" + rep('a', 64)).cause, "two different valid digests -> two");
+    eq("empty", AppUpdater.parseSha256Asset("").cause, "empty text -> empty");
+    eq("empty", AppUpdater.parseSha256Asset(null).cause, "null text -> empty");
+    eq("empty", AppUpdater.parseSha256Asset("  \n\t\n\uFEFF").cause, "blank-only file -> empty");
+    eq("format", AppUpdater.parseSha256Asset("not a hash").cause, "garbage -> format");
+    eq("format", AppUpdater.parseSha256Asset(h.substring(0, 63)).cause, "63 hex -> format");
+    eq("format", AppUpdater.parseSha256Asset(h + "PadGuard-0.3.10.apk").cause, "no separator -> format");
+    eq("format", AppUpdater.parseSha256Asset("sha256:" + h + " extra").cause, "sha256: digest + trailing text -> format");
+    eq("format", AppUpdater.parseSha256Asset(h + "  bad\u0000name").cause, "control character in the name -> format");
+    check(AppUpdater.parseSha256Asset(h + "\n" + h).ok()
+            && AppUpdater.parseSha256File("\n" + h) == null,
+        "the same digest twice is valid; an empty first line stays rejected as before");
+
+    // ---- 3. labels: checksum mismatch / API digest mismatch / damaged checksum file
+    eq("update_reason_sha_asset", UpdateHistory.failureReasonKey("sha-asset:len65"), "sha-asset token classification");
+    eq("체크섬 파일 손상", UpdateHistory.reasonLabel("sha-asset:name"), "sha-asset label");
+    eq("update_reason_digest_mismatch", UpdateHistory.failureReasonKey("digest-disagree"), "digest-disagree classification");
+    eq("API 다이제스트 불일치", UpdateHistory.reasonLabel("SHA-256 asset and API digest disagree"),
+        "old digest-disagree sentence classification");
+    eq("update_reason_checksum_mismatch", UpdateHistory.failureReasonKey("SHA-256 mismatch"), "checksum mismatch classification");
+    eq("체크섬 불일치", UpdateHistory.reasonLabel("SHA-256 mismatch"), "checksum mismatch label");
+    String[] causes = {"len65", "name", "two", "empty", "format"};
+    String[] causeLabels = {"65자 해시", "파일명 속 해시", "서로 다른 해시 2개", "빈 파일", "형식 오류"};
+    for (int i = 0; i < causes.length; i++) {
+      DownloadHistory.Record rec = new DownloadHistory.Record("sha", t0, 500L, "", "sha-asset:" + causes[i]);
+      eq("다운로드 실패 상세 · 체크섬 파일 손상", DownloadHistory.detailTitle(rec),
+          "damaged asset detail title (" + causes[i] + ")");
+      check(DownloadHistory.detailMessage(rec, "12-30 00:20").contains("체크섬 파일 손상 · 원인: " + causeLabels[i])
+              && DownloadHistory.detailMessage(rec, "12-30 00:20").contains(Lang.t("update_sha_asset_failed"))
+              && !DownloadHistory.detailMessage(rec, "12-30 00:20").contains("sha-asset:"),
+          "damaged asset detail shows the localized sentence and cause (" + causes[i] + ")");
+      eq(Lang.t("update_dl_next_sha_asset"), DownloadHistory.nextAction(rec),
+          "damaged asset next step (" + causes[i] + ")");
+      check(DownloadHistory.retryable(rec), "a damaged asset failure offers [다시 다운로드] (" + causes[i] + ")");
+    }
+    DownloadHistory.Record digestRec = new DownloadHistory.Record(
+        "sha", t0, 400L, "", "digest-disagree", "f143b8e059ef43bd", "c3d7f12dcdb1c68a");
+    eq("다운로드 실패 상세 · API 다이제스트 불일치", DownloadHistory.detailTitle(digestRec),
+        "digest-disagree uses its own title");
+    String digestBody = DownloadHistory.detailMessage(digestRec, "12-30 00:20");
+    check(digestBody.contains("API 다이제스트 불일치") && digestBody.contains("API 다이제스트 f143b8e0… · 체크섬 c3d7f12d…")
+            && !digestBody.contains("SHA 기대"),
+        "digest-disagree detail uses the API digest / checksum wording");
+    DownloadHistory.Record shaRec = new DownloadHistory.Record(
+        "sha", t0, 400L, "", "SHA-256 mismatch", "f143b8e059ef43bd", "c3d7f12dcdb1c68a");
+    check("다운로드 실패 상세 · 체크섬 불일치".equals(DownloadHistory.detailTitle(shaRec))
+            && DownloadHistory.detailMessage(shaRec, "12-30 00:20").contains("체크섬 불일치")
+            && DownloadHistory.detailMessage(shaRec, "12-30 00:20").contains("SHA 기대 f143b8e0… · 실제 c3d7f12d…"),
+        "a file hash mismatch keeps the SHA 기대 / 실제 wording and the checksum mismatch title");
+
+    // ---- 4. pending summary + success detail + [파일 지우기]
+    eq("받아 둔 업데이트 파일 · PadGuard-0.3.10.apk · 1.41 MB · SHA-256 f143b8e059ef…",
+        DownloadHistory.pendingSummary("PadGuard-0.3.10.apk", 1_410_000L, h),
+        "pending summary: name · decimal size · 12-hex SHA-256");
+    eq("받아 둔 업데이트 파일 · PadGuard-0.3.10.apk",
+        DownloadHistory.pendingSummary("PadGuard-0.3.10.apk", 0L, ""),
+        "pending summary omits unknown size and digest");
+    eq("", DownloadHistory.pendingSummary("", 100L, h), "pending summary of an empty name is empty");
+    eq("", DownloadHistory.pendingSummary(null, 0L, null), "pending summary of null is empty");
+    check(DownloadHistory.pendingSummary("ghp_abcdefgh12345678PadGuard.apk", 0L, "")
+            .contains("ghp_***") && !DownloadHistory.pendingSummary("ghp_abcdefgh12345678PadGuard.apk", 0L, "")
+            .contains("ghp_abcdefgh12345678"),
+        "pending summary masks tokens in the file name");
+    DownloadHistory.Record okRec = new DownloadHistory.Record("ok", t0, 305L, "PadGuard-0.3.10.apk", "");
+    DownloadHistory.Record failRec = new DownloadHistory.Record("failed", t0, 1003L, "", "HTTP 503");
+    DownloadHistory.Record cancelRec = new DownloadHistory.Record("canceled", t0, 62L, "", "");
+    check(DownloadHistory.detailOpenable(failRec, false) && DownloadHistory.detailOpenable(failRec, true)
+            && DownloadHistory.detailOpenable(okRec, true) && !DownloadHistory.detailOpenable(okRec, false)
+            && !DownloadHistory.detailOpenable(cancelRec, true) && !DownloadHistory.detailOpenable(null, true),
+        "detailOpenable: failures always, success only with a waiting APK, canceled never");
+    eq("다운로드 성공 상세", DownloadHistory.detailTitle(okRec), "success detail title");
+    eq("", DownloadHistory.detailMessage(okRec, "12-30 00:20"), "2-arg detailMessage stays failure-only");
+    String okBody = DownloadHistory.detailMessage(okRec, "12-30 00:20", "PadGuard-0.3.10.apk", 749_540L, h);
+    check(okBody.contains("결과 · 성공") && okBody.contains("파일 · PadGuard-0.3.10.apk")
+            && okBody.contains("SHA-256 검증까지 끝난 업데이트 파일이에요.")
+            && okBody.contains("받아 둔 업데이트 파일 · PadGuard-0.3.10.apk · 749.54 KB · SHA-256 f143b8e059ef…"),
+        "success detail body lists time/result/file/note and the waiting-file summary block");
+    String failPendingBody =
+        DownloadHistory.detailMessage(failRec, "12-30 00:20", "PadGuard-0.3.10.apk", 749_540L, h);
+    check(failPendingBody.contains("HTTP 503")
+            && failPendingBody.contains("받아 둔 업데이트 파일 · PadGuard-0.3.10.apk · 749.54 KB · SHA-256 f143b8e059ef…")
+            && failPendingBody.indexOf("받아 둔 업데이트 파일") > failPendingBody.indexOf("다음 행동"),
+        "a failure detail appends the waiting-file block after the next step");
+    eq("", DownloadHistory.detailMessage(cancelRec, "12-30 00:20", "PadGuard-0.3.10.apk", 10L, h),
+        "a canceled record has no detail body even with a waiting APK");
+    eq("성공 · 12-30 00:20 · 305 ms · PadGuard-0.3.10.apk", DownloadHistory.rowA11y(okRec, "12-30 00:20", false),
+        "rowA11y without a waiting APK keeps the plain line");
+    eq("성공 · 12-30 00:20 · 305 ms · PadGuard-0.3.10.apk. 탭하여 받아 둔 업데이트 파일을 자세히 봅니다. 길게 눌러 상세를 복사합니다",
+        DownloadHistory.rowA11y(okRec, "12-30 00:20", true),
+        "rowA11y of a successful row with a waiting APK adds the open + long-press hints");
+    eq("탭하여 받아 둔 업데이트 파일을 자세히 봅니다. 길게 눌러 상세를 복사합니다",
+        DownloadHistory.rowA11y(okRec, "", true), "rowA11y with a blank time never starts with \". \"");
+    eq("탭하여 오류 사유와 다음 행동을 자세히 봅니다",
+        DownloadHistory.detailA11y(failRec, ""), "detailA11y with a blank time keeps only the hint");
+    eq("탭하여 오류 사유와 다음 행동을 자세히 봅니다. 길게 눌러 상세를 복사합니다",
+        DownloadHistory.detailRowA11y(failRec, "  "), "detailRowA11y with a blank time keeps only the hints");
+    check(!DownloadHistory.rowA11y(failRec, "", true).startsWith("."),
+        "no TalkBack text ever starts with a separator");
+
+    // ---- 5. download history filter chips
+    String dh = "";
+    dh = DownloadHistory.append(dh, "ok", t0 - 3000, 305L, "PadGuard-0.3.10.apk", "");
+    dh = DownloadHistory.append(dh, "canceled", t0 - 2000, 62L, "", "");
+    dh = DownloadHistory.append(dh, "failed", t0 - 1000, 1003L, "", "HTTP 503");
+    List<DownloadHistory.Record> dl3 = DownloadHistory.parse(dh);
+    eq(3, DownloadHistory.filter(dl3, DownloadHistory.FILTER_ALL).size(), "filter 전체 keeps all 3");
+    eq(1, DownloadHistory.filter(dl3, DownloadHistory.FILTER_OK).size(), "filter 성공 keeps only ok");
+    eq("ok", DownloadHistory.filter(dl3, DownloadHistory.FILTER_OK).get(0).result, "filter 성공 record");
+    eq(1, DownloadHistory.filter(dl3, DownloadHistory.FILTER_FAIL).size(), "filter 실패 keeps only failures (not canceled)");
+    eq("failed", DownloadHistory.filter(dl3, DownloadHistory.FILTER_FAIL).get(0).result, "filter 실패 record");
+    check(DownloadHistory.filter(dl3, "garbage").size() == 3
+            && "all".equals(DownloadHistory.normalizeFilter(null))
+            && "all".equals(DownloadHistory.normalizeFilter("bogus"))
+            && "ok".equals(DownloadHistory.normalizeFilter("ok"))
+            && "fail".equals(DownloadHistory.normalizeFilter("fail")),
+        "unknown download filter values fall back to 전체");
+    eq("전체 3", DownloadHistory.chipLabel(DownloadHistory.FILTER_ALL, dl3), "전체 chip count");
+    eq("성공 1", DownloadHistory.chipLabel(DownloadHistory.FILTER_OK, dl3), "성공 chip count");
+    eq("실패 1", DownloadHistory.chipLabel(DownloadHistory.FILTER_FAIL, dl3), "실패 chip count");
+    eq("전체", DownloadHistory.filterLabel(DownloadHistory.FILTER_ALL), "filter label overall");
+    eq("성공", DownloadHistory.filterLabel(DownloadHistory.FILTER_OK), "filter label success");
+    eq("실패", DownloadHistory.filterLabel(DownloadHistory.FILTER_FAIL), "filter label failure");
+    check(DownloadHistory.emptyFilterKey(DownloadHistory.FILTER_ALL).isEmpty()
+            && !DownloadHistory.emptyFilterText(DownloadHistory.FILTER_OK).isEmpty()
+            && !DownloadHistory.emptyFilterText(DownloadHistory.FILTER_FAIL).isEmpty(),
+        "empty-filter line exists for 성공/실패 only");
+    check(DownloadHistory.filter(null, DownloadHistory.FILTER_OK).isEmpty()
+            && DownloadHistory.count(null, DownloadHistory.FILTER_ALL) == 0,
+        "filter of null is empty");
+    List<DownloadHistory.Record> withNull = new ArrayList<>();
+    withNull.add(null);
+    withNull.add(dl3.get(2));
+    check(DownloadHistory.filter(withNull, DownloadHistory.FILTER_ALL).size() == 1
+            && DownloadHistory.filter(withNull, DownloadHistory.FILTER_OK).size() == 1
+            && dl3.size() == 3,
+        "null entries are skipped and the source list is untouched");
+    List<DownloadHistory.Record> spaceFail = DownloadHistory.parse(
+        DownloadHistory.append("", "space", t0, 40L, "", "No space left on device"));
+    eq(1, DownloadHistory.filter(spaceFail, DownloadHistory.FILTER_FAIL).size(),
+        "a space failure is included in the 실패 filter");
+    eq(0, DownloadHistory.filter(spaceFail, DownloadHistory.FILTER_OK).size(),
+        "a space failure is excluded from the 성공 filter");
+
+    // ---- 6. records-only share body
+    String shareBody = DownloadHistory.shareBody(dl3);
+    check(shareBody.startsWith("다운로드 기록 (최근 3건):\n")
+            && shareBody.contains("\u2022 실패 · ")
+            && shareBody.contains("\u2022 성공 · ")
+            && shareBody.contains(" · 305 ms · PadGuard-0.3.10.apk")
+            && shareBody.endsWith(DownloadHistory.statsLine(dl3))
+            && !shareBody.contains("확인 기록"),
+        "shareBody sends only the heading, masked download lines and the stats line");
+    eq("", DownloadHistory.shareBody(null), "shareBody(null) is empty");
+    eq("", DownloadHistory.shareBody(new ArrayList<DownloadHistory.Record>()), "shareBody(empty) is empty");
+    eq("PadGuard v0.3.10 다운로드 기록", DownloadHistory.shareSubject("0.3.10"), "share subject");
+    eq("PadGuard v0.3.10 다운로드 기록", DownloadHistory.shareSubject("v0.3.10"), "share subject strips a leading v");
+    eq("PadGuard v? 다운로드 기록", DownloadHistory.shareSubject(""), "share subject of a blank version is ?");
+
+    // ---- 7. strict integer literal `at`
+    check(DownloadHistory.parse("[{\"result\":\"ok\",\"at\":1.7e12}]").isEmpty(),
+        "an exponent `at` (1.7e12) is refused instead of rounded into a time");
+    check(DownloadHistory.parse("[{\"result\":\"ok\",\"at\":1.9}]").isEmpty(),
+        "a fractional `at` is refused");
+    check(DownloadHistory.parse("[{\"result\":\"ok\",\"at\":" + t0 + "}]").size() == 1,
+        "a true integer literal `at` still reads back");
+    check(DownloadHistory.parse("[{\"result\":\"ok\",\"at\":" + t0 + ",\"ms\":1e3}]").get(0).elapsedMs == 0L
+            && DownloadHistory.parse("[{\"result\":\"ok\",\"at\":" + t0 + ",\"ms\":275}]").get(0).elapsedMs == 275L,
+        "wholeElapsed still accepts only integer literal ms values");
+
+    // ---- 8. deletePendingFile + NOFOLLOW file key/size
+    File base = new File(System.getProperty("java.io.tmpdir"), "padguard-v0310-del-" + System.nanoTime());
+    check(base.mkdirs() || base.isDirectory(), "v0.3.10 delete scratch dir");
+    File dir = new File(base, "updates");
+    check(dir.mkdirs() || dir.isDirectory(), "updates dir");
+    File apk = new File(dir, "PadGuard-0.3.10.apk");
+    writeText(apk, repeat('a', 120));
+    String key = AppUpdater.regularFileKey(apk);
+    check(!key.isEmpty() && key.startsWith("PadGuard-0.3.10.apk:120:") && AppUpdater.regularFileSize(apk) == 120L,
+        "regularFileKey/Size report a real file without following links: " + key);
+    check(AppUpdater.deletePendingFile(dir, "PadGuard-0.3.10.apk") && !apk.exists(),
+        "deletePendingFile removes the verified pending file");
+    check(AppUpdater.deletePendingFile(dir, "PadGuard-0.3.10.apk"),
+        "deleting a missing pending file counts as already gone");
+    File asDir = new File(dir, "PadGuard-9.9.9.apk");
+    check(asDir.mkdirs() || asDir.isDirectory(), "a directory planted at a pending name");
+    check(!AppUpdater.deletePendingFile(dir, "PadGuard-9.9.9.apk") && asDir.isDirectory(),
+        "a real directory at the pending name is never removed");
+    File keep = new File(dir, "PadGuard-1.2.3.apk");
+    writeText(keep, "keep");
+    check(AppUpdater.deletePendingFile(dir, "../PadGuard-1.2.3.apk") && keep.isFile(),
+        "an unsafe name never deletes anything");
+    check(!AppUpdater.deletePendingFile(null, "PadGuard-0.3.10.apk"),
+        "deletePendingFile(null dir) refuses");
+    boolean linksOk = true;
+    try {
+      File outside = new File(base, "outside-target.bin");
+      writeText(outside, repeat('z', 64));
+      File link = new File(dir, "PadGuard-8.8.8.apk");
+      Files.createSymbolicLink(link.toPath(), outside.toPath());
+      check(AppUpdater.regularFileKey(link).isEmpty() && AppUpdater.regularFileSize(link) == 0L,
+          "regularFileKey/Size are empty for a symbolic link (never the target's size)");
+      check(AppUpdater.deletePendingFile(dir, "PadGuard-8.8.8.apk")
+              && !Files.exists(link.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)
+              && outside.isFile() && outside.length() == 64L,
+          "deletePendingFile unlinks only the symbolic link, never its target");
+      File linkedDir = new File(base, "updates-link");
+      Files.createSymbolicLink(linkedDir.toPath(), dir.toPath());
+      File inside = new File(dir, "PadGuard-7.7.7.apk");
+      writeText(inside, "x");
+      check(!AppUpdater.deletePendingFile(linkedDir, "PadGuard-7.7.7.apk") && inside.isFile(),
+          "a symbolic link at the updates dir itself is refused");
+    } catch (UnsupportedOperationException | IOException e) {
+      linksOk = false;
+    }
+    check(linksOk, "v0.3.10 symlink deletion tests ran on this filesystem");
   }
 
   private static String rep(char c, int n) {

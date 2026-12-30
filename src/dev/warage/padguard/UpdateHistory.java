@@ -350,6 +350,20 @@ public final class UpdateHistory {
     if (containsAny(lower, "ssl", "handshake", "certificate", "trust anchor")) {
       return "update_reason_tls";
     }
+    // v0.3.10 (SmoothOS v0.5.7 · PadCTS v1.3.18 parity): a fetched .sha256 asset whose own content
+    // is damaged (sha-asset:len65 · name · two · empty · format) is its own failure — checksum
+    // file damaged. The API digest disagreeing with the checksum asset and a downloaded file
+    // whose actual SHA-256 did not match get their own labels too, separate from each other.
+    if (lower.contains("sha-asset:") || lower.contains("checksum file damaged")) {
+      return "update_reason_sha_asset";
+    }
+    if (containsAny(lower, "digest-disagree", "api digest mismatch",
+        "sha-256 asset and api digest disagree")) {
+      return "update_reason_digest_mismatch";
+    }
+    if (containsAny(lower, "sha-256 mismatch", "sha256 mismatch", "checksum mismatch")) {
+      return "update_reason_checksum_mismatch";
+    }
     if (containsAny(lower, "invalid release json", "bad release tag", "not found in page",
         "release is a draft", "release is a prerelease", "draft release", "prerelease release",
         "no release tag", "invalid json", "json")) {

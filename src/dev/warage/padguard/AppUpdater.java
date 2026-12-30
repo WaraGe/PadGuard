@@ -28,7 +28,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.3.9}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.3.10}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -66,7 +66,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.3.9";
+  public static final String USER_AGENT = "PadGuard/0.3.10";
   public static final int TIMEOUT_MS = 8000;
   /**
    * v0.3.4 (PayCal v0.5.6 · NextStop v0.1.30 · PadRemote v0.1.28 cross-patch): the whole time
@@ -3236,6 +3236,169 @@ public final class AppUpdater {
    * first line (null), and after a clean first line they simply end it.
    */
   public static String parseSha256File(String content) {
+    return parseSha256Asset(content).digest;
+  }
+
+  /**
+   * v0.3.10 (SmoothOS v0.5.7 · PadCTS v1.3.18 parity): failure token of a published .sha256 asset
+   * whose own content is damaged — distinct from a downloaded file that does not match (SHA-256
+   * mismatch) and from the API digest disagreeing with the checksum asset (digest-disagree).
+   */
+  public static final String SHA_ASSET = "sha-asset";
+  /** v0.3.10: the cause code of a 65+-character hex run (e.g. a SHA-512 digest) in the asset. */
+  public static final String ASSET_LEN65 = "len65";
+  /** v0.3.10: the cause code of a digest inside a file name or elsewhere in a line. */
+  public static final String ASSET_NAME = "name";
+  /** v0.3.10: the cause code of two different valid digests on separate lines. */
+  public static final String ASSET_TWO = "two";
+  /** v0.3.10: the cause code of an empty / blank checksum file. */
+  public static final String ASSET_EMPTY = "empty";
+  /** v0.3.10: the cause code of any other malformed checksum line. */
+  public static final String ASSET_FORMAT = "format";
+
+  /**
+   * v0.3.10 (SmoothOS v0.5.7 · PadCTS v1.3.18 parity): what {@link #parseSha256Asset(String)}
+   * found — the strict lower-case 64-hex digest when the file is valid (otherwise null) and an
+   * empty cause on success or one of {@link #ASSET_LEN65}·{@link #ASSET_NAME}·{@link #ASSET_TWO}·
+   * {@link #ASSET_EMPTY}·{@link #ASSET_FORMAT} when the published checksum file itself is damaged.
+   */
+  public static final class ShaAsset {
+    public final String digest;
+    public final String cause;
+
+    ShaAsset(String digest, String cause) {
+      this.digest = digest == null || digest.isEmpty() ? null : digest;
+      this.cause = cause == null ? "" : cause;
+    }
+
+    public boolean ok() {
+      return digest != null && cause.isEmpty();
+    }
+  }
+
+  /**
+   * v0.3.10: the same strict parser as {@link #parseSha256File(String)} plus the reason a damage
+   * was refused. A valid file returns its digest with an empty cause. A damaged one returns null
+   * with the cause chosen in a fixed order: a 65+-hex run (len65), a digest inside a file name
+   * or elsewhere in a line (name), two different valid digests (two), a blank file (empty),
+   * otherwise another bad line (format). The acceptance itself is unchanged — the digest still
+   * comes from the strict first-line parser, so every earlier boundary keeps its behaviour.
+   */
+  public static ShaAsset parseSha256Asset(String content) {
+    String digest = parseSha256FileStrict(content);
+    if (digest != null) return new ShaAsset(digest, "");
+    return new ShaAsset(null, shaAssetCause(content));
+  }
+
+  /** v0.3.10: classifies why an invalid checksum asset was refused (never returns ""). */
+  private static String shaAssetCause(String content) {
+    if (content == null) return ASSET_EMPTY;
+    String body = content.replace("\uFEFF", "");
+    boolean any = false;
+    for (int i = 0; i < body.length(); i++) {
+      char c = body.charAt(i);
+      if (c != ' ' && c != '\t' && !isShaLineBreak(c)) {
+        any = true;
+        break;
+      }
+    }
+    if (!any) return ASSET_EMPTY;
+    boolean len65 = false;
+    boolean name = false;
+    boolean format = false;
+    java.util.LinkedHashSet<String> digests = new java.util.LinkedHashSet<>();
+    int i = 0;
+    final int n = body.length();
+    while (i < n) {
+      int start = i;
+      while (i < n && !isShaLineBreak(body.charAt(i))) i++;
+      String raw = body.substring(start, i);
+      if (i < n) i++;
+      int a = 0;
+      int b = raw.length();
+      while (a < b && (raw.charAt(a) == ' ' || raw.charAt(a) == '\t')) a++;
+      while (b > a && (raw.charAt(b - 1) == ' ' || raw.charAt(b - 1) == '\t')) b--;
+      String line = raw.substring(a, b);
+      if (line.isEmpty()) continue;
+      if (hasHexRun(line, 65)) {
+        len65 = true;
+        continue;
+      }
+      boolean starts64 = line.length() >= 64 && isHexRun(line, 0);
+      if (starts64) {
+        if (line.length() == 64) {
+          digests.add(line.toLowerCase(Locale.ROOT));
+          continue;
+        }
+        char sep = line.charAt(64);
+        if (sep != ' ' && sep != '\t') {
+          format = true;
+          continue;
+        }
+        int f = 64;
+        while (f < line.length() && (line.charAt(f) == ' ' || line.charAt(f) == '\t')) f++;
+        if (f < line.length() && line.charAt(f) == '*') f++;
+        if (f >= line.length()) {
+          format = true;
+          continue;
+        }
+        boolean cleanName = true;
+        for (int k = f; k < line.length(); k++) {
+          char ch = line.charAt(k);
+          if (ch <= 0x1F || (ch >= 0x7F && ch <= 0x9F)) cleanName = false;
+          if (ch == '\u2028' || ch == '\u2029' || ch == '\u3000' || ch == '\uFEFF') cleanName = false;
+        }
+        if (!cleanName) format = true;
+        else digests.add(line.substring(0, 64).toLowerCase(Locale.ROOT));
+        continue;
+      }
+      if (line.length() >= 7 && line.substring(0, 7).equalsIgnoreCase("sha256:")) {
+        String rest = line.substring(7);
+        if (rest.length() == 64 && isHexRun(rest, 0)) {
+          digests.add(rest.toLowerCase(Locale.ROOT));
+        } else if (hasHexRun(rest, 65)) {
+          len65 = true;
+        } else if (hasHexRun(rest, 64)) {
+          // "sha256:<64 hex> extra" is this form's own format error; a digest elsewhere in the
+          // line (after a label, inside a name) is the "name" cause.
+          if (rest.length() >= 64 && isHexRun(rest, 0)) format = true;
+          else name = true;
+        } else {
+          format = true;
+        }
+        continue;
+      }
+      if (hasHexRun(line, 64)) {
+        name = true;
+      } else {
+        format = true;
+      }
+    }
+    if (len65) return ASSET_LEN65;
+    if (name) return ASSET_NAME;
+    if (digests.size() >= 2) return ASSET_TWO;
+    return ASSET_FORMAT;
+  }
+
+  /** True when a run of at least {@code min} consecutive hex digits appears in {@code s}. */
+  private static boolean hasHexRun(String s, int min) {
+    if (s == null || s.length() < min) return false;
+    int run = 0;
+    for (int i = 0; i < s.length(); i++) {
+      char ch = s.charAt(i);
+      boolean hex =
+          (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
+      if (hex) {
+        if (++run >= min) return true;
+      } else {
+        run = 0;
+      }
+    }
+    return false;
+  }
+
+  /** The strict first-line checksum parser (v0.0.6 → v0.3.3 boundary preserved verbatim). */
+  private static String parseSha256FileStrict(String content) {
     if (content == null) return null;
     String t = content;
     int s = 0;
@@ -4151,6 +4314,55 @@ public final class AppUpdater {
     } catch (Exception e) {
       throw new IOException("SHA-256 unavailable", e);
     }
+  }
+
+  /**
+   * v0.3.10 (PayCal v0.6.2 · SmoothOS v0.5.7 parity): a cache key for a regular file read WITHOUT
+   * following a symbolic link — {@code name:size:lastModified} from NOFOLLOW attributes, or ""
+   * for a missing file, a directory, a special file or a symbolic link. The pending-APK SHA-256
+   * and signer caches are keyed on this string, so a planted link is never hashed or parsed.
+   */
+  public static String regularFileKey(File f) {
+    BasicFileAttributes a = regularNoFollow(f);
+    if (a == null) return "";
+    return f.getName() + ":" + a.size() + ":" + a.lastModifiedTime().toMillis();
+  }
+
+  /**
+   * v0.3.10: the byte size of a regular file read WITHOUT following a symbolic link (0 for a
+   * missing file, directory, special file or link). Card captions and the diagnostics report use
+   * it instead of {@link File#length()}, which would report a link target's size.
+   */
+  public static long regularFileSize(File f) {
+    BasicFileAttributes a = regularNoFollow(f);
+    return a == null ? 0L : Math.max(0L, a.size());
+  }
+
+  /**
+   * v0.3.10 (PayCal v0.6.2 · PadCTS v1.3.18 parity): [파일 지우기] — deletes the verified pending
+   * APK file in {@code dir} named {@code name} and nothing else. A symbolic link is unlinked as
+   * the link only (its target is never touched), a real directory or special file is preserved
+   * (returns false), a missing file or an unsafe name counts as already gone (true), and a
+   * symbolic link at {@code dir} itself is refused (false) so nothing is deleted through it.
+   */
+  public static boolean deletePendingFile(File dir, String name) {
+    if (dir == null || isSymlink(dir)) return false;
+    boolean gone = true;
+    if (name != null && isSafeApkName(name)) {
+      File f = new File(dir, name);
+      try {
+        if (isSymlink(f)) {
+          gone = java.nio.file.Files.deleteIfExists(f.toPath());
+        } else if (isRegularNoFollow(f)) {
+          gone = f.delete();
+        } else if (existsNoFollow(f)) {
+          gone = false; // a real directory or special file is never removed
+        }
+      } catch (IOException | RuntimeException e) {
+        gone = false;
+      }
+    }
+    return gone;
   }
 
   /** True only when the file is a regular (not symbolic-link) file and its SHA-256 equals {@code expectedHex}. */

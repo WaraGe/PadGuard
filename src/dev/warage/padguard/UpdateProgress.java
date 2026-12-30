@@ -59,8 +59,8 @@ public final class UpdateProgress {
     if (bytes < KB) return bytes + " B";
     if (bytes < MB) {
       long kb = Math.round(bytes / 1000.0);
-      // 999,500..999,999 B would print "1000 KB" — hand it to formatBytes, which promotes to
-      // "1.00 MB" instead of a four-digit KB value.
+      // 999,500..999,999 B would print "1000 KB" — hand it to formatBytes, which keeps a decimal
+      // KB value below 1 MB (999.60 KB) and promotes to "1.00 MB" from 999,995 B.
       if (kb < 1000L) return kb + " KB";
     }
     return AppUpdater.formatBytes(bytes);
@@ -80,6 +80,61 @@ public final class UpdateProgress {
   /** Whole total is already received (and a 100% update must always reach the screen). */
   public static boolean isFinal(long done, long total) {
     return total > 0L && done >= total;
+  }
+
+  // ---- v0.3.10: remaining time from the average speed (PayCal v0.6.2 · PadCTS v1.3.18 parity)
+
+  /** v0.3.10: the average-speed estimate needs at least this long before it is shown. */
+  public static final long ETA_MIN_ELAPSED_MS = 1_000L;
+  /** v0.3.10: an estimate above one hour is omitted rather than shown as a huge number. */
+  public static final long ETA_MAX_SECONDS = 3_600L;
+
+  /**
+   * v0.3.10 (PayCal v0.6.2 · PadCTS v1.3.18 parity): seconds left at the average speed so far,
+   * rounded up. Returns -1 (omit) when the total is unknown, nothing has been received yet, the
+   * download is finished, the monotonic elapsed time is shorter than {@link
+   * #ETA_MIN_ELAPSED_MS} (1 s) — a retry pause is not counted, the caller passes 0 while a retry
+   * runs — or the estimate would exceed {@link #ETA_MAX_SECONDS} (1 hour). Uses a double ratio
+   * so huge byte counts cannot overflow and rejects NaN / infinite results.
+   */
+  public static long etaSeconds(long done, long total, long elapsedMs) {
+    if (total <= 0L || done <= 0L || done >= total) return -1L;
+    if (elapsedMs < ETA_MIN_ELAPSED_MS) return -1L;
+    long d = Math.min(done, total);
+    double speed = (double) d / (double) elapsedMs; // bytes per ms
+    if (!(speed > 0.0) || Double.isNaN(speed) || Double.isInfinite(speed)) return -1L;
+    double remainMs = (double) (total - d) / speed;
+    if (Double.isNaN(remainMs) || Double.isInfinite(remainMs) || remainMs <= 0.0) return -1L;
+    double secs = Math.ceil(remainMs / 1000.0);
+    if (secs > (double) ETA_MAX_SECONDS) return -1L;
+    long out = (long) secs;
+    return out <= 0L ? 1L : out;
+  }
+
+  /**
+   * v0.3.10: localized remaining-time sentence — {@code 남은 시간 약 2초} (six languages) — or ""
+   * when the estimate is omitted ({@link #etaSeconds(long, long, long)} returns -1).
+   */
+  public static String etaText(long done, long total, long elapsedMs) {
+    long secs = etaSeconds(done, total, elapsedMs);
+    if (secs <= 0L) return "";
+    return Lang.f("update_download_eta", String.valueOf(secs));
+  }
+
+  /**
+   * v0.3.10: the {@code update_download_progress} body: {@code 45% · 621 KB / 1.41 MB} with an
+   * optional {@code  · 남은 시간 약 2초} when the total is known, the elapsed time is provided
+   * (0 while a retry runs) and the estimate is within bounds. Without a total (chunked) the body
+   * is the received decimal size only ({@link #size(long)}): {@code 0 B} · {@code 621 KB} ·
+   * {@code 1.41 MB}.
+   */
+  public static String progressBody(long done, long total, long elapsedMs) {
+    if (isDeterminate(total)) {
+      String body = format(done, total);
+      String eta = etaText(done, total, elapsedMs);
+      return eta.isEmpty() ? body : body + " \u00b7 " + eta;
+    }
+    return size(Math.max(0L, done));
   }
 
   // ---- v0.3.7: horizontal progress bar state (PadCTS v1.3.14 · PayCal v0.5.9 · PadFont v1.3.11)

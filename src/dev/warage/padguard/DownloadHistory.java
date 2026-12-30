@@ -61,6 +61,12 @@ public final class DownloadHistory {
   public static final int MAX_RECORDS = 3;
   /** Result code of a verified download (the newest pending APK is on disk). */
   public static final String RESULT_OK = "ok";
+  /** v0.3.10: download-history filter values (전체 · 성공 · 실패), same chip words as the check history. */
+  public static final String FILTER_ALL = "all";
+  /** v0.3.10: only successful ({@code ok}) download records. */
+  public static final String FILTER_OK = "ok";
+  /** v0.3.10: only failed download records (space · sha · failed) — canceled shows under 전체 only. */
+  public static final String FILTER_FAIL = "fail";
   /** Longest stored JSON text read back ({@code 3} worst-case records round-trip comfortably). */
   public static final int MAX_RAW_CHARS = 4096;
   /** Longest file name kept in one record. */
@@ -152,6 +158,166 @@ public final class DownloadHistory {
   public static boolean isFailure(Record rec) {
     if (rec == null) return false;
     return isFailureCode(rec.result);
+  }
+
+  // ---- v0.3.10: success / failure filter chips + pending-APK summary + delete + share
+
+  /** v0.3.10: normalizes a stored / restored download filter — unknown values fall back to 전체. */
+  public static String normalizeFilter(String filter) {
+    if (FILTER_OK.equals(filter)) return FILTER_OK;
+    if (FILTER_FAIL.equals(filter)) return FILTER_FAIL;
+    return FILTER_ALL;
+  }
+
+  /** Lang key of a download filter chip label (전체 · 성공 · 실패 — the same short words as the check filters). */
+  public static String filterLabelKey(String filter) {
+    String f = normalizeFilter(filter);
+    if (FILTER_OK.equals(f)) return "update_hist_filter_success";
+    if (FILTER_FAIL.equals(f)) return "update_hist_filter_failure";
+    return "update_hist_filter_all";
+  }
+
+  /** Localized download filter chip label. Never null. */
+  public static String filterLabel(String filter) {
+    return Lang.t(filterLabelKey(filter));
+  }
+
+  /**
+   * v0.3.10: the download records shown under one filter, in the original newest-first order.
+   * 성공 keeps only {@code ok} records, 실패 keeps only the failure codes (space · sha · failed — a
+   * canceled download is neither and shows under 전체 only), 전체 keeps everything. Null entries
+   * are skipped; the source list is never modified.
+   */
+  public static List<Record> filter(List<Record> source, String filter) {
+    List<Record> out = new ArrayList<>();
+    if (source == null) return Collections.unmodifiableList(out);
+    String f = normalizeFilter(filter);
+    for (Record r : source) {
+      if (r == null) continue;
+      if (FILTER_OK.equals(f) && !RESULT_OK.equals(r.result)) continue;
+      if (FILTER_FAIL.equals(f) && !isFailure(r)) continue;
+      out.add(r);
+    }
+    return Collections.unmodifiableList(out);
+  }
+
+  /** v0.3.10: number of stored records matching a filter. */
+  public static int count(List<Record> source, String filter) {
+    return filter(source, filter).size();
+  }
+
+  /** v0.3.10: count badge of one filter chip — {@code 전체 3} · {@code 성공 1} · {@code 실패 1}. */
+  public static String chipLabel(String filter, List<Record> records) {
+    String f = normalizeFilter(filter);
+    return filterLabel(f) + " " + count(records, f);
+  }
+
+  /** v0.3.10: Lang key of a filter chip's TalkBack description (with its count slot). */
+  public static String filterDescKey(String filter) {
+    String f = normalizeFilter(filter);
+    if (FILTER_OK.equals(f)) return "update_dl_filter_success_desc";
+    if (FILTER_FAIL.equals(f)) return "update_dl_filter_failure_desc";
+    return "update_dl_filter_all_desc";
+  }
+
+  /** v0.3.10: Lang key of the honest empty-filter line, or "" for 전체. */
+  public static String emptyFilterKey(String filter) {
+    String f = normalizeFilter(filter);
+    if (FILTER_OK.equals(f)) return "update_dl_empty_success";
+    if (FILTER_FAIL.equals(f)) return "update_dl_empty_failure";
+    return "";
+  }
+
+  /** v0.3.10: localized empty-filter line ("" for 전체). Never null. */
+  public static String emptyFilterText(String filter) {
+    String key = emptyFilterKey(filter);
+    return key.isEmpty() ? "" : Lang.t(key);
+  }
+
+  /**
+   * v0.3.10 (PayCal v0.6.2 · PadCTS v1.3.18 parity): one line of the waiting update file —
+   * {@code 받아 둔 업데이트 파일 · PadGuard-0.3.10.apk · 0.75 MB · SHA-256 08a17368523b…}. The
+   * decimal size (KB/MB/GB/TB) and the first-12-hex digest are omitted when unknown; "" when the
+   * file name is empty.
+   */
+  public static String pendingSummary(String name, long sizeBytes, String sha256) {
+    String file = cleanFile(name);
+    if (file.isEmpty()) return "";
+    StringBuilder sb = new StringBuilder(Lang.t("update_dl_pending_file"));
+    sb.append(" \u00b7 ").append(file);
+    if (sizeBytes > 0L) sb.append(" \u00b7 ").append(AppUpdater.formatBytes(sizeBytes));
+    String sha =
+        AppUpdater.isSha256Hex(sha256)
+            ? AppUpdater.shortSha(sha256.trim().toLowerCase(Locale.ROOT))
+            : "";
+    if (!sha.isEmpty()) sb.append(" \u00b7 SHA-256 ").append(sha);
+    return sb.toString();
+  }
+
+  /**
+   * v0.3.10 (SmoothOS v0.5.7 · PadCTS v1.3.18 parity): the localized cause of a damaged .sha256
+   * asset whose detail token is {@code sha-asset:<cause>} (len65 · name · two · empty · format),
+   * or "" for any other detail. An unknown cause reads as the format error.
+   */
+  public static String shaAssetCause(String detail) {
+    String d = cleanDetail(detail).toLowerCase(Locale.ROOT);
+    if (!d.startsWith(AppUpdater.SHA_ASSET + ":")) return "";
+    String cause = d.substring(AppUpdater.SHA_ASSET.length() + 1).trim();
+    if (AppUpdater.ASSET_LEN65.equals(cause)) return Lang.t("update_dl_sha_asset_len65");
+    if (AppUpdater.ASSET_TWO.equals(cause)) return Lang.t("update_dl_sha_asset_two");
+    if (AppUpdater.ASSET_NAME.equals(cause)) return Lang.t("update_dl_sha_asset_name");
+    if (AppUpdater.ASSET_EMPTY.equals(cause)) return Lang.t("update_dl_sha_asset_empty");
+    return Lang.t("update_dl_sha_asset_format");
+  }
+
+  /**
+   * v0.3.10: {@code 체크섬 파일 손상 · 원인: 65자 해시} — the summary line of a damaged checksum
+   * file in the failure detail, separate from shaSummaryLine / shaApiSummaryLine. "" when the
+   * detail is not a sha-asset token.
+   */
+  public static String shaAssetSummaryLine(String detail) {
+    String cause = shaAssetCause(detail);
+    if (cause.isEmpty()) return "";
+    return Lang.f("update_dl_detail_sha_asset", cause);
+  }
+
+  /**
+   * v0.3.10 (SmoothOS v0.5.7 · PadCTS v1.3.18 parity): {@code API 다이제스트 01234567… · 체크섬
+   * fedcba98…} — the separate wording when the API digest and the published checksum asset
+   * disagree (two published values, not a downloaded file's hash). "" when one side is missing.
+   */
+  public static String shaApiSummaryLine(String apiDigest, String checksumAsset) {
+    String e = shaPrefix(apiDigest);
+    String a = shaPrefix(checksumAsset);
+    if (e.isEmpty() || a.isEmpty()) return "";
+    return Lang.f("update_dl_detail_sha_api", e, a);
+  }
+
+  /**
+   * v0.3.10 (v0.3.9 next candidate 3): the share body of the recent download records only —
+   * the heading line, the masked record lines and the one-line statistics, e.g.
+   * {@code 다운로드 기록 (최근 3건):\n• 성공 · …\n최근 3건 중 성공 1건 (33%) · 평균 447 ms}. No
+   * check history or device details are included. "" when there is no valid record.
+   */
+  public static String shareBody(List<Record> records) {
+    List<String> lines = reportLines(records);
+    if (lines.isEmpty()) return "";
+    StringBuilder sb = new StringBuilder();
+    for (String l : lines) {
+      if (sb.length() > 0) sb.append('\n');
+      sb.append(l);
+    }
+    String stats = statsLine(records);
+    if (!stats.isEmpty()) sb.append('\n').append(stats);
+    return sb.toString();
+  }
+
+  /** v0.3.10: the share subject of the download-records-only share — {@code PadGuard v0.3.10 다운로드 기록}. */
+  public static String shareSubject(String version) {
+    String v = UpdateHistory.cleanLine(version == null ? "" : version).trim();
+    if (v.startsWith("v") || v.startsWith("V")) v = v.substring(1);
+    if (v.isEmpty() || v.length() > 24) v = "?";
+    return Lang.f("update_dl_share_subject", v);
   }
 
   /** v0.3.8: a plausible elapsed time — strictly positive and at most {@link #MAX_ELAPSED_MS}. */
@@ -254,6 +420,11 @@ public final class DownloadHistory {
    * 다운로드 실패 상세}. Never null.
    */
   public static String detailTitle(Record rec) {
+    // v0.3.10 (PayCal v0.6.2 · PadCTS v1.3.18 parity): a successful record with a waiting APK has
+    // its own detail dialog title.
+    if (rec != null && RESULT_OK.equals(normalizeResult(rec.result))) {
+      return Lang.t("update_dl_detail_title_ok");
+    }
     if (!isFailure(rec)) return Lang.t("update_dl_detail_title_plain");
     // v0.3.9 audit (PadCTS v1.3.16 parity): a space failure is known from its result code even
     // when the raw OS text ("No space left on device") is not classified by failureReasonKey —
@@ -273,6 +444,11 @@ public final class DownloadHistory {
    */
   public static String nextAction(Record rec) {
     if (!isFailure(rec)) return "";
+    // v0.3.10 (SmoothOS v0.5.7 · PadCTS v1.3.18 parity): a damaged published checksum file gets
+    // its own next step (before the generic sha check — its result code is also sha).
+    if ("update_reason_sha_asset".equals(UpdateHistory.failureReasonKey(rec.detail))) {
+      return Lang.t("update_dl_next_sha_asset");
+    }
     if ("space".equals(rec.result)) return Lang.t("update_dl_next_space");
     if ("sha".equals(rec.result)) return Lang.t("update_dl_next_verify");
     String key = UpdateHistory.failureReasonKey(rec.detail);
@@ -303,19 +479,88 @@ public final class DownloadHistory {
         .append(" \u00b7 ")
         .append(Lang.t("update_hist_fail"));
     String reason = cleanDetail(rec.detail);
+    // v0.3.10 (SmoothOS v0.5.7 · PadCTS v1.3.18 parity): the hash-failure tokens read as their
+    // localized labels instead of the raw technical token; a damaged .sha256 asset token reads
+    // as its own sentence as well.
+    if ("digest-disagree".equals(reason)) {
+      reason = Lang.t("update_reason_digest_mismatch");
+    } else if ("SHA-256 mismatch".equalsIgnoreCase(reason)) {
+      reason = Lang.t("update_reason_checksum_mismatch");
+    } else if (reason.toLowerCase(Locale.ROOT).startsWith(AppUpdater.SHA_ASSET + ":")) {
+      reason = Lang.t("update_sha_asset_failed");
+    }
     sb.append("\n\n")
         .append(Lang.t("update_detail_reason"))
         .append('\n')
         .append(reason.isEmpty() ? Lang.t("update_detail_no_reason") : reason);
     // v0.3.9 (PadCTS v1.3.16 · PadFont v1.3.14 parity): a checksum mismatch adds one short line
     // with the masked expected / actual SHA-256 prefixes (SHA 기대 01234567… · 실제 fedcba98…).
-    String shaLine = shaSummaryLine(rec.shaExpected, rec.shaActual);
+    // v0.3.10: an API-digest vs checksum disagreement uses its own wording (API 다이제스트 … ·
+    // 체크섬 …), and a damaged checksum file names its cause instead.
+    String shaLine =
+        "update_reason_digest_mismatch".equals(UpdateHistory.failureReasonKey(rec.detail))
+            ? shaApiSummaryLine(rec.shaExpected, rec.shaActual)
+            : shaSummaryLine(rec.shaExpected, rec.shaActual);
     if (!shaLine.isEmpty()) sb.append("\n\n").append(shaLine);
+    String assetLine = shaAssetSummaryLine(rec.detail);
+    if (!assetLine.isEmpty()) sb.append("\n\n").append(assetLine);
     String next = nextAction(rec);
     if (!next.isEmpty()) {
       sb.append("\n\n").append(Lang.t("update_next_title")).append('\n').append(next);
     }
     return sb.toString();
+  }
+
+  /**
+   * v0.3.10 (PayCal v0.6.2 · PadCTS v1.3.18 parity): true when a record's detail dialog can be
+   * opened — a failed record, or a successful record while its verified APK is still waiting.
+   */
+  public static boolean detailOpenable(Record rec, boolean hasPendingApk) {
+    if (rec == null) return false;
+    if (isFailure(rec)) return true;
+    return hasPendingApk && RESULT_OK.equals(normalizeResult(rec.result));
+  }
+
+  /** v0.3.10: detail body of a successful download record (time · elapsed, result, file, note). */
+  private static String successDetailMessage(Record rec, String timeText) {
+    String t = UpdateHistory.cleanLine(timeText);
+    StringBuilder sb = new StringBuilder();
+    sb.append(Lang.t("update_detail_time"))
+        .append(" \u00b7 ")
+        .append(t.isEmpty() ? Lang.t("update_detail_unknown_time") : t);
+    String elapsed = elapsedText(rec.elapsedMs);
+    if (!elapsed.isEmpty()) sb.append(" \u00b7 ").append(elapsed);
+    sb.append('\n')
+        .append(Lang.t("update_detail_result"))
+        .append(" \u00b7 ")
+        .append(Lang.t("update_hist_ok"));
+    if (!rec.file.isEmpty()) {
+      sb.append('\n')
+          .append(Lang.t("update_dl_detail_file_label"))
+          .append(" \u00b7 ")
+          .append(rec.file);
+    }
+    sb.append("\n\n").append(Lang.t("update_dl_detail_ok_body"));
+    return sb.toString();
+  }
+
+  /**
+   * v0.3.10 (PayCal v0.6.2 · PadCTS v1.3.18 parity): the detail body with the waiting APK summary
+   * (name · decimal size · SHA-256 first 12 hex) appended as its own block. Works for a failed
+   * record and for a successful record while its verified file is still waiting; the 2-argument
+   * {@link #detailMessage(Record, String)} stays failure-only.
+   */
+  public static String detailMessage(
+      Record rec, String timeText, String pendingName, long pendingSizeBytes, String pendingSha256) {
+    if (rec == null) return "";
+    String base = detailMessage(rec, timeText);
+    if (base.isEmpty()) {
+      if (!RESULT_OK.equals(normalizeResult(rec.result))) return "";
+      base = successDetailMessage(rec, timeText);
+    }
+    String pending = pendingSummary(pendingName, pendingSizeBytes, pendingSha256);
+    if (pending.isEmpty()) return base;
+    return base + "\n\n" + pending;
   }
 
   /**
@@ -329,17 +574,41 @@ public final class DownloadHistory {
         nextAction(rec).isEmpty()
             ? Lang.t("update_detail_open_a11y")
             : Lang.t("update_detail_open_a11y_next");
-    return line + ". " + tail;
+    // v0.3.10 audit: an empty time leaves no visible line — never start the TalkBack text with ". ".
+    return line.isEmpty() ? tail : line + ". " + tail;
   }
 
   /**
    * v0.3.9 (PadCTS v1.3.16 · PadFont v1.3.14 parity): TalkBack text of a failed download row —
    * the detail hint above plus the long-press copy hint. Non-failure rows keep their plain line.
+   * v0.3.10 audit: the same empty-line guard for the long-press hint.
    */
   public static String detailRowA11y(Record rec, String timeText) {
     String base = detailA11y(rec, timeText);
     if (!isFailure(rec)) return base;
-    return base + ". " + Lang.t("update_dl_longpress_a11y");
+    String press = Lang.t("update_dl_longpress_a11y");
+    return base.isEmpty() ? press : base + ". " + press;
+  }
+
+  /**
+   * v0.3.10 (PayCal v0.6.2 · PadCTS v1.3.18 parity): TalkBack description of a download row that
+   * can be opened — a failed row keeps its tap-to-open-reason hint, a successful row with a
+   * waiting APK says it opens the downloaded file's details, and both add the long-press copy
+   * hint. Rows that cannot be opened keep their plain line (empty when the time is blank).
+   */
+  public static String rowA11y(Record rec, String timeText, boolean hasPendingApk) {
+    if (rec == null) return "";
+    if (!detailOpenable(rec, hasPendingApk)) return line(rec, timeText);
+    String press = Lang.t("update_dl_longpress_a11y");
+    if (isFailure(rec)) {
+      String base = detailA11y(rec, timeText);
+      return base.isEmpty() ? press : base + ". " + press;
+    }
+    String line = line(rec, timeText);
+    String open = Lang.t("update_dl_open_pending_a11y");
+    // v0.3.10 audit: an empty line never turns into ". 탭하여 …".
+    String base = line.isEmpty() ? open : line + ". " + open;
+    return base + ". " + press;
   }
 
   /**
@@ -454,9 +723,16 @@ public final class DownloadHistory {
     return Collections.unmodifiableList(out);
   }
 
-  /** An integral JSON number inside the sane time range, or -1 (booleans, NaN/Infinity refused). */
+  /**
+   * v0.3.10 audit: the stored {@code at} must be a true JSON integer literal (Long/Integer/Short/
+   * Byte) inside the sane time range — an exponent ({@code 1.7e12}) or fractional literal
+   * ({@code 1.9}) the parser read as a Double is refused instead of being rounded into a time.
+   */
   private static long wholeTime(Object v) {
-    long n = UpdateHistory.wholeNumber(v);
+    if (!(v instanceof Long || v instanceof Integer || v instanceof Short || v instanceof Byte)) {
+      return -1L;
+    }
+    long n = ((Number) v).longValue();
     return n <= 0L || n > MAX_TIME_MS ? -1L : n;
   }
 
