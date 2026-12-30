@@ -223,4 +223,16 @@ public final class NarrowLayout {
   public static int dialogScrollMaxHeightPx(int budgetPx, int chromePx, int minScrollPx) {
     return Math.max(Math.max(0, minScrollPx), budgetPx - Math.max(0, chromePx));
   }
+
+  /**
+   * v0.3.14 (PadCTS v1.3.23 · PadFont v1.3.20 parity): the dialog box height cap — the 85 %
+   * budget, except when the fixed chrome plus the minimum scroll floor is taller (a short window
+   * with a long vertical button column): then only as tall as chrome + scroll, so the bottom
+   * buttons are never pushed off screen while the body still scrolls.
+   */
+  public static int dialogBoxCapPx(int measureCapPx, int chromePx, int scrollMaxPx) {
+    int cap = Math.max(0, measureCapPx);
+    int needed = Math.max(0, chromePx) + Math.max(0, scrollMaxPx);
+    return Math.max(cap, needed);
+  }
 }

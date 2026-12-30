@@ -117,6 +117,11 @@ public final class MainActivity extends Activity {
    * whitelisted in {@link AccordionPrefs} as {@code update_records}, so orphan cleanup keeps it.
    */
   private static final String KEY_UPDATE_RECORDS_OPEN = "open.update_records";
+  /**
+   * v0.3.14 (PadCTS v1.3.22 · PadFont v1.3.20 · PayCal v0.6.7 parity): download-history fold
+   * state ("ui" prefs) — whitelisted in {@link AccordionPrefs} as {@code update_dl_history}.
+   */
+  private static final String KEY_DOWNLOAD_HISTORY_OPEN = "open.update_dl_history";
   private static final String P_UPDATE_MSG = "update_msg";
   private static final String P_UPDATE_TAG = "update_tag";
   private static final String P_UPDATE_NEWER = "update_newer";
@@ -236,6 +241,12 @@ public final class MainActivity extends Activity {
   private static volatile String lastClearedDownloadRaw = "";
   private static volatile int lastClearedDownloadCount = 0;
   /**
+   * v0.3.14: which [되돌리기] confirmation is on screen ("check" · "download" · ""). Saved in the
+   * instance state so a recreated screen (theme/language recreate(), system recreation) shows the
+   * confirmation again while the static stash is still valid.
+   */
+  private String undoDialogKind = "";
+  /**
    * v0.3.12 audit (PayCal v0.6.5 parity): the check history pref is also a read-modify-write —
    * the check worker appends its outcome on its own thread while the main thread can clear the
    * history ([기록 비우기] on the card or the [기록 요약] shortcut). Both sides hold this lock so a
@@ -354,7 +365,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v0313_1", "whatsnew_v0313_2", "whatsnew_v0313_3", "whatsnew_v0313_4", "whatsnew_v0313_5"
+    "whatsnew_v0314_1", "whatsnew_v0314_2", "whatsnew_v0314_3", "whatsnew_v0314_4", "whatsnew_v0314_5"
   };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
@@ -676,6 +687,9 @@ public final class MainActivity extends Activity {
 
     if (state != null) restoreState(state);
     render();
+    // v0.3.14: a [되돌리기] confirmation lost to a screen recreation (theme/language recreate(),
+    // system recreation) is offered again while the one-time stash is still valid.
+    if (state != null) restoreUndoDialogAfterRecreate();
     refreshGuard();
     // v0.1.4: a backup result parked while the screen was rotating is shown now (once).
     adoptParkedBackupResult(state != null);
@@ -734,6 +748,8 @@ public final class MainActivity extends Activity {
     out.putInt("notifyTrendDays", notifyTrendDays);
     out.putString("historyFilter", historyFilter);
     out.putString("downloadFilter", downloadFilter);
+    // v0.3.14: remember which [되돌리기] confirmation is showing so a recreated screen shows it again.
+    out.putString("undoDialog", undoDialogKind);
     out.putBoolean("importPreviewOpen", importPreviewOpen);
     out.putString("importExcluded", TextUtils.join("\n", importExcludedPkgs));
     out.putString("backupExportNotice", backupExportNotice);
@@ -792,6 +808,9 @@ public final class MainActivity extends Activity {
     downloadFilter =
         DownloadHistory.normalizeFilter(
             state.getString("downloadFilter", DownloadHistory.FILTER_ALL));
+    String undoKind = state.getString("undoDialog", "");
+    undoDialogKind =
+        "check".equals(undoKind) || "download".equals(undoKind) ? undoKind : "";
     importPreviewOpen = state.getBoolean("importPreviewOpen", false);
     importExcludedPkgs.clear();
     String excludedRaw = state.getString("importExcluded", "");
@@ -821,6 +840,41 @@ public final class MainActivity extends Activity {
               state.getInt("guardVerdict", PhantomProcess.VERDICT_UNKNOWN),
               state.getInt("guardSource", PhantomProcess.SOURCE_NONE),
               state.getInt("guardSync", PhantomProcess.SYNC_UNKNOWN));
+    }
+  }
+
+  /**
+   * v0.3.14: re-shows the [되돌리기] confirmation after the activity was recreated (theme / language
+   * recreate(), system recreation). Only shown when the one-time stash is still valid — the
+   * recreated state remembered the dialog and no new record has filled the history in between.
+   */
+  private void restoreUndoDialogAfterRecreate() {
+    String kind = undoDialogKind;
+    undoDialogKind = "";
+    if ("check".equals(kind)) {
+      final int count;
+      synchronized (CHECK_HISTORY_LOCK) {
+        SharedPreferences sp = getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE);
+        if (!UpdateHistory.canUndo(
+            lastClearedCheckRaw, lastClearedCheckCount, SafePrefs.text(sp, P_UPDATE_HISTORY, ""))) {
+          return;
+        }
+        count = lastClearedCheckCount;
+      }
+      showUndoClearCheckDialog(count);
+    } else if ("download".equals(kind)) {
+      final int count;
+      synchronized (DOWNLOAD_HISTORY_LOCK) {
+        SharedPreferences sp = getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE);
+        if (!DownloadHistory.canUndo(
+            lastClearedDownloadRaw,
+            lastClearedDownloadCount,
+            SafePrefs.text(sp, P_DOWNLOAD_HISTORY, ""))) {
+          return;
+        }
+        count = lastClearedDownloadCount;
+      }
+      showUndoClearDownloadDialog(count);
     }
   }
 
@@ -1036,7 +1090,12 @@ public final class MainActivity extends Activity {
       }
       CappedScrollView scroll = scrollChild();
       if (scroll != null) {
-        scroll.setMaxHeight(NarrowLayout.dialogScrollMaxHeightPx(budget, chrome, minScroll));
+        int scrollMax = NarrowLayout.dialogScrollMaxHeightPx(budget, chrome, minScroll);
+        scroll.setMaxHeight(scrollMax);
+        // v0.3.14 (PadCTS v1.3.23 · PadFont v1.3.20 parity): when the fixed chrome plus the 72 dp
+        // scroll floor is taller than the 85 % budget (a short window with a long button column),
+        // grow the box to chrome + scroll so the bottom buttons stay on screen.
+        budget = NarrowLayout.dialogBoxCapPx(budget, chrome, scrollMax);
       }
       super.onMeasure(
           widthMeasureSpec,
@@ -7764,7 +7823,21 @@ public final class MainActivity extends Activity {
       if (shownDownloads.isEmpty()) {
         Views.caption(upCard, DownloadHistory.emptyFilterText(currentDlFilter));
       }
-      for (DownloadHistory.Record dlRec : shownDownloads) {
+      // v0.3.14 (PadCTS v1.3.22 · PadFont v1.3.20 · PayCal v0.6.7 parity): six or more filtered
+      // download rows fold to the newest five; [자세히 보기] / [접기] toggles up to ten. The open
+      // state lives in "ui" prefs open.update_dl_history (whitelisted in AccordionPrefs) and is
+      // dropped once the list can no longer fold.
+      if (!DownloadHistory.collapsible(shownDownloads)
+          && updatePrefs.contains(KEY_DOWNLOAD_HISTORY_OPEN)) {
+        updatePrefs.edit().remove(KEY_DOWNLOAD_HISTORY_OPEN).apply();
+      }
+      final boolean downloadCollapsible = DownloadHistory.collapsible(shownDownloads);
+      final boolean downloadExpanded =
+          downloadCollapsible && SafePrefs.bool(updatePrefs, KEY_DOWNLOAD_HISTORY_OPEN, false);
+      final List<DownloadHistory.Record> visibleDownloads =
+          DownloadHistory.visibleRecords(
+              shownDownloads, !downloadCollapsible || downloadExpanded);
+      for (DownloadHistory.Record dlRec : visibleDownloads) {
         final String dlLine =
             "\u2022 " + DownloadHistory.line(dlRec, formatShortDate(dlRec.atMs));
         final String dlTime = formatShortDate(dlRec.atMs);
@@ -7782,6 +7855,23 @@ public final class MainActivity extends Activity {
         } else {
           Views.caption(upCard, dlLine);
         }
+      }
+      // v0.3.14 (PadCTS v1.3.22 · PadFont v1.3.20 · PayCal v0.6.7 parity): the fold toggle sits
+      // under the download rows — 자세히 보기 / 접기 with the record count in its TalkBack label.
+      if (downloadCollapsible) {
+        Button downloadToggleBtn =
+            Views.button(
+                Views.actions(upCard),
+                DownloadHistory.toggleLabel(downloadExpanded),
+                () -> {
+                  updatePrefs
+                      .edit()
+                      .putBoolean(KEY_DOWNLOAD_HISTORY_OPEN, !downloadExpanded)
+                      .apply();
+                  render();
+                });
+        downloadToggleBtn.setContentDescription(
+            DownloadHistory.toggleA11y(shownDownloads, downloadExpanded));
       }
       // v0.3.10 (v0.3.9 next candidate 3): [공유] sends only the recent download records and their
       // statistics; [기록 비우기] keeps its counted confirmation. Both sit on one pair row.
@@ -9934,11 +10024,15 @@ public final class MainActivity extends Activity {
       if (!prefs.contains(UpdateHistory.PREF_FILTER)) return;
       java.util.Map<String, ?> all = prefs.getAll();
       Object raw = all == null ? null : all.get(UpdateHistory.PREF_FILTER);
-      String valid =
-          raw instanceof String ? UpdateHistory.sanitizeStoredFilter((String) raw) : "";
+      String valid = UpdateHistory.migrateStoredFilter(raw);
       if (valid.isEmpty()) {
         prefs.edit().remove(UpdateHistory.PREF_FILTER).apply();
         return;
+      }
+      // v0.3.14 (PadCTS v1.3.23 · PadFont v1.3.20 parity): a padded valid key (" http5xx ") is
+      // migrated to the exact key once; an already valid selection stays untouched.
+      if (!valid.equals(raw)) {
+        prefs.edit().putString(UpdateHistory.PREF_FILTER, valid).apply();
       }
       historyFilter = valid;
     } catch (RuntimeException ignored) {
@@ -10077,7 +10171,11 @@ public final class MainActivity extends Activity {
         });
     AlertDialog dialog = buildDialog(box, buttons);
     holder[0] = dialog;
+    // v0.3.14: a recreated screen re-shows this confirmation; any dismissal (button, back,
+    // outside tap, replacement) clears the remembered kind through the dismiss hook.
+    dialogDismissHook = () -> undoDialogKind = "";
     if (!presentDialog(dialog)) return;
+    undoDialogKind = "check";
     applyDialogWindow(dialog);
   }
 
@@ -10370,7 +10468,12 @@ public final class MainActivity extends Activity {
         DownloadHistory.parse(
             SafePrefs.text(
                 getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE), P_DOWNLOAD_HISTORY, ""));
-    final String msg = UpdateHistory.summaryDialogBody(checks, downloads);
+    // v0.3.14 (PayCal v0.6.7 · PadFont v1.3.20 parity): the summary states the filters the card
+    // actually shows (effectiveFilter — a vanished class selection reads 전체, never a ghost 0).
+    final String checkFilterNow = UpdateHistory.effectiveFilter(historyFilter, checks);
+    final String dlFilterNow = DownloadHistory.effectiveFilter(downloadFilter, downloads);
+    final String msg =
+        UpdateHistory.summaryDialogBody(checks, downloads, checkFilterNow, dlFilterNow);
     if (msg.isEmpty()) return;
     final String cur = AppUpdater.normalizeVersion(versionLabel());
     final String version = cur.isEmpty() ? "?" : cur;
@@ -10427,6 +10530,32 @@ public final class MainActivity extends Activity {
             if (holder[0] != null) holder[0].dismiss();
             showClearDownloadHistoryDialog();
           });
+    }
+    // v0.3.14 (PayCal v0.6.7 · SmoothOS v0.6.2 parity): shortcut buttons jump from the check
+    // failure-class counts to the card filter — at most two, keeping the whole button column at
+    // six or fewer so a short landscape window never pushes the last button off screen.
+    final int baseButtons = 3 + (checks.isEmpty() ? 0 : 1) + (downloads.isEmpty() ? 0 : 1);
+    final int maxShortcuts = Math.min(2, Math.max(0, 6 - baseButtons));
+    int shortcuts = 0;
+    for (String key : UpdateHistory.visibleCategoryFilters(checks, checkFilterNow)) {
+      if (shortcuts >= maxShortcuts) break;
+      final String shortcutKey = key;
+      dialogButton(
+          buttons,
+          UpdateHistory.filterShortcutLabel(key, checks),
+          false,
+          () -> {
+            if (holder[0] != null) holder[0].dismiss();
+            historyFilter = shortcutKey;
+            persistCheckFilter(shortcutKey);
+            getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_UPDATE_RECORDS_OPEN, true)
+                .putBoolean(KEY_UPDATE_HISTORY_OPEN, true)
+                .apply();
+            render();
+          });
+      shortcuts++;
     }
     dialogButton(
         buttons, Lang.t("update_dl_share_btn"), false, () -> shareSummaryText(subject, msg));
@@ -10499,10 +10628,14 @@ public final class MainActivity extends Activity {
       if (!prefs.contains(DownloadHistory.PREF_FILTER)) return;
       java.util.Map<String, ?> all = prefs.getAll();
       Object raw = all == null ? null : all.get(DownloadHistory.PREF_FILTER);
-      String valid = raw instanceof String ? DownloadHistory.sanitizeStoredFilter((String) raw) : "";
+      String valid = DownloadHistory.migrateStoredFilter(raw);
       if (valid.isEmpty()) {
         prefs.edit().remove(DownloadHistory.PREF_FILTER).apply();
         return;
+      }
+      // v0.3.14: a padded valid key (" http5xx ") is migrated to the exact key once.
+      if (!valid.equals(raw)) {
+        prefs.edit().putString(DownloadHistory.PREF_FILTER, valid).apply();
       }
       downloadFilter = valid;
     } catch (RuntimeException ignored) {
@@ -10598,6 +10731,8 @@ public final class MainActivity extends Activity {
       sp.edit()
           .remove(P_DOWNLOAD_HISTORY)
           .remove(KEY_UPDATE_RECORDS_OPEN)
+          // v0.3.14: the download fold state goes with the cleared rows too.
+          .remove(KEY_DOWNLOAD_HISTORY_OPEN)
           // v0.3.11: [기록 비우기] also resets the remembered download filter to 전체.
           .putString(DownloadHistory.PREF_FILTER, DownloadHistory.FILTER_ALL)
           .apply();
@@ -10649,7 +10784,10 @@ public final class MainActivity extends Activity {
         });
     AlertDialog dialog = buildDialog(box, buttons);
     holder[0] = dialog;
+    // v0.3.14: a recreated screen re-shows this confirmation; any dismissal clears the kind.
+    dialogDismissHook = () -> undoDialogKind = "";
     if (!presentDialog(dialog)) return;
+    undoDialogKind = "download";
     applyDialogWindow(dialog);
   }
 
@@ -10813,9 +10951,15 @@ public final class MainActivity extends Activity {
                 getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE), P_DOWNLOAD_HISTORY, ""));
     // v0.3.12 (PadCTS v1.3.20 · PayCal v0.6.5 parity): the second header line summarises the
     // download failure-class counts and the success-rate trend (diagShareBody 5-arg).
+    // v0.3.14 audit (PadCTS v1.3.23 · PayCal v0.6.7 parity): pass the filter the card actually
+    // shows (effectiveFilter) so a vanished class selection never leaks "필터 선택: HTTP 5xx 0".
     String body =
         UpdateHistory.diagShareBody(
-            version, report, UpdateHistory.normalizeFilter(historyFilter), hist, dlHist);
+            version,
+            report,
+            UpdateHistory.effectiveFilter(historyFilter, hist),
+            hist,
+            dlHist);
     if (body.isEmpty()) return;
     String subject = UpdateHistory.diagShareSubject(version);
     try {

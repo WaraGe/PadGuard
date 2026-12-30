@@ -511,8 +511,10 @@ public final class UpdateHistory {
     // v0.3.4: the check's elapsed time (ms) sits between the time and a failure reason.
     String elapsed = elapsedText(rec.elapsedMs);
     if (!elapsed.isEmpty()) sb.append(" \u00b7 ").append(elapsed);
-    if (rec.hasError()) {
-      String why = reasonLabel(rec.error);
+    if (!rec.ok) {
+      // v0.3.14 audit: the stored detail (up to 400 chars) is classified first, the same source
+      // failureCategory uses, so a cue past the 120-char card error still names the right reason.
+      String why = reasonLabel(classifySource(rec));
       if (!why.isEmpty()) sb.append(" \u2014 ").append(why);
     }
     return sb.toString();
@@ -585,12 +587,23 @@ public final class UpdateHistory {
    * full stored detail is inspected first (it keeps up to 400 chars while the card error is
    * capped at 120), so a failure whose classifying status sits past the 120-char error clip is
    * still placed in the right class; the error is the fallback for old records without detail.
+   * v0.3.14: one shared {@link #classifySource(Record)} feeds the class, the next step, the title
+   * and the card label so every surface reads the same text.
    */
   public static String failureCategory(Record rec) {
     if (rec == null || rec.ok) return "";
+    return failureCategory(classifySource(rec));
+  }
+
+  /**
+   * v0.3.14: the text a check failure is classified from — the stored detail (up to 400 chars,
+   * the authoritative full reason) when it has content, otherwise the 120-char card error.
+   */
+  private static String classifySource(Record rec) {
+    if (rec == null) return "";
     String raw = rec.detail == null ? "" : rec.detail.trim();
-    if (raw.isEmpty()) raw = rec.error;
-    return failureCategory(raw);
+    if (raw.isEmpty()) raw = rec.error == null ? "" : rec.error;
+    return raw;
   }
 
   /** v0.3.13: localized chip name of a failure-class key (HTTP 403 · HTTP 5xx · 시간 초과 · 오프라인 · 그 밖의 실패), or "". */
@@ -614,6 +627,20 @@ public final class UpdateHistory {
    */
   public static String sanitizeStoredFilter(String raw) {
     return isValidFilter(raw) ? raw : "";
+  }
+
+  /**
+   * v0.3.14 (PadCTS v1.3.23 · PadFont v1.3.20 parity): the start-up hygiene decision for one
+   * stored filter value — an exact valid key stays as it is, a padded value whose trimmed text is
+   * a valid key ({@code " http5xx "}) migrates to the trimmed key once, and anything else
+   * (non-String, unknown, over-long) returns "" so the caller removes the pref.
+   */
+  public static String migrateStoredFilter(Object raw) {
+    if (!(raw instanceof String)) return "";
+    String text = (String) raw;
+    if (isValidFilter(text)) return text;
+    String trimmed = text.trim();
+    return isValidFilter(trimmed) ? trimmed : "";
   }
 
   /**
@@ -786,8 +813,10 @@ public final class UpdateHistory {
 
   /**
    * v0.3.2: Lang key of the one-line next step for a failure reason — offline, HTTP 403 and timed
-   * out each get their own guidance; every other reason (and a blank one) returns "" so the card
-   * never guesses.
+   * out each get their own guidance. v0.3.13: HTTP 5xx names the server error. v0.3.14 (PayCal
+   * v0.6.7 parity): every remaining non-blank failure ({@code 그 밖의 실패} — TLS, unexpected
+   * response, blocked address, other HTTP 4xx, unknown) gets the dedicated other-class guidance;
+   * only a blank reason returns "" so the card never guesses without a reason.
    */
   public static String nextActionKey(String rawError) {
     String key = failureReasonKey(rawError);
@@ -797,14 +826,39 @@ public final class UpdateHistory {
     // v0.3.13 (PayCal v0.6.6 · SmoothOS v0.6.1 parity): an HTTP 5xx check failure names the
     // server error and points at [업데이트 확인] again shortly.
     if (isHttp5xx(rawError)) return "update_next_http_5xx";
+    if (sanitizeDetail(rawError).isEmpty()) return "";
+    return "update_next_other";
+  }
+
+  /**
+   * v0.3.14 (PayCal v0.6.7 parity): Lang key of the next step for one check failure-class filter
+   * (HTTP 403 · HTTP 5xx · 시간 초과 · 오프라인 · 그 밖의 실패), or "" for any other value.
+   */
+  public static String categoryNextActionKey(String category) {
+    if (FILTER_HTTP_403.equals(category)) return "update_next_http_403";
+    if (FILTER_HTTP_5XX.equals(category)) return "update_next_http_5xx";
+    if (FILTER_TIMEOUT.equals(category)) return "update_next_timeout";
+    if (FILTER_OFFLINE.equals(category)) return "update_next_offline";
+    if (FILTER_OTHER.equals(category)) return "update_next_other";
     return "";
   }
 
-  /** Localized next step for one failed record, or "" when it matches none of the three. */
+  /** v0.3.14: localized next step of one check failure class, or "" for a non-class value. */
+  public static String categoryNextAction(String category) {
+    String key = categoryNextActionKey(category);
+    return key.isEmpty() ? "" : Lang.t(key);
+  }
+
+  /**
+   * Localized next step for one failed record. v0.3.14: the stored detail (400 chars) is read
+   * before the 120-char error, and a failed record with no reason at all still gets the
+   * other-class guidance (PayCal inlineAction(Record) parity). "" only for null / success.
+   */
   public static String nextAction(Record rec) {
     if (rec == null || rec.ok) return "";
-    String key = nextActionKey(rec.error);
-    return key.isEmpty() ? "" : Lang.t(key);
+    String key = nextActionKey(classifySource(rec));
+    if (key.isEmpty()) key = "update_next_other";
+    return Lang.t(key);
   }
 
   // ---------------------------------------------------------------- v0.3.6 collapsible history
@@ -939,6 +993,9 @@ public final class UpdateHistory {
     if (downloads != null) {
       for (DownloadHistory.Record r : downloads) {
         if (r == null) continue;
+        // v0.3.14 audit (PayCal v0.6.7 parity): an unknown result code is not a valid outcome —
+        // the same rule filter / statsLine / validCount use — so it never inflates this summary.
+        if (DownloadHistory.normalizeResult(r.result).isEmpty()) continue;
         if (dlTotal >= DownloadHistory.MAX_RECORDS) break;
         dlTotal++;
         if (DownloadHistory.RESULT_OK.equals(r.result)) dlOk++;
@@ -1014,9 +1071,11 @@ public final class UpdateHistory {
    */
   public static String detailTitle(Record rec) {
     if (rec == null || rec.ok) return Lang.t("update_detail_title_plain");
-    String key = failureReasonKey(rec.error);
+    // v0.3.14 audit: classify from the stored detail first (same text as the class and next step).
+    String raw = classifySource(rec);
+    String key = failureReasonKey(raw);
     if (key.isEmpty()) return Lang.t("update_detail_title_plain");
-    return Lang.f("update_detail_title_fail", reasonLabel(rec.error));
+    return Lang.f("update_detail_title_fail", reasonLabel(raw));
   }
 
   /**
@@ -1104,7 +1163,9 @@ public final class UpdateHistory {
       if (++valid >= MAX_RECORDS) break;
     }
     if (valid == 0) return "";
-    String f = normalizeFilter(filter);
+    // v0.3.14 audit (PadCTS v1.3.23 parity): the line states the filter that is actually shown —
+    // a class filter whose records rotated out reads 전체 (effectiveFilter), never a ghost 0.
+    String f = effectiveFilter(filter, records);
     return Lang.f("update_filter_state", chipLabel(f, records));
   }
 
@@ -1150,7 +1211,10 @@ public final class UpdateHistory {
         }
       }
       if (any) {
-        String fs = filterStateLine(filter, records);
+        // v0.3.14 audit (PadCTS v1.3.23 · PayCal v0.6.7 parity): the share header states the
+        // effective filter the card shows, so a vanished class selection can never leak a
+        // ghost "HTTP 5xx 0" selection.
+        String fs = filterStateLine(effectiveFilter(filter, records), records);
         if (!fs.isEmpty()) header.append(" \u00b7 ").append(cleanLine(fs));
         String sum = summaryLine(records);
         if (!sum.isEmpty()) header.append(" \u00b7 ").append(cleanLine(sum));
@@ -1368,6 +1432,19 @@ public final class UpdateHistory {
    */
   public static String summaryDialogBody(
       List<Record> checks, List<DownloadHistory.Record> downloads) {
+    return summaryDialogBody(checks, downloads, null, null);
+  }
+
+  /**
+   * v0.3.14 (PayCal v0.6.7 · PadFont v1.3.20 parity): the same summary body with the selected
+   * filters stated — each block adds {@code 필터 선택: …} under its success-rate trend. A null
+   * filter omits that side's line, so the 2-argument result keeps its original lines.
+   */
+  public static String summaryDialogBody(
+      List<Record> checks,
+      List<DownloadHistory.Record> downloads,
+      String checkFilter,
+      String downloadFilter) {
     String none = Lang.t("update_summary_none");
     StringBuilder sb = new StringBuilder();
     String checkStats = checkStatsLine(checks);
@@ -1376,6 +1453,10 @@ public final class UpdateHistory {
       List<Record> top = topChecks(checks);
       String checkTrend = cleanLine(checkTrendLine(top));
       if (!checkTrend.isEmpty()) sb.append('\n').append(checkTrend);
+      if (checkFilter != null) {
+        String fs = cleanLine(filterStateLine(checkFilter, top));
+        if (!fs.isEmpty()) sb.append('\n').append(fs);
+      }
       String counts = cleanLine(checkCountsLine(top));
       if (!counts.isEmpty()) {
         sb.append('\n').append(Lang.f("update_summary_counts", counts));
@@ -1399,6 +1480,10 @@ public final class UpdateHistory {
     if (!dlStats.isEmpty()) {
       String dlTrend = cleanLine(DownloadHistory.trendLine(downloads));
       if (!dlTrend.isEmpty()) sb.append('\n').append(dlTrend);
+      if (downloadFilter != null) {
+        String dfs = cleanLine(DownloadHistory.filterStateLine(downloadFilter, downloads));
+        if (!dfs.isEmpty()) sb.append('\n').append(dfs);
+      }
       String counts = cleanLine(DownloadHistory.countsLine(downloads));
       if (!counts.isEmpty()) {
         sb.append('\n').append(Lang.f("update_summary_counts", counts));
@@ -1408,6 +1493,25 @@ public final class UpdateHistory {
           .append(Lang.f("update_summary_newest_dl_fail", fail.isEmpty() ? none : fail));
     }
     return sb.toString();
+  }
+
+  /**
+   * v0.3.14 (PayCal v0.6.7 · SmoothOS v0.6.2 parity): the summary-dialog shortcut label of one
+   * check failure-class filter — {@code 확인 · HTTP 5xx 1}. "" for a non-class key.
+   */
+  public static String filterShortcutLabel(String filter, List<Record> records) {
+    if (!isCategoryFilter(filter)) return "";
+    return Lang.f("update_summary_check_shortcut", categoryLabel(filter), count(records, filter));
+  }
+
+  /**
+   * v0.3.14: true when a rotation-recreated screen may re-show the [되돌리기] confirmation for
+   * the remembered stash — the stash still holds records, its count is positive, and no new
+   * record has filled the history in between (the same conditions undoClear* enforces).
+   */
+  public static boolean canUndo(String stashRaw, int count, String storedRaw) {
+    if (stashRaw == null || stashRaw.isEmpty() || count <= 0) return false;
+    return storedRaw == null || storedRaw.trim().isEmpty();
   }
 
   /** Reads the stored history (newest first, at most MAX_RECORDS). A damaged value is an empty list. */

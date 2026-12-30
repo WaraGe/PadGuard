@@ -35,7 +35,7 @@ public final class AccordionPrefs {
   public static final String OPEN_PREFIX = "open.";
   public static final String HELP_PREFIX = "help.";
 
-  /** Every accordion section key rendered by MainActivity today + update_history + update_records. */
+  /** Every accordion section key rendered by MainActivity today + update_history + update_records + update_dl_history. */
   public static final String[] KEYS = {
     "oem_guide_details",
     "guard_hist_details",
@@ -43,13 +43,14 @@ public final class AccordionPrefs {
     "notify_tools_details",
     "coloros_tips_details",
     "update_history",
-    "update_records"
+    "update_records",
+    "update_dl_history"
   };
 
   private static final List<String> KEY_LIST =
       Collections.unmodifiableList(java.util.Arrays.asList(KEYS));
 
-  /** All known section keys (unmodifiable, 7 entries). */
+  /** All known section keys (unmodifiable, 8 entries). */
   public static List<String> keys() {
     return KEY_LIST;
   }

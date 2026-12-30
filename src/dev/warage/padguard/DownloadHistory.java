@@ -98,6 +98,15 @@ public final class DownloadHistory {
   public static final String PREF_FILTER = "download_history_filter";
   /** v0.3.11: longest stored filter value accepted (the longest real key is "shaasset" = 8). */
   public static final int MAX_FILTER_CHARS = 16;
+  /**
+   * v0.3.14 (PadCTS v1.3.22 · PadFont v1.3.20 · PayCal v0.6.7 parity): the card shows the newest
+   * five download rows by default once the filtered list has at least {@link
+   * #MIN_COLLAPSE_RECORDS} (6) valid records; [자세히 보기] expands to all up to {@link
+   * #MAX_RECORDS} (10).
+   */
+  public static final int COLLAPSED_VISIBLE_RECORDS = 5;
+  /** v0.3.14: from this many filtered download rows the list folds to five. */
+  public static final int MIN_COLLAPSE_RECORDS = 6;
   /** Longest stored JSON text read back (v0.3.12: 10 worst-case records round-trip comfortably). */
   public static final int MAX_RAW_CHARS = 16384;
   /** Longest file name kept in one record. */
@@ -251,6 +260,78 @@ public final class DownloadHistory {
    */
   public static String sanitizeStoredFilter(String raw) {
     return isValidFilter(raw) ? raw : "";
+  }
+
+  /**
+   * v0.3.14 (PadCTS v1.3.23 · PadFont v1.3.20 parity): the start-up hygiene decision for one
+   * stored download-filter value — an exact valid key stays, a padded value whose trimmed text is
+   * a valid key ({@code " http5xx "}) migrates to the trimmed key once, and anything else
+   * (non-String, unknown, over-long) returns "" so the caller removes the pref.
+   */
+  public static String migrateStoredFilter(Object raw) {
+    if (!(raw instanceof String)) return "";
+    String text = (String) raw;
+    if (isValidFilter(text)) return text;
+    String trimmed = text.trim();
+    return isValidFilter(trimmed) ? trimmed : "";
+  }
+
+  /**
+   * v0.3.14 (PayCal v0.6.7 · PadFont v1.3.20 parity): the {@code 필터 선택: …} line of the
+   * records summary — {@code 필터 선택: 전체 3} · {@code 필터 선택: HTTP 5xx 1} over the
+   * effective filter; "" when there is no valid record.
+   */
+  public static String filterStateLine(String filter, List<Record> records) {
+    if (validCount(records) == 0) return "";
+    String f = effectiveFilter(filter, records);
+    return Lang.f("update_filter_state", chipLabel(f, records));
+  }
+
+  /**
+   * v0.3.14: true when the filtered download list folds to its newest five rows (at least
+   * {@link #MIN_COLLAPSE_RECORDS} valid records). Null entries and unknown results are skipped.
+   */
+  public static boolean collapsible(List<Record> shown) {
+    return validCount(shown) >= MIN_COLLAPSE_RECORDS;
+  }
+
+  /**
+   * v0.3.14: the rows to draw — collapsed keeps the newest {@link #COLLAPSED_VISIBLE_RECORDS}
+   * (5) valid records, expanded returns every valid record (at most {@link #MAX_RECORDS}). Null
+   * entries and unknown results are skipped; the result is read-only and the source list is
+   * never trimmed.
+   */
+  public static List<Record> visibleRecords(List<Record> shown, boolean expanded) {
+    List<Record> out = new ArrayList<>();
+    if (shown == null) return Collections.unmodifiableList(out);
+    int keep = expanded ? MAX_RECORDS : COLLAPSED_VISIBLE_RECORDS;
+    for (Record r : shown) {
+      if (r == null) continue;
+      if (normalizeResult(r.result).isEmpty()) continue;
+      out.add(r);
+      if (out.size() >= keep) break;
+    }
+    return Collections.unmodifiableList(out);
+  }
+
+  /** v0.3.14: the fold toggle label — 자세히 보기 when collapsed, 접기 when expanded. */
+  public static String toggleLabel(boolean expanded) {
+    return Lang.t(expanded ? "update_history_less" : "update_history_more");
+  }
+
+  /** v0.3.14: TalkBack description of the download fold toggle — 다운로드 기록 10건 자세히 보기. */
+  public static String toggleA11y(List<Record> shown, boolean expanded) {
+    return Lang.f("update_dl_history_toggle_a11y", validCount(shown), toggleLabel(expanded));
+  }
+
+  /**
+   * v0.3.14: true when a rotation-recreated screen may re-show the [되돌리기] confirmation for
+   * the remembered download stash — the stash still holds records, its count is positive, and
+   * no new download outcome filled the history in between.
+   */
+  public static boolean canUndo(String stashRaw, int count, String storedRaw) {
+    if (stashRaw == null || stashRaw.isEmpty() || count <= 0) return false;
+    return storedRaw == null || storedRaw.trim().isEmpty();
   }
 
   /** v0.3.11: normalizes a stored / restored download filter — unknown values fall back to 전체. */
@@ -424,13 +505,16 @@ public final class DownloadHistory {
     return label + " \u00b7 " + reason;
   }
 
-  /** v0.3.13: number of failed records inside the newest {@link #MAX_RECORDS} window. */
+  /** v0.3.13: number of failed records inside the newest {@link #MAX_RECORDS} valid window. */
   public static int failureCount(List<Record> records) {
     if (records == null) return 0;
     int seen = 0;
     int failures = 0;
     for (Record r : records) {
       if (r == null) continue;
+      // v0.3.14 audit: unknown result codes are not valid outcomes and do not take a window slot
+      // (the same rule filter / statsLine / validCount / newestFailure already use).
+      if (normalizeResult(r.result).isEmpty()) continue;
       if (seen >= MAX_RECORDS) break;
       seen++;
       if (isFailure(r)) failures++;
@@ -1035,10 +1119,14 @@ public final class DownloadHistory {
     if (records != null) {
       for (Record r : records) {
         if (r == null) continue;
+        // v0.3.14 audit: skip unknown result codes before taking a window slot, the same valid
+        // newest-MAX_RECORDS window count() / filter() / validCount() use. Otherwise ten damaged
+        // codes ahead of a real failure read as "실패 없음" while the chips still count 1.
+        String res = normalizeResult(r.result);
+        if (res.isEmpty()) continue;
         if (seen >= MAX_RECORDS) break;
         seen++;
-        String res = normalizeResult(r.result);
-        if (res.isEmpty() || RESULT_OK.equals(res) || "canceled".equals(res)) continue;
+        if (RESULT_OK.equals(res) || "canceled".equals(res)) continue;
         failures++;
       }
     }
