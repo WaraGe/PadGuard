@@ -64,7 +64,10 @@ public final class Lang {
   }
 
   /** key, ko, en, zh, ja, ru, th */
-  private static final String[][] ROWS = {
+  private static final String[][] ROWS = rowsMain();
+
+  private static String[][] rowsMain() {
+    return new String[][] {
       {"a11y_checking", ", 확인하는 중", ", checking", ", 检查中", ", 確認中", ", проверка", ", กำลังตรวจสอบ"},
       {"a11y_tap_recheck", ", 눌러서 다시 확인", ", tap to check again", ", 点按重新检查", ", タップして再確認", ", нажмите, чтобы проверить снова", ", แตะเพื่อตรวจสอบอีกครั้ง"},
       {"a11y_expanded", ", 펼쳐짐", ", expanded", ", 已展开", ", 展開済み", ", развёрнуто", ", ขยายแล้ว"},
@@ -1310,7 +1313,40 @@ public final class Lang {
       {"whatsnew_v0312_3", "기록 요약에 성공률 추세 줄(이전 N건 → 최신 1건, 상승/하락/유지)과 확인·다운로드 기록 지우기 바로가기가 생겼어요.", "The records summary now shows a success-rate trend line (previous N → latest 1, up/down/same) and shortcuts to clear the check or download records.", "记录摘要新增成功率趋势行（之前 N 次 → 最新 1 次，上升/下降/持平）以及清空检查记录、下载记录的快捷按钮。", "記録の概要に成功率の推移（以前 N 件 → 最新 1 件、上昇/下降/維持）と確認・ダウンロード履歴を消去するショートカットが付きました。", "В сводке записей появились строка тренда успешности (ранее N → последняя 1: рост/спад/ровно) и кнопки очистки проверок и загрузок.", "สรุปประวัติมีบรรทัดแนวโน้มอัตราสำเร็จ (ก่อน N ครั้ง → ล่าสุด 1 ครั้ง ขึ้น/ลง/คงที่) และทางลัดล้างประวัติการตรวจและดาวน์โหลด"},
       {"whatsnew_v0312_4", "[진단 공유] 머리말에 다운로드 실패 분류별 건수와 성공률 추세를 요약해 붙여요.", "The [Share diagnostics] header now summarises the download failure-class counts and the success-rate trend.", "【分享诊断】的抬头会摘要下载失败分类数量与成功率趋势。", "［診断を共有］のヘッダーにダウンロード失敗分類別の件数と成功率の推移を要約して付けるようになりました。", "Заголовок [Поделиться диагностикой] теперь содержит сводку ошибок загрузки по классам и тренд успешности.", "ส่วนหัว [แชร์ข้อมูลวินิจฉัย] สรุปจำนวนความล้มเหลวดาวน์โหลดตามประเภทและแนวโน้มอัตราสำเร็จ"},
       {"whatsnew_v0312_5", "심층 감사로 확인 기록의 손상된 시각(지수·소수 표기)을 더 엄격히 거부하고, 기록 한도·필터 창을 일관되게 맞췄어요.", "The deep audit rejects damaged check times (exponent or decimal forms) more strictly and keeps the record limit and filter window consistent.", "深度审计更严格地拒绝损坏的检查时间（指数、小数写法），并统一了记录上限与筛选窗口。", "深い監査で確認時刻の壊れた表記（指数・小数）をより厳しく拒否し、記録上限とフィルター範囲を揃えました。", "Глубокая проверка строже отклоняет повреждённое время проверок (экспонента, дробь) и выравнивает лимит записей и окно фильтра.", "การตรวจสอบเชิงลึกปฏิเสธเวลาการตรวจที่เสียหาย (รูปแบบเลขชี้กำลัง·ทศนิยม) เข้มงวดขึ้น และทำให้ขีดจำกัดรายการกับหน้าต่างตัวกรองสอดคล้องกัน"},
-  };
+    };
+  }
+
+  /**
+   * v0.3.13 rows kept in their own table so the main ROWS array initializer stays under the JVM
+   * 64 KB method limit (same six-language key/ko/en/zh/ja/ru/th shape).
+   */
+  private static final String[][] ROWS_V0313 = rowsV0313();
+
+  private static String[][] rowsV0313() {
+    return new String[][] {
+      {"update_dl_next_5xx", "서버가 잠시 응답하지 않았어요(HTTP 5xx). 잠시 뒤 [다시 다운로드]를 눌러 주세요.", "The server isn't responding right now (HTTP 5xx). Tap [Download again] shortly.", "服务器暂时没有响应（HTTP 5xx）。请稍后点按 [重新下载]。", "サーバーが一時的に応答していません（HTTP 5xx）。しばらくしてから [再ダウンロード] を押してください。", "Сервер временно не отвечает (HTTP 5xx). Нажмите [Скачать снова] чуть позже.", "เซิร์ฟเวอร์ไม่ตอบสนองชั่วคราว (HTTP 5xx) ลองแตะ [ดาวน์โหลดอีกครั้ง] ในอีกสักครู่"},
+      {"update_dl_next_4xx", "요청한 파일을 찾을 수 없거나 요청이 거부됐어요(HTTP 4xx). 릴리스 페이지에서 다시 받아 주세요.", "The file was not found or the request was refused (HTTP 4xx). Try again from the release page.", "找不到请求的文件，或请求被拒绝（HTTP 4xx）。请从发布页面重新下载。", "要求したファイルが見つからないか拒否されました（HTTP 4xx）。リリースページから再度ダウンロードしてください。", "Файл не найден или запрос отклонён (HTTP 4xx). Попробуйте снова со страницы релиза.", "ไม่พบไฟล์ที่ขอหรือคำขอถูกปฏิเสธ (HTTP 4xx) ลองดาวน์โหลดใหม่จากหน้ารีลีส"},
+      {"update_dl_next_blocked", "안전하지 않은 주소로 판단해 멈췄어요. 릴리스 페이지에서 직접 받아 주세요.", "Stopped because the address was not considered safe. Download it directly from the release page.", "由于地址不安全已停止。请直接从发布页面下载。", "安全でないアドレスと判断して停止しました。リリースページから直接ダウンロードしてください。", "Загрузка остановлена: адрес признан небезопасным. Скачайте файл напрямую со страницы релиза.", "หยุดเพราะที่อยู่นี้ไม่ปลอดภัย ลองดาวน์โหลดโดยตรงจากหน้ารีลีส"},
+      {"update_next_http_5xx", "서버가 잠시 응답하지 않았어요(HTTP 5xx). 잠시 뒤 [다시 확인]을 눌러 주세요.", "The server isn't responding right now (HTTP 5xx). Tap [Retry check] again shortly.", "服务器暂时没有响应（HTTP 5xx）。请稍后再次点按[重试检查]。", "サーバーが一時的に応答していません（HTTP 5xx）。しばらくしてから [再確認] を押してください。", "Сервер временно не отвечает (HTTP 5xx). Нажмите [Проверить снова] чуть позже.", "เซิร์ฟเวอร์ไม่ตอบสนองชั่วคราว (HTTP 5xx) ลองแตะ [ตรวจสอบอีกครั้ง] อีกครั้งในอีกสักครู่"},
+      {"update_hist_filter_class_desc", "%1$s 확인 기록 %2$d건 보기", "Show %2$d %1$s checks", "仅查看%1$s的 %2$d 条检查记录", "%1$sの確認履歴 %2$d 件だけを表示", "Показать проверки «%1$s» (%2$d)", "ดูประวัติการตรวจ %1$s %2$d รายการ"},
+      {"update_diag_check_classes", "확인 실패 분류: %1$s", "Check failure classes: %1$s", "检查失败分类：%1$s", "確認失敗分類: %1$s", "Классы ошибок проверок: %1$s", "ประเภทความล้มเหลวการตรวจ: %1$s"},
+      {"update_summary_check_classes", "확인 실패 분류 · %1$s", "Check failure classes · %1$s", "检查失败分类 · %1$s", "確認失敗分類 · %1$s", "Классы ошибок проверок · %1$s", "ประเภทความล้มเหลวการตรวจ · %1$s"},
+      {"update_undo_btn", "되돌리기", "Restore", "恢复", "戻す", "Вернуть", "คืนค่า"},
+      {"update_history_clear_undo_title", "확인 기록을 지웠습니다", "Check history cleared", "已清除检查记录", "確認履歴を消去しました", "История проверок очищена", "ล้างประวัติการตรวจแล้ว"},
+      {"update_history_clear_undo_body", "확인 기록 %1$d건을 지웠어요. 지금 [되돌리기]를 누르면 지운 기록이 그대로 돌아옵니다(한 번만 되돌릴 수 있어요).", "Cleared %1$d check records. Tap [Restore] now to bring them back exactly as they were (you can restore only once).", "已清除 %1$d 条检查记录。现在点按[恢复]即可原样找回（只能恢复一次）。", "確認履歴 %1$d 件を消去しました。今すぐ [戻す] を押すと元どおりに戻ります（戻せるのは一度だけです）。", "Очищено записей проверок: %1$d. Нажмите [Вернуть] сейчас, чтобы восстановить их как было (вернуть можно только один раз).", "ล้างประวัติการตรวจ %1$d รายการแล้ว แตะ [คืนค่า] ตอนนี้เพื่อให้กลับมาเหมือนเดิม (คืนค่าได้ครั้งเดียวเท่านั้น)"},
+      {"update_history_undo_done", "확인 기록 %1$d건을 되돌렸습니다", "Restored %1$d check records", "已恢复 %1$d 条检查记录", "確認履歴 %1$d 件を戻しました", "Восстановлено записей проверок: %1$d", "คืนค่าประวัติการตรวจ %1$d รายการแล้ว"},
+      {"update_history_undo_none", "되돌릴 확인 기록이 없습니다", "No cleared check history to restore", "没有可恢复的检查记录", "戻せる確認履歴がありません", "Нет очищенной истории проверок для восстановления", "ไม่มีประวัติการตรวจให้คืนค่า"},
+      {"update_dl_clear_undo_title", "다운로드 기록을 지웠습니다", "Download history cleared", "已清除下载记录", "ダウンロード履歴を消去しました", "История загрузок очищена", "ล้างประวัติดาวน์โหลดแล้ว"},
+      {"update_dl_clear_undo_body", "다운로드 기록 %1$d건을 지웠어요. 지금 [되돌리기]를 누르면 지운 기록이 그대로 돌아옵니다(한 번만 되돌릴 수 있어요).", "Cleared %1$d download records. Tap [Restore] now to bring them back exactly as they were (you can restore only once).", "已清除 %1$d 条下载记录。现在点按[恢复]即可原样找回（只能恢复一次）。", "ダウンロード履歴 %1$d 件を消去しました。今すぐ [戻す] を押すと元どおりに戻ります（戻せるのは一度だけです）。", "Очищено записей загрузок: %1$d. Нажмите [Вернуть] сейчас, чтобы восстановить их как было (вернуть можно только один раз).", "ล้างประวัติดาวน์โหลด %1$d รายการแล้ว แตะ [คืนค่า] ตอนนี้เพื่อให้กลับมาเหมือนเดิม (คืนค่าได้ครั้งเดียวเท่านั้น)"},
+      {"update_dl_undo_done", "다운로드 기록 %1$d건을 되돌렸습니다", "Restored %1$d download records", "已恢复 %1$d 条下载记录", "ダウンロード履歴 %1$d 件を戻しました", "Восстановлено записей загрузок: %1$d", "คืนค่าประวัติดาวน์โหลด %1$d รายการแล้ว"},
+      {"update_dl_undo_none", "되돌릴 다운로드 기록이 없습니다", "No cleared download history to restore", "没有可恢复的下载记录", "戻せるダウンロード履歴がありません", "Нет очищенной истории загрузок для восстановления", "ไม่มีประวัติดาวน์โหลดให้คืนค่า"},
+      {"whatsnew_v0313_1", "다운로드 실패 상세의 다음 행동을 HTTP 5xx(잠시 뒤 다시 받기)와 4xx·오프라인·차단으로 나누고, 최신 실패 라벨에 분류 이름을 함께 보여 줘요.", "The download failure detail now splits its next step between HTTP 5xx (try again shortly) and 4xx / offline / blocked, and the newest failure label names its class.", "下载失败详情把下一步拆分为 HTTP 5xx（稍后再试）与 4xx、离线、拦截，最新失败标签也会标出分类名称。", "ダウンロード失敗の詳細の次の手順を HTTP 5xx（しばらくして再試行）と 4xx・オフライン・遮断に分け、最新失敗ラベルにも分類名を併記します。", "В деталях ошибки загрузки следующий шаг теперь разделён на HTTP 5xx (повторить чуть позже) и 4xx / офлайн / блокировку, а в последней ошибке указан класс.", "รายละเอียดความล้มเหลวดาวน์โหลดแยกขั้นตอนถัดไปเป็น HTTP 5xx (ลองใหม่ภายหลัง) กับ 4xx·ออฟไลน์·ถูกบล็อก และป้ายความล้มเหลวล่าสุดแสดงชื่อประเภทด้วย"},
+      {"whatsnew_v0313_2", "확인 기록 필터에 HTTP 403 · HTTP 5xx · 시간 초과 · 오프라인 · 그 밖의 실패 분류 칩을 더했고, [진단 공유]와 [기록 요약]에 확인 실패 분류별 건수를 넣었어요.", "Check history now has HTTP 403 · HTTP 5xx · timeout · offline · other failure class chips, and [Share diagnostics] and [Record summary] list check failure counts by class.", "检查记录筛选新增 HTTP 403 · HTTP 5xx · 超时 · 离线 · 其他失败分类标签，[分享诊断]与[记录摘要]也会列出检查失败分类数量。", "確認履歴フィルターに HTTP 403・HTTP 5xx・タイムアウト・オフライン・その他の失敗の分類チップを追加し、[診断を共有]と[記録の要約]に確認失敗の分類別件数を入れました。", "В фильтре истории проверок появились классы HTTP 403 · HTTP 5xx · тайм-аут · офлайн · прочие ошибки, а [Поделиться диагностикой] и [Сводка записей] показывают количество ошибок проверок по классам.", "ตัวกรองประวัติการตรวจมีป้ายประเภท HTTP 403 · HTTP 5xx · หมดเวลา · ออฟไลน์ · ล้มเหลวอื่นๆ เพิ่ม และ [แชร์การวินิจฉัย] กับ [สรุปรายการ] แสดงจำนวนความล้มเหลวการตรวจตามประเภท"},
+      {"whatsnew_v0313_3", "기록을 비운 직후 한 번만 [되돌리기]로 그대로 복원할 수 있어요(그사이 새 기록이 쌓이면 되돌리지 않아요).", "Right after clearing records you can restore them exactly once with [Restore] (it refuses if a new record arrived in between).", "清除记录后可以点按一次[恢复]原样找回（期间有新记录则不会恢复）。", "記録を消去した直後なら一度だけ [戻す] でそのまま復元できます（その間に新しい記録があれば戻しません）。", "Сразу после очистки записи можно один раз вернуть кнопкой [Вернуть] (если за это время появилась новая запись, возврат не выполняется).", "หลังล้างรายการสามารถกด [คืนค่า] ได้ครั้งเดียวเพื่อให้กลับมาเหมือนเดิม (หากมีรายการใหม่ระหว่างนั้นจะไม่คืนค่า)"},
+      {"whatsnew_v0313_4", "대기 APK의 메타데이터와 설치 호환성 정보를 한 번의 아카이브 읽기로 함께 읽고 캐시해서 카드를 다시 그려도 반복해서 읽지 않아요.", "The waiting APK's metadata and install-compatibility fields are read together in one archive read and cached, so re-rendering the card no longer re-reads the archive.", "待安装 APK 的元数据与安装兼容性信息在一次归档读取中一起取得并缓存，重绘卡片时不再重复读取。", "待機中の APK のメタデータとインストール互換性の情報を一度のアーカイブ読み取りでまとめて取得・キャッシュし、カード再描画のたびに読み直しません。", "Метаданные ожидающего APK и сведения о совместимости установки читаются один раз вместе и кэшируются — перерисовка карточки больше не читает архив заново.", "เมทาดาทาและข้อมูลความเข้ากันได้ในการติดตั้งของ APK ที่รออยู่ถูกอ่านรวมในการอ่านอาร์ไคฟ์ครั้งเดียวและแคชไว้ การวาดการ์ดใหม่จึงไม่อ่านซ้ำ"},
+      {"whatsnew_v0313_5", "회전·테마 재구성 뒤에도 동적 행·칩 캐시 키를 초기화하는지 점검하고, 심층 감사로 찾은 문제를 고쳤어요.", "Checked that dynamic row and chip cache keys reset after rotation and theme recreation, and fixed what the deep audit found.", "检查了旋转、主题重建后动态行与分类标签缓存键是否重置，并修复了深度审计发现的问题。", "回転・テーマ再構成後に動的行と分類チップのキャッシュキーが初期化されるか点検し、深い監査で見つかった問題を直しました。", "Проверено, что ключи кэша динамических строк и фильтров сбрасываются после поворота и смены темы, а найденные глубокой проверкой проблемы исправлены.", "ตรวจสอบว่าคีย์แคชของแถวและป้ายแบบไดนามิกถูกรีเซ็ตหลังหมุนจอและเปลี่ยนธีม และแก้ปัญหาที่พบจากการตรวจสอบเชิงลึก"},
+    };
+  }
 
   private static final Map<String, String[]> ROWS_BY_KEY;
   private static final Map<String, Map<String, String>> BY_LANG;
@@ -1321,11 +1357,13 @@ public final class Lang {
     Map<String, Map<String, String>> byLang = new LinkedHashMap<>();
     for (String code : CODES) byLang.put(code, new LinkedHashMap<String, String>());
     List<String> keys = new ArrayList<>();
-    for (String[] row : ROWS) {
-      String key = row[0];
-      byKey.put(key, row);
-      keys.add(key);
-      for (int i = 0; i < CODES.length; i++) byLang.get(CODES[i]).put(key, row[i + 1]);
+    for (String[][] table : new String[][][] {ROWS, ROWS_V0313}) {
+      for (String[] row : table) {
+        String key = row[0];
+        byKey.put(key, row);
+        keys.add(key);
+        for (int i = 0; i < CODES.length; i++) byLang.get(CODES[i]).put(key, row[i + 1]);
+      }
     }
     ROWS_BY_KEY = Collections.unmodifiableMap(byKey);
     Map<String, Map<String, String>> frozen = new LinkedHashMap<>();

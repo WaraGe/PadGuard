@@ -205,11 +205,36 @@ public final class MainActivity extends Activity {
   private static final AppUpdater.SignerCache PENDING_SIGNER_CACHE =
       new AppUpdater.SignerCache();
   /**
+   * v0.3.13 (PayCal v0.6.6 · PadFont v1.3.19 · PadCTS v1.3.21 parity): one-entry cache of the
+   * pending APK's manifest metadata, filled from the same single archive read as the signer cache
+   * (readPendingArchive) so a card re-render never calls getPackageArchiveInfo again for the same
+   * file. Cleared with the signer cache whenever the pending file changes.
+   */
+  private static final AppUpdater.PendingMetaCache PENDING_META_CACHE =
+      new AppUpdater.PendingMetaCache();
+  /**
+   * v0.3.13 (PadFont v1.3.19 parity): cache of the pending APK's install-compatibility fields
+   * (package name · signer fingerprints · version code) shared with the card summary's archive
+   * read, so the pre-install check never reads the archive a second time.
+   */
+  private static final AppUpdater.InstallArchiveCache PENDING_INSTALL_CACHE =
+      new AppUpdater.InstallArchiveCache();
+  /**
    * v0.3.7 audit: the download history pref is a read-modify-write (worker appends an outcome,
    * the main thread clears it) — both sides hold this lock so a clear can never be undone by a
    * concurrent append or lose a record.
    */
   private static final Object DOWNLOAD_HISTORY_LOCK = new Object();
+  /**
+   * v0.3.13 (PayCal v0.6.6 · SmoothOS v0.6.1 parity): the history text removed by [기록 비우기]
+   * is kept in memory once so the [되돌리기] confirmation can restore it — one use only, never
+   * written to prefs while stored. Static like PayCal's UpdateCenter stash so a rotation does not
+   * lose the one-time undo; always read and written inside the matching history lock.
+   */
+  private static volatile String lastClearedCheckRaw = "";
+  private static volatile int lastClearedCheckCount = 0;
+  private static volatile String lastClearedDownloadRaw = "";
+  private static volatile int lastClearedDownloadCount = 0;
   /**
    * v0.3.12 audit (PayCal v0.6.5 parity): the check history pref is also a read-modify-write —
    * the check worker appends its outcome on its own thread while the main thread can clear the
@@ -329,7 +354,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v0312_1", "whatsnew_v0312_2", "whatsnew_v0312_3", "whatsnew_v0312_4", "whatsnew_v0312_5"
+    "whatsnew_v0313_1", "whatsnew_v0313_2", "whatsnew_v0313_3", "whatsnew_v0313_4", "whatsnew_v0313_5"
   };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
@@ -7591,6 +7616,28 @@ public final class MainActivity extends Activity {
       LinearLayout.LayoutParams hflp = new LinearLayout.LayoutParams(-1, -2);
       hflp.setMargins(0, dp(4), 0, 0);
       upCard.addView(histFilterRow, hflp);
+      // v0.3.13 (PayCal v0.6.6 parity): check failure-class chips (HTTP 403 · HTTP 5xx · 시간 초과 ·
+      // 오프라인 · 그 밖의 실패) wrap under the three base chips with their count badges — only
+      // classes with records in the newest window are drawn, display only.
+      List<String> checkCatFilters =
+          UpdateHistory.visibleCategoryFilters(checkHistory, currentFilter);
+      if (!checkCatFilters.isEmpty()) {
+        ViewGroup histCatRow = Views.chipFlow(this);
+        for (String cf : checkCatFilters) {
+          final String chipFilter = cf;
+          boolean active = cf.equals(currentFilter);
+          histCatRow.addView(
+              Views.filterChip(
+                  this,
+                  (active ? "\u2713 " : "") + UpdateHistory.chipLabel(cf, checkHistory),
+                  UpdateHistory.filterDesc(cf, checkHistory),
+                  active,
+                  () -> setHistoryFilter(chipFilter)));
+        }
+        LinearLayout.LayoutParams hclp = new LinearLayout.LayoutParams(-1, -2);
+        hclp.setMargins(0, dp(4), 0, 0);
+        upCard.addView(histCatRow, hclp);
+      }
       final List<UpdateHistory.Record> shownHistory =
           UpdateHistory.filter(checkHistory, currentFilter);
       if (shownHistory.isEmpty()) {
@@ -8384,6 +8431,9 @@ public final class MainActivity extends Activity {
     pendingShaCache = "";
     // v0.3.11: the signer cache is keyed on the file itself; a new / cleared pending slot drops it.
     PENDING_SIGNER_CACHE.clear();
+    // v0.3.13: the metadata and install-compatibility caches share the same single archive read.
+    PENDING_META_CACHE.clear();
+    PENDING_INSTALL_CACHE.clear();
     SharedPreferences.Editor ed =
         getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
             .edit()
@@ -8724,26 +8774,21 @@ public final class MainActivity extends Activity {
   private AppUpdater.PendingMeta readPendingMeta(File apk) {
     String key = AppUpdater.regularFileKey(apk);
     if (key.isEmpty()) return null;
-    long size = AppUpdater.regularFileSize(apk);
-    int minSdk = 0;
-    long code = 0L;
-    String versionName = "";
-    try {
-      PackageManager pm = getPackageManager();
-      android.content.pm.PackageInfo info =
-          Build.VERSION.SDK_INT >= 33
-              ? pm.getPackageArchiveInfo(
-                  apk.getAbsolutePath(), PackageManager.PackageInfoFlags.of(0))
-              : pm.getPackageArchiveInfo(apk.getAbsolutePath(), 0);
-      if (info != null) {
-        if (info.applicationInfo != null) minSdk = info.applicationInfo.minSdkVersion;
-        if (Build.VERSION.SDK_INT >= 28) code = info.getLongVersionCode();
-        else code = info.versionCode;
-        versionName = info.versionName == null ? "" : info.versionName.trim();
-      }
-    } catch (RuntimeException ignored) {
+    // v0.3.13 (PayCal v0.6.6 · PadFont v1.3.19 parity): the metadata comes from its own cache on
+    // a re-render and from the one shared archive read (readPendingArchive) on a miss.
+    if (PENDING_META_CACHE.matches(apk) && PENDING_META_CACHE.meta() != null) {
+      return PENDING_META_CACHE.meta();
     }
-    return new AppUpdater.PendingMeta(minSdk, code, versionName, size);
+    PendingArchive archive = readPendingArchive(apk);
+    if (archive == null) return null;
+    PENDING_META_CACHE.store(apk, archive.meta);
+    if (!archive.fingerprint.isEmpty() && PENDING_SIGNER_CACHE.get(apk) == null) {
+      PENDING_SIGNER_CACHE.put(apk, archive.fingerprint, archive.signerState);
+    }
+    if (archive.parsed && !PENDING_INSTALL_CACHE.matches(apk)) {
+      PENDING_INSTALL_CACHE.store(apk, archive.install);
+    }
+    return archive.meta;
   }
 
   private void showUpdateDialog(final AppUpdater.Release rel, String currentVersion) {
@@ -9358,22 +9403,32 @@ public final class MainActivity extends Activity {
       mineCode = mine.getLongVersionCode();
     } catch (PackageManager.NameNotFoundException | RuntimeException e) {
     }
-    String archivePkg = null;
-    String archiveSigners = "";
-    long archiveCode = 0;
+    // v0.3.13 (PadFont v1.3.19 · PayCal v0.6.6 parity): the archive fields come from the cache or
+    // the one shared read (readPendingArchive · SignerCache · PendingMetaCache ·
+    // InstallArchiveCache) instead of a second getPackageArchiveInfo call right before install.
+    AppUpdater.InstallArchive install = null;
     boolean parsed = false;
-    try {
-      android.content.pm.PackageInfo archive =
-          getPackageManager()
-              .getPackageArchiveInfo(apk.getAbsolutePath(), PackageManager.GET_SIGNING_CERTIFICATES);
-      if (archive != null) {
-        parsed = true;
-        archivePkg = archive.packageName;
-        archiveSigners = signerFingerprints(archive);
-        archiveCode = archive.getLongVersionCode();
-      }
-    } catch (RuntimeException e) {
+    if (PENDING_INSTALL_CACHE.matches(apk)) {
+      install = PENDING_INSTALL_CACHE.value();
+      parsed = install != null;
     }
+    if (!parsed) {
+      PendingArchive archive = readPendingArchive(apk);
+      if (archive != null) {
+        parsed = archive.parsed;
+        install = archive.install;
+        if (parsed) {
+          PENDING_INSTALL_CACHE.store(apk, install);
+          if (!archive.fingerprint.isEmpty() && PENDING_SIGNER_CACHE.get(apk) == null) {
+            PENDING_SIGNER_CACHE.put(apk, archive.fingerprint, archive.signerState);
+          }
+          if (!PENDING_META_CACHE.matches(apk)) PENDING_META_CACHE.store(apk, archive.meta);
+        }
+      }
+    }
+    String archivePkg = parsed && install != null ? install.packageName : null;
+    String archiveSigners = parsed && install != null ? install.signers : "";
+    long archiveCode = parsed && install != null ? install.versionCode : 0L;
     // v0.0.4: an APK Android cannot parse at all (truncated / corrupt download) is reported as
     // CORRUPT instead of passing as "unknown archive info".
     return InstallCheck.checkParsed(
@@ -9430,20 +9485,91 @@ public final class MainActivity extends Activity {
     if (apk == null || AppUpdater.isSymlink(apk) || !AppUpdater.isRegularNoFollow(apk)) return none;
     AppUpdater.SignerCache.Entry hit = PENDING_SIGNER_CACHE.get(apk);
     if (hit != null) return hit;
-    String fp = "";
-    try {
-      android.content.pm.PackageInfo archive =
-          getPackageManager()
-              .getPackageArchiveInfo(
-                  apk.getAbsolutePath(), PackageManager.GET_SIGNING_CERTIFICATES);
-      fp = signerFingerprints(archive);
-    } catch (RuntimeException e) {
-      fp = "";
-    }
+    // v0.3.13 (PadFont v1.3.19 · PayCal v0.6.6 parity): one archive read also yields the manifest
+    // metadata and install-compatibility fields for their own caches.
+    PendingArchive archive = readPendingArchive(apk);
+    String fp = archive == null ? "" : archive.fingerprint;
     if (fp.isEmpty()) return none;
-    int state = InstallCheck.signerState(installedSignerFull(), fp);
+    int state = archive.signerState;
     PENDING_SIGNER_CACHE.put(apk, fp, state);
+    if (!PENDING_META_CACHE.matches(apk)) PENDING_META_CACHE.store(apk, archive.meta);
+    if (!PENDING_INSTALL_CACHE.matches(apk)) PENDING_INSTALL_CACHE.store(apk, archive.install);
     return new AppUpdater.SignerCache.Entry(fp, state);
+  }
+
+  /**
+   * v0.3.13 (PadFont v1.3.19 · PayCal v0.6.6 parity): the single getPackageArchiveInfo read of
+   * the waiting APK shared by the signing-key fingerprint, the signer match state, the manifest
+   * metadata and the install-compatibility fields. A symbolic link, directory or special file is
+   * never handed to PackageManager (null).
+   */
+  private static final class PendingArchive {
+    final String fingerprint;
+    final int signerState;
+    final AppUpdater.PendingMeta meta;
+    final AppUpdater.InstallArchive install;
+    final boolean parsed;
+
+    PendingArchive(
+        String fingerprint,
+        int signerState,
+        AppUpdater.PendingMeta meta,
+        AppUpdater.InstallArchive install,
+        boolean parsed) {
+      this.fingerprint = fingerprint == null ? "" : fingerprint;
+      this.signerState = signerState;
+      this.meta = meta;
+      this.install = install;
+      this.parsed = parsed;
+    }
+  }
+
+  /**
+   * v0.3.13: reads the waiting APK archive once — PackageManager.getPackageArchiveInfo with
+   * GET_SIGNING_CERTIFICATES — and derives the signing certificate fingerprints, the signer match
+   * state against the installed app, the manifest metadata (minSdk · version code · version name
+   * · NOFOLLOW size) and the install-compatibility fields from that one result. This is the only
+   * getPackageArchiveInfo call in the app.
+   */
+  private PendingArchive readPendingArchive(File apk) {
+    if (apk == null || AppUpdater.isSymlink(apk) || !AppUpdater.isRegularNoFollow(apk)) return null;
+    long size = AppUpdater.regularFileSize(apk);
+    android.content.pm.PackageInfo archive = null;
+    try {
+      PackageManager pm = getPackageManager();
+      archive =
+          Build.VERSION.SDK_INT >= 33
+              ? pm.getPackageArchiveInfo(
+                  apk.getAbsolutePath(),
+                  PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES))
+              : pm.getPackageArchiveInfo(
+                  apk.getAbsolutePath(), PackageManager.GET_SIGNING_CERTIFICATES);
+    } catch (RuntimeException ignored) {
+    }
+    int minSdk = 0;
+    long code = 0L;
+    String versionName = "";
+    String pkg = "";
+    String fp = "";
+    boolean parsed = archive != null;
+    if (archive != null) {
+      try {
+        if (archive.applicationInfo != null) minSdk = archive.applicationInfo.minSdkVersion;
+        if (Build.VERSION.SDK_INT >= 28) code = archive.getLongVersionCode();
+        else code = archive.versionCode;
+        versionName = archive.versionName == null ? "" : archive.versionName.trim();
+        pkg = archive.packageName == null ? "" : archive.packageName;
+        fp = signerFingerprints(archive);
+      } catch (RuntimeException ignored) {
+      }
+    }
+    int state =
+        fp.isEmpty()
+            ? InstallCheck.SIGNER_STATE_UNKNOWN
+            : InstallCheck.signerState(installedSignerFull(), fp);
+    AppUpdater.PendingMeta meta = new AppUpdater.PendingMeta(minSdk, code, versionName, size);
+    AppUpdater.InstallArchive install = new AppUpdater.InstallArchive(pkg, fp, code);
+    return new PendingArchive(fp, state, meta, install, parsed);
   }
 
   /**
@@ -9882,16 +10008,24 @@ public final class MainActivity extends Activity {
 
   /** v0.3.1: removes only the update check history (last result / pending update untouched). */
   private void clearUpdateHistory() {
-    updateCheckHistoryRaw = "";
+    final int cleared;
     // v0.3.2: after clearing the history the filter chips are gone — start at 전체 again.
     // v0.3.12: the remembered ui pref resets to 전체 too, so the next check record is never hidden.
     historyFilter = UpdateHistory.FILTER_ALL;
     // v0.3.6: the collapse state (open.update_history) is dropped with the history too.
     // v0.3.12 audit: the same CHECK_HISTORY_LOCK the check worker holds — a check finishing at
     // the moment of the clear can no longer write its pre-clear list back over the clear.
+    // v0.3.13 (PayCal v0.6.6 parity): the removed history is kept in memory once for [되돌리기].
     synchronized (CHECK_HISTORY_LOCK) {
-      getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
-          .edit()
+      SharedPreferences sp = getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE);
+      // v0.3.13 audit: the stored pref is the authoritative copy (a check worker may have
+      // appended since the last render) — stash exactly what is removed.
+      String before = SafePrefs.text(sp, P_UPDATE_HISTORY, "");
+      lastClearedCheckRaw = before;
+      cleared = UpdateHistory.parse(before).size();
+      lastClearedCheckCount = cleared;
+      updateCheckHistoryRaw = "";
+      sp.edit()
           .remove(P_UPDATE_HISTORY)
           .remove(KEY_UPDATE_HISTORY_OPEN)
           .remove(KEY_UPDATE_RECORDS_OPEN)
@@ -9900,6 +10034,74 @@ public final class MainActivity extends Activity {
     }
     Toast.makeText(this, Lang.t("update_history_cleared_toast"), Toast.LENGTH_SHORT).show();
     render();
+    showUndoClearCheckDialog(cleared);
+  }
+
+  /**
+   * v0.3.13 (PayCal v0.6.6 · SmoothOS v0.6.1 parity): right after [기록 비우기] a confirmation
+   * offers a one-time [되돌리기] that restores the removed check history when no new check record
+   * has arrived in between.
+   */
+  private void showUndoClearCheckDialog(final int count) {
+    if (isDestroyed() || isFinishing() || count <= 0) return;
+    String bodyText = UpdateHistory.clearUndoBody(count);
+    if (bodyText.isEmpty()) return;
+    LinearLayout box = dialogBox();
+    dialogText(Views.overline(box, Lang.t("update_overline")), R.color.op_primary);
+    dialogText(Views.title(box, UpdateHistory.clearUndoTitle()), R.color.op_text);
+    TextView body = new TextView(this);
+    body.setText(bodyText);
+    Views.textSize(body, UiMetrics.DIALOG_BODY_SP);
+    dialogText(body, R.color.op_text_secondary);
+    body.setLineSpacing(0, 1.18f);
+    body.setPadding(0, dp(4), 0, dp(4));
+    box.addView(body);
+    final AlertDialog[] holder = new AlertDialog[1];
+    LinearLayout buttons = dialogButtons();
+    dialogButton(
+        buttons,
+        Lang.t("update_undo_btn"),
+        true,
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+          int restored = undoClearUpdateHistory();
+          Toast.makeText(this, UpdateHistory.undoDoneToast(restored), Toast.LENGTH_SHORT).show();
+          render();
+        });
+    dialogButton(
+        buttons,
+        Lang.t("update_detail_close"),
+        false,
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+        });
+    AlertDialog dialog = buildDialog(box, buttons);
+    holder[0] = dialog;
+    if (!presentDialog(dialog)) return;
+    applyDialogWindow(dialog);
+  }
+
+  /**
+   * v0.3.13: restores the check history kept by the last [기록 비우기] once — refuses (0) when the
+   * stash is empty or a new check record already filled the history.
+   */
+  private int undoClearUpdateHistory() {
+    synchronized (CHECK_HISTORY_LOCK) {
+      String stash = lastClearedCheckRaw;
+      int count = lastClearedCheckCount;
+      lastClearedCheckRaw = "";
+      lastClearedCheckCount = 0;
+      if (stash == null || stash.isEmpty() || count <= 0) return 0;
+      try {
+        SharedPreferences sp = getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE);
+        if (!SafePrefs.text(sp, P_UPDATE_HISTORY, "").isEmpty()) return 0;
+        sp.edit().putString(P_UPDATE_HISTORY, stash).apply();
+        updateCheckHistoryRaw = stash;
+        return count;
+      } catch (RuntimeException e) {
+        return 0;
+      }
+    }
   }
 
   /**
@@ -10384,9 +10586,16 @@ public final class MainActivity extends Activity {
 
   /** v0.3.7: removes only the stored download history (pending APK / check history untouched). */
   private void clearDownloadHistory() {
+    final int cleared;
     synchronized (DOWNLOAD_HISTORY_LOCK) {
-      getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE)
-          .edit()
+      SharedPreferences sp = getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE);
+      // v0.3.13 (PayCal v0.6.6 · SmoothOS v0.6.1 parity): keep the removed history in memory
+      // once so the [되돌리기] confirmation can restore it.
+      String before = SafePrefs.text(sp, P_DOWNLOAD_HISTORY, "");
+      lastClearedDownloadRaw = before;
+      cleared = DownloadHistory.parse(before).size();
+      lastClearedDownloadCount = cleared;
+      sp.edit()
           .remove(P_DOWNLOAD_HISTORY)
           .remove(KEY_UPDATE_RECORDS_OPEN)
           // v0.3.11: [기록 비우기] also resets the remembered download filter to 전체.
@@ -10397,6 +10606,73 @@ public final class MainActivity extends Activity {
     downloadFilter = DownloadHistory.FILTER_ALL;
     Toast.makeText(this, Lang.t("update_dl_history_cleared_toast"), Toast.LENGTH_SHORT).show();
     render();
+    showUndoClearDownloadDialog(cleared);
+  }
+
+  /**
+   * v0.3.13 (PayCal v0.6.6 · SmoothOS v0.6.1 parity): right after [기록 비우기] a confirmation
+   * offers a one-time [되돌리기] that restores the removed download history when no new download
+   * outcome has arrived in between.
+   */
+  private void showUndoClearDownloadDialog(final int count) {
+    if (isDestroyed() || isFinishing() || count <= 0) return;
+    String bodyText = DownloadHistory.clearUndoBody(count);
+    if (bodyText.isEmpty()) return;
+    LinearLayout box = dialogBox();
+    dialogText(Views.overline(box, Lang.t("update_overline")), R.color.op_primary);
+    dialogText(Views.title(box, DownloadHistory.clearUndoTitle()), R.color.op_text);
+    TextView body = new TextView(this);
+    body.setText(bodyText);
+    Views.textSize(body, UiMetrics.DIALOG_BODY_SP);
+    dialogText(body, R.color.op_text_secondary);
+    body.setLineSpacing(0, 1.18f);
+    body.setPadding(0, dp(4), 0, dp(4));
+    box.addView(body);
+    final AlertDialog[] holder = new AlertDialog[1];
+    LinearLayout buttons = dialogButtons();
+    dialogButton(
+        buttons,
+        Lang.t("update_undo_btn"),
+        true,
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+          int restored = undoClearDownloadHistory();
+          Toast.makeText(this, DownloadHistory.undoDoneToast(restored), Toast.LENGTH_SHORT).show();
+          render();
+        });
+    dialogButton(
+        buttons,
+        Lang.t("update_detail_close"),
+        false,
+        () -> {
+          if (holder[0] != null) holder[0].dismiss();
+        });
+    AlertDialog dialog = buildDialog(box, buttons);
+    holder[0] = dialog;
+    if (!presentDialog(dialog)) return;
+    applyDialogWindow(dialog);
+  }
+
+  /**
+   * v0.3.13: restores the download history kept by the last [기록 비우기] once — refuses (0) when
+   * the stash is empty or a new download outcome already filled the history.
+   */
+  private int undoClearDownloadHistory() {
+    synchronized (DOWNLOAD_HISTORY_LOCK) {
+      String stash = lastClearedDownloadRaw;
+      int count = lastClearedDownloadCount;
+      lastClearedDownloadRaw = "";
+      lastClearedDownloadCount = 0;
+      if (stash == null || stash.isEmpty() || count <= 0) return 0;
+      try {
+        SharedPreferences sp = getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE);
+        if (!SafePrefs.text(sp, P_DOWNLOAD_HISTORY, "").isEmpty()) return 0;
+        sp.edit().putString(P_DOWNLOAD_HISTORY, stash).apply();
+        return count;
+      } catch (RuntimeException e) {
+        return 0;
+      }
+    }
   }
 
   /**

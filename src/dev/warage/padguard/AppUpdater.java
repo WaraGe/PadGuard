@@ -28,7 +28,7 @@ import java.util.Map;
 
 /**
  * Update checker for PadGuard. It asks the public GitHub Releases API for the latest release of
- * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.3.12}), compares the
+ * {@link #REPO} (8-second connect/read timeout, {@code User-Agent: PadGuard/0.3.13}), compares the
  * tag with the installed version, extracts the {@code PadGuard-*.apk} and its {@code .sha256}
  * asset (or the API {@code digest}) and verifies the downloaded APK before it is handed to the
  * system installer. If the API is rate-limited (403) it falls back to the github.com
@@ -66,7 +66,7 @@ public final class AppUpdater {
   public static final String RELEASES_TAG_BASE = "https://github.com/" + REPO + "/releases/tag/";
   public static final String RELEASES_DOWNLOAD_BASE =
       "https://github.com/" + REPO + "/releases/download/";
-  public static final String USER_AGENT = "PadGuard/0.3.12";
+  public static final String USER_AGENT = "PadGuard/0.3.13";
   public static final int TIMEOUT_MS = 8000;
   /**
    * v0.3.4 (PayCal v0.5.6 · NextStop v0.1.30 · PadRemote v0.1.28 cross-patch): the whole time
@@ -4409,6 +4409,142 @@ public final class AppUpdater {
       long mtime = a.lastModifiedTime().toMillis();
       if (len <= 0L || len > MAX_APK_BYTES || mtime <= 0L) return "";
       return file.getAbsolutePath() + "|" + len + "|" + mtime;
+    }
+  }
+
+  /**
+   * v0.3.13 (PayCal v0.6.6 · PadFont v1.3.19 · PadCTS v1.3.21 parity): one-entry cache for the
+   * waiting APK's manifest metadata ({@link PendingMeta}) keyed by the same
+   * {@link SignerCache#cacheKey(File)} (absolute path · NOFOLLOW size · NOFOLLOW mtime) so a card
+   * re-render never calls {@code PackageManager.getPackageArchiveInfo} again for the same file.
+   * Links, special files, empty files and missing time stamps are never cached; a changed file
+   * misses at once and a false {@code matches} clears {#meta()}.
+   */
+  public static final class PendingMetaCache {
+    private String key = "";
+    private PendingMeta meta;
+    /** How many times the remembered metadata was reused without reading the archive. */
+    public int hits;
+    /** How many times freshly read metadata was stored. */
+    public int misses;
+
+    /** True when the remembered metadata still describes this file (else clears it and returns false). */
+    public synchronized boolean matches(File file) {
+      String k = SignerCache.cacheKey(file);
+      if (k.isEmpty()) {
+        key = "";
+        meta = null;
+        return false;
+      }
+      if (k.equals(key)) {
+        hits++;
+        return true;
+      }
+      key = "";
+      meta = null;
+      return false;
+    }
+
+    /** The remembered metadata — null when none matches the current file. */
+    public synchronized PendingMeta meta() {
+      return meta;
+    }
+
+    /** Stores freshly read metadata for {@code file}; a null value or invalid file clears the cache. */
+    public synchronized void store(File file, PendingMeta value) {
+      String k = SignerCache.cacheKey(file);
+      if (k.isEmpty() || value == null) {
+        key = "";
+        meta = null;
+        return;
+      }
+      misses++;
+      key = k;
+      meta = value;
+    }
+
+    /** Drops the remembered metadata (no waiting APK, after [파일 지우기], a new download or install). */
+    public synchronized void clear() {
+      key = "";
+      meta = null;
+    }
+  }
+
+  /**
+   * v0.3.13 (PadFont v1.3.19 · PayCal v0.6.6 parity): install-compatibility fields read from the
+   * waiting APK archive in the same single {@code PackageManager.getPackageArchiveInfo} call that
+   * yields the signing key and the manifest metadata — package name, canonical signing-certificate
+   * fingerprints (signing history included) and version code. Fields the platform could not parse
+   * stay "" / 0 and never block the install ({@link InstallCheck}); installCompatibility no
+   * longer reads the archive again.
+   */
+  public static final class InstallArchive {
+    public final String packageName;
+    public final String signers;
+    public final long versionCode;
+
+    public InstallArchive(String packageName, String signers, long versionCode) {
+      String p = packageName == null ? "" : packageName.trim();
+      this.packageName = p.length() > 255 ? p.substring(0, 255) : p;
+      this.signers = signers == null ? "" : signers.trim().toLowerCase(Locale.ROOT);
+      this.versionCode = Math.max(0L, versionCode);
+    }
+  }
+
+  /**
+   * v0.3.13 (PadFont v1.3.19 parity): caches the waiting APK's install-compatibility fields
+   * ({@link InstallArchive}) keyed by path · NOFOLLOW byte size · NOFOLLOW mtime so the pre-install
+   * check reuses the archive read the card already did instead of calling
+   * {@code getPackageArchiveInfo} again. Links, special files, empty files and missing time
+   * stamps are never cached (and clear the entry); a changed file misses at once.
+   */
+  public static final class InstallArchiveCache {
+    private String key = "";
+    private InstallArchive value;
+    /** How many times the remembered install fields were reused without reading the archive. */
+    public int hits;
+    /** How many times freshly read install fields were stored. */
+    public int misses;
+
+    /** True when the remembered install fields still describe this file (else clears and returns false). */
+    public synchronized boolean matches(File file) {
+      String k = SignerCache.cacheKey(file);
+      if (k.isEmpty()) {
+        key = "";
+        value = null;
+        return false;
+      }
+      if (k.equals(key)) {
+        hits++;
+        return true;
+      }
+      key = "";
+      value = null;
+      return false;
+    }
+
+    /** The remembered install fields — null when none matches the current file. */
+    public synchronized InstallArchive value() {
+      return value;
+    }
+
+    /** Stores freshly read install fields for {@code file}; a null value or invalid file clears the cache. */
+    public synchronized void store(File file, InstallArchive v) {
+      String k = SignerCache.cacheKey(file);
+      if (k.isEmpty() || v == null) {
+        key = "";
+        value = null;
+        return;
+      }
+      misses++;
+      key = k;
+      value = v;
+    }
+
+    /** Drops the remembered install fields (no waiting APK, after [파일 지우기], a new download or install). */
+    public synchronized void clear() {
+      key = "";
+      value = null;
     }
   }
 

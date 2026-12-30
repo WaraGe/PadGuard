@@ -400,11 +400,58 @@ public final class DownloadHistory {
     return null;
   }
 
-  /** v0.3.11: the localized short label of the newest failure, or "" when every record is ok / canceled. */
+  /**
+   * v0.3.11: the localized short label of the newest failure, or "" when every record is ok /
+   * canceled. v0.3.13: the failure class name is shown alongside the reason when the two differ
+   * — {@code HTTP 5xx · HTTP 503} · {@code 그 밖의 실패 · HTTP 404} — while a timeout keeps its
+   * budget wording ({@code 시간 초과 (16초 예산)}) and same-name classes are not repeated.
+   */
   public static String newestFailureLabel(List<Record> records) {
     Record fail = newestFailure(records);
     if (fail == null) return "";
-    return failureReasonLabel(fail);
+    return failureLabelWithClass(fail);
+  }
+
+  /** v0.3.13: one failed record's label with its class name — {@code HTTP 5xx · HTTP 503}. */
+  public static String failureLabelWithClass(Record rec) {
+    if (rec == null || !isFailure(rec)) return "";
+    String reason = failureReasonLabel(rec);
+    String cls = failureClassOf(rec);
+    if (cls.isEmpty()) return reason;
+    String label = filterLabel(cls);
+    if (reason.isEmpty()) return label;
+    if (reason.equals(label) || reason.startsWith(label)) return reason;
+    return label + " \u00b7 " + reason;
+  }
+
+  /** v0.3.13: number of failed records inside the newest {@link #MAX_RECORDS} window. */
+  public static int failureCount(List<Record> records) {
+    if (records == null) return 0;
+    int seen = 0;
+    int failures = 0;
+    for (Record r : records) {
+      if (r == null) continue;
+      if (seen >= MAX_RECORDS) break;
+      seen++;
+      if (isFailure(r)) failures++;
+    }
+    return failures;
+  }
+
+  /** v0.3.13: the [되돌리기] confirmation title after the download records were cleared. */
+  public static String clearUndoTitle() {
+    return Lang.t("update_dl_clear_undo_title");
+  }
+
+  /** v0.3.13: one-time undo explanation for {@code count} cleared download records, or "" for 0. */
+  public static String clearUndoBody(int count) {
+    if (count <= 0) return "";
+    return Lang.f("update_dl_clear_undo_body", count);
+  }
+
+  /** v0.3.13: toast after [되돌리기] restored the cleared download records (or none were left). */
+  public static String undoDoneToast(int count) {
+    return count > 0 ? Lang.f("update_dl_undo_done", count) : Lang.t("update_dl_undo_none");
   }
 
   /**
@@ -722,6 +769,11 @@ public final class DownloadHistory {
     if ("space".equals(rec.result)) {
       return Lang.f("update_dl_detail_title_fail", Lang.t("update_dl_reason_space"));
     }
+    // v0.3.13 (PayCal v0.6.6 · SmoothOS v0.6.1 parity): an HTTP 5xx failure is titled with its
+    // class name (HTTP 5xx) instead of the single status code.
+    if (FILTER_HTTP_5XX.equals(failureClassOf(rec))) {
+      return Lang.f("update_dl_detail_title_fail", filterLabel(FILTER_HTTP_5XX));
+    }
     String key = UpdateHistory.failureReasonKey(rec.detail);
     if (key.isEmpty()) return Lang.t("update_dl_detail_title_plain");
     return Lang.f("update_dl_detail_title_fail", UpdateHistory.reasonLabel(rec.detail));
@@ -744,9 +796,15 @@ public final class DownloadHistory {
     String key = UpdateHistory.failureReasonKey(rec.detail);
     if ("update_reason_offline".equals(key)) return Lang.t("update_dl_next_offline");
     if ("update_reason_timeout".equals(key)) return Lang.t("update_dl_next_timeout");
-    if ("update_reason_http_403".equals(key) || "update_reason_http".equals(key)) {
-      return Lang.t("update_dl_next_http");
+    if ("update_reason_http_403".equals(key)) return Lang.t("update_dl_next_http");
+    // v0.3.13 (PayCal v0.6.6 · SmoothOS v0.6.1 parity): a server error (HTTP 5xx) gets its own
+    // "try again shortly" sentence, separate from 4xx refusals, offline and blocked addresses.
+    if ("update_reason_http".equals(key)) {
+      int code = UpdateHistory.httpStatus(rec.detail);
+      if (code >= 500 && code <= 599) return Lang.t("update_dl_next_5xx");
+      return Lang.t("update_dl_next_4xx");
     }
+    if ("update_reason_blocked".equals(key)) return Lang.t("update_dl_next_blocked");
     return Lang.t("update_dl_next_failed");
   }
 
@@ -764,10 +822,14 @@ public final class DownloadHistory {
         .append(t.isEmpty() ? Lang.t("update_detail_unknown_time") : t);
     String elapsed = elapsedText(rec.elapsedMs);
     if (!elapsed.isEmpty()) sb.append(" \u00b7 ").append(elapsed);
+    // v0.3.13: the result line names the failure class alongside the outcome — 실패 · HTTP 5xx.
+    String clsLabel = failureClassOf(rec);
+    StringBuilder resultPart = new StringBuilder(Lang.t("update_hist_fail"));
+    if (!clsLabel.isEmpty()) resultPart.append(" \u00b7 ").append(filterLabel(clsLabel));
     sb.append('\n')
         .append(Lang.t("update_detail_result"))
         .append(" \u00b7 ")
-        .append(Lang.t("update_hist_fail"));
+        .append(resultPart);
     String reason = cleanDetail(rec.detail);
     // v0.3.10 (SmoothOS v0.5.7 · PadCTS v1.3.18 parity): the hash-failure tokens read as their
     // localized labels instead of the raw technical token; a damaged .sha256 asset token reads
