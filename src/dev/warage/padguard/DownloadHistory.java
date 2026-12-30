@@ -808,6 +808,37 @@ public final class DownloadHistory {
   }
 
   /**
+   * v0.3.17 (SmoothOS v0.6.5 · PadRemote v0.1.43 parity — 차단 사유 문장 통합): one human-readable
+   * sentence for a blocked waiting APK, shared by the card callout · update popup · blocked dialog
+   * · diagnostics report. A minSdk / same-versionCode block ({@link InstallCheck#MIN_SDK} ·
+   * {@link InstallCheck#SAME_VERSION}) is explained by the waiting APK's own compatibility notice
+   * ({@link #pendingCompatNotice}); an install-check block (signer · downgrade · package ·
+   * corrupt) uses its {@link InstallCheck#messageKey} sentence; anything else (unknown reason,
+   * missing translation) falls back to the blocked title.
+   */
+  public static String pendingBlockReason(
+      String block,
+      int minSdk,
+      long archiveVersionCode,
+      int deviceSdk,
+      long installedVersionCode) {
+    String b = block == null ? "" : block.trim();
+    if (InstallCheck.MIN_SDK.equals(b) || InstallCheck.SAME_VERSION.equals(b)) {
+      String compat =
+          pendingCompatNotice(minSdk, archiveVersionCode, deviceSdk, installedVersionCode);
+      if (!compat.isEmpty()) return compat;
+    } else if (!b.isEmpty()) {
+      String key = InstallCheck.messageKey(b);
+      if (!key.isEmpty()) {
+        String text = Lang.t(key);
+        // Lang.t returns the key itself for a missing translation — never show a raw key.
+        if (!text.isEmpty() && !key.equals(text)) return text;
+      }
+    }
+    return Lang.t("update_blocked_title");
+  }
+
+  /**
    * v0.3.10 (PayCal v0.6.2 · PadCTS v1.3.18 parity): one line of the waiting update file —
    * {@code 받아 둔 업데이트 파일 · PadGuard-0.3.10.apk · 0.75 MB · SHA-256 08a17368523b…}. The
    * decimal size (KB/MB/GB/TB) and the first-12-hex digest are omitted when unknown; "" when the

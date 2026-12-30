@@ -1417,12 +1417,27 @@ public final class Lang {
     };
   }
 
+  /** v0.3.17 rows kept in their own table so the main ROWS array initializer stays under the JVM 64 KB method limit. */
+  private static final String[][] ROWS_V0317 = rowsV0317();
+
+  private static String[][] rowsV0317() {
+    return new String[][] {
+      {"update_diag_pending_block", "대기 APK 차단: %1$s", "Pending APK blocked: %1$s", "待安装 APK 已拦截：%1$s", "待機 APK ブロック: %1$s", "Ожидающий APK заблокирован: %1$s", "APK รอติดตั้งถูกบล็อก: %1$s"},
+      {"update_diag_storage", "저장 공간 잔존: %1$s", "Storage leftovers: %1$s", "存储空间残留：%1$s", "ストレージの残存物: %1$s", "Остатки в хранилище: %1$s", "ข้อมูลตกค้างในพื้นที่เก็บข้อมูล: %1$s"},
+      {"whatsnew_v0317_1", "설치가 차단된 대기 중인 업데이트 파일이 있으면 업데이트 팝업에도 사유와 [파일 지우기] 바로가기가 나오고, 바로가기는 카드와 같은 확인 창을 연 뒤에만 지워요.", "When a waiting update file is blocked, the update popup now shows the reason and a [Delete file] shortcut that opens the same confirmation dialog as the card and deletes only after you confirm.", "当待安装的更新文件被拦截时，更新弹窗也会显示原因和 [删除文件] 快捷按钮；该按钮会打开与卡片相同的确认窗口，确认后才会删除。", "インストールがブロックされた待機中の更新ファイルがあると、アップデートのポップアップにも理由と [ファイルを削除] のショートカットが出て、カードと同じ確認ダイアログを開き、確認してから削除します。", "Если ожидающий файл обновления заблокирован, в окне обновления теперь видны причина и ярлык [Удалить файл], который открывает то же окно подтверждения, что и карточка, и удаляет только после подтверждения.", "เมื่อไฟล์อัปเดตที่รออยู่ถูกบล็อก หน้าต่างอัปเดตจะแสดงสาเหตุและปุ่มทางลัด [ลบไฟล์] ซึ่งเปิดหน้าต่างยืนยันเดียวกับการ์ด และจะลบเมื่อยืนยันแล้วเท่านั้น"},
+      {"whatsnew_v0317_2", "설치 상태 캐시(설치된 서명·versionCode·대기 APK 서명·정보)는 패키지의 마지막 업데이트 시각과 versionCode가 바뀌면 한 번 읽어 스스로 비워요.", "The installed-state caches (installed signer, versionCode and the waiting APK's signer and info) now clear themselves through one resume read when the package's lastUpdateTime or versionCode changes.", "安装状态缓存（已安装签名、versionCode 以及待安装 APK 的签名和信息）在包的 lastUpdateTime 或 versionCode 变化时，会通过一次读取自动清空。", "インストール状態のキャッシュ（インストール済み署名・versionCode・待機 APK の署名・情報）は、パッケージの lastUpdateTime や versionCode が変わると、再開時の 1 回の読み取りで自動的に破棄されます。", "Кэши состояния установки (подпись установленного приложения, versionCode, подпись и данные ожидающего APK) теперь сами очищаются одним чтением при возобновлении, если lastUpdateTime или versionCode пакета изменились.", "แคชสถานะการติดตั้ง (ลายเซ็นที่ติดตั้ง versionCode และลายเซ็นกับข้อมูลของ APK รอติดตั้ง) จะล้างตัวเองด้วยการอ่านครั้งเดียวตอนกลับมาแอปเมื่อ lastUpdateTime หรือ versionCode ของแพ็กเกจเปลี่ยน"},
+      {"whatsnew_v0317_3", "차단 사유 문장을 카드·팝업·다이얼로그가 같은 문장으로 보여 주고, [진단 복사]·[진단 공유]에 대기 APK 차단 사유와 저장 공간 잔존 요약을 넣었어요.", "The card, popup and dialog now share one block-reason sentence, and [Copy diagnostics] and [Share diagnostics] include the waiting APK's block reason and a storage-leftover summary.", "卡片、弹窗和对话框现在共用同一句拦截原因，[复制诊断] 和 [分享诊断] 中也会加入待安装 APK 的拦截原因和存储空间残留摘要。", "カード・ポップアップ・ダイアログがブロック理由を同じ一文で示すようになり、[診断をコピー]・[診断を共有] に待機 APK のブロック理由とストレージ残存物の要約が入ります。", "Карточка, окно обновления и диалог теперь показывают одну и ту же фразу о причине блокировки, а [Копировать диагностику] и [Поделиться диагностикой] включают причину блокировки ожидающего APK и сводку остатков в хранилище.", "การ์ด หน้าต่าง และไดอะล็อกแสดงประโยคสาเหตุที่ถูกบล็อกเหมือนกัน และ [คัดลอกข้อมูลวินิจฉัย] · [แชร์ข้อมูลวินิจฉัย] มีสาเหตุที่ APK รอติดตั้งถูกบล็อกและสรุปข้อมูลตกค้างในพื้นที่เก็บข้อมูล"},
+      {"whatsnew_v0317_4", "심층 감사로 팝업의 차단 안내가 최신 태그가 아닌 대기 파일 자신의 정보를 읽도록 고치고, 지울 파일이 없을 때 [파일 지우기]가 성공 토스트를 띄우던 경우와 카드의 중복 안내를 고쳤어요.", "A deep audit made the popup judge the waiting file by its own info rather than the latest tag, stopped [Delete file] from showing a success toast when there is nothing to delete, and removed a duplicate notice on the card.", "深度审计让弹窗按待安装文件自身的信息判断拦截，而不是最新标签；修复了没有可删文件时 [删除文件] 仍提示成功的问题，并去掉了卡片上重复的提示。", "深い監査で、ポップアップのブロック案内が最新タグではなく待機ファイル自身の情報を読むように直し、消すファイルがないのに [ファイルを削除] が成功トーストを出す場合と、カードの重複した案内を直しました。", "Глубокая проверка научила окно обновления судить о блокировке по самому ожидающему файлу, а не по последнему тегу, убрала ложное сообщение об успешном удалении [Удалить файл] при отсутствии файла и дублирующее уведомление на карточке.", "การตรวจเชิงลึกแก้ให้หน้าต่างอัปเดตตัดสินการบล็อกจากข้อมูลของไฟล์ที่รออยู่เอง ไม่ใช่แท็กล่าสุด แก้ [ลบไฟล์] ที่ขึ้นว่าสำเร็จทั้งที่ไม่มีไฟล์ให้ลบ และลบข้อความแจ้งซ้ำบนการ์ด"},
+      {"whatsnew_v0317_5", "6개 언어 문구와 360dp·1.15× 줄바꿈 예산을 확인하고 회귀 테스트로 고정했어요.", "Checked the six-language wording and the 360 dp / 1.15× line-wrap budgets and pinned them with regression tests.", "检查了六种语言文案和 360 dp / 1.15× 换行预算，并用回归测试固定。", "6 言語の文言と 360 dp・1.15× の折り返し予算を確認し、回帰テストで固定しました。", "Проверены формулировки на шести языках и бюджеты переноса строк 360 dp / 1,15×, всё закреплено регрессионными тестами.", "ตรวจข้อความทั้งหกภาษาและงบการตัดบรรทัด 360 dp / 1.15× แล้วยืนยันด้วยการทดสอบถดถอย"}
+    };
+  }
+
   static {
     Map<String, String[]> byKey = new LinkedHashMap<>();
     Map<String, Map<String, String>> byLang = new LinkedHashMap<>();
     for (String code : CODES) byLang.put(code, new LinkedHashMap<String, String>());
     List<String> keys = new ArrayList<>();
-    for (String[][] table : new String[][][] {ROWS, ROWS_V0313, ROWS_V0314, ROWS_V0315, ROWS_V0316}) {
+    for (String[][] table : new String[][][] {ROWS, ROWS_V0313, ROWS_V0314, ROWS_V0315, ROWS_V0316, ROWS_V0317}) {
       for (String[] row : table) {
         String key = row[0];
         byKey.put(key, row);
