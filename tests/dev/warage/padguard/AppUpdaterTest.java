@@ -1290,7 +1290,7 @@ public final class AppUpdaterTest {
     v0314Progress();
     v0314Live();
     v0315Progress();
-    // v0315Live();
+    v0315Live();
     System.out.println("PASS: AppUpdater + manifest JVM tests (" + checks + " checks)");
   }
 
@@ -5612,8 +5612,8 @@ public final class AppUpdaterTest {
   private static final int LIVE_LOCATION_0314_LEN = 947;
   /** v0.3.15: the live signed GitHub 302 Location captured from the v0.3.15 probe (release-assets.githubusercontent.com). */
   private static final String LIVE_LOCATION_0315 =
-      "__LIVE_LOCATION_0315__";
-  private static final int LIVE_LOCATION_0315_LEN = 0;
+      "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/abed68b6-fa40-43e6-b400-471e2340018f?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-30T08%3A47%3A44Z&rscd=attachment%3B+filename%3DPadGuard-0.3.15.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-30T07%3A47%3A19Z&ske=2026-12-30T08%3A47%3A44Z&sks=b&skv=2018-11-09&sig=vOFbYsaejhuWBWatxPT31HL63aQlfrUnN12Q%2BI0Ha7s%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODYxODQ1OCwibmJmIjoxNzk4NjE4MTU4LCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.wkqg6d_bf329kS195k2Y0Pwqa7s4476t3WgAELrFICU&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.3.15.apk&response-content-type=application%2Fvnd.android.package-archive";
+  private static final int LIVE_LOCATION_0315_LEN = 949;
 
   /** v0.3.10: the live signed GitHub 302 Location captured from the v0.3.10 probe (949 chars, release-assets.githubusercontent.com). */
   private static final String LIVE_LOCATION_0310 =
@@ -9765,8 +9765,8 @@ public final class AppUpdaterTest {
     check(notes.contains(LIVE_LOCATION_0315) && notes.contains("1271키") && notes.contains("v0.3.16")
             && notes.contains("실기기 미검증"),
         "v0.3.15 release notes record the measured live Location, key count, next candidates and device caveat");
-    check(notes.contains("794,596") && notes.contains("__CHK_MS__ ms") && notes.contains("__DL_MS__ ms")
-            && notes.contains("__LOC_LEN__자") && notes.contains("__EVENTS__개") && notes.contains("__BUCKETS__개"),
+    check(notes.contains("794,596") && notes.contains("588 ms") && notes.contains("470 ms")
+            && notes.contains("949자") && notes.contains("14개") && notes.contains("11개"),
         "v0.3.15 release notes record the measured size, probe timings, Location length, progress events and TalkBack buckets");
     long now = 1_798_620_000_000L;
     check("update_next_tls".equals(UpdateHistory.nextActionKey("SSL handshake failed"))

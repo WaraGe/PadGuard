@@ -131,7 +131,7 @@ public final class UiModelTest {
     v0314ReleaseDocs();
     v0315Features();
     v0315Audit();
-    // v0315ReleaseDocs();
+    v0315ReleaseDocs();
     System.out.println("PASS: UiModel JVM tests (" + checks + " checks)");
   }
 
