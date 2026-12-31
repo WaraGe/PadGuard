@@ -20,8 +20,8 @@ import java.util.List;
  * <ul>
  *   <li>{@link #scan(File, String, long)} — 잔존 목록을 이름 순으로 돌려준다. 대상은
  *       {@code PadGuard-*.apk.idsig}와 {@code PadGuard-*.apk.part}뿐이며, 지금 대기 중인 APK의
- *       동반 파일({@code <pending>.idsig} · {@code <pending>.part})과 최근(6시간 미만,
- *       {@link AppUpdater#ORPHAN_PART_MAX_AGE_MS}) {@code .part}는 진행 중인 저장과 경합하지
+ *       동반 파일({@code <pending>.idsig} · {@code <pending>.part})과 최근(6시간 이하 — 정확히 6시간
+ *       된 파일 포함, {@link AppUpdater#isOrphanPartStale}) {@code .part}는 진행 중인 저장과 경합하지
  *       않도록 건드리지 않는다({@link AppUpdater#pruneOrphanParts}와 같은 규칙).</li>
  *   <li>심볼릭 링크는 대상을 따라가지 않는다(NOFOLLOW) — 링크 자체의 크기는 0바이트로 세고 링크만
  *       정리한다. 실제 디렉터리·특수 파일은 세지도 지우지도 않는다(디렉터리 안전). 디렉터리 자체가
@@ -95,9 +95,13 @@ public final class UpdateStorage {
       // 대기 중인 APK의 동반 파일은 지금 설치에 쓰일 수 있으므로 남긴다(pruneOrphanParts와 같은 규칙).
       if (!keep.isEmpty() && (n.equals(keep + ".idsig") || n.equals(keep + ".part"))) continue;
       if (part && !link) {
-        // 진행 중인 저장과 경합하지 않도록 오래된(6시간 이상) .part만 잔존으로 본다.
-        long modified = f.lastModified();
-        if (modified <= 0L || nowMs - modified < AppUpdater.ORPHAN_PART_MAX_AGE_MS) continue;
+        // 진행 중인 저장과 경합하지 않도록 오래된(6시간 초과) .part만 잔존으로 본다.
+        // v1.0.0 final audit: AppUpdater.isOrphanPartStale 하나의 규칙을 쓴다 — 예전에는 이 자리의
+        // "6시간 이상"(now - mtime < MAX 제외)과 pruneOrphanParts의 "6시간 초과"(age > MAX)가
+        // 정확히 6시간 된 .part에서 어긋나, 한 곳은 잔존으로 세고 다른 곳은 진행 중으로 남겼다.
+        if (!AppUpdater.isOrphanPartStale(f.lastModified(), nowMs, AppUpdater.ORPHAN_PART_MAX_AGE_MS)) {
+          continue;
+        }
       }
       long size = link ? 0L : AppUpdater.regularFileSize(f);
       out.add(new Leftover(n, Math.max(0L, size), link, part));

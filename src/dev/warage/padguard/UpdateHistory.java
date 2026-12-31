@@ -1782,6 +1782,87 @@ public final class UpdateHistory {
     sb.append(clean);
   }
 
+  /**
+   * v1.0.0 final audit: the update diagnostics report that never loses the newest check record
+   * (v0.3.17 next candidate 3). The report keeps the same line order as before — the fixed state
+   * lines, the download block (heading built from the bullets that survive), its statistics line,
+   * the check summary lines and the newest-first check rows — but when the whole text would pass
+   * {@link #MAX_DIAGNOSTICS_CHARS} (4,000) it first drops the OLDEST record of whichever history
+   * holds more records (ties drop the download block's oldest row, so the two histories alternate
+   * and both stay represented). A history's newest row is only dropped once it is the last one
+   * left: the download block loses its newest row before the newest check row does. Only when the
+   * fixed lines alone overflow does the plain {@link #diagnostics(String, List)} ellipsis cut
+   * apply. Lines are sanitized exactly like {@link #diagnostics(String, List)}.
+   */
+  public static String diagnosticsWithRecords(
+      String header,
+      List<String> fixedLines,
+      List<String> downloadBullets,
+      String downloadStats,
+      List<String> checkSummaryLines,
+      List<String> checkBullets) {
+    List<String> dl = copyLines(downloadBullets);
+    List<String> ck = copyLines(checkBullets);
+    while (true) {
+      List<String> lines = new ArrayList<>();
+      lines.addAll(copyLines(fixedLines));
+      if (!dl.isEmpty()) {
+        lines.add(DownloadHistory.reportHeading(dl.size()));
+        lines.addAll(dl);
+        if (downloadStats != null && !Diagnostic.clean(downloadStats).isEmpty()) {
+          lines.add(downloadStats);
+        }
+      }
+      lines.addAll(copyLines(checkSummaryLines));
+      lines.addAll(ck);
+      if (diagnosticsLength(header, lines) <= MAX_DIAGNOSTICS_CHARS) {
+        return diagnostics(header, lines);
+      }
+      if (dl.isEmpty() && ck.isEmpty()) {
+        // The fixed part alone is over the cap: fall back to the plain 4,000-char cut.
+        return diagnostics(header, lines);
+      }
+      if (dl.size() > 1 || ck.size() > 1) {
+        // Drop the oldest row of the longer history; a tie drops the download block's oldest row
+        // (the next pass then drops a check row, so the two blocks alternate).
+        if (ck.size() > dl.size() && ck.size() > 1) {
+          ck.remove(ck.size() - 1);
+        } else if (dl.size() > 1) {
+          dl.remove(dl.size() - 1);
+        } else {
+          ck.remove(ck.size() - 1);
+        }
+      } else if (!dl.isEmpty()) {
+        dl.remove(dl.size() - 1);
+      } else {
+        ck.remove(ck.size() - 1);
+      }
+    }
+  }
+
+  /** Clean copy of a line list, null-safe (null entries dropped). */
+  private static List<String> copyLines(List<String> src) {
+    List<String> out = new ArrayList<>();
+    if (src == null) return out;
+    for (String s : src) {
+      if (s != null) out.add(s);
+    }
+    return out;
+  }
+
+  /**
+   * Length of the text {@link #diagnostics(String, List)} would build for the same header and
+   * lines without its 4,000-char cut — the same cleaning and 300-char line cap applied.
+   */
+  private static int diagnosticsLength(String header, List<String> lines) {
+    StringBuilder sb = new StringBuilder();
+    addDiagnosticsLine(sb, header);
+    if (lines != null) {
+      for (String l : lines) addDiagnosticsLine(sb, l);
+    }
+    return sb.length();
+  }
+
   /** Minimal JSON string literal (only control / quote / backslash need escaping after sanitizeError). */
   static String jsonString(String s) {
     if (s == null) return "\"\"";

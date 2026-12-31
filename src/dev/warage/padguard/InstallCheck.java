@@ -80,6 +80,25 @@ public final class InstallCheck {
     return a.equals(b) ? SIGNER_STATE_MATCH : SIGNER_STATE_MISMATCH;
   }
 
+  /**
+   * v1.0.0 final audit: the signer state the waiting-APK card and its detail dialog show — like
+   * {@link #signerState(String, String)} but a valid v3 key rotation counts as a match. Before,
+   * the summary caption and the success-detail signer line used exact set equality, so an APK
+   * signed with the next key of a rotation lineage read "불일치" while the install check
+   * ({@link #check(String, String, String, String, long, long)} → {@link #signersCoverInstalled})
+   * accepted the very same file. Known and equal, or the archive's signer list covering every
+   * installed signer → {@link #SIGNER_STATE_MATCH}; both known but not covering →
+   * {@link #SIGNER_STATE_MISMATCH}; anything unreadable stays {@link #SIGNER_STATE_UNKNOWN}.
+   */
+  public static int signerCompatState(String installedSigners, String archiveSigners) {
+    if (installedSigners == null || archiveSigners == null) return SIGNER_STATE_UNKNOWN;
+    String a = installedSigners.trim().toLowerCase(Locale.ROOT);
+    String b = archiveSigners.trim().toLowerCase(Locale.ROOT);
+    if (a.isEmpty() || b.isEmpty()) return SIGNER_STATE_UNKNOWN;
+    if (a.equals(b) || signersCoverInstalled(a, b)) return SIGNER_STATE_MATCH;
+    return SIGNER_STATE_MISMATCH;
+  }
+
   /** v0.3.0: Lang key for {@link #signerState(String, String)} — 일치 / 불일치 / 확인 불가. */
   public static String signerSummaryKey(int state) {
     if (state == SIGNER_STATE_MATCH) return "update_signer_match";

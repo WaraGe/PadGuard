@@ -370,7 +370,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v0317_1", "whatsnew_v0317_2", "whatsnew_v0317_3", "whatsnew_v0317_4", "whatsnew_v0317_5"
+    "whatsnew_v100_1", "whatsnew_v100_2", "whatsnew_v100_3", "whatsnew_v100_4", "whatsnew_v100_5"
   };
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
@@ -8025,8 +8025,10 @@ public final class MainActivity extends Activity {
       if (!pendingFileSummary.isEmpty()) Views.caption(upCard, pendingFileSummary);
       // v0.3.0: one-line install summary — signer match (installed vs pending certificate),
       // version code and decimal size (KB/MB/GB) in a single caption.
+      // v1.0.0 final audit: signerCompatState — a v3 key-rotation lineage counts as 일치 (the
+      // same rule installCompatibility accepts the file with), not 불일치.
       int signerState =
-          InstallCheck.signerState(installedSignerFull(), pendingSignerFull(pendingInstall));
+          InstallCheck.signerCompatState(installedSignerFull(), pendingSignerFull(pendingInstall));
       Views.caption(
           upCard,
           Lang.f(
@@ -9936,10 +9938,12 @@ public final class MainActivity extends Activity {
       } catch (RuntimeException ignored) {
       }
     }
+    // v1.0.0 final audit: the summary caption / detail signer line use the compatibility state,
+    // so a v3 key-rotation lineage that installCompatibility accepts is shown as 일치, not 불일치.
     int state =
         fp.isEmpty()
             ? InstallCheck.SIGNER_STATE_UNKNOWN
-            : InstallCheck.signerState(installedSignerFull(), fp);
+            : InstallCheck.signerCompatState(installedSignerFull(), fp);
     AppUpdater.PendingMeta meta = new AppUpdater.PendingMeta(minSdk, code, versionName, size);
     AppUpdater.InstallArchive install = new AppUpdater.InstallArchive(pkg, fp, code);
     return new PendingArchive(fp, state, meta, install, parsed);
@@ -11384,28 +11388,36 @@ public final class MainActivity extends Activity {
         DownloadHistory.parse(
             SafePrefs.text(
                 getSharedPreferences(Lang.PREFS, Context.MODE_PRIVATE), P_DOWNLOAD_HISTORY, ""));
-    if (!dlRecords.isEmpty()) {
-      lines.addAll(DownloadHistory.reportLines(dlRecords));
+    // v1.0.0 final audit (v0.3.17 next candidate 3): the download block, its statistics line and
+    // the check rows are handed to UpdateHistory.diagnosticsWithRecords separately, so when the
+    // whole report passes 4,000 chars the OLDEST rows of the longer history are dropped first
+    // instead of the blind end cut that used to lose the newest check rows written last.
+    List<String> dlBullets = DownloadHistory.reportBullets(dlRecords);
+    String dlStatsLine = "";
+    if (!dlBullets.isEmpty()) {
       // v0.3.9 (PadCTS v1.3.16 · PadFont v1.3.14 parity): the one-line download statistics go
       // into the report right after the download-record block — 최근 3건 중 성공 1건 (33%) · 평균 189 ms.
       String dlStats = DownloadHistory.statsLine(dlRecords);
-      if (!dlStats.isEmpty()) lines.add(Lang.f("update_diag_dl_stats", dlStats));
+      if (!dlStats.isEmpty()) dlStatsLine = Lang.f("update_diag_dl_stats", dlStats);
     }
     List<UpdateHistory.Record> records = UpdateHistory.parse(updateCheckHistoryRaw);
     // v0.3.4: one "확인 요약:" line (count badges + recent success rate) before the per-record
     // lines; each record line carries its elapsed ms (UpdateHistory.line).
+    List<String> checkSummary = new ArrayList<>();
     String historySummary = UpdateHistory.historySummary(records);
     if (!historySummary.isEmpty()) {
-      lines.add(Lang.f("update_diag_summary", historySummary));
+      checkSummary.add(Lang.f("update_diag_summary", historySummary));
     }
+    List<String> checkBullets = new ArrayList<>();
     if (records.isEmpty()) {
-      lines.add(Lang.t("update_diag_none"));
+      checkSummary.add(Lang.t("update_diag_none"));
     } else {
       for (UpdateHistory.Record rec : records) {
-        lines.add("\u2022 " + UpdateHistory.line(rec, formatShortDate(rec.atMs)));
+        checkBullets.add("\u2022 " + UpdateHistory.line(rec, formatShortDate(rec.atMs)));
       }
     }
-    return UpdateHistory.diagnostics(Lang.t("update_diag_title"), lines);
+    return UpdateHistory.diagnosticsWithRecords(
+        Lang.t("update_diag_title"), lines, dlBullets, dlStatsLine, checkSummary, checkBullets);
   }
 
   /** v0.3.1: [진단 복사] — copies the update diagnostics; the toast follows the real copy result. */

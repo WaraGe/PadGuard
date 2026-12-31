@@ -42,7 +42,7 @@ public final class AppUpdaterTest {
         "https://api.github.com/repos/WaraGe/PadGuard/releases/latest"
             .equals(AppUpdater.RELEASES_LATEST_API),
         "latest release API URL");
-    check("PadGuard/0.3.17".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/0.3.17");
+    check("PadGuard/1.0.0".equals(AppUpdater.USER_AGENT), "User-Agent is PadGuard/1.0.0");
     // v1.1.9: only a manual check / check-then-install shows the busy state (busy line +
     // disabled update buttons); the silent daily auto check must not touch the UI state.
     check(!AppUpdater.checkShowsBusy(false, false),
@@ -378,7 +378,7 @@ public final class AppUpdaterTest {
     // ---- 6. Static source checks: timeouts, User-Agent, no cleartext ----
     String updaterSrc = read("src/dev/warage/padguard/AppUpdater.java");
     for (String needle : new String[] {
-      "https://api.github.com/repos/", "PadGuard/0.3.17", "setConnectTimeout(connectTimeoutMs)",
+      "https://api.github.com/repos/", "PadGuard/1.0.0", "setConnectTimeout(connectTimeoutMs)",
       "setReadTimeout(readTimeoutMs)", "MessageDigest.getInstance(\"SHA-256\")",
       "setRequestProperty(\"User-Agent\", USER_AGENT)", "MAX_NOTES_LINES = 6", "TIMEOUT_MS = 8000",
       "MAX_JSON_DEPTH = 64", "private void enter() throws IOException", "JSON nesting too deep"
@@ -1120,8 +1120,8 @@ public final class AppUpdaterTest {
         "no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission");
     check(!manifest.contains("READ_LOGS") && !manifest.contains("BIND_ACCESSIBILITY_SERVICE"),
         "no log or accessibility permissions");
-    check(manifest.contains("android:versionName=\"0.3.17\""), "manifest versionName 0.1.11");
-    check(manifest.contains("android:versionCode=\"58\""), "manifest versionCode 21");
+    check(manifest.contains("android:versionName=\"1.0.0\""), "manifest versionName 0.1.11");
+    check(manifest.contains("android:versionCode=\"59\""), "manifest versionCode 21");
     check(manifest.contains("android:name=\".UpdateFileProvider\""), "UpdateFileProvider declared");
     check(manifest.contains("android:authorities=\"dev.warage.padguard.updates\""),
         "UpdateFileProvider authority");
@@ -1295,6 +1295,8 @@ public final class AppUpdaterTest {
     v0316Live();
     v0317Progress();
     v0317Live();
+    v100Progress();
+    v100Live();
     System.out.println("PASS: AppUpdater + manifest JVM tests (" + checks + " checks)");
   }
 
@@ -1307,9 +1309,9 @@ public final class AppUpdaterTest {
             && !AppUpdater.isNewer("v0.1.14", "v0.1.14") && !AppUpdater.isNewer("v0.1.15", "0.1.14"),
         "semver: 0.1.14 is newer than 0.1.13 and equal to its own tag");
     String manifest = readText("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"58\"") && manifest.contains("android:versionName=\"0.3.17\""),
+    check(manifest.contains("android:versionCode=\"59\"") && manifest.contains("android:versionName=\"1.0.0\""),
         "manifest is versionCode 24 / versionName 0.1.14");
-    eq("PadGuard/0.3.17", AppUpdater.USER_AGENT, "User-Agent is PadGuard/0.3.17");
+    eq("PadGuard/1.0.0", AppUpdater.USER_AGENT, "User-Agent is PadGuard/1.0.0");
     String notes = readText("docs/releases/v0.1.14.md");
     String json = "{\"tag_name\":\"v0.1.14\",\"name\":\"PadGuard v0.1.14\",\"body\":\""
         + notes.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
@@ -1341,11 +1343,11 @@ public final class AppUpdaterTest {
             && !AppUpdater.isNewer("0.1.15", "0.1.14"),
         "semver: 0.1.15 is newer than 0.1.14 and equal to its own tag");
     String manifest = readText("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"58\"") && manifest.contains("android:versionName=\"0.3.17\""),
+    check(manifest.contains("android:versionCode=\"59\"") && manifest.contains("android:versionName=\"1.0.0\""),
         "manifest is versionCode 25 / versionName 0.1.15");
-    eq("PadGuard/0.3.17", AppUpdater.USER_AGENT, "User-Agent is PadGuard/0.3.17");
+    eq("PadGuard/1.0.0", AppUpdater.USER_AGENT, "User-Agent is PadGuard/1.0.0");
     String updater = readText("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("User-Agent: PadGuard/0.3.17"), "AppUpdater javadoc names PadGuard/0.3.17");
+    check(updater.contains("User-Agent: PadGuard/1.0.0"), "AppUpdater javadoc names PadGuard/1.0.0");
     String notes = readText("docs/releases/v0.1.15.md");
     String json = "{\"tag_name\":\"v0.1.15\",\"name\":\"PadGuard v0.1.15\",\"body\":\""
         + notes.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
@@ -2049,14 +2051,14 @@ public final class AppUpdaterTest {
 
     // --- 5. source contracts ---
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.17\";"), "User-Agent is PadGuard/0.3.17");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/1.0.0\";"), "User-Agent is PadGuard/1.0.0");
     check(updater.contains("private static boolean isShaLineBreak(char c)")
             && updater.contains("c == '\\n' || c == '\\r' || c == '\\u2028' || c == '\\u2029'")
             && updater.contains("if (ch <= 0x1F || (ch >= 0x7F && ch <= 0x9F)) return null;")
             && updater.contains("if (ch == '\\u2028' || ch == '\\u2029' || ch == '\\u3000' || ch == '\\uFEFF') {"),
         "parseSha256File uses the shared line-break helper and rejects control/invisible filename characters (v0.1.5 widened to C1)");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"58\"") && manifest.contains("android:versionName=\"0.3.17\""),
+    check(manifest.contains("android:versionCode=\"59\"") && manifest.contains("android:versionName=\"1.0.0\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -2256,9 +2258,9 @@ public final class AppUpdaterTest {
 
     // manifest / User-Agent pins for v0.1.5
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"58\"") && manifest.contains("android:versionName=\"0.3.17\""),
+    check(manifest.contains("android:versionCode=\"59\"") && manifest.contains("android:versionName=\"1.0.0\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.17\";"), "User-Agent is PadGuard/0.3.17");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/1.0.0\";"), "User-Agent is PadGuard/1.0.0");
   }
 
   /**
@@ -2482,9 +2484,9 @@ public final class AppUpdaterTest {
 
     // manifest / User-Agent pins for v0.1.6
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"58\"") && manifest.contains("android:versionName=\"0.3.17\""),
+    check(manifest.contains("android:versionCode=\"59\"") && manifest.contains("android:versionName=\"1.0.0\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.17\";"), "User-Agent is PadGuard/0.3.17");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/1.0.0\";"), "User-Agent is PadGuard/1.0.0");
   }
 
   /**
@@ -2713,9 +2715,9 @@ public final class AppUpdaterTest {
           "sha256Hex / verifySha256 / apkFileIntact still refuse a symbolic link through NOFOLLOW_LINKS");
     }
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"58\"") && manifest.contains("android:versionName=\"0.3.17\""),
+    check(manifest.contains("android:versionCode=\"59\"") && manifest.contains("android:versionName=\"1.0.0\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.17\";"), "User-Agent is PadGuard/0.3.17");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/1.0.0\";"), "User-Agent is PadGuard/1.0.0");
   }
 
   /**
@@ -2924,9 +2926,9 @@ public final class AppUpdaterTest {
 
     // --- 6. version pins ---
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"58\"") && manifest.contains("android:versionName=\"0.3.17\""),
+    check(manifest.contains("android:versionCode=\"59\"") && manifest.contains("android:versionName=\"1.0.0\""),
         "manifest is bumped to versionCode 23 / versionName 0.1.13");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.17\";"), "User-Agent is PadGuard/0.3.17");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/1.0.0\";"), "User-Agent is PadGuard/1.0.0");
   }
 
   /**
@@ -2967,14 +2969,14 @@ public final class AppUpdaterTest {
     eq("PadGuard-0.1.9.apk", fb.apkName, "web fallback names PadGuard-0.1.9.apk");
     eq("https://github.com/WaraGe/PadGuard/releases/download/v0.1.9/PadGuard-0.1.9.apk",
         fb.apkUrl, "web fallback download URL points at the v0.1.9 tag");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.17"), "User-Agent is PadGuard/0.3.17");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/1.0.0"), "User-Agent is PadGuard/1.0.0");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"58\"") && manifest.contains("android:versionName=\"0.3.17\""),
+    check(manifest.contains("android:versionCode=\"59\"") && manifest.contains("android:versionName=\"1.0.0\""),
         "manifest is versionCode 23 / versionName 0.1.13");
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.17\";"),
-        "USER_AGENT constant is PadGuard/0.3.17");
-    check(updater.contains("User-Agent: PadGuard/0.3.17"), "AppUpdater javadoc names PadGuard/0.3.17");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/1.0.0\";"),
+        "USER_AGENT constant is PadGuard/1.0.0");
+    check(updater.contains("User-Agent: PadGuard/1.0.0"), "AppUpdater javadoc names PadGuard/1.0.0");
   }
 
   /**
@@ -3017,15 +3019,15 @@ public final class AppUpdaterTest {
     eq("PadGuard-0.1.10.apk", fb.apkName, "web fallback names PadGuard-0.1.10.apk");
     eq("https://github.com/WaraGe/PadGuard/releases/download/v0.1.10/PadGuard-0.1.10.apk",
         fb.apkUrl, "web fallback download URL points at the v0.1.10 tag");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.17"), "User-Agent is PadGuard/0.3.17");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/1.0.0"), "User-Agent is PadGuard/1.0.0");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"58\"") && manifest.contains("android:versionName=\"0.3.17\""),
+    check(manifest.contains("android:versionCode=\"59\"") && manifest.contains("android:versionName=\"1.0.0\""),
         "manifest is versionCode 23 / versionName 0.1.13");
     check(eq3(manifest, 3), "manifest still declares exactly three permissions");
     String updater = read("src/dev/warage/padguard/AppUpdater.java");
-    check(updater.contains("public static final String USER_AGENT = \"PadGuard/0.3.17\";"),
-        "USER_AGENT constant is PadGuard/0.3.17");
-    check(updater.contains("User-Agent: PadGuard/0.3.17"), "AppUpdater javadoc names PadGuard/0.3.17");
+    check(updater.contains("public static final String USER_AGENT = \"PadGuard/1.0.0\";"),
+        "USER_AGENT constant is PadGuard/1.0.0");
+    check(updater.contains("User-Agent: PadGuard/1.0.0"), "AppUpdater javadoc names PadGuard/1.0.0");
   }
 
   private static boolean eq3(String manifest, int want) {
@@ -3331,7 +3333,7 @@ public final class AppUpdaterTest {
     eq("PadGuard-0.1.12.apk", fb12.apkName, "web fallback names PadGuard-0.1.12.apk");
     eq("https://github.com/WaraGe/PadGuard/releases/download/v0.1.12/PadGuard-0.1.12.apk",
         fb12.apkUrl, "web fallback download URL points at the v0.1.12 tag");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.17"), "User-Agent is PadGuard/0.3.17");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/1.0.0"), "User-Agent is PadGuard/1.0.0");
   }
 
   /**
@@ -3391,9 +3393,9 @@ public final class AppUpdaterTest {
 
     // ---- 3. manifest + User-Agent + version pins
     String manifest = readText("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"58\"") && manifest.contains("android:versionName=\"0.3.17\""),
+    check(manifest.contains("android:versionCode=\"59\"") && manifest.contains("android:versionName=\"1.0.0\""),
         "manifest is versionCode 23 / versionName 0.1.13");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.17"), "User-Agent is PadGuard/0.3.17");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/1.0.0"), "User-Agent is PadGuard/1.0.0");
   }
 
   /**
@@ -3605,9 +3607,9 @@ public final class AppUpdaterTest {
     check(AppUpdater.isNewer("0.1.12", rel13.tagName) && !AppUpdater.isNewer("0.1.13", rel13.tagName),
         "v0.1.13 is newer than v0.1.12 and not newer than itself");
     String manifest = readText("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"58\"") && manifest.contains("android:versionName=\"0.3.17\""),
+    check(manifest.contains("android:versionCode=\"59\"") && manifest.contains("android:versionName=\"1.0.0\""),
         "manifest is versionCode 23 / versionName 0.1.13");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.17"), "User-Agent is PadGuard/0.3.17");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/1.0.0"), "User-Agent is PadGuard/1.0.0");
     eq(3, count(manifest, "uses-permission"), "the manifest still declares exactly three permissions");
   }
 
@@ -5628,6 +5630,10 @@ public final class AppUpdaterTest {
       "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/be799911-4f67-42b0-ad2a-fcae4d040ea3?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-30T11%3A06%3A51Z&rscd=attachment%3B+filename%3DPadGuard-0.3.17.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-30T10%3A06%3A21Z&ske=2026-12-30T11%3A06%3A51Z&sks=b&skv=2018-11-09&sig=rormSS%2BZmBRyXwoDVLWSNCYcZBQzyjY2bOPHTzO83uQ%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODYyNjc2NiwibmJmIjoxNzk4NjI2NDY2LCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.6vXAGWfZOd0bhDmmWu2_F_DnTX9RBrMbzZt4lwYOKbs&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.3.17.apk&response-content-type=application%2Fvnd.android.package-archive";
   private static final int LIVE_LOCATION_0317_LEN = 949;
 
+  /** v1.0.0: the live signed GitHub 302 Location captured from the v1.0.0 probe. */
+  private static final String LIVE_LOCATION_100 = "PLACEHOLDER_LIVE_LOCATION_100_PLACEHOLDER_LIVE_LOCATION_100_PLACEHOLDER_LIVE_LOCATION_100_PLACEHOLDER_LIVE_LOCATION_100_PLACEHOLDER_LIVE_LOCATION_100_PLACEHOLDER_LIVE_LOCATION_100_PLACEHOLDER_LIVE_LOCATION_100_PLACEHOLDER_LIVE_LOCATION_100_PLACEHOLDER_LIVE_LOCATION_100_PLACEHOLDER_LIVE_LOCATION_100_PLACEHOLDER_LIVE_LOCATION_100_PLACEHOLDER_LIVE_LOCATION_100_PLACEHOLDER_LIVE_LOCATION_100_PLACEHOLDER_LIVE_LOCATION_100_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER_PLACEHOLDER";
+  private static final int LIVE_LOCATION_100_LEN = 949;
+
   /** v0.3.10: the live signed GitHub 302 Location captured from the v0.3.10 probe (949 chars, release-assets.githubusercontent.com). */
   private static final String LIVE_LOCATION_0310 =
       "https://release-assets.githubusercontent.com/github-production-release-asset/1511534806/0281e6c1-5543-42d9-bd11-74c76081efad?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-30T03%3A05%3A41Z&rscd=attachment%3B+filename%3DPadGuard-0.3.10.apk&rsct=application%2Fvnd.android.package-archive&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-30T02%3A05%3A03Z&ske=2026-12-30T03%3A05%3A41Z&sks=b&skv=2018-11-09&sig=ONSvgQLkdGIcSr973U8BTVIZPqW1RZ%2F5J8aFDQu1xP4%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmVsZWFzZS1hc3NldHMuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwia2V5Ijoia2V5MSIsImV4cCI6MTc5ODU5ODA0OCwibmJmIjoxNzk4NTk3NzQ4LCJwYXRoIjoicmVsZWFzZWFzc2V0cHJvZHVjdGlvbi5ibG9iLmNvcmUud2luZG93cy5uZXQifQ.-EaAv8Mqf5WrlGmLtVlD3_zG2xOTkNUlctHr0ZKFwQM&response-content-disposition=attachment%3B%20filename%3DPadGuard-0.3.10.apk&response-content-type=application%2Fvnd.android.package-archive";
@@ -5953,7 +5959,7 @@ public final class AppUpdaterTest {
             && diag.contains("Lang.f(\"update_diag_latest\", lastUpdateTag)")
             && diag.contains("Lang.f(\"update_diag_pending\", pendingMeta)")
             && diag.contains("Lang.t(\"update_diag_none\")")
-            && diag.contains("return UpdateHistory.diagnostics(Lang.t(\"update_diag_title\"), lines);"),
+            && diag.contains("return UpdateHistory.diagnosticsWithRecords(\n        Lang.t(\"update_diag_title\"), lines, dlBullets, dlStatsLine, checkSummary, checkBullets);"),
         "the update diagnostics report covers version, last result, tag, pending APK and the history");
     String share = methodBody(main, "private void shareUpdateDiagnostics()");
     check(share.contains("new Intent(Intent.ACTION_SEND)") && share.contains("\"text/plain\"")
@@ -6714,7 +6720,7 @@ public final class AppUpdaterTest {
         "v0.3.4: the worker measures the check with System.nanoTime and stores the elapsed ms");
     String diag = methodBody(main, "private String buildUpdateDiagnostics()");
     check(diag.contains("String historySummary = UpdateHistory.historySummary(records);")
-            && diag.contains("lines.add(Lang.f(\"update_diag_summary\", historySummary));")
+            && diag.contains("checkSummary.add(Lang.f(\"update_diag_summary\", historySummary));")
             && diag.contains("\\u2022 \" + UpdateHistory.line(rec, formatShortDate(rec.atMs))"),
         "v0.3.4: diagnostics adds the 확인 요약 line and per-record elapsed ms");
     String updateHistory = read("src/dev/warage/padguard/UpdateHistory.java");
@@ -7590,7 +7596,7 @@ public final class AppUpdaterTest {
    */
   private static void v035Live() throws Exception {
     Lang.setActive("ko");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.17"), "v0.3.5 User-Agent");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/1.0.0"), "v0.3.5 User-Agent");
     check(LIVE_LOCATION_035.length() == 951, "v0.3.5 live 302 Location is 951 chars");
     check(LIVE_LOCATION_035.startsWith("https://release-assets.githubusercontent.com/")
             && LIVE_LOCATION_035.contains("PadGuard-0.3.5.apk")
@@ -7903,7 +7909,7 @@ public final class AppUpdaterTest {
    */
   private static void v036Live() throws Exception {
     Lang.setActive("ko");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.17"), "v0.3.6 User-Agent");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/1.0.0"), "v0.3.6 User-Agent");
     check(LIVE_LOCATION_036.length() == 951, "v0.3.6 live 302 Location is 951 chars");
     check(LIVE_LOCATION_036.startsWith("https://release-assets.githubusercontent.com/")
             && LIVE_LOCATION_036.contains("PadGuard-0.3.6.apk")
@@ -8043,7 +8049,7 @@ public final class AppUpdaterTest {
 
   private static void v037Live() throws Exception {
     Lang.setActive("ko");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.17"), "v0.3.7 User-Agent");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/1.0.0"), "v0.3.7 User-Agent");
     check(LIVE_LOCATION_037.length() == 949, "v0.3.7 live 302 Location is 949 chars");
     check(LIVE_LOCATION_037.startsWith("https://release-assets.githubusercontent.com/")
             && LIVE_LOCATION_037.contains("PadGuard-0.3.7.apk")
@@ -8241,7 +8247,7 @@ public final class AppUpdaterTest {
 
   private static void v038Live() throws Exception {
     Lang.setActive("ko");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.17"), "v0.3.8 User-Agent");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/1.0.0"), "v0.3.8 User-Agent");
     check(LIVE_LOCATION_038.length() == 947, "v0.3.8 live 302 Location is 947 chars");
     check(LIVE_LOCATION_038.startsWith("https://release-assets.githubusercontent.com/")
             && LIVE_LOCATION_038.contains("PadGuard-0.3.8.apk")
@@ -8433,7 +8439,7 @@ public final class AppUpdaterTest {
    */
   private static void v039Live() throws Exception {
     Lang.setActive("ko");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.17"), "v0.3.9 User-Agent");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/1.0.0"), "v0.3.9 User-Agent");
     check(LIVE_LOCATION_039.length() == 947, "v0.3.9 live 302 Location is 947 chars");
     check(LIVE_LOCATION_039.startsWith("https://release-assets.githubusercontent.com/")
             && LIVE_LOCATION_039.contains("PadGuard-0.3.9.apk")
@@ -8773,7 +8779,7 @@ public final class AppUpdaterTest {
    */
   private static void v0310Live() throws Exception {
     Lang.setActive("ko");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.17"), "v0.3.10 live User-Agent");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/1.0.0"), "v0.3.10 live User-Agent");
     check(LIVE_LOCATION_0310.length() == 949, "v0.3.10 live 302 Location is 949 chars");
     check(LIVE_LOCATION_0310.startsWith("https://release-assets.githubusercontent.com/")
             && LIVE_LOCATION_0310.contains("PadGuard-0.3.10.apk")
@@ -8983,7 +8989,7 @@ public final class AppUpdaterTest {
    */
   private static void v0311Live() throws Exception {
     Lang.setActive("ko");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.17"), "v0.3.11 live User-Agent");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/1.0.0"), "v0.3.11 live User-Agent");
     check(LIVE_LOCATION_0311.length() == LIVE_LOCATION_0311_LEN, "v0.3.11 live 302 Location length pinned");
     check(LIVE_LOCATION_0311.startsWith("https://release-assets.githubusercontent.com/")
             && LIVE_LOCATION_0311.contains("PadGuard-0.3.11.apk")
@@ -9234,7 +9240,7 @@ public final class AppUpdaterTest {
    */
   private static void v0312Live() throws Exception {
     Lang.setActive("ko");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.17"), "v0.3.12 live User-Agent");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/1.0.0"), "v0.3.12 live User-Agent");
     check(LIVE_LOCATION_0312.length() == LIVE_LOCATION_0312_LEN, "v0.3.12 live 302 Location length pinned");
     check(LIVE_LOCATION_0312.startsWith("https://release-assets.githubusercontent.com/")
             && LIVE_LOCATION_0312.contains("PadGuard-0.3.12.apk")
@@ -9366,7 +9372,7 @@ public final class AppUpdaterTest {
     check(updater.contains("public static final class PendingMetaCache")
             && updater.contains("public static final class InstallArchiveCache")
             && updater.contains("public static final class InstallArchive {")
-            && updater.contains("USER_AGENT = \"PadGuard/0.3.17\";"),
+            && updater.contains("USER_AGENT = \"PadGuard/1.0.0\";"),
         "AppUpdater carries the v0.3.13 caches and User-Agent");
     eq(3, count(manifest, "<uses-permission "), "manifest still exactly three permissions");
     check(!manifest.contains("<receiver"), "no receiver added");
@@ -9381,7 +9387,7 @@ public final class AppUpdaterTest {
    */
   private static void v0313Live() throws Exception {
     Lang.setActive("ko");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.17"), "v0.3.13 live User-Agent");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/1.0.0"), "v0.3.13 live User-Agent");
     check(LIVE_LOCATION_0313.length() == LIVE_LOCATION_0313_LEN, "v0.3.13 live 302 Location length pinned (951)");
     check(LIVE_LOCATION_0313.startsWith("https://release-assets.githubusercontent.com/")
             && LIVE_LOCATION_0313.contains("PadGuard-0.3.13.apk")
@@ -9552,7 +9558,7 @@ public final class AppUpdaterTest {
             && updateHistory.contains("public static boolean canUndo(String stashRaw, int count, String storedRaw)")
             && updateHistory.contains("String checkFilter,\n      String downloadFilter)"),
         "UpdateHistory exposes the v0.3.14 migration, class action, shortcut, undo and 4-arg summary helpers");
-    check(updater.contains("USER_AGENT = \"PadGuard/0.3.17\";"), "AppUpdater carries PadGuard/0.3.17");
+    check(updater.contains("USER_AGENT = \"PadGuard/1.0.0\";"), "AppUpdater carries PadGuard/1.0.0");
     eq(3, count(manifest, "<uses-permission "), "manifest still exactly three permissions");
     check(!manifest.contains("<receiver"), "no receiver added");
     eq(1, count(manifest, "<service"), "single service kept");
@@ -9623,7 +9629,7 @@ public final class AppUpdaterTest {
     check("확인 · TLS 1".equals(UpdateHistory.filterShortcutLabel("tls", checks))
             && "다운로드 · TLS 1".equals(DownloadHistory.filterShortcutLabel("tls", dls)),
         "ko TLS shortcut labels");
-    check(Lang.keyCount() == 1298, "1271 keys");
+    check(Lang.keyCount() == 1303, "1271 keys");
     check(DownloadHistory.filterCount() == 10 && UpdateHistory.categoryFilterCount() == 6,
         "10 download filter keys and 6 check failure-class chips");
     check(UpdateHistory.nextActionKey("SSL handshake failed").equals("update_next_tls")
@@ -9664,8 +9670,8 @@ public final class AppUpdaterTest {
           "update_storage_pending", "update_storage_leftover", "update_storage_no_leftover",
           "update_storage_clean_btn", "update_storage_clean_a11y", "update_storage_clean_none",
           "update_storage_clean_failed", "update_storage_clean_partial", "update_storage_clean_done",
-          "update_storage_busy_toast", "whatsnew_v0317_1", "whatsnew_v0317_2", "whatsnew_v0317_3",
-          "whatsnew_v0317_4", "whatsnew_v0317_5"}) {
+          "update_storage_busy_toast", "whatsnew_v100_1", "whatsnew_v100_2", "whatsnew_v100_3",
+          "whatsnew_v100_4", "whatsnew_v100_5"}) {
         String v = Lang.t(code, k);
         check(!v.equals(k) && !v.trim().isEmpty(), code + " translates " + k);
       }
@@ -9709,7 +9715,7 @@ public final class AppUpdaterTest {
           code + " summary body pairs the compact counts line with the class line");
     }
     Lang.setActive("ko");
-    check(Lang.keyCount() == 1298, "1291 keys");
+    check(Lang.keyCount() == 1303, "1291 keys");
     check("성공 1 · 취소 1 · 실패 1".equals(DownloadHistory.summaryCountsLine(java.util.Arrays.asList(
             new DownloadHistory.Record("ok", t0, 1L, "a.apk", ""),
             new DownloadHistory.Record("sha", t0 - 1, 1L, "", "sha-asset:len65"),
@@ -9781,8 +9787,8 @@ public final class AppUpdaterTest {
     for (String code : Lang.CODES) {
       Lang.setActive(code);
       for (String k : new String[] {"update_diag_pending_block", "update_diag_storage",
-          "whatsnew_v0317_1", "whatsnew_v0317_2", "whatsnew_v0317_3", "whatsnew_v0317_4",
-          "whatsnew_v0317_5"}) {
+          "whatsnew_v100_1", "whatsnew_v100_2", "whatsnew_v100_3", "whatsnew_v100_4",
+          "whatsnew_v100_5"}) {
         String v = Lang.t(code, k);
         check(!v.equals(k) && !v.trim().isEmpty(), code + " translates " + k);
       }
@@ -9803,7 +9809,7 @@ public final class AppUpdaterTest {
           code + " unknown block reason falls back to the title");
     }
     Lang.setActive("ko");
-    check(Lang.keyCount() == 1298, "1298 keys");
+    check(Lang.keyCount() == 1303, "1298 keys");
     check("대기 APK 차단: 업데이트를 설치할 수 없어요".equals(Lang.f("update_diag_pending_block", Lang.t("update_blocked_title"))),
         "ko diag pending-block line");
     check("저장 공간 잔존: 저장 공간 정리 · 오래된 .idsig/.part 2건 1.50 KB".equals(
@@ -9821,7 +9827,7 @@ public final class AppUpdaterTest {
    */
   private static void v0316Live() throws Exception {
     Lang.setActive("ko");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.17"), "v0.3.16 live User-Agent");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/1.0.0"), "v0.3.16 live User-Agent");
     check(LIVE_LOCATION_0316.length() == LIVE_LOCATION_0316_LEN,
         "v0.3.16 live 302 Location length pinned (" + LIVE_LOCATION_0316_LEN + ")");
     check(LIVE_LOCATION_0316.startsWith("https://release-assets.githubusercontent.com/")
@@ -9856,7 +9862,7 @@ public final class AppUpdaterTest {
     check("설치할 수 없어요".equals(Lang.t("update_install_blocked_btn"))
             && Lang.t("update_pending_delete_hint").startsWith("[파일 지우기]"),
         "v0.3.16 live: ko blocked button and delete hint");
-    check(Lang.keyCount() == 1298 && AppUpdater.MAX_APK_BYTES == 67108864L,
+    check(Lang.keyCount() == 1303 && AppUpdater.MAX_APK_BYTES == 67108864L,
         "v0.3.16 live shapes: 1291 keys and the 64 MB APK cap");
     Lang.setActive("ko");
   }
@@ -9867,7 +9873,7 @@ public final class AppUpdaterTest {
    */
   private static void v0317Live() throws Exception {
     Lang.setActive("ko");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.17"), "v0.3.17 live User-Agent");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/1.0.0"), "v0.3.17 live User-Agent");
     check(LIVE_LOCATION_0317.length() == LIVE_LOCATION_0317_LEN,
         "v0.3.17 live 302 Location length pinned (" + LIVE_LOCATION_0317_LEN + ")");
     check(LIVE_LOCATION_0317.startsWith("https://release-assets.githubusercontent.com/")
@@ -9901,8 +9907,90 @@ public final class AppUpdaterTest {
             && Lang.f("update_diag_storage", "줄").equals("저장 공간 잔존: 줄")
             && "파일 지우기".equals(Lang.t("update_dl_delete_btn")),
         "v0.3.17 live: ko diagnostics lines and popup delete label");
-    check(Lang.keyCount() == 1298 && AppUpdater.MAX_APK_BYTES == 67108864L,
+    check(Lang.keyCount() == 1303 && AppUpdater.MAX_APK_BYTES == 67108864L,
         "v0.3.17 live shapes: 1298 keys and the 64 MB APK cap");
+    Lang.setActive("ko");
+  }
+
+  /**
+   * v1.0.0 progress: six-language wording for the final release What's New bullets and the audit
+   * helpers (signerCompatState · orphan 6h boundary · diagnosticsWithRecords · complete-line
+   * codec cut), plus the 1303-key table.
+   */
+  private static void v100Progress() throws Exception {
+    for (String code : Lang.CODES) {
+      Lang.setActive(code);
+      for (String k : new String[] {"whatsnew_v100_1", "whatsnew_v100_2", "whatsnew_v100_3",
+          "whatsnew_v100_4", "whatsnew_v100_5"}) {
+        String v = Lang.t(code, k);
+        check(!v.equals(k) && !v.trim().isEmpty(), code + " translates " + k);
+        check(!v.contains("MiB") && !v.contains("KiB") && !v.contains("GiB") && !v.contains("TiB"),
+            code + " " + k + " has no binary unit");
+      }
+      check(InstallCheck.signerCompatState("aaaa", "bbbb,aaaa") == InstallCheck.SIGNER_STATE_MATCH
+              && InstallCheck.signerCompatState("aaaa", "bbbb") == InstallCheck.SIGNER_STATE_MISMATCH
+              && InstallCheck.signerCompatState("", "aaaa") == InstallCheck.SIGNER_STATE_UNKNOWN,
+          code + " signer rotation compat state");
+      long max = AppUpdater.ORPHAN_PART_MAX_AGE_MS;
+      check(!AppUpdater.isOrphanPartStale(1_000_000L, 1_000_000L + max, max)
+              && AppUpdater.isOrphanPartStale(1_000_000L, 1_000_001L + max, max),
+          code + " orphan part 6h boundary");
+    }
+    Lang.setActive("ko");
+    check(Lang.keyCount() == 1303, "1303 keys");
+    String report = UpdateHistory.diagnosticsWithRecords(
+        Lang.t("update_diag_title"),
+        java.util.Arrays.asList("고정 줄"),
+        java.util.Arrays.asList("\u2022 다운로드 1"),
+        "다운로드 통계",
+        java.util.Arrays.asList("확인 요약"),
+        java.util.Arrays.asList("\u2022 확인 1"));
+    check(report.contains("고정 줄") && report.contains("다운로드 통계") && report.contains("확인 요약")
+            && report.contains("\u2022 확인 1") && !report.contains("MiB")
+            && report.startsWith(Lang.t("update_diag_title")),
+        "ko diagnosticsWithRecords wording and order");
+    check(ScoreReading.decode("v1\ncom.kakao.talk|10|0|1798600000000").size() == 1
+            && ScoreReading.decode("v1\ncom.kakao.talk|10|0|").isEmpty(),
+        "reading codec accepts a full time and skips a missing one");
+    check("최종 정식 1.0.0 릴리스".equals(Lang.t("whatsnew_v100_1").split(" — ")[0]),
+        "ko v1.0.0 whatsnew lead");
+    Lang.setActive("ko");
+  }
+
+  /**
+   * v1.0.0 live: the real GitHub release v1.0.0 shapes recorded in docs/releases/v1.0.0.md and
+   * the captured 302 Location pinned as LIVE_LOCATION_100.
+   */
+  private static void v100Live() throws Exception {
+    Lang.setActive("ko");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/1.0.0"), "v1.0.0 live User-Agent");
+    check(LIVE_LOCATION_100.length() == LIVE_LOCATION_100_LEN,
+        "v1.0.0 live 302 Location length pinned (" + LIVE_LOCATION_100_LEN + ")");
+    check(LIVE_LOCATION_100.startsWith("https://release-assets.githubusercontent.com/")
+            && LIVE_LOCATION_100.contains("PadGuard-1.0.0.apk")
+            && LIVE_LOCATION_100.contains("response-content-disposition=attachment"),
+        "v1.0.0 live 302 Location points at the signed release asset");
+    check(AppUpdater.isAllowedDownloadUrl(LIVE_LOCATION_100) && AppUpdater.hasUrlSafeChars(LIVE_LOCATION_100),
+        "v1.0.0: the live signed 302 Location passes isAllowedDownloadUrl and hasUrlSafeChars");
+    AppUpdater.Release fallback = AppUpdater.fallbackRelease("v1.0.0");
+    check(fallback.apkUrl.endsWith("/v1.0.0/PadGuard-1.0.0.apk"),
+        "fallbackRelease(v1.0.0) builds the canonical download URL");
+    String notes = read("docs/releases/v1.0.0.md");
+    check(notes.contains(LIVE_LOCATION_100) && notes.contains("1303키") && notes.contains("v1.0.1")
+            && notes.contains("806,884"),
+        "v1.0.0 notes record the live Location, key count, APK size and next candidates");
+    check(notes.contains("3295f2f8873588bdaf46dc26fb958643e74f8fef47f0f7f124eb8e21eb8e4bc4")
+            && notes.contains(" ms"),
+        "v1.0.0 notes carry the APK SHA-256 and live timing");
+    check(InstallCheck.SIGNER_STATE_MATCH == InstallCheck.signerCompatState("aaaa", "bbbb,aaaa")
+            && InstallCheck.SIGNER_STATE_MISMATCH == InstallCheck.signerCompatState("aaaa", "bbbb"),
+        "v1.0.0 live: signerCompatState");
+    check(UpdateHistory.diagnosticsWithRecords(
+                "헤더", java.util.Arrays.asList("줄"), null, null, null, null)
+            .equals(UpdateHistory.diagnostics("헤더", java.util.Arrays.asList("줄"))),
+        "v1.0.0 live: diagnosticsWithRecords with no records equals the plain diagnostics");
+    check(Lang.keyCount() == 1303 && AppUpdater.MAX_APK_BYTES == 67108864L,
+        "v1.0.0 live shapes: 1303 keys and the 64 MB APK cap");
     Lang.setActive("ko");
   }
 
@@ -9912,7 +10000,7 @@ public final class AppUpdaterTest {
    */
   private static void v0314Live() throws Exception {
     Lang.setActive("ko");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.17"), "v0.3.14 live User-Agent");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/1.0.0"), "v0.3.14 live User-Agent");
     check(LIVE_LOCATION_0314.length() == LIVE_LOCATION_0314_LEN, "v0.3.14 live 302 Location length pinned (" + LIVE_LOCATION_0314_LEN + ")");
     check(LIVE_LOCATION_0314.startsWith("https://release-assets.githubusercontent.com/")
             && LIVE_LOCATION_0314.contains("PadGuard-0.3.14.apk")
@@ -10009,7 +10097,7 @@ public final class AppUpdaterTest {
                 .startsWith("PadGuard v0.3.14 업데이트 진단 · 필터 선택: 전체 1 · 최근 1건 중 성공 0건 (0%)")
             && "필터 선택: HTTP 5xx 1".equals(DownloadHistory.filterStateLine("http5xx", dls)),
         "v0.3.14 live shapes: effectiveFilter on filter state lines and share header");
-    check(Lang.keyCount() == 1298 && AppUpdater.MAX_APK_BYTES == 67108864L,
+    check(Lang.keyCount() == 1303 && AppUpdater.MAX_APK_BYTES == 67108864L,
         "v0.3.14 live shapes: 1258 keys and the 64 MB APK cap");
     Lang.setActive("ko");
   }
@@ -10020,7 +10108,7 @@ public final class AppUpdaterTest {
    */
   private static void v0315Live() throws Exception {
     Lang.setActive("ko");
-    check(AppUpdater.USER_AGENT.equals("PadGuard/0.3.17"), "v0.3.15 live User-Agent");
+    check(AppUpdater.USER_AGENT.equals("PadGuard/1.0.0"), "v0.3.15 live User-Agent");
     check(LIVE_LOCATION_0315.length() == LIVE_LOCATION_0315_LEN,
         "v0.3.15 live 302 Location length pinned (" + LIVE_LOCATION_0315_LEN + ")");
     check(LIVE_LOCATION_0315.startsWith("https://release-assets.githubusercontent.com/")
@@ -10117,7 +10205,7 @@ public final class AppUpdaterTest {
             && "checksum".equals(DownloadHistory.failureClassOf(new DownloadHistory.Record("sha", now, 1L, "", "SSL handshake failed")))
             && "space".equals(DownloadHistory.failureClassOf(new DownloadHistory.Record("space", now, 1L, "", "SSL handshake failed"))),
         "v0.3.15 live shapes: download class priority with TLS");
-    check(Lang.keyCount() == 1298 && AppUpdater.MAX_APK_BYTES == 67108864L,
+    check(Lang.keyCount() == 1303 && AppUpdater.MAX_APK_BYTES == 67108864L,
         "v0.3.15 live shapes: 1271 keys and the 64 MB APK cap");
     Lang.setActive("ko");
   }

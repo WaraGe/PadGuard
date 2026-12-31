@@ -1577,8 +1577,30 @@ public final class DownloadHistory {
    */
   public static List<String> reportLines(List<Record> records) {
     List<String> out = new ArrayList<>();
-    if (records == null) return out;
+    List<String> bullets = reportBullets(records);
+    if (bullets.isEmpty()) return out;
+    out.add(reportHeading(bullets.size()));
+    out.addAll(bullets);
+    return out;
+  }
+
+  /**
+   * v1.0.0 final audit: heading line of the download-record block for {@code count} kept bullet
+   * lines — split out of {@link #reportLines(List)} so the diagnostics report can rebuild the
+   * heading with the number of rows that actually fit under the 4,000-char cap.
+   */
+  public static String reportHeading(int count) {
+    return UpdateHistory.cleanLine(Lang.f("update_dl_history_title", count)) + ":";
+  }
+
+  /**
+   * v1.0.0 final audit: the cleaned newest-first bullet lines of the download records, at most
+   * {@link #MAX_RECORDS}, without the heading — used by {@link #reportLines(List)} and the
+   * budgeted diagnostics assembly ({@link UpdateHistory#diagnosticsWithRecords}).
+   */
+  public static List<String> reportBullets(List<Record> records) {
     List<String> bullets = new ArrayList<>();
+    if (records == null) return bullets;
     for (Record r : records) {
       if (r == null) continue;
       if (bullets.size() >= MAX_RECORDS) break;
@@ -1588,10 +1610,7 @@ public final class DownloadHistory {
       if (bullet.isEmpty() || "\u2022".equals(bullet)) continue;
       bullets.add(bullet);
     }
-    if (bullets.isEmpty()) return out;
-    out.add(UpdateHistory.cleanLine(Lang.f("update_dl_history_title", bullets.size())) + ":");
-    out.addAll(bullets);
-    return out;
+    return bullets;
   }
 
   /** "MM-dd HH:mm" of a stored download record time (clamped to the sane range). */

@@ -84,7 +84,18 @@ public final class ScoreHistory {
   public static LinkedHashMap<String, List<Entry>> decode(String encoded) {
     LinkedHashMap<String, List<Entry>> out = new LinkedHashMap<>();
     if (encoded == null || encoded.isEmpty()) return out;
-    String text = encoded.length() > MAX_ENCODED_CHARS ? encoded.substring(0, MAX_ENCODED_CHARS) : encoded;
+    String text = encoded;
+    if (text.length() > MAX_ENCODED_CHARS) {
+      // v1.0.0 final audit: a blind substring(0, MAX_ENCODED_CHARS) cut a line in the middle of
+      // its next field — "com.ex.a0|80|1798600000000" truncated to "com.ex.a0|80|17" decoded as a
+      // real entry with a 1970 timestamp (the same hazard GuardHistory v0.1.15 fixed). Keep only
+      // complete lines inside the bound; a single oversized line with no newline inside it holds
+      // nothing trustworthy. The '\r' of a CRLF that ends the kept text goes with its newline.
+      int nl = text.lastIndexOf('\n', MAX_ENCODED_CHARS - 1);
+      if (nl < 0) return out;
+      int end = nl > 0 && text.charAt(nl - 1) == '\r' ? nl - 1 : nl;
+      text = text.substring(0, end);
+    }
     String[] lines = text.replace("\r\n", "\n").replace('\r', '\n').split("\n", -1);
     if (lines.length == 0 || !CODEC_VERSION.equals(lines[0].trim())) return out;
     for (int i = 1; i < lines.length; i++) {

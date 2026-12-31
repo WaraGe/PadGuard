@@ -444,13 +444,25 @@ public final class ScoreReading {
   /**
    * Decodes what {@link #encode(Map)} wrote. Never throws: a wrong header, a line with a bad
    * package name, a bucket/app-op value that is not a real one, a non-numeric or out-of-range
-   * timestamp is skipped; at most {@link #MAX_APPS} entries are read from the first
-   * {@link #MAX_ENCODED_CHARS} characters.
+   * timestamp is skipped; at most {@link #MAX_APPS} entries are read from the complete lines
+   * inside the first {@link #MAX_ENCODED_CHARS} characters (v1.0.0: an over-long text is cut back to
+   * its last complete line instead of a blind substring that could fabricate a timestamp).
    */
   public static LinkedHashMap<String, Reading> decode(String encoded) {
     LinkedHashMap<String, Reading> out = new LinkedHashMap<>();
     if (encoded == null || encoded.isEmpty()) return out;
-    String text = encoded.length() > MAX_ENCODED_CHARS ? encoded.substring(0, MAX_ENCODED_CHARS) : encoded;
+    String text = encoded;
+    if (text.length() > MAX_ENCODED_CHARS) {
+      // v1.0.0 final audit: a blind substring(0, MAX_ENCODED_CHARS) cut a line in the middle of
+      // its timestamp field — "com.kakao.talk|10|0|1798600000000" cut to "…|17" decoded as a
+      // real reading with a 1970 time (the same hazard GuardHistory v0.1.15 fixed). Keep only
+      // complete lines inside the bound; a single oversized line with no newline inside it holds
+      // nothing trustworthy. The '\r' of a CRLF that ends the kept text goes with its newline.
+      int nl = text.lastIndexOf('\n', MAX_ENCODED_CHARS - 1);
+      if (nl < 0) return out;
+      int end = nl > 0 && text.charAt(nl - 1) == '\r' ? nl - 1 : nl;
+      text = text.substring(0, end);
+    }
     String[] lines = text.replace("\r\n", "\n").replace('\r', '\n').split("\n", -1);
     if (lines.length == 0 || !CODEC_VERSION.equals(lines[0].trim())) return out;
     for (int i = 1; i < lines.length && out.size() < MAX_APPS; i++) {

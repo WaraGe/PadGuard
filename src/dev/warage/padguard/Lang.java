@@ -1420,6 +1420,9 @@ public final class Lang {
   /** v0.3.17 rows kept in their own table so the main ROWS array initializer stays under the JVM 64 KB method limit. */
   private static final String[][] ROWS_V0317 = rowsV0317();
 
+  /** v1.0.0 rows kept in their own table so the main ROWS array initializer stays under the JVM 64 KB method limit. */
+  private static final String[][] ROWS_V100 = rowsV100();
+
   private static String[][] rowsV0317() {
     return new String[][] {
       {"update_diag_pending_block", "대기 APK 차단: %1$s", "Pending APK blocked: %1$s", "待安装 APK 已拦截：%1$s", "待機 APK ブロック: %1$s", "Ожидающий APK заблокирован: %1$s", "APK รอติดตั้งถูกบล็อก: %1$s"},
@@ -1432,12 +1435,23 @@ public final class Lang {
     };
   }
 
+  /** v1.0.0 rows: the final 1.0.0 release highlights (kept in their own table, see ROWS_V0317). */
+  private static String[][] rowsV100() {
+    return new String[][] {
+      {"whatsnew_v100_1", "최종 정식 1.0.0 릴리스 — 새 기능보다 전체 코드·화면·문서를 마지막까지 점검하고 안정화했어요.", "Final 1.0.0 release — the whole app, its screens and docs got a last full audit and polish instead of new features.", "最终正式 1.0.0 版本 — 比起新功能，对整个应用、界面和文档做了最后一次全面检查与打磨。", "最終正式 1.0.0 リリース — 新機能より、アプリ全体・画面・ドキュメントを最後まで点検して安定化しました。", "Финальный стабильный релиз 1.0.0 — вместо новых функций всё приложение, экраны и документация прошли последнюю полную проверку и полировку.", "รุ่นทางการ 1.0.0 สุดท้าย — แทนที่จะเพิ่มฟีเจอร์ใหม่ เราได้ตรวจและขัดเกลาทั้งแอป หน้าจอ และเอกสารจนครบถ้วน"},
+      {"whatsnew_v100_2", "v3 서명 키 회전 계보로 서명된 대기 APK는 설치 요약과 성공 상세에서도 '일치'로 보여요(설치 판정과 같은 규칙).", "A waiting APK signed with a v3 key-rotation lineage now reads \"Match\" on the install summary and the success detail too (the same rule the install check uses).", "以 v3 签名密钥轮换谱系签名的待安装 APK，现在在安装摘要和成功详情里也显示“一致”（与安装判定同一规则）。", "v3 署名キー回転の系譜で署名された待機 APK は、インストール概要と成功詳細でも「一致」と表示されます（インストール判定と同じ規則）。", "Ожидающий APK, подписанный по цепочке ротации ключей v3, теперь и в сводке установки, и в деталях успеха показывается как «Совпадает» (то же правило, что у проверки установки).", "ไฟล์ APK รอติดตั้งที่ลงนามด้วยสายโซ่การหมุนคีย์ v3 จะแสดงเป็น \"ตรงกัน\" ทั้งในสรุปการติดตั้งและรายละเอียดความสำเร็จ (ใช้กฎเดียวกับการตรวจสอบการติดตั้ง)"},
+      {"whatsnew_v100_3", "진단 보고서가 4,000자를 넘으면 가장 오래된 기록부터 접어, 최신 확인 기록이 잘리지 않아요.", "When the diagnostics report passes 4,000 characters it now folds away the oldest records first, so the newest check record is never cut.", "诊断报告超过 4,000 字时先折叠最旧的记录，最新的检查记录不会再被截断。", "診断レポートが 4,000 文字を超えるときは古い記録から折りたたむので、最新の確認記録が切れなくなりました。", "Если диагностический отчёт превышает 4 000 символов, старые записи сворачиваются первыми, и самая новая запись проверки больше не обрезается.", "เมื่อรายงานวินิจฉัยเกิน 4,000 ตัวอักษร จะพับบันทึกเก่าสุดก่อน บันทึกการตรวจล่าสุดจึงไม่ถูกตัดอีกต่อไป"},
+      {"whatsnew_v100_4", "정확히 6시간 된 .part 파일을 저장 공간 정리와 자동 정리가 같은 규칙(6시간 초과만 오래된 파일)으로 다뤄요.", "A .part file exactly six hours old is now judged by one rule in storage cleanup and automatic pruning (only older than six hours counts as old).", "正好 6 小时的 .part 文件在存储清理和自动清理中使用同一规则（只有超过 6 小时才算旧文件）。", "ちょうど 6 時間の .part ファイルは、ストレージ整理と自動整理で同じ規則（6 時間を超えたものだけ古いファイル）で扱います。", "Файл .part ровно шестичасовой давности теперь оценивается по одному правилу в очистке хранилища и автоочистке (старым считается только старше шести часов).", "ไฟล์ .part ที่มีอายุครบ 6 ชั่วโมงพอดี ใช้กฎเดียวกันทั้งการล้างพื้นที่จัดเก็บและการล้างอัตโนมัติ (ถือว่าเก่าเฉพาะเมื่อเกิน 6 ชั่วโมง)"},
+      {"whatsnew_v100_5", "저장된 점수·점검 기록이 상한을 넘어도 줄 중간에서 잘리지 않고 마지막 완전한 줄까지만 읽어 가짜 항목이 생기지 않아요.", "Over-long stored score and check records are read only up to their last complete line, so a mid-line cut can no longer fabricate an entry.", "存储的评分·检查记录超过上限时只读到最后一个完整行，不再因从行中间截断而产生假条目。", "保存されたスコア・点検記録が上限を超えても、行の途中で切れず最後の完全な行までしか読まないので、偽の項目ができなくなりました。", "Слишком длинные сохранённые записи оценок и проверок читаются только до последней полной строки, поэтому обрезка посреди строки больше не создаёт ложную запись.", "บันทึกคะแนนและบันทึกการตรวจที่เก็บไว้เกินขีดจำกัดจะอ่านถึงบรรทัดสมบูรณ์สุดท้ายเท่านั้น จึงไม่เกิดรายการปลอมจากการตัดกลางบรรทัดอีก"}
+    };
+  }
+
   static {
     Map<String, String[]> byKey = new LinkedHashMap<>();
     Map<String, Map<String, String>> byLang = new LinkedHashMap<>();
     for (String code : CODES) byLang.put(code, new LinkedHashMap<String, String>());
     List<String> keys = new ArrayList<>();
-    for (String[][] table : new String[][][] {ROWS, ROWS_V0313, ROWS_V0314, ROWS_V0315, ROWS_V0316, ROWS_V0317}) {
+    for (String[][] table : new String[][][] {ROWS, ROWS_V0313, ROWS_V0314, ROWS_V0315, ROWS_V0316, ROWS_V0317, ROWS_V100}) {
       for (String[] row : table) {
         String key = row[0];
         byKey.put(key, row);
