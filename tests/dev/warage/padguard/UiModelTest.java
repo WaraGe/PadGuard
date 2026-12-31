@@ -15067,7 +15067,7 @@ public final class UiModelTest {
     return sb.toString();
   }
 
-  private static final String TEST_COUNT_100 = "99,192";
+  private static final String TEST_COUNT_100 = "99,217";
   private static final String KEY_COUNT_100 = "1303";
   private static final String APK_SIZE_100 = "806,884";
   private static final String APK_SHA256_100 = "3295f2f8873588bdaf46dc26fb958643e74f8fef47f0f7f124eb8e21eb8e4bc4";
