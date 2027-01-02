@@ -6,7 +6,7 @@
 
 เปิด–ปิด**ขีดจำกัดโปรเซสลูก**บน OPPO Pad Mini (OPD2515 · ColorOS 17) จากไทล์การตั้งค่าด่วน และตรวจการตั้งค่าแบตเตอรี่ การแจ้งเตือน และการเริ่มอัตโนมัติของแอปที่การแจ้งเตือนมาช้า
 
-**[⬇ ดาวน์โหลด PadGuard-1.0.2.apk](https://github.com/WaraGe/PadGuard/releases/download/v1.0.2/PadGuard-1.0.2.apk)** · [SHA-256](https://github.com/WaraGe/PadGuard/releases/download/v1.0.2/PadGuard-1.0.2.apk.sha256) · [หน้า Releases](https://github.com/WaraGe/PadGuard/releases/latest)
+**[⬇ ดาวน์โหลด PadGuard-1.0.3.apk](https://github.com/WaraGe/PadGuard/releases/download/v1.0.3/PadGuard-1.0.3.apk)** · [SHA-256](https://github.com/WaraGe/PadGuard/releases/download/v1.0.3/PadGuard-1.0.3.apk.sha256) · [หน้า Releases](https://github.com/WaraGe/PadGuard/releases/latest)
 
 </div>
 
@@ -25,7 +25,7 @@
 | อุปกรณ์ | OPPO Pad Mini (OPD2515 · ColorOS 17) |
 | Android | 8.0 (API 28) ขึ้นไป · targetSdk 35 |
 | การอนุญาต | อนุญาต ADB ครั้งเดียว หรือ root ชั่วคราว (`su`) อย่างใดอย่างหนึ่ง |
-| เวอร์ชัน | v1.0.2 (versionCode 61) · `dev.warage.padguard` |
+| เวอร์ชัน | v1.0.3 (versionCode 62) · `dev.warage.padguard` |
 
 ## การติดตั้งและใช้งาน
 

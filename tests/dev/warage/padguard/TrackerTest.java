@@ -1855,7 +1855,7 @@ public final class TrackerTest {
     // --- 7. MainActivity SAF export/import + check-stamp source contracts ---
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionName=\"1.0.2\"") && manifest.contains("android:versionCode=\"61\""),
+    check(manifest.contains("android:versionName=\"1.0.3\"") && manifest.contains("android:versionCode=\"62\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
     check(!manifest.contains("WRITE_EXTERNAL_STORAGE") && !manifest.contains("READ_EXTERNAL_STORAGE")
             && !manifest.contains("MANAGE_EXTERNAL_STORAGE"),
@@ -2881,7 +2881,7 @@ public final class TrackerTest {
     check(okEsc.valid && okEsc.packages.equals(Collections.singletonList("com.a.b")), "an ASCII \\u0063 escape still decodes");
 
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"61\"") && manifest.contains("android:versionName=\"1.0.2\""),
+    check(manifest.contains("android:versionCode=\"62\"") && manifest.contains("android:versionName=\"1.0.3\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3050,7 +3050,7 @@ public final class TrackerTest {
           code + " last-backup caption still fits 360 dp and ends with the change hint (same wording)");
     }
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"61\"") && manifest.contains("android:versionName=\"1.0.2\""),
+    check(manifest.contains("android:versionCode=\"62\"") && manifest.contains("android:versionName=\"1.0.3\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3196,9 +3196,9 @@ public final class TrackerTest {
             code + " active chip description is the short description plus the selected suffix (" + active.length() + "): " + active);
       }
     }
-    eq(1366, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
+    eq(1372, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"61\"") && manifest.contains("android:versionName=\"1.0.2\""),
+    check(manifest.contains("android:versionCode=\"62\"") && manifest.contains("android:versionName=\"1.0.3\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3207,7 +3207,7 @@ public final class TrackerTest {
    * check label/caption/copy), the updated toggle/verify captions and their 360 dp budgets.
    */
   private static void v019Audit() throws Exception {
-    eq(1366, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
+    eq(1372, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
     String[] added = {"guard_note_max32", "guard_note_adb_ready", "guard_cmd_check_label",
         "guard_cmd_check_caption", "guard_cmd_copy_check"};
     for (String key : added) {
@@ -3249,7 +3249,7 @@ public final class TrackerTest {
     check(Lang.t("ko", "guard_note_adb_ready").startsWith("기본 사용 준비 완료"),
         "ko ADB-only note leads with '기본 사용 준비 완료'");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"61\"") && manifest.contains("android:versionName=\"1.0.2\""),
+    check(manifest.contains("android:versionCode=\"62\"") && manifest.contains("android:versionName=\"1.0.3\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3426,7 +3426,7 @@ public final class TrackerTest {
             && !TrackerBackup.isIsoTimestamp("2026-12-27T10:30:00+0900:00"),
         "isIsoTimestamp accepts real ISO-8601 dates/times and rejects junk dates");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"61\"") && manifest.contains("android:versionName=\"1.0.2\""),
+    check(manifest.contains("android:versionCode=\"62\"") && manifest.contains("android:versionName=\"1.0.3\""),
         "manifest is versionCode 23 / versionName 0.1.13");
   }
 

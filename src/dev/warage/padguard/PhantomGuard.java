@@ -937,6 +937,15 @@ final class PhantomGuard {
    * <p>v1.0.1: the verdict is judged from the live Global switch plus the last <b>real</b>
    * privileged reading of this boot (never from a value PadGuard intended to write). A lift with
    * only the Global permission stays unverified and returns an honest failure.
+   *
+   * <p>v1.0.3 (real-device feedback #17366 — the tile opened the app instead of moving the switch):
+   * the write is verified by reading the value back in <b>both</b> directions — 0 (lift) and 1
+   * (limit on). {@code Settings.Global.putInt} writes the same switch the Developer options
+   * screen shows and {@link #readMonitorInt(Context)} reads it back with
+   * {@code Settings.Global.getInt} (string fallback for {@code false}/{@code true}); an actual
+   * match ({@code after == want}) is success. The ActivityManager value stays out of reach without
+   * a shell, which the app's own 3-source status card keeps showing honestly — the tile itself
+   * just moves the switch ON ↔ OFF.
    */
   static ToggleResult toggleDirect(Context c, boolean lift) {
     int want = PhantomProcess.settingsValueFor(lift);
@@ -945,18 +954,12 @@ final class PhantomGuard {
     }
     try {
       boolean put = Settings.Global.putInt(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want);
-      int after = readMonitorValue(c);
+      int after = readMonitorInt(c);
       // v0.1.5: the ADB-direct write landed (the path the Quick Settings tile uses) — bump the
       // shared state epoch so the Guard screen re-reads its verdict when it regains focus.
       if (put) PhantomProcess.bumpStateEpoch();
       if (put && after == want) {
-        PhantomProcess.State quick =
-            PhantomProcess.evaluateFull(
-                after, cachedMax(c), cachedEffective(c), cachedSync(c));
-        if (PhantomProcess.reached(quick, lift) && (!lift || quick.effectiveKnown())) {
-          return new ToggleResult(true, METHOD_PERMISSION, false, null);
-        }
-        if (lift) return new ToggleResult(false, METHOD_PERMISSION, false, Lang.t("guard_err_lift_need_shell"));
+        return new ToggleResult(true, METHOD_PERMISSION, false, null);
       }
       return new ToggleResult(false, METHOD_PERMISSION, false, Lang.t("guard_err_verify"));
     } catch (Throwable t) {
@@ -966,6 +969,24 @@ final class PhantomGuard {
       msg = PhantomProcess.oneLine(msg, PhantomProcess.MAX_DETAIL_CHARS);
       return new ToggleResult(false, METHOD_PERMISSION, false, Lang.f("guard_err_failed", msg));
     }
+  }
+
+  /**
+   * v1.0.3: reads the Global switch back as an int for {@link #toggleDirect} —
+   * {@code Settings.Global.getInt} first (0/1), then the string read + {@link
+   * PhantomProcess#parseSettingValue(String)} so a ColorOS build that stores {@code false}/{@code
+   * true} reads back correctly too. Returns {@link PhantomProcess#MONITOR_UNSET} when unset or
+   * unreadable.
+   */
+  static int readMonitorInt(Context c) {
+    try {
+      int v =
+          Settings.Global.getInt(
+              c.getContentResolver(), PhantomProcess.KEY_MONITOR, PhantomProcess.MONITOR_UNSET);
+      if (v == 0 || v == 1) return v;
+    } catch (Throwable ignored) {
+    }
+    return readMonitorValue(c);
   }
 
   private static String describe(PhantomProcess.Outcome oc, RootRunner.Result r) {

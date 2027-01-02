@@ -66,6 +66,18 @@ import android.service.quicksettings.TileService;
  * panel was closed and reopened while su ran ({@link #redrawAfterChange}: the old instance is no
  * longer listening, so the system is asked to redraw the current one — the same rule the probe
  * path already followed).
+ *
+ * <p>v1.0.3 (real-device feedback #17366 — "제어센터에서 눌리면 앱이 실행이 되는데? 그냥 온오프 됐을때
+ * 개발자옵션의 저 값인 스위치가 왔다갔다 해야지"): with only {@code WRITE_SECURE_SETTINGS} (no su, no
+ * Shizuku) a tap now flips the Global switch {@code settings_enable_monitor_phantom_procs} 0 ↔ 1 in
+ * place — both directions use {@link PhantomProcess#TILE_TAP_DIRECT} and the app opens only when the
+ * direct write fails. The tile state and subtitle follow the live Global switch when only the
+ * permission is held ({@link PhantomProcess#tileState(int, boolean, boolean, int)} ·
+ * {@link PhantomProcess#tileSubtitleKey(int, boolean, boolean, int)}): monitor 0 → ACTIVE
+ * "감시 끔 · Global", 1 → INACTIVE "제한 켜짐", unset → INACTIVE "확인 필요", and the next-tap
+ * direction walks 0 → 1 → 0 → 1 ({@link PhantomProcess#targetLiftedForNextTap(int, boolean, int)}).
+ * With a privileged shell the honest 3-source verdict (effective ActivityManager value included)
+ * stays exactly as before.
  */
 public final class PhantomTileService extends TileService {
   private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -141,18 +153,20 @@ public final class PhantomTileService extends TileService {
   public void onClick() {
     super.onClick();
     final PhantomProcess.State st = PhantomGuard.readQuickState(this);
-    final boolean lift = PhantomProcess.targetLiftedForNextTap(st.verdict);
-    // v1.0.2: the tile is always tappable (never STATE_UNAVAILABLE), so every tap does something
-    // honest. One pure decision picks the path:
+    final boolean shellUsable = PhantomGuard.shellUsable(this);
+    // v1.0.3: with WRITE_SECURE_SETTINGS only, the live Global switch decides the direction
+    // (0 → write 1, 1/unset → write 0) so repeated taps walk 0 → 1 → 0 → 1; with a shell the
+    // honest verdict decides exactly as before.
+    final boolean lift = PhantomProcess.targetLiftedForNextTap(st.verdict, shellUsable, st.monitor);
+    // The tile is always tappable (never STATE_UNAVAILABLE), so every tap does something honest:
     //   • a privileged shell (su or Shizuku — also when the write permission exists too) → the
     //     worker toggle changes and verifies the switch, DeviceConfig and the real value;
-    //   • WRITE_SECURE_SETTINGS only → turning the limit ON writes the Global switch directly
-    //     (verified); a lift request needs a shell, so the app's Shizuku / PC ADB guide opens
-    //     right away instead of a write that is doomed to fail;
+    //   • WRITE_SECURE_SETTINGS only → the Global switch is flipped in place in BOTH directions
+    //     (0 ↔ 1, verified by reading it back); the app opens only when that write fails;
     //   • no capability → open the app's permission guide at once (nothing was changed).
     final int action =
         PhantomProcess.tileTapAction(
-            lift, PhantomGuard.hasWritePermission(this), PhantomGuard.shellUsable(this));
+            lift, PhantomGuard.hasWritePermission(this), shellUsable);
     if (action == PhantomProcess.TILE_TAP_TOGGLE) {
       // su / Shizuku may take seconds: run on a worker thread and post the tile refresh. A rapid
       // double tap must not start a second toggle with the same stale direction: the gate admits one.
@@ -211,7 +225,7 @@ public final class PhantomTileService extends TileService {
       if (!r.ok) openApp();
       return;
     }
-    // No capability (or a lift that needs a shell): open the app's guide right away.
+    // No capability (no write permission and no usable shell): open the app's guide right away.
     openApp();
   }
 
@@ -238,14 +252,16 @@ public final class PhantomTileService extends TileService {
       if (tile == null) return;
       PhantomProcess.State st = PhantomGuard.readQuickState(this);
       boolean capable = PhantomGuard.capable(this);
+      boolean shellUsable = PhantomGuard.shellUsable(this);
       tile.setLabel(Lang.t("tile_label"));
       if (Build.VERSION.SDK_INT >= 29) {
-        tile.setSubtitle(Lang.t(PhantomProcess.tileSubtitleKey(st.verdict, capable)));
+        tile.setSubtitle(Lang.t(PhantomProcess.tileSubtitleKey(st.verdict, capable, shellUsable, st.monitor)));
       }
-      int mapped = PhantomProcess.tileState(st.verdict, capable);
+      int mapped = PhantomProcess.tileState(st.verdict, capable, shellUsable, st.monitor);
       // v1.0.2: NEVER Tile.STATE_UNAVAILABLE — Android / ColorOS ignores taps on an unavailable
-      // tile (onClick is not even called). Only a verified lift with a usable capability is
-      // ACTIVE; restricted, unknown and not-capable are INACTIVE (still tappable, honest subtitle).
+      // tile (onClick is not even called). Only a verified lift with a shell, or the Global switch
+      // at 0 with WRITE_SECURE_SETTINGS only (v1.0.3), is ACTIVE; everything else is INACTIVE
+      // (still tappable, honest subtitle).
       int state =
           mapped == PhantomProcess.TILE_ACTIVE ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE;
       tile.setState(state);

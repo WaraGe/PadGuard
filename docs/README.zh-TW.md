@@ -6,7 +6,7 @@
 
 在 OPPO Pad Mini（OPD2515 · ColorOS 17）上，用快速設定磚開關**子程序限制**，並檢查通知來得慢的應用程式的電池、通知和自動啟動設定。
 
-**[⬇ 下載 PadGuard-1.0.2.apk](https://github.com/WaraGe/PadGuard/releases/download/v1.0.2/PadGuard-1.0.2.apk)** · [SHA-256](https://github.com/WaraGe/PadGuard/releases/download/v1.0.2/PadGuard-1.0.2.apk.sha256) · [發布頁面](https://github.com/WaraGe/PadGuard/releases/latest)
+**[⬇ 下載 PadGuard-1.0.3.apk](https://github.com/WaraGe/PadGuard/releases/download/v1.0.3/PadGuard-1.0.3.apk)** · [SHA-256](https://github.com/WaraGe/PadGuard/releases/download/v1.0.3/PadGuard-1.0.3.apk.sha256) · [發布頁面](https://github.com/WaraGe/PadGuard/releases/latest)
 
 </div>
 
@@ -25,7 +25,7 @@
 | 裝置 | OPPO Pad Mini（OPD2515 · ColorOS 17） |
 | Android | 8.0（API 28）以上 · targetSdk 35 |
 | 授權 | ADB 授權一次或暫存 root（`su`）二選一 |
-| 版本 | v1.0.2（versionCode 61） · `dev.warage.padguard` |
+| 版本 | v1.0.3（versionCode 62） · `dev.warage.padguard` |
 
 ## 安裝與使用
 

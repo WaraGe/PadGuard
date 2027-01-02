@@ -58,6 +58,7 @@ public final class PhantomProcessTest {
     v020Audit();
     v101Audit();
     v102TileClickable();
+    v103TileDirectToggle();
     diagnosticReport();
     System.out.println("PASS: PhantomProcess JVM tests (" + checks + " checks)");
   }
@@ -340,7 +341,9 @@ public final class PhantomProcessTest {
         "WRITE_SECURE_SETTINGS path is tried before the shell (su/Shizuku)");
     check(guard.contains("static ToggleResult toggleDirect(Context c, boolean lift)"),
         "direct permission-only toggle exists for the tile");
-    check(guard.contains("int after = readMonitorValue(c);"), "direct path re-reads to verify");
+    check(guard.contains("int after = readMonitorInt(c);")
+            && guard.contains("Settings.Global.getInt("),
+        "v1.0.3: direct path re-reads the written switch (Settings.Global.getInt) to verify");
     check(guard.indexOf("settingsPutCommand(lift)") < guard.indexOf("deviceConfigCommand(true)"),
         "settings put runs before the optional device_config write");
 
@@ -871,13 +874,13 @@ public final class PhantomProcessTest {
     String direct = methodBody(guard, "static ToggleResult toggleDirect(Context c, boolean lift)");
     check(!direct.contains(".su(") && !direct.contains("RootRunner") && !direct.contains("ShizukuBridge.run"),
         "toggleDirect (tile main thread) still never launches su or a Shizuku process");
-    int directRead = direct.indexOf("int after = readMonitorValue(c);");
-    int quickEval = direct.indexOf("PhantomProcess.State quick =\n            PhantomProcess.evaluateFull(\n                after, cachedMax(c), cachedEffective(c), cachedSync(c));");
-    int reached = direct.indexOf("if (PhantomProcess.reached(quick, lift) && (!lift || quick.effectiveKnown()))");
-    check(directRead > 0 && quickEval > directRead && reached > quickEval,
-        "toggleDirect re-reads the monitor value, evaluates the 3-source quick state and only accepts a verified lift (v1.0.1)");
-    check(direct.indexOf("if (put && after == want)") < quickEval,
-        "the verdict check sits inside the put/after guard (the switch write itself is still verified first)");
+    int directRead = direct.indexOf("int after = readMonitorInt(c);");
+    int okGuard = direct.indexOf("if (put && after == want)");
+    int okReturn = direct.indexOf("return new ToggleResult(true, METHOD_PERMISSION, false, null);", okGuard);
+    check(directRead > 0 && okGuard > directRead && okReturn > okGuard,
+        "v1.0.3: toggleDirect reads the switch back (Settings.Global.getInt) and accepts the write in both directions when after == want");
+    check(!direct.contains("effectiveKnown()") && !direct.contains("reached(quick"),
+        "v1.0.3: the ActivityManager verdict no longer blocks a WRITE_SECURE_SETTINGS-only tile toggle");
 
     String toggle = methodBody(guard, "static ToggleResult toggle(Context c, boolean lift)");
     int prevRead = toggle.indexOf("PhantomProcess.parsePreviousMax(g.stdout)");
@@ -1478,10 +1481,11 @@ public final class PhantomProcessTest {
         "toggle writes the shell changes, marks root ok, then probes and stores the live readings");
     String direct = methodBody(guard, "static ToggleResult toggleDirect(Context c, boolean lift)");
     check(direct.contains("Settings.Global.putInt(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want)")
-            && direct.contains("PhantomProcess.evaluateFull(\n                after, cachedMax(c), cachedEffective(c), cachedSync(c))")
-            && direct.contains("if (PhantomProcess.reached(quick, lift) && (!lift || quick.effectiveKnown()))")
+            && direct.indexOf("int after = readMonitorInt(c);")
+                > direct.indexOf("Settings.Global.putInt(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want)")
+            && direct.contains("if (put && after == want)")
             && !direct.contains(".su(") && !direct.contains("RootRunner"),
-        "toggleDirect only does the binder write, verifies the 3-source verdict and never blocks on a shell");
+        "v1.0.3: toggleDirect only does the binder write, reads the switch back and never blocks on a shell");
 
     // --- 5. PhantomTileService lifecycle contracts ---
     String added = methodBody(tile, "public void onTileAdded()");
@@ -1505,7 +1509,7 @@ public final class PhantomProcessTest {
         "the stale-cache su probe is single-flight, rate-limited, read-only and redraws either instance");
     String onClick = methodBody(tile, "public void onClick()");
     check(onClick.indexOf("PhantomGuard.readQuickState(this)") > 0
-            && onClick.indexOf("PhantomProcess.targetLiftedForNextTap(st.verdict)") > 0
+            && onClick.indexOf("PhantomProcess.targetLiftedForNextTap(st.verdict, shellUsable, st.monitor)") > 0
             && onClick.indexOf("PhantomProcess.tileTapAction(") > 0
             && onClick.indexOf("PhantomGuard.toggleDirect(this, lift)") > 0
             && onClick.indexOf("PhantomProcess.tileTapAction(")
@@ -1517,10 +1521,10 @@ public final class PhantomProcessTest {
     check(updateTile.indexOf("getQsTile()") > updateTile.indexOf("try {")
             && updateTile.contains("if (tile == null) return;")
             && updateTile.contains("if (Build.VERSION.SDK_INT >= 29)")
-            && updateTile.contains("tile.setSubtitle(Lang.t(PhantomProcess.tileSubtitleKey(st.verdict, capable)))")
-            && updateTile.contains("PhantomProcess.tileState(st.verdict, capable)")
+            && updateTile.contains("PhantomProcess.tileSubtitleKey(st.verdict, capable, shellUsable, st.monitor)")
+            && updateTile.contains("PhantomProcess.tileState(st.verdict, capable, shellUsable, st.monitor)")
             && updateTile.contains("tile.updateTile();"),
-        "updateTile guards a null/unbound tile, sets the subtitle on API 29+ and maps the verdict");
+        "v1.0.3 updateTile guards a null/unbound tile, sets the subtitle on API 29+ and maps verdict + shell + monitor");
     String openApp = methodBody(tile, "private void openApp()");
     check(openApp.contains("i.putExtra(MainActivity.EXTRA_TAB, Tabs.GUARD)")
             && openApp.contains("i.putExtra(MainActivity.EXTRA_SHOW_PERMISSION_DIALOG, true)")
@@ -1909,7 +1913,7 @@ public final class PhantomProcessTest {
     check(!tile.contains(".su(") && !tile.contains("new RootRunner"),
         "the tile service itself never runs su");
     String onClick = methodBody(tile, "public void onClick()");
-    check(onClick.contains("PhantomGuard.readQuickState(this)") && onClick.contains("PhantomProcess.targetLiftedForNextTap(st.verdict)"),
+    check(onClick.contains("PhantomGuard.readQuickState(this)") && onClick.contains("PhantomProcess.targetLiftedForNextTap(st.verdict, shellUsable, st.monitor)"),
         "onClick picks the direction from the quick state before starting a toggle");
     check(onClick.contains("PhantomGuard.toggleDirect(this, lift)") && onClick.contains("updateTile();"),
         "with WRITE_SECURE_SETTINGS the tile writes directly and refreshes");
@@ -2186,8 +2190,8 @@ public final class PhantomProcessTest {
             && update.contains("} catch (Throwable ignored) {"),
         "updateTile reads the quick state + capability and writes label, subtitle, state, then updateTile under a Throwable guard");
     String onClick = methodBody(tile, "public void onClick()");
-    check(onClick.indexOf("PhantomGuard.readQuickState(this)") < onClick.indexOf("PhantomProcess.targetLiftedForNextTap(st.verdict)")
-            && onClick.indexOf("PhantomProcess.targetLiftedForNextTap(st.verdict)")
+    check(onClick.indexOf("PhantomGuard.readQuickState(this)") < onClick.indexOf("PhantomProcess.targetLiftedForNextTap(st.verdict, shellUsable, st.monitor)")
+            && onClick.indexOf("PhantomProcess.targetLiftedForNextTap(st.verdict, shellUsable, st.monitor)")
                 < onClick.indexOf("PhantomGuard.hasWritePermission(this)")
             && onClick.indexOf("PhantomGuard.hasWritePermission(this)")
                 < onClick.indexOf("PhantomGuard.toggleDirect(this, lift)")
@@ -2530,7 +2534,7 @@ public final class PhantomProcessTest {
     String tile = read("src/dev/warage/padguard/PhantomTileService.java");
     String onClick = methodBody(tile, "public void onClick()");
     check(onClick.indexOf("final PhantomProcess.State st = PhantomGuard.readQuickState(this);") > 0
-            && onClick.indexOf("final boolean lift = PhantomProcess.targetLiftedForNextTap(st.verdict);") > 0
+            && onClick.indexOf("final boolean lift = PhantomProcess.targetLiftedForNextTap(st.verdict, shellUsable, st.monitor);") > 0
             && onClick.indexOf("PhantomProcess.tileTapAction(") > 0
             && onClick.indexOf("if (action == PhantomProcess.TILE_TAP_TOGGLE) {")
                 > onClick.indexOf("PhantomProcess.tileTapAction(")
@@ -2724,7 +2728,7 @@ public final class PhantomProcessTest {
     String tile = read("src/dev/warage/padguard/PhantomTileService.java");
     String onClick = methodBody(tile, "public void onClick()");
     check(onClick.indexOf("final PhantomProcess.State st = PhantomGuard.readQuickState(this);") > 0
-            && onClick.indexOf("final boolean lift = PhantomProcess.targetLiftedForNextTap(st.verdict);") > 0
+            && onClick.indexOf("final boolean lift = PhantomProcess.targetLiftedForNextTap(st.verdict, shellUsable, st.monitor);") > 0
             && onClick.indexOf("PhantomProcess.tileTapAction(") > 0
             && onClick.indexOf("if (!TOGGLE.begin(SENTINEL)) {")
                 > onClick.indexOf("if (action == PhantomProcess.TILE_TAP_TOGGLE) {")
@@ -3055,7 +3059,7 @@ public final class PhantomProcessTest {
             && dock.contains("boolean accessible = am != null && am.isTouchExplorationEnabled();"),
         "GlassDock scroll listener is null-safe when no AccessibilityManager exists");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"61\"") && manifest.contains("android:versionName=\"1.0.2\""),
+    check(manifest.contains("android:versionCode=\"62\"") && manifest.contains("android:versionName=\"1.0.3\""),
         "manifest is versionCode 23 / versionName 0.1.13");
   }
 
@@ -3198,7 +3202,7 @@ public final class PhantomProcessTest {
     check(single.length() <= 3 && !loneSurrogate(single) && single.startsWith("…"),
         "oneLine max 3 with a trailing emoji never splits the pair: " + single);
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"61\"") && manifest.contains("android:versionName=\"1.0.2\""),
+    check(manifest.contains("android:versionCode=\"62\"") && manifest.contains("android:versionName=\"1.0.3\""),
         "manifest is versionCode 23 / versionName 0.1.13");
   }
 
@@ -3584,10 +3588,10 @@ public final class PhantomProcessTest {
     check(!manifest.contains("RECEIVE_BOOT_COMPLETED") && !manifest.contains("BOOT_COMPLETED")
             && !manifest.contains("<receiver"),
         "no boot permission / receiver was added for the v0.1.14 state-change detection");
-    check(manifest.contains("versionCode=\"61\"") && manifest.contains("versionName=\"1.0.2\""),
+    check(manifest.contains("versionCode=\"62\"") && manifest.contains("versionName=\"1.0.3\""),
         "manifest is versionCode 24 / versionName 0.1.14");
-    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/1.0.2\""),
-        "AppUpdater USER_AGENT is PadGuard/1.0.2");
+    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/1.0.3\""),
+        "AppUpdater USER_AGENT is PadGuard/1.0.3");
 
     // --- 4. screen / guard / tile wiring
     String main = read("src/dev/warage/padguard/MainActivity.java");
@@ -4087,7 +4091,7 @@ public final class PhantomProcessTest {
     check(wnDlg.contains("WHATS_NEW_KEYS") && wnDlg.contains("markWhatsNewSeen();") && wnDlg.contains("dialogBox()")
             && wnDlg.contains("applyDialogWindow(dialog);") && main.contains("private static final String P_LAST_SEEN_VERSION = \"last_seen_version\";"),
         "the What's New dialog lists the version highlights and marks the version seen on close");
-    for (String key : new String[] {"whatsnew_v102_1", "whatsnew_v102_2", "whatsnew_v102_3", "whatsnew_v102_4", "whatsnew_v102_5"}) {
+    for (String key : new String[] {"whatsnew_v103_1", "whatsnew_v103_2", "whatsnew_v103_3", "whatsnew_v103_4", "whatsnew_v103_5"}) {
       check(main.contains("\"" + key + "\""), "WHATS_NEW_KEYS lists " + key);
       for (String code : Lang.CODES) check(!Lang.t(code, key).isEmpty(), code + " has " + key);
     }
@@ -4097,10 +4101,10 @@ public final class PhantomProcessTest {
     check(manifest.contains("android.permission.INTERNET") && manifest.contains("android.permission.REQUEST_INSTALL_PACKAGES")
             && manifest.contains("android.permission.WRITE_SECURE_SETTINGS"), "the same three permissions are kept");
     check(!manifest.contains("<receiver"), "no receiver was added for v0.1.15");
-    check(manifest.contains("android:versionCode=\"61\"") && manifest.contains("android:versionName=\"1.0.2\""),
+    check(manifest.contains("android:versionCode=\"62\"") && manifest.contains("android:versionName=\"1.0.3\""),
         "manifest is versionCode 25 / versionName 0.1.15");
-    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/1.0.2\""),
-        "AppUpdater USER_AGENT is PadGuard/1.0.2");
+    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/1.0.3\""),
+        "AppUpdater USER_AGENT is PadGuard/1.0.3");
 
     // ---- 5. audit fixes: prefixed secret keys, GuardHistory boundary, full-width digits
     eq("access_token=[redacted]", Diagnostic.redactSensitive("access_token=abc123"), "access_token is masked (prefixed key leak fixed)");
@@ -4343,7 +4347,7 @@ public final class PhantomProcessTest {
     check(!badge.contains("row.setContentDescription(label)") && badge.contains("this::dismissWhatsNew")
             && badge.contains("row.setOnClickListener(v -> showWhatsNewDialog())"),
         "the What's New badge no longer hides the X close button from TalkBack behind a row content description");
-    for (String key : new String[] {"whatsnew_v102_1", "whatsnew_v102_2", "whatsnew_v102_3", "whatsnew_v102_4", "whatsnew_v102_5"}) {
+    for (String key : new String[] {"whatsnew_v103_1", "whatsnew_v103_2", "whatsnew_v103_3", "whatsnew_v103_4", "whatsnew_v103_5"}) {
       check(main.contains("\"" + key + "\""), "WHATS_NEW_KEYS lists " + key);
     }
     String manifest = read("AndroidManifest.xml");
@@ -4351,10 +4355,10 @@ public final class PhantomProcessTest {
     eq(1, count(manifest, "<service"), "still the single Quick Settings tile service");
     eq(0, count(manifest, "<receiver"), "no receiver added in v0.2.0");
     eq(2, count(manifest, "<provider"), "two providers: UpdateFileProvider + the ShizukuProvider (v1.0.1)");
-    check(manifest.contains("android:versionCode=\"61\"") && manifest.contains("android:versionName=\"1.0.2\""),
+    check(manifest.contains("android:versionCode=\"62\"") && manifest.contains("android:versionName=\"1.0.3\""),
         "manifest is versionCode 28 / versionName 0.2.0");
-    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/1.0.2\""),
-        "AppUpdater USER_AGENT is PadGuard/1.0.2");
+    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/1.0.3\""),
+        "AppUpdater USER_AGENT is PadGuard/1.0.3");
   }
 
   /**
@@ -4509,10 +4513,10 @@ public final class PhantomProcessTest {
     eq(1, count(manifest, "<service"), "still the single Quick Settings tile service");
     eq(0, count(manifest, "<receiver"), "no receiver added in v0.2.0");
     eq(2, count(manifest, "<provider"), "two providers: UpdateFileProvider + the ShizukuProvider (v1.0.1)");
-    check(manifest.contains("android:versionCode=\"61\"") && manifest.contains("android:versionName=\"1.0.2\""),
+    check(manifest.contains("android:versionCode=\"62\"") && manifest.contains("android:versionName=\"1.0.3\""),
         "manifest is versionCode 28 / versionName 0.2.0");
-    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/1.0.2\""),
-        "AppUpdater USER_AGENT is PadGuard/1.0.2");
+    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/1.0.3\""),
+        "AppUpdater USER_AGENT is PadGuard/1.0.3");
   }
 
   /**
@@ -5509,7 +5513,7 @@ public final class PhantomProcessTest {
 
     // ---- 7. manifest v1.0.1 pins
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"61\"") && manifest.contains("android:versionName=\"1.0.2\""),
+    check(manifest.contains("android:versionCode=\"62\"") && manifest.contains("android:versionName=\"1.0.3\""),
         "manifest is versionCode 60 / versionName 1.0.1");
     check(manifest.contains("moe.shizuku.manager.permission.API_V23"), "manifest declares the Shizuku API permission");
     check(manifest.contains("rikka.shizuku.ShizukuProvider") && manifest.contains("dev.warage.padguard.shizuku")
@@ -5586,9 +5590,9 @@ public final class PhantomProcessTest {
     eq(PhantomProcess.TILE_TAP_TOGGLE, PhantomProcess.tileTapAction(false, false, true), "shell + limit on -> toggle worker");
     eq(PhantomProcess.TILE_TAP_TOGGLE, PhantomProcess.tileTapAction(true, true, true), "shell + write perm + lift -> toggle worker");
     eq(PhantomProcess.TILE_TAP_TOGGLE, PhantomProcess.tileTapAction(false, true, true), "shell + write perm + limit on -> toggle worker");
-    // write permission only: turning the limit ON writes directly; a lift request opens the guide
+    // write permission only: BOTH directions write the Global switch directly (v1.0.3 — never opens the app on success)
     eq(PhantomProcess.TILE_TAP_DIRECT, PhantomProcess.tileTapAction(false, true, false), "write perm only + limit on -> direct write");
-    eq(PhantomProcess.TILE_TAP_OPEN, PhantomProcess.tileTapAction(true, true, false), "write perm only + lift -> open app guide (needs Shizuku / PC ADB)");
+    eq(PhantomProcess.TILE_TAP_DIRECT, PhantomProcess.tileTapAction(true, true, false), "v1.0.3: write perm only + lift -> direct write too (no app open)");
     // no capability: the guide opens at once, nothing is written
     eq(PhantomProcess.TILE_TAP_OPEN, PhantomProcess.tileTapAction(true, false, false), "no capability + lift -> open guide");
     eq(PhantomProcess.TILE_TAP_OPEN, PhantomProcess.tileTapAction(false, false, false), "no capability + limit on -> open guide");
@@ -5603,8 +5607,8 @@ public final class PhantomProcessTest {
     check(update.contains("mapped == PhantomProcess.TILE_ACTIVE ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE")
             && update.contains("tile.setState(state);"),
         "updateTile maps ACTIVE -> STATE_ACTIVE and everything else -> STATE_INACTIVE (always tappable)");
-    check(update.contains("tile.setSubtitle(Lang.t(PhantomProcess.tileSubtitleKey(st.verdict, capable)))"),
-        "the subtitle still tells the honest verdict / permission state");
+    check(update.contains("PhantomProcess.tileSubtitleKey(st.verdict, capable, shellUsable, st.monitor)"),
+        "v1.0.3 the subtitle follows the live Global switch with WRITE_SECURE_SETTINGS only and the honest verdict with a shell");
     String onClick = methodBody(tile, "public void onClick()");
     int actionAt = onClick.indexOf("PhantomProcess.tileTapAction(");
     int toggleAt = onClick.indexOf("if (action == PhantomProcess.TILE_TAP_TOGGLE) {");
@@ -5628,6 +5632,125 @@ public final class PhantomProcessTest {
             && openApp.indexOf("startActivity(i);") > openApp.indexOf("startActivityAndCollapse(pi)")
             && count(openApp, "catch (Throwable ignored)") >= 2,
         "openApp falls back to a plain activity start when the collapse overload throws (ColorOS safety)");
+  }
+
+  /**
+   * v1.0.3 real-device feedback (#17366 — "제어센터에서 눌리면 앱이 실행이 되는데? 그냥 온오프 됐을때 개발자옵션의 그
+   * 값인 스위치가 왔다갔다 해야지"): with WRITE_SECURE_SETTINGS only the tile flips the Global switch in
+   * both directions (ADB-only 0 → 1 → 0 → 1 round trip), never opens the app on success, and the
+   * tile state/subtitle walk ACTIVE ↔ INACTIVE with the switch. With a shell the honest 3-source
+   * verdict stays unchanged.
+   */
+  private static void v103TileDirectToggle() throws Exception {
+    // ---- 1. ADB-only (WRITE_SECURE_SETTINGS only): 0 → 1 → 0 → 1 round trip, app never opens
+    PhantomProcess.State s0 = PhantomProcess.evaluateFull(0, -1, -1, PhantomProcess.SYNC_UNKNOWN);
+    PhantomProcess.State s1 = PhantomProcess.evaluateFull(1, -1, -1, PhantomProcess.SYNC_UNKNOWN);
+    PhantomProcess.State su = PhantomProcess.evaluateFull(-1, -1, -1, PhantomProcess.SYNC_UNKNOWN);
+    check(s0.verdict == PhantomProcess.VERDICT_UNKNOWN,
+        "v1.0.3 ADB-only monitor 0 stays honestly UNKNOWN in the app's 3-source verdict");
+    check(s1.verdict == PhantomProcess.VERDICT_RESTRICTED, "v1.0.3 ADB-only monitor 1 is RESTRICTED");
+
+    eq(false, PhantomProcess.targetLiftedForNextTap(s0.verdict, false, 0), "v1.0.3 ADB-only monitor 0 -> next tap writes 1");
+    eq(true, PhantomProcess.targetLiftedForNextTap(s1.verdict, false, 1), "v1.0.3 ADB-only monitor 1 -> next tap writes 0");
+    eq(true, PhantomProcess.targetLiftedForNextTap(su.verdict, false, -1), "v1.0.3 ADB-only unset -> next tap writes 0");
+    eq(1, PhantomProcess.settingsValueFor(PhantomProcess.targetLiftedForNextTap(s0.verdict, false, 0)), "v1.0.3 switch 0 -> 1");
+    eq(0, PhantomProcess.settingsValueFor(PhantomProcess.targetLiftedForNextTap(s1.verdict, false, 1)), "v1.0.3 switch 1 -> 0");
+
+    int m = 0;
+    int[] expected = {1, 0, 1};
+    for (int i = 0; i < expected.length; i++) {
+      PhantomProcess.State st = PhantomProcess.evaluateFull(m, -1, -1, PhantomProcess.SYNC_UNKNOWN);
+      boolean lift = PhantomProcess.targetLiftedForNextTap(st.verdict, false, st.monitor);
+      eq(PhantomProcess.TILE_TAP_DIRECT, PhantomProcess.tileTapAction(lift, true, false),
+          "v1.0.3 round-trip tap " + i + " is a direct write (never openApp)");
+      m = PhantomProcess.settingsValueFor(lift);
+      eq(expected[i], m, "v1.0.3 round-trip switch value after tap " + i);
+    }
+    eq(1, m, "v1.0.3 after 3 taps from 0 the switch sits at 1 (0 -> 1 -> 0 -> 1)");
+
+    // ---- 2. ADB-only tile state + subtitle follow the live Global switch ACTIVE ↔ INACTIVE
+    eq(PhantomProcess.TILE_ACTIVE, PhantomProcess.tileState(s0.verdict, true, false, 0),
+        "v1.0.3 ADB-only monitor 0 -> TILE_ACTIVE");
+    eq(PhantomProcess.TILE_INACTIVE, PhantomProcess.tileState(s1.verdict, true, false, 1),
+        "v1.0.3 ADB-only monitor 1 -> TILE_INACTIVE");
+    eq(PhantomProcess.TILE_INACTIVE, PhantomProcess.tileState(su.verdict, true, false, -1),
+        "v1.0.3 ADB-only unset -> TILE_INACTIVE (확인 필요)");
+    eq(PhantomProcess.TILE_INACTIVE, PhantomProcess.tileState(s0.verdict, false, false, 0),
+        "v1.0.3 no permission stays INACTIVE even when the switch reads 0");
+    eq("tile_sub_global_off", PhantomProcess.tileSubtitleKey(s0.verdict, true, false, 0),
+        "v1.0.3 ADB-only monitor 0 subtitle is the honest Global switch label");
+    eq("tile_sub_restricted", PhantomProcess.tileSubtitleKey(s1.verdict, true, false, 1),
+        "v1.0.3 ADB-only monitor 1 subtitle is 제한 켜짐");
+    eq("tile_sub_unknown", PhantomProcess.tileSubtitleKey(su.verdict, true, false, -1),
+        "v1.0.3 ADB-only unset subtitle is 확인 필요");
+    eq("tile_sub_need_perm", PhantomProcess.tileSubtitleKey(su.verdict, false, false, -1),
+        "v1.0.3 no permission subtitle is 권한 필요");
+    for (String code : Lang.CODES) {
+      String txt = Lang.t(code, "tile_sub_global_off");
+      check(txt != null && !txt.isEmpty() && !txt.equals("tile_sub_global_off"),
+          code + " translates tile_sub_global_off");
+    }
+    Lang.setActive("ko");
+    eq("감시 끔 · Global", Lang.t("tile_sub_global_off"), "v1.0.3 Korean Global-off subtitle");
+
+    // ---- 3. with a shell (su / Shizuku) the honest 3-source rule is unchanged
+    PhantomProcess.State lifted =
+        PhantomProcess.evaluateFull(
+            0, PhantomProcess.UNLIMITED_MAX, PhantomProcess.UNLIMITED_MAX, PhantomProcess.SYNC_PERSISTENT);
+    check(lifted.verdict == PhantomProcess.VERDICT_LIFTED,
+        "v1.0.3 shell lift is LIFTED only from a real unlimited effectiveMax");
+    eq(PhantomProcess.TILE_ACTIVE, PhantomProcess.tileState(lifted.verdict, true, true, 0), "v1.0.3 shell lifted -> ACTIVE");
+    eq("tile_sub_lifted", PhantomProcess.tileSubtitleKey(lifted.verdict, true, true, 0), "v1.0.3 shell lifted subtitle unchanged");
+    eq(false, PhantomProcess.targetLiftedForNextTap(lifted.verdict, true, 0), "v1.0.3 shell LIFTED -> next tap restricts");
+    eq(true, PhantomProcess.targetLiftedForNextTap(s1.verdict, true, 1), "v1.0.3 shell RESTRICTED -> next tap lifts");
+    eq(true, PhantomProcess.targetLiftedForNextTap(s0.verdict, true, 0), "v1.0.3 shell UNKNOWN verdict still follows the verdict rule");
+    eq(PhantomProcess.TILE_INACTIVE, PhantomProcess.tileState(PhantomProcess.VERDICT_UNKNOWN, true, true, 0),
+        "v1.0.3 shell verdict UNKNOWN stays INACTIVE even with monitor 0 (honest)");
+    eq("tile_sub_unknown", PhantomProcess.tileSubtitleKey(PhantomProcess.VERDICT_UNKNOWN, true, true, 0),
+        "v1.0.3 shell verdict UNKNOWN keeps the 확인 필요 subtitle");
+
+    // ---- 4. toggleDirect source: putInt -> getInt read-back -> ok(true) for both directions
+    String guard = read("src/dev/warage/padguard/PhantomGuard.java");
+    String direct = methodBody(guard, "static ToggleResult toggleDirect(Context c, boolean lift)");
+    int putAt = direct.indexOf("boolean put = Settings.Global.putInt(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want);");
+    int readAt = direct.indexOf("int after = readMonitorInt(c);");
+    int okAt = direct.indexOf("if (put && after == want) {");
+    int retAt = direct.indexOf("return new ToggleResult(true, METHOD_PERMISSION, false, null);", okAt);
+    check(putAt >= 0 && readAt > putAt && okAt > readAt && retAt > okAt,
+        "v1.0.3 toggleDirect: putInt -> getInt read-back -> success when the switch reads back as written");
+    check(!direct.contains("effectiveKnown()") && !direct.contains("guard_err_lift_need_shell"),
+        "v1.0.3 toggleDirect success no longer requires the ActivityManager verdict or a shell");
+    String readInt = methodBody(guard, "static int readMonitorInt(Context c)");
+    check(readInt.contains("Settings.Global.getInt(")
+            && readInt.contains("PhantomProcess.MONITOR_UNSET")
+            && readInt.indexOf("return readMonitorValue(c);") > 0,
+        "v1.0.3 readMonitorInt uses Settings.Global.getInt first and falls back to the string parser (false/true)");
+    eq(0, PhantomProcess.parseSettingValue("false"), "v1.0.3 parseSettingValue false -> 0");
+    eq(1, PhantomProcess.parseSettingValue("true"), "v1.0.3 parseSettingValue true -> 1");
+
+    // ---- 5. tile service source: both directions direct, openApp only on failure
+    String tile = read("src/dev/warage/padguard/PhantomTileService.java");
+    String onClick = methodBody(tile, "public void onClick()");
+    check(onClick.contains("final boolean shellUsable = PhantomGuard.shellUsable(this);")
+            && onClick.contains("final boolean lift = PhantomProcess.targetLiftedForNextTap(st.verdict, shellUsable, st.monitor);")
+            && onClick.contains("PhantomProcess.tileTapAction(\n            lift, PhantomGuard.hasWritePermission(this), shellUsable);"),
+        "v1.0.3 onClick reads the shell capability once and feeds direction + tap decision with the live monitor");
+    int directAt = onClick.indexOf("if (action == PhantomProcess.TILE_TAP_DIRECT) {");
+    int openAt = onClick.indexOf("openApp();\n  }");
+    String directBlock = onClick.substring(directAt, openAt);
+    check(directAt > 0 && directBlock.contains("PhantomGuard.toggleDirect(this, lift);")
+            && directBlock.indexOf("if (!r.ok) openApp();") > directBlock.indexOf("PhantomGuard.toggleDirect(this, lift);")
+            && !directBlock.contains("PhantomGuard.toggle(app, lift)"),
+        "v1.0.3 the direct block calls toggleDirect and opens the app only when r.ok is false");
+    check(!onClick.contains("TILE_TAP_OPEN") && !onClick.contains("lift ? TILE_TAP_OPEN"),
+        "v1.0.3 no lift-specific openApp branch remains in onClick");
+    String update = methodBody(tile, "private void updateTile()");
+    check(update.contains("boolean shellUsable = PhantomGuard.shellUsable(this);")
+            && update.contains("PhantomProcess.tileSubtitleKey(st.verdict, capable, shellUsable, st.monitor)")
+            && update.contains("PhantomProcess.tileState(st.verdict, capable, shellUsable, st.monitor)"),
+        "v1.0.3 updateTile passes the shell capability + live monitor to the state and subtitle decision");
+    check(!stripCommentsAndStrings(tile).contains("Tile.STATE_UNAVAILABLE"),
+        "v1.0.3 the tile stays always tappable (never STATE_UNAVAILABLE)");
   }
 
   private static String f1(float v) {

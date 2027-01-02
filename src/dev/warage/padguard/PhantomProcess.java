@@ -500,6 +500,22 @@ public final class PhantomProcess {
     return verdict != VERDICT_LIFTED;
   }
 
+  /**
+   * v1.0.3: next-tap direction with the capability split the tile actually has.
+   *
+   * <ul>
+   *   <li>a privileged shell (su or Shizuku) keeps the honest 3-source verdict rule
+   *       ({@link #targetLiftedForNextTap(int)});
+   *   <li>with {@code WRITE_SECURE_SETTINGS} only ({@code shellUsable == false}) the live Global
+   *       switch decides: {@code 0} → {@code false} (next tap writes 1), {@code 1}/unset →
+   *       {@code true} (next tap writes 0), so repeated taps walk 0 → 1 → 0 → 1 exactly.
+   * </ul>
+   */
+  public static boolean targetLiftedForNextTap(int verdict, boolean shellUsable, int monitor) {
+    if (!shellUsable) return monitor != 0;
+    return targetLiftedForNextTap(verdict);
+  }
+
   /** The DeviceConfig max written when lifting: Integer.MAX_VALUE disables the 32-process trim. */
   public static int deviceConfigMaxFor(boolean lift) {
     return lift ? UNLIMITED_MAX : DEFAULT_MAX;
@@ -940,6 +956,38 @@ public final class PhantomProcess {
     return TILE_INACTIVE;
   }
 
+  /**
+   * v1.0.3: tile state for the capability split the service actually has. A privileged shell (su
+   * or Shizuku) keeps the honest 3-source verdict ({@link #tileState(int, boolean)}). With
+   * {@code WRITE_SECURE_SETTINGS} only ({@code shellUsable == false}, {@code capable == true}) the
+   * tile follows the live Global switch itself so ON ↔ OFF moves exactly as the Developer options
+   * switch does: {@code monitor == 0} → {@link #TILE_ACTIVE}, {@code 1} → {@link #TILE_INACTIVE},
+   * unset → {@link #TILE_INACTIVE}. No capability stays {@link #TILE_INACTIVE}.
+   */
+  public static int tileState(int verdict, boolean capable, boolean shellUsable, int monitor) {
+    if (shellUsable) return tileState(verdict, capable);
+    if (!capable) return TILE_INACTIVE;
+    if (monitor == 0) return TILE_ACTIVE;
+    return TILE_INACTIVE;
+  }
+
+  /**
+   * v1.0.3: subtitle matching {@link #tileState(int, boolean, boolean, int)}. With a shell it is
+   * the honest verdict subtitle ({@link #tileSubtitleKey(int, boolean)}). With
+   * {@code WRITE_SECURE_SETTINGS} only it says honestly which switch moved: {@code 0} →
+   * {@code tile_sub_global_off} ("감시 끔 · Global" — the Global switch, not a verified
+   * ActivityManager lift), {@code 1} → {@code tile_sub_restricted}, unset →
+   * {@code tile_sub_unknown}. Without any capability the permission-needed subtitle stays.
+   */
+  public static String tileSubtitleKey(
+      int verdict, boolean capable, boolean shellUsable, int monitor) {
+    if (shellUsable) return tileSubtitleKey(verdict, capable);
+    if (!capable) return tileSubtitleKey(verdict, false);
+    if (monitor == 1) return "tile_sub_restricted";
+    if (monitor == 0) return "tile_sub_global_off";
+    return "tile_sub_unknown";
+  }
+
   /** v1.0.2: tap action constants for {@link #tileTapAction(boolean, boolean, boolean)}. */
   public static final int TILE_TAP_TOGGLE = 1;
   public static final int TILE_TAP_DIRECT = 2;
@@ -953,17 +1001,16 @@ public final class PhantomProcess {
    *   <li>{@code shellUsable} (su or Shizuku; with or without the write permission) →
    *       {@link #TILE_TAP_TOGGLE}: the background worker changes the switch, DeviceConfig and the
    *       real ActivityManager value, then verifies them;
-   *   <li>{@code writePerm} only → turning the limit ON ({@code lift == false}) is
-   *       {@link #TILE_TAP_DIRECT} (a quick Settings.Global write that is verified); a lift request
-   *       ({@code lift == true}) cannot change or verify DeviceConfig / the real value without a
-   *       shell, so it is {@link #TILE_TAP_OPEN} (the app's Shizuku / PC ADB guide opens right
-   *       away instead of a write that would fail);
+   *   <li>{@code writePerm} only → {@link #TILE_TAP_DIRECT} in <b>both</b> directions: the tile
+   *       flips the Global switch (0 ↔ 1) right where it is, verified by reading the value back,
+   *       and never opens the app on success (v1.0.3, real-device feedback #17366 — the tile used
+   *       to open the app for a lift request instead of moving the Developer options switch);
    *   <li>no capability → {@link #TILE_TAP_OPEN} (open the permission guide; nothing was changed).
    * </ul>
    */
   public static int tileTapAction(boolean lift, boolean writePerm, boolean shellUsable) {
     if (shellUsable) return TILE_TAP_TOGGLE;
-    if (writePerm) return lift ? TILE_TAP_OPEN : TILE_TAP_DIRECT;
+    if (writePerm) return TILE_TAP_DIRECT;
     return TILE_TAP_OPEN;
   }
 

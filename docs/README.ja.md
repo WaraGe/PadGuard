@@ -6,7 +6,7 @@
 
 OPPO Pad Mini（OPD2515 · ColorOS 17）で、**子プロセス制限**をクイック設定タイルから切り替え、通知が遅れて届くアプリのバッテリー・通知・自動起動の設定を確認するアプリです。
 
-**[⬇ PadGuard-1.0.2.apk をダウンロード](https://github.com/WaraGe/PadGuard/releases/download/v1.0.2/PadGuard-1.0.2.apk)** · [SHA-256](https://github.com/WaraGe/PadGuard/releases/download/v1.0.2/PadGuard-1.0.2.apk.sha256) · [リリースページ](https://github.com/WaraGe/PadGuard/releases/latest)
+**[⬇ PadGuard-1.0.3.apk をダウンロード](https://github.com/WaraGe/PadGuard/releases/download/v1.0.3/PadGuard-1.0.3.apk)** · [SHA-256](https://github.com/WaraGe/PadGuard/releases/download/v1.0.3/PadGuard-1.0.3.apk.sha256) · [リリースページ](https://github.com/WaraGe/PadGuard/releases/latest)
 
 </div>
 
@@ -25,7 +25,7 @@ OPPO Pad Mini（OPD2515 · ColorOS 17）で、**子プロセス制限**をクイ
 | 対象端末 | OPPO Pad Mini（OPD2515 · ColorOS 17） |
 | Android | 8.0（API 28）以上 · targetSdk 35 |
 | 権限の付与 | ADB を一度許可、または一時 root（`su`）のどちらか |
-| バージョン | v1.0.2（versionCode 61） · `dev.warage.padguard` |
+| バージョン | v1.0.3（versionCode 62） · `dev.warage.padguard` |
 
 ## インストールと使い方
 

@@ -370,7 +370,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v102_1", "whatsnew_v102_2", "whatsnew_v102_3", "whatsnew_v102_4", "whatsnew_v102_5"
+    "whatsnew_v103_1", "whatsnew_v103_2", "whatsnew_v103_3", "whatsnew_v103_4", "whatsnew_v103_5"
   };
 
   /** v1.0.1: WRITE_SECURE_SETTINGS state last seen on resume (a flip re-renders the guide card). */

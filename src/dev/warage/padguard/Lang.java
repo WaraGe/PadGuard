@@ -1426,6 +1426,8 @@ public final class Lang {
   private static final String[][] ROWS_V101 = rowsV101();
   /** v1.0.2 rows kept in their own table (see ROWS_V100). */
   private static final String[][] ROWS_V102 = rowsV102();
+  /** v1.0.3 rows kept in their own table (see ROWS_V100). */
+  private static final String[][] ROWS_V103 = rowsV103();
 
   private static String[][] rowsV0317() {
     return new String[][] {
@@ -1524,12 +1526,23 @@ public final class Lang {
     };
   }
 
+  private static String[][] rowsV103() {
+    return new String[][] {
+      {"tile_sub_global_off", "감시 끔 · Global", "Monitoring off · Global", "监控关闭 · Global", "監視オフ · Global", "Мониторинг выкл. · Global", "ปิดการเฝ้าดู · Global"},
+      {"whatsnew_v103_1", "제어센터 타일이 이제 스위치를 그 자리에서 바꿔요 — ADB 권한만 있을 때도 해제·제한 양방향 모두 개발자 옵션의 '자식 프로세스 제한 해제' 스위치 값을 0↔1로 바로 토글하고, 성공하면 앱을 열지 않아요.", "The Quick Settings tile now flips the switch in place — even with only the ADB permission, both lift and limit taps write the Developer options 'Disable child process restrictions' switch 0 ↔ 1 directly, and the app no longer opens on success.", "控制中心磁贴现在原地切换开关——即使只有 ADB 权限，解除和限制两个方向都会直接把开发者选项中的“停用子进程限制”开关写成 0↔1，成功后不再打开应用。", "クイック設定タイルがその場でスイッチを切り替えるようになりました——ADB 権限だけでも解除・制限の両方向とも開発者オプションの「子プロセス制限を無効にする」スイッチを 0↔1 に直接書き込み、成功時はアプリを開きません。", "Плитка быстрых настроек теперь переключает сам переключатель на месте — даже только с ADB-разрешением оба направления (снятие и ограничение) сразу пишут переключатель «Отключить ограничения дочерних процессов» в разработчике 0 ↔ 1, а при успехе приложение больше не открывается.", "ไทล์ศูนย์ควบคุมสลับสวิตช์ในที่ทันที — แม้มีเพียงสิทธิ์ ADB ทั้งการปลดและการจำกัดจะเขียนสวิตช์ 'ปิดการจำกัดโปรเซสลูก' ในตัวเลือกนักพัฒนาเป็น 0↔1 โดยตรง และจะไม่เปิดแอปเมื่อสำเร็จ"},
+      {"whatsnew_v103_2", "ADB 권한만 있을 때 타일 활성/비활성과 부제목이 실제 Global 스위치를 따라요 — 감시가 꺼져 있으면 활성(감시 끔 · Global), 켜져 있으면 비활성(제한 켜짐), 값이 없으면 확인 필요(누르면 바로 0으로)예요.", "With only the ADB permission the tile state and subtitle follow the real Global switch — monitor 0 shows active (Monitoring off · Global), 1 shows inactive (Limit on), and an unset value shows Check needed (a tap writes 0 right away).", "仅有 ADB 权限时，磁贴的启用/停用状态和副标题会跟随实际的 Global 开关——监控关闭时显示启用（监控关闭 · Global），开启时显示停用（限制已开启），未设置时显示需要确认（点按即写入 0）。", "ADB 権限だけのとき、タイルの有効・無効とサブタイトルが実際の Global スイッチに従います——監視オフなら有効（監視オフ · Global）、オンなら無効（制限オン）、値がなければ要確認（タップですぐ 0 に）。", "С одним лишь ADB-разрешением состояние и подпись плитки следуют за реальным переключателем Global — при 0 плитка активна («Мониторинг выкл. · Global»), при 1 неактивна («Ограничение вкл.»), а без значения показывает «Нужна проверка» (нажатие сразу пишет 0).", "เมื่อมีเพียงสิทธิ์ ADB สถานะและคำบรรยายของไทล์จะเป็นไปตามสวิตช์ Global จริง — ปิดการเฝ้าดูแสดงว่าเปิดใช้งาน (ปิดการเฝ้าดู · Global) เปิดอยู่แสดงว่าไม่ใช้งาน (เปิดการจำกัดอยู่) ไม่มีค่าแสดงว่าต้องตรวจสอบ (แตะแล้วเขียน 0 ทันที)"},
+      {"whatsnew_v103_3", "타일을 두 번 누르면 스위치가 정확히 0 → 1 → 0 → 1로 왕복해요.", "Two taps walk the switch exactly 0 → 1 → 0 → 1.", "连续点按两次，开关会准确地 0 → 1 → 0 → 1 往返。", "タイルを 2 回押すとスイッチが正確に 0 → 1 → 0 → 1 と往復します。", "Два нажатия точно проводят переключатель 0 → 1 → 0 → 1.", "แตะสองครั้งสวิตช์จะสลับ 0 → 1 → 0 → 1 อย่างแม่นยำ"},
+      {"whatsnew_v103_4", "su 또는 Shizuku가 있으면 기존처럼 실제 ActivityManager 값까지 확인해 켜고 끄고, 앱 상태 카드의 정직한 3중 판정은 그대로예요.", "With su or Shizuku the tile still verifies the real ActivityManager value as before, and the app's honest 3-source status card is unchanged.", "有 su 或 Shizuku 时，磁贴仍会像以前一样确认实际的 ActivityManager 值后再开关，应用状态卡片的诚实三重判定保持不变。", "su または Shizuku がある場合はこれまでどおり実際の ActivityManager 値まで確認して切り替え、アプリの状態カードの正直な 3 重判定はそのままです。", "С su или Shizuku плитка по-прежнему проверяет реальное значение ActivityManager, а честная тройная оценка в карточке состояния приложения не меняется.", "หากมี su หรือ Shizuku ไทล์จะตรวจสอบค่า ActivityManager จริงก่อนสลับเหมือนเดิม และการตัดสินแบบสามแหล่งที่ซื่อตรงบนการ์ดสถานะของแอปยังคงเดิม"},
+      {"whatsnew_v103_5", "PadGuard v1.0.3 — 제어센터 타일 즉시 토글 복구.", "PadGuard v1.0.3 — Quick Settings tile direct toggle fix.", "PadGuard v1.0.3 — 修复控制中心磁贴即时切换。", "PadGuard v1.0.3 — クイック設定タイルの即時切り替えを修正。", "PadGuard v1.0.3 — исправление мгновенного переключения плитки быстрых настроек.", "PadGuard v1.0.3 — แก้ไขการสลับไทล์ศูนย์ควบคุมทันที"},
+    };
+  }
+
   static {
     Map<String, String[]> byKey = new LinkedHashMap<>();
     Map<String, Map<String, String>> byLang = new LinkedHashMap<>();
     for (String code : CODES) byLang.put(code, new LinkedHashMap<String, String>());
     List<String> keys = new ArrayList<>();
-    for (String[][] table : new String[][][] {ROWS, ROWS_V0313, ROWS_V0314, ROWS_V0315, ROWS_V0316, ROWS_V0317, ROWS_V100, ROWS_V101, ROWS_V102}) {
+    for (String[][] table : new String[][][] {ROWS, ROWS_V0313, ROWS_V0314, ROWS_V0315, ROWS_V0316, ROWS_V0317, ROWS_V100, ROWS_V101, ROWS_V102, ROWS_V103}) {
       for (String[] row : table) {
         String key = row[0];
         byKey.put(key, row);

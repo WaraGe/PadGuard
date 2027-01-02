@@ -6,7 +6,7 @@
 
 Switch the child-process limit on your OPPO Pad Mini (OPD2515 · ColorOS 17) from a Quick Settings tile, and check the battery, notification and auto-start settings of apps whose notifications arrive late.
 
-**[⬇ Download PadGuard-1.0.2.apk](https://github.com/WaraGe/PadGuard/releases/download/v1.0.2/PadGuard-1.0.2.apk)** · [SHA-256](https://github.com/WaraGe/PadGuard/releases/download/v1.0.2/PadGuard-1.0.2.apk.sha256) · [Releases](https://github.com/WaraGe/PadGuard/releases/latest)
+**[⬇ Download PadGuard-1.0.3.apk](https://github.com/WaraGe/PadGuard/releases/download/v1.0.3/PadGuard-1.0.3.apk)** · [SHA-256](https://github.com/WaraGe/PadGuard/releases/download/v1.0.3/PadGuard-1.0.3.apk.sha256) · [Releases](https://github.com/WaraGe/PadGuard/releases/latest)
 
 </div>
 
@@ -25,7 +25,7 @@ Switch the child-process limit on your OPPO Pad Mini (OPD2515 · ColorOS 17) fro
 | Device | OPPO Pad Mini (OPD2515 · ColorOS 17) |
 | Android | 8.0 (API 28) or later · targetSdk 35 |
 | Access | one ADB grant or temporary root (`su`) |
-| Version | v1.0.2 (versionCode 61) · `dev.warage.padguard` |
+| Version | v1.0.3 (versionCode 62) · `dev.warage.padguard` |
 
 ## Install and use
 
