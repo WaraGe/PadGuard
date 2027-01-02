@@ -6,7 +6,7 @@
 
 **OPPO Pad Mini(OPD2515 · ColorOS 17)**에서 자식 프로세스 제한을 빠른 설정 타일로 켜고 끄고, 알림이 늦게 오는 앱의 배터리·알림·자동 시작 설정을 점검하는 앱입니다.
 
-**[⬇ PadGuard-1.0.1.apk 내려받기](https://github.com/WaraGe/PadGuard/releases/download/v1.0.1/PadGuard-1.0.1.apk)** · [SHA-256](https://github.com/WaraGe/PadGuard/releases/download/v1.0.1/PadGuard-1.0.1.apk.sha256) · [릴리스 페이지](https://github.com/WaraGe/PadGuard/releases/latest)
+**[⬇ PadGuard-1.0.2.apk 내려받기](https://github.com/WaraGe/PadGuard/releases/download/v1.0.2/PadGuard-1.0.2.apk)** · [SHA-256](https://github.com/WaraGe/PadGuard/releases/download/v1.0.2/PadGuard-1.0.2.apk.sha256) · [릴리스 페이지](https://github.com/WaraGe/PadGuard/releases/latest)
 
 </div>
 
@@ -25,7 +25,7 @@
 | 대상 기기 | OPPO Pad Mini (OPD2515 · ColorOS 17) |
 | Android | 8.0 (API 28) 이상 · targetSdk 35 |
 | 권한 부여 | ADB 한 번 또는 임시 루팅(`su`) 중 하나 |
-| 버전 | v1.0.1 (versionCode 60) · `dev.warage.padguard` |
+| 버전 | v1.0.2 (versionCode 61) · `dev.warage.padguard` |
 
 ## 설치 및 사용법
 

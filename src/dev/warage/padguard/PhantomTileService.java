@@ -51,6 +51,17 @@ import android.service.quicksettings.TileService;
  * switch but stays "확인 필요", and a tap opens the app guide honestly. Shizuku (adb shell
  * identity, no root) is accepted next to su for the toggle worker.
  *
+ * <p>v1.0.2 (real-device report #17282 — the tile did not react to taps at all): Android / ColorOS
+ * ignores every tap on a tile whose state is {@code Tile.STATE_UNAVAILABLE} (onClick is never
+ * called). {@link #updateTile()} now only ever sets {@code Tile.STATE_ACTIVE} (verified lift with
+ * a usable capability) or {@code Tile.STATE_INACTIVE} (everything else — the subtitle still says
+ * 제한 켜짐 / 확인 필요 / 권한 필요 honestly). The tap runs
+ * {@link PhantomProcess#tileTapAction(boolean, boolean, boolean)}: a usable shell (su or Shizuku)
+ * runs the verified background toggle; WRITE_SECURE_SETTINGS alone writes "restriction on"
+ * directly and opens the guide for a lift that needs a shell; no capability opens the guide at
+ * once. {@link #openApp()} also falls back to a plain activity start if the collapse overload
+ * throws on the device.
+ *
  * <p>v0.1.2 audit: after a slow su toggle finishes, the label/subtitle are refreshed even when the
  * panel was closed and reopened while su ran ({@link #redrawAfterChange}: the old instance is no
  * longer listening, so the system is asked to redraw the current one — the same rule the probe
@@ -131,24 +142,18 @@ public final class PhantomTileService extends TileService {
     super.onClick();
     final PhantomProcess.State st = PhantomGuard.readQuickState(this);
     final boolean lift = PhantomProcess.targetLiftedForNextTap(st.verdict);
-
-    // Direct Settings.Global write only when that is the only capability (a quick binder call);
-    // when a privileged shell (su or Shizuku) exists the worker toggle also changes and verifies
-    // DeviceConfig. Without any capability the app guide opens (honest — nothing was changed).
-    if (PhantomGuard.hasWritePermission(this) && !PhantomGuard.shellUsable(this)) {
-      PhantomGuard.ToggleResult r = PhantomGuard.toggleDirect(this, lift);
-      if (r.ok) {
-        // v0.1.14: a tile tap is a user action — record it in the local history and move the
-        // known state so the screen does not report PadGuard's own tap as an external change.
-        PhantomGuard.recordManual(
-            this, GuardHistory.KIND_TILE, st, PhantomGuard.readQuickState(this));
-      }
-      updateTile();
-      if (!listening) PhantomGuard.refreshTile(getApplicationContext());
-      if (!r.ok) openApp();
-      return;
-    }
-    if (PhantomGuard.capable(this)) {
+    // v1.0.2: the tile is always tappable (never STATE_UNAVAILABLE), so every tap does something
+    // honest. One pure decision picks the path:
+    //   • a privileged shell (su or Shizuku — also when the write permission exists too) → the
+    //     worker toggle changes and verifies the switch, DeviceConfig and the real value;
+    //   • WRITE_SECURE_SETTINGS only → turning the limit ON writes the Global switch directly
+    //     (verified); a lift request needs a shell, so the app's Shizuku / PC ADB guide opens
+    //     right away instead of a write that is doomed to fail;
+    //   • no capability → open the app's permission guide at once (nothing was changed).
+    final int action =
+        PhantomProcess.tileTapAction(
+            lift, PhantomGuard.hasWritePermission(this), PhantomGuard.shellUsable(this));
+    if (action == PhantomProcess.TILE_TAP_TOGGLE) {
       // su / Shizuku may take seconds: run on a worker thread and post the tile refresh. A rapid
       // double tap must not start a second toggle with the same stale direction: the gate admits one.
       if (!TOGGLE.begin(SENTINEL)) {
@@ -193,7 +198,20 @@ public final class PhantomTileService extends TileService {
       }
       return;
     }
-    // Neither permission nor a usable shell: open the app's guide (honest — nothing was changed).
+    if (action == PhantomProcess.TILE_TAP_DIRECT) {
+      PhantomGuard.ToggleResult r = PhantomGuard.toggleDirect(this, lift);
+      if (r.ok) {
+        // v0.1.14: a tile tap is a user action — record it in the local history and move the
+        // known state so the screen does not report PadGuard's own tap as an external change.
+        PhantomGuard.recordManual(
+            this, GuardHistory.KIND_TILE, st, PhantomGuard.readQuickState(this));
+      }
+      updateTile();
+      if (!listening) PhantomGuard.refreshTile(getApplicationContext());
+      if (!r.ok) openApp();
+      return;
+    }
+    // No capability (or a lift that needs a shell): open the app's guide right away.
     openApp();
   }
 
@@ -225,12 +243,11 @@ public final class PhantomTileService extends TileService {
         tile.setSubtitle(Lang.t(PhantomProcess.tileSubtitleKey(st.verdict, capable)));
       }
       int mapped = PhantomProcess.tileState(st.verdict, capable);
+      // v1.0.2: NEVER Tile.STATE_UNAVAILABLE — Android / ColorOS ignores taps on an unavailable
+      // tile (onClick is not even called). Only a verified lift with a usable capability is
+      // ACTIVE; restricted, unknown and not-capable are INACTIVE (still tappable, honest subtitle).
       int state =
-          mapped == PhantomProcess.TILE_ACTIVE
-              ? Tile.STATE_ACTIVE
-              : mapped == PhantomProcess.TILE_INACTIVE
-                  ? Tile.STATE_INACTIVE
-                  : Tile.STATE_UNAVAILABLE;
+          mapped == PhantomProcess.TILE_ACTIVE ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE;
       tile.setState(state);
       try {
         tile.setIcon(Icon.createWithResource(this, R.drawable.ic_tile_guard));
@@ -260,6 +277,14 @@ public final class PhantomTileService extends TileService {
         //noinspection deprecation
         startActivityAndCollapse(i);
       }
+      return;
+    } catch (Throwable ignored) {
+      // v1.0.2: some ColorOS builds can refuse the collapse overload — fall through below.
+    }
+    // Fallback: a tile tap is a user interaction, so a plain activity start still opens PadGuard
+    // even when the collapse call threw (the Quick Settings panel closes with the new activity).
+    try {
+      startActivity(i);
     } catch (Throwable ignored) {
     }
   }

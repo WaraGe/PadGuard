@@ -6,7 +6,7 @@
 
 Переключайте ограничение дочерних процессов на OPPO Pad Mini (OPD2515 · ColorOS 17) плиткой быстрых настроек и проверяйте настройки батареи, уведомлений и автозапуска приложений, чьи уведомления приходят с задержкой.
 
-**[⬇ Скачать PadGuard-1.0.1.apk](https://github.com/WaraGe/PadGuard/releases/download/v1.0.1/PadGuard-1.0.1.apk)** · [SHA-256](https://github.com/WaraGe/PadGuard/releases/download/v1.0.1/PadGuard-1.0.1.apk.sha256) · [Релизы](https://github.com/WaraGe/PadGuard/releases/latest)
+**[⬇ Скачать PadGuard-1.0.2.apk](https://github.com/WaraGe/PadGuard/releases/download/v1.0.2/PadGuard-1.0.2.apk)** · [SHA-256](https://github.com/WaraGe/PadGuard/releases/download/v1.0.2/PadGuard-1.0.2.apk.sha256) · [Релизы](https://github.com/WaraGe/PadGuard/releases/latest)
 
 </div>
 
@@ -25,7 +25,7 @@
 | Устройство | OPPO Pad Mini (OPD2515 · ColorOS 17) |
 | Android | 8.0 (API 28) и выше · targetSdk 35 |
 | Доступ | одно разрешение ADB или временный root (`su`) |
-| Версия | v1.0.1 (versionCode 60) · `dev.warage.padguard` |
+| Версия | v1.0.2 (versionCode 61) · `dev.warage.padguard` |
 
 ## Установка и использование
 

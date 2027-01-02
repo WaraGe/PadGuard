@@ -1424,6 +1424,8 @@ public final class Lang {
   private static final String[][] ROWS_V100 = rowsV100();
   /** v1.0.1 rows kept in their own table (see ROWS_V100). */
   private static final String[][] ROWS_V101 = rowsV101();
+  /** v1.0.2 rows kept in their own table (see ROWS_V100). */
+  private static final String[][] ROWS_V102 = rowsV102();
 
   private static String[][] rowsV0317() {
     return new String[][] {
@@ -1512,12 +1514,22 @@ public final class Lang {
     };
   }
 
+  private static String[][] rowsV102() {
+    return new String[][] {
+      {"whatsnew_v102_1", "제어센터 타일이 이제 항상 눌려요 — 상태를 '사용 불가'로 보내 탭이 무시되던 문제를 고쳐, 셸(su/Shizuku)이 있으면 실제로 켜고 끄고 권한만 있으면 제한 켜기를 바로 쓰며 해제 요청은 안내를 열어요.", "The Quick Settings tile always responds now — it no longer reports 'unavailable' (which made ColorOS ignore taps): with a shell (su/Shizuku) it really toggles, with only the ADB permission it turns the limit on directly and opens the guide for a lift.", "控制中心磁贴现在总能点按——不再上报“不可用”状态（此前会导致 ColorOS 忽略点按）：有 shell（su/Shizuku）时真正切换，仅授予 ADB 权限时直接开启限制，解除限制则打开引导。", "クイック設定タイルが常に反応するようになりました——「使用不可」を送ってタップが無視されていた問題を修正し、シェル（su/Shizuku）があれば実際に切り替え、ADB 権限だけなら制限オンを直接書き込み、解除要求は案内を開きます。", "Плитка быстрых настроек теперь всегда нажимается — состояние «недоступно» (из-за которого ColorOS игнорировал нажатия) убрано: с оболочкой (su/Shizuku) она реально переключает, только с ADB-разрешением включает ограничение напрямую, а для снятия открывает инструкцию.", "ไทล์ศูนย์ควบคุมตอบสนองเสมอแล้ว — ไม่ส่งสถานะ 'ใช้งานไม่ได้' (ที่ทำให้ ColorOS ไม่สนใจการแตะ) อีกต่อไป: มีเชลล์ (su/Shizuku) จะสลับจริง มีเพียงสิทธิ์ ADB จะเปิดขีดจำกัดโดยตรง และการขอปลดลิมิตจะเปิดคู่มือ"},
+      {"whatsnew_v102_2", "하단 리퀴드 글래스 탭바를 다른 앱과 같은 흰빛 크리스탈 유리(반투명 캡슐·선택 알약, 스펙큘러 림·상단 렌즈 하이라이트)로 고쳐 깨져 보이던 문제를 수정했어요. 그림자와 1.07배 확대 알약이 잘리지 않아요.", "The bottom Liquid Glass tab bar now uses the same white crystal glass as the other apps (translucent capsule and selection pill, specular rim and top lens highlights) instead of looking broken, and its shadow and magnified pill are no longer clipped.", "底部 Liquid Glass 标签栏改用与其他应用相同的白色水晶玻璃（半透明胶囊与选中胶囊、镜面高光边和顶部镜片高光），不再显得破碎；阴影和 1.07 倍放大胶囊也不会被裁切。", "下部のリキッドグラスタブバーを他のアプリと同じ白いクリスタルガラス（半透明カプセル・選択ピル、スペキュラリム・上部レンズハイライト）に直し、壊れて見える問題を修正しました。影や 1.07 倍の拡大ピルも切れません。", "Нижняя панель Liquid Glass теперь использует то же белое хрустальное стекло, что и другие приложения (полупрозрачная капсула и пилюля выбора, спекулярный кант и верхний блик), а тень и увеличенная пилюля больше не обрезаются.", "แถบแท็บ Liquid Glass ด้านล่างใช้แก้วคริสตัลสีขาวแบบเดียวกับแอปอื่นแล้ว (แคปซูลและแคปซูลเลือกแบบโปร่งแสง ขอบสเปกคูลาร์และไฮไลต์เลนส์ด้านบน) ไม่ดูแตกอีกต่อไป และเงา/แคปซูลขยาย 1.07 เท่าไม่ถูกตัด"},
+      {"whatsnew_v102_3", "펼치기·접기 영역을 포함한 모든 카드의 버튼 줄을 왼쪽 시작선에 맞춘 동일 폭 그리드로 통일했어요. 넓은 화면에서 버튼이 오른쪽으로 흩어지거나 제각각 폭으로 벌어지던 문제를 고쳤어요.", "Every card's button row — including expanded sections — is now one equal-width grid on the left start line. Buttons no longer scatter to the right edge or sit at uneven widths on wide screens.", "包括展开区域在内，所有卡片的按钮行统一为左对齐、等宽网格。宽屏上按钮不再散到右侧或宽度不一。", "展開領域を含むすべてのカードのボタン行を、左の開始線に揃えた等幅グリッドに統一しました。広い画面でボタンが右に散らばったり幅がばらついたりしなくなりました。", "Все строки кнопок в карточках (включая раскрытые разделы) теперь одна сетка равной ширины по левой линии. На широком экране кнопки больше не разлетаются вправо и не бывают разной ширины.", "แถวปุ่มในการ์ดทุกใบ (รวมส่วนที่ขยาย) เป็นตารางความกว้างเท่ากันที่เริ่มจากขอบซ้ายเดียวกันแล้ว บนหน้าจอกว้างปุ่มไม่กระจายไปทางขวาหรือกว้างไม่เท่ากันอีก"},
+      {"whatsnew_v102_4", "알림 점검 카드의 '자세히 보기' 안에 숨어 있던 [기본 앱 추가] 버튼과 안내 문구를 카드 밖으로 꺼내 접혀 있어도 보이게 고쳤어요.", "The [Add default apps] button and the honesty note that were hidden inside the Alerts card's 'Show details' fold now stay on the visible card while it is collapsed.", "原先藏在通知检查卡片“显示详情”里的 [添加默认应用] 按钮和说明文字，现在在折叠状态下也显示在卡片上。", "通知チェックカードの「詳細を表示」の中に隠れていた [デフォルトアプリを追加] ボタンと案内文を、折りたたんでいても見えるカード上に戻しました。", "Кнопка [Добавить приложения по умолчанию] и пояснение, скрытые внутри «Подробнее» в карточке проверки уведомлений, теперь остаются на видимой карточке и в свёрнутом виде.", "ปุ่ม [เพิ่มแอปเริ่มต้น] และข้อความอธิบายที่ซ่อนอยู่ใน 'ดูรายละเอียด' ของการ์ดตรวจสอบการแจ้งเตือน ถูกย้ายออกมาให้เห็นบนการ์ดแม้พับอยู่"},
+      {"whatsnew_v102_5", "PadGuard v1.0.2 — 제어센터 타일·하단 유리 탭바·펼치기 박스 수정.", "PadGuard v1.0.2 — Quick Settings tile, bottom glass tab bar and expand/collapse box fixes.", "PadGuard v1.0.2 — 修复控制中心磁贴、底部玻璃标签栏和展开框。", "PadGuard v1.0.2 — クイック設定タイル・下部ガラスタブバー・展開ボックスの修正。", "PadGuard v1.0.2 — исправления плитки быстрых настроек, нижней стеклянной панели и раскрывающихся блоков.", "PadGuard v1.0.2 — แก้ไขไทล์ศูนย์ควบคุม แถบแก้วด้านล่าง และกล่องขยาย/พับ"},
+    };
+  }
+
   static {
     Map<String, String[]> byKey = new LinkedHashMap<>();
     Map<String, Map<String, String>> byLang = new LinkedHashMap<>();
     for (String code : CODES) byLang.put(code, new LinkedHashMap<String, String>());
     List<String> keys = new ArrayList<>();
-    for (String[][] table : new String[][][] {ROWS, ROWS_V0313, ROWS_V0314, ROWS_V0315, ROWS_V0316, ROWS_V0317, ROWS_V100, ROWS_V101}) {
+    for (String[][] table : new String[][][] {ROWS, ROWS_V0313, ROWS_V0314, ROWS_V0315, ROWS_V0316, ROWS_V0317, ROWS_V100, ROWS_V101, ROWS_V102}) {
       for (String[] row : table) {
         String key = row[0];
         byKey.put(key, row);

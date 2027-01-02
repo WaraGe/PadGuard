@@ -256,6 +256,59 @@ public final class UiTokens {
     return dark ? DARK_CANVAS : LIGHT_CANVAS;
   }
 
+  // ------------------------------------------- v1.0.2 crystal glass palette (PayCal v0.4.2 ·
+  // PadCTS v1.2.6 · PadFont v1.2.7) — crisp translucent crystal, NO frost blur; the rim/lens
+  // highlights are alpha gradients confined to the tab bar glass paint.
+  /** 바깥 캡슐 스펙큘러 림 두께 1.5dp. */
+  public static final float SPECULAR_RIM_DP = 1.5f;
+  /** 선택 알꽔 스펙큘러 림 두께 1.25dp. */
+  public static final float PILL_RIM_DP = 1.25f;
+  /** 라이트 바깥 캡슐 흰빛 유리 알파(0..255): 0.22~0.35. */
+  public static final int CAPSULE_LIGHT_ALPHA_MIN = 56;
+  public static final int CAPSULE_LIGHT_ALPHA_MAX = 89;
+  /** 다크 바깥 캡슐 흰빛 유리 알파: 0.08~0.14. */
+  public static final int CAPSULE_DARK_ALPHA_MIN = 20;
+  public static final int CAPSULE_DARK_ALPHA_MAX = 36;
+  /** 라이트 선택 알약 검은빛 유리 알파: 0.09~0.14. */
+  public static final int PILL_LIGHT_ALPHA_MIN = 23;
+  public static final int PILL_LIGHT_ALPHA_MAX = 36;
+  /** 다크 선택 알약 흰빛 유리 알파: 0.18~0.26. */
+  public static final int PILL_DARK_ALPHA_MIN = 46;
+  public static final int PILL_DARK_ALPHA_MAX = 66;
+
+  /**
+   * v1.0.2 바깥 캡슐 반섬광 유리(흰빛 유리) 알파(0..255). 투명도 0%에서 최대, 100%에서 최소.
+   * 라이트 = 흰빛 0.22~0.35, 다크 = 흰빛 0.08~0.14. 고정 흰빛이라 라이트·다크 모두 흰 유리토
+   * 번짐이 살아있고, 어두운 배경에서는 흰 테두리·렌즈가 형태를 만든다.
+   */
+  public static int crystalCapsuleAlpha(boolean dark, int percent) {
+    int p = Math.max(0, Math.min(100, percent));
+    int max = dark ? CAPSULE_DARK_ALPHA_MAX : CAPSULE_LIGHT_ALPHA_MAX;
+    int min = dark ? CAPSULE_DARK_ALPHA_MIN : CAPSULE_LIGHT_ALPHA_MIN;
+    return min + (int) Math.round((max - min) * (1.0 - p / 100.0));
+  }
+
+  /**
+   * v1.0.2 선택 알약 반섬광 유리 알파(0..255). 불투명 반전 알약이 아니라 캡슐보다 한 단계
+   * 진하거나 밝은 유리 알약이다. 라이트 = 검은빛 0.09~0.14, 다크 = 흰빛 0.18~0.26.
+   */
+  public static int crystalPillAlpha(boolean dark, int percent) {
+    int p = Math.max(0, Math.min(100, percent));
+    int max = dark ? PILL_DARK_ALPHA_MAX : PILL_LIGHT_ALPHA_MAX;
+    int min = dark ? PILL_DARK_ALPHA_MIN : PILL_LIGHT_ALPHA_MIN;
+    return min + (int) Math.round((max - min) * (1.0 - p / 100.0));
+  }
+
+  /** 바깥 캡슐 유리 색 — 양 테마 모두 흰빛 유리 틴트(알파로 농도 조절). */
+  public static int crystalCapsuleRgb(boolean dark) {
+    return 0x00FFFFFF;
+  }
+
+  /** 선택 알약 유리 색 — 라이트 검은빛 / 다크 흰빛. */
+  public static int crystalPillRgb(boolean dark) {
+    return dark ? 0x00FFFFFF : 0x00000000;
+  }
+
   /**
    * v0.2.5: multiplies an 8-bit alpha by an 8-bit drawable-alpha factor (rounded), clamped to
    * 0..255. Used by {@code LiquidGlassDrawable.setAlpha} and the tab-bar drawable so a

@@ -767,8 +767,8 @@ public final class TrackerTest {
     // Source contracts: the Notification Guard card wires the JSON backup/restore UI.
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String trackedCard = methodBody(main, "private void buildTrackedListCard(LinearLayout page)");
-    check(trackedCard.contains("buildBackupSection(card);"),
-        "backup section lives inside the NOTIFICATION GUARD card");
+    check(trackedCard.contains("buildBackupSection(notifyTools);"),
+        "backup section lives inside the NOTIFICATION GUARD card (v1.0.2: inside the notifyTools disclosure)");
     String section = methodBody(main, "private void buildBackupSection(LinearLayout card)");
     for (String needle : new String[] {"backup_sub_title", "backup_caption", "backup_copy_btn", "backup_hint",
         "backup_restore_btn", "copyTrackerBackup", "onRestoreBackupClick(backupInput)", "TYPE_TEXT_FLAG_MULTI_LINE",
@@ -859,11 +859,16 @@ public final class TrackerTest {
     // Source contracts: the tracked list card shows the batch ADB block as a copy-only manual block.
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String trackedCard = methodBody(main, "private void buildTrackedListCard(LinearLayout page)");
-    check(trackedCard.contains("buildWhitelistSection(card);"),
-        "the whitelist ADB block lives inside the NOTIFICATION GUARD card");
-    check(trackedCard.indexOf("buildWhitelistSection(card);") > 0
-            && trackedCard.indexOf("buildWhitelistSection(card);") < trackedCard.indexOf("buildBackupSection(card);"),
-        "the whitelist block sits before the backup section in the same card");
+    check(trackedCard.contains("buildWhitelistSection(notifyTools);"),
+        "the whitelist ADB block lives inside the NOTIFICATION GUARD card (v1.0.2: notifyTools disclosure)");
+    check(trackedCard.indexOf("buildWhitelistSection(notifyTools);") > 0
+            && trackedCard.indexOf("buildWhitelistSection(notifyTools);") < trackedCard.indexOf("buildBackupSection(notifyTools);"),
+        "the whitelist block sits before the backup section in the same disclosure");
+    check(trackedCard.contains("LinearLayout notifyTools =")
+            && trackedCard.contains("notify_tools_details")
+            && trackedCard.indexOf("notifyTools") < trackedCard.indexOf("buildWhitelistSection(notifyTools);")
+            && trackedCard.indexOf("Views.callout(card, Views.Tone.INFO") > trackedCard.indexOf("buildBackupSection(notifyTools);"),
+        "v1.0.2: the disclosure content is a separate notifyTools variable — card stays the visible outer card so the defaults button + callout are not hidden");
     String whitelist = methodBody(main, "private void buildWhitelistSection(LinearLayout card)");
     for (String needle : new String[] {"AppCatalog.isInstalled(this, pkg)", "AppStatus.batteryExempt(this, pkg)",
         "BatteryWhitelist.needWhitelist(tracked, installedPkgs, exemptPkgs)",
@@ -1850,7 +1855,7 @@ public final class TrackerTest {
     // --- 7. MainActivity SAF export/import + check-stamp source contracts ---
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionName=\"1.0.1\"") && manifest.contains("android:versionCode=\"60\""),
+    check(manifest.contains("android:versionName=\"1.0.2\"") && manifest.contains("android:versionCode=\"61\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
     check(!manifest.contains("WRITE_EXTERNAL_STORAGE") && !manifest.contains("READ_EXTERNAL_STORAGE")
             && !manifest.contains("MANAGE_EXTERNAL_STORAGE"),
@@ -2876,7 +2881,7 @@ public final class TrackerTest {
     check(okEsc.valid && okEsc.packages.equals(Collections.singletonList("com.a.b")), "an ASCII \\u0063 escape still decodes");
 
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"60\"") && manifest.contains("android:versionName=\"1.0.1\""),
+    check(manifest.contains("android:versionCode=\"61\"") && manifest.contains("android:versionName=\"1.0.2\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3045,7 +3050,7 @@ public final class TrackerTest {
           code + " last-backup caption still fits 360 dp and ends with the change hint (same wording)");
     }
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"60\"") && manifest.contains("android:versionName=\"1.0.1\""),
+    check(manifest.contains("android:versionCode=\"61\"") && manifest.contains("android:versionName=\"1.0.2\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3191,9 +3196,9 @@ public final class TrackerTest {
             code + " active chip description is the short description plus the selected suffix (" + active.length() + "): " + active);
       }
     }
-    eq(1361, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
+    eq(1366, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"60\"") && manifest.contains("android:versionName=\"1.0.1\""),
+    check(manifest.contains("android:versionCode=\"61\"") && manifest.contains("android:versionName=\"1.0.2\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3202,7 +3207,7 @@ public final class TrackerTest {
    * check label/caption/copy), the updated toggle/verify captions and their 360 dp budgets.
    */
   private static void v019Audit() throws Exception {
-    eq(1361, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
+    eq(1366, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
     String[] added = {"guard_note_max32", "guard_note_adb_ready", "guard_cmd_check_label",
         "guard_cmd_check_caption", "guard_cmd_copy_check"};
     for (String key : added) {
@@ -3244,7 +3249,7 @@ public final class TrackerTest {
     check(Lang.t("ko", "guard_note_adb_ready").startsWith("기본 사용 준비 완료"),
         "ko ADB-only note leads with '기본 사용 준비 완료'");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"60\"") && manifest.contains("android:versionName=\"1.0.1\""),
+    check(manifest.contains("android:versionCode=\"61\"") && manifest.contains("android:versionName=\"1.0.2\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3421,7 +3426,7 @@ public final class TrackerTest {
             && !TrackerBackup.isIsoTimestamp("2026-12-27T10:30:00+0900:00"),
         "isIsoTimestamp accepts real ISO-8601 dates/times and rejects junk dates");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"60\"") && manifest.contains("android:versionName=\"1.0.1\""),
+    check(manifest.contains("android:versionCode=\"61\"") && manifest.contains("android:versionName=\"1.0.2\""),
         "manifest is versionCode 23 / versionName 0.1.13");
   }
 

@@ -118,28 +118,24 @@ final class Views {
     return s;
   }
 
-  /** Buttons side by side on wide screens, stacked on phones. */
+  /** Buttons side by side in one equal-width row on every screen width (v1.0.2). */
   static LinearLayout actions(LinearLayout parent) {
     Context c = parent.getContext();
     LinearLayout row = new LinearLayout(c);
-    boolean wideScreen = wide(c);
-    row.setOrientation(wideScreen ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-    // v0.1.13: on a wide screen (≥ 600 dp) the action row is capped at 420 dp and aligned to the
-    // card's right edge — on a 960×540 / 800×480 dp landscape tablet a full-width row stretched
-    // the buttons across the whole card. Narrow screens keep the full card width.
+    // v1.0.2 (real-device report #17310 / #17321 — "모든 펼치기 박스가 다 벌려져"): ONE button
+    // row rule for every width. The row always starts on the card's single left start line (it
+    // used to be pushed to the right edge on a wide tablet, so expanded-card buttons floated far
+    // away from their text), is capped at ACTION_ROW_MAX_DP (420 dp) on wide screens so a button
+    // never stretches across a 900 dp card, keeps full card width on phones, and every button in
+    // the row shares the width equally (styledButton weight 1) with an 8 dp gap — one action,
+    // a pair, the service-doctor 2×2 grid and the filter chips all line up in the same grid.
+    row.setOrientation(LinearLayout.HORIZONTAL);
+    row.setGravity(Gravity.CENTER_VERTICAL);
     int screenWidthDp = c.getResources().getConfiguration().screenWidthDp;
-    if (wideScreen) {
-      LinearLayout.LayoutParams p =
-          new LinearLayout.LayoutParams(
-              dp(c, (int) NarrowLayout.actionRowWidthDp(screenWidthDp)), -2);
-      p.gravity = Gravity.END;
-      p.setMargins(0, dp(c, 8), 0, 0);
-      parent.addView(row, p);
-    } else {
-      LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-      p.setMargins(0, dp(c, 8), 0, 0);
-      parent.addView(row, p);
-    }
+    int widthDp = Math.max(0, (int) NarrowLayout.actionRowWidthDp(screenWidthDp));
+    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(c, widthDp), -2);
+    p.setMargins(0, dp(c, UiTokens.ITEM_GAP_DP), 0, 0);
+    parent.addView(row, p);
     return row;
   }
 
@@ -753,14 +749,16 @@ final class Views {
     b.setOnClickListener(v -> action.run());
     LinearLayout.LayoutParams p;
     if (l.getOrientation() == LinearLayout.HORIZONTAL) {
-      if (wide(c)) {
-        p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-      } else {
-        p = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-      }
-      p.setMargins(0, dp(c, UiMetrics.BUTTON_HALF_GAP_DP), dp(c, UiMetrics.BUTTON_GAP_DP), dp(c, UiMetrics.BUTTON_HALF_GAP_DP));
+      // v1.0.2: every button in a horizontal row shares the row width equally on ALL screen
+      // widths (the same rule as the Service Doctor 2 × 2 grid) — no more wrap-content pills
+      // floating apart on a wide tablet or unequal pairs. 8 dp right gap, no vertical margin
+      // (the row's own 8 dp top margin is the gap between rows).
+      p = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+      p.setMargins(0, 0, dp(c, UiMetrics.BUTTON_GAP_DP), 0);
     } else {
-      p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+      // v1.0.2: a vertical column (dialog button stack) uses full-width equal buttons so the
+      // boxes line up with the dialog/card start and end lines instead of hanging at the left.
+      p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
       p.setMargins(0, dp(c, UiMetrics.BUTTON_HALF_GAP_DP), 0, dp(c, UiMetrics.BUTTON_HALF_GAP_DP));
     }
     l.addView(b, p);
@@ -1207,6 +1205,8 @@ final class Views {
     String pref = "open." + key;
     LinearLayout row = new LinearLayout(c);
     row.setGravity(Gravity.CENTER_VERTICAL);
+    row.setClickable(true);
+    row.setFocusable(true);
     row.setMinimumHeight(dp(c, UiTokens.MIN_TOUCH_DP));
     row.setBackground(
         new RippleDrawable(

@@ -370,8 +370,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v101_1", "whatsnew_v101_2", "whatsnew_v101_3", "whatsnew_v101_4", "whatsnew_v101_5",
-    "whatsnew_v101_6"
+    "whatsnew_v102_1", "whatsnew_v102_2", "whatsnew_v102_3", "whatsnew_v102_4", "whatsnew_v102_5"
   };
 
   /** v1.0.1: WRITE_SECURE_SETTINGS state last seen on resume (a flip re-renders the guide card). */
@@ -1537,6 +1536,10 @@ public final class MainActivity extends Activity {
     shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
     frame.addView(shell, new FrameLayout.LayoutParams(-1, -1));
 
+    // v1.0.2 (real-device report #17310): the floating bar's elevation shadow and 1.07× grabbed
+    // pill draw outside its own bounds — the FrameLayout must not clip them (same rule as PayCal).
+    frame.setClipChildren(false);
+    frame.setClipToPadding(false);
     frame.addView(GlassDock.wrap(scroll, buildNavBar(), 3), navLayoutParams());
     // v0.3.16 (SmoothOS v0.6.4 · PadCTS v1.3.25 parity): move TalkBack focus to the rebuilt filter
     // chip the user just chose (or back to 전체 when a class chip was cleared) and bring it on screen.
@@ -2165,17 +2168,14 @@ public final class MainActivity extends Activity {
 
   /**
    * v1.0.1: one cell of the Service Doctor 2 × 2 action grid — same tonal style, same weight in
-   * every cell (equal width on tablets too, where Views.button would use wrap_content), single
-   * line, 48 dp touch height and an 8 dp gap between neighbours.
+   * every cell, single line, 48 dp touch height. v1.0.2: {@link Views#actions} and the shared
+   * button helpers now give every button in a horizontal row this equal-weight cell on every
+   * screen width, so the grid no longer needs its own LayoutParams override.
    */
   private Button gridButton(LinearLayout row, String label, Runnable action) {
     Button b = Views.button(row, label, action);
     b.setSingleLine(true);
     b.setEllipsize(TextUtils.TruncateAt.END);
-    LinearLayout.LayoutParams p =
-        new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-    p.setMargins(dp(4), dp(4), dp(4), dp(4));
-    b.setLayoutParams(p);
     return b;
   }
 
@@ -2188,10 +2188,6 @@ public final class MainActivity extends Activity {
     holder[0] = b;
     b.setSingleLine(true);
     b.setEllipsize(TextUtils.TruncateAt.END);
-    LinearLayout.LayoutParams p =
-        new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-    p.setMargins(dp(4), dp(4), dp(4), dp(4));
-    b.setLayoutParams(p);
     return b;
   }
 
@@ -3537,11 +3533,7 @@ public final class MainActivity extends Activity {
     savedLineView.setTypeface(Views.medium());
     savedLineView.setTextColor(ink(R.color.op_text));
     Views.caption(card, Lang.t("coloros_save_caption"));
-    LinearLayout origRow = new LinearLayout(this);
-    origRow.setOrientation(LinearLayout.HORIZONTAL);
-    LinearLayout.LayoutParams origLp = new LinearLayout.LayoutParams(-1, -2);
-    origLp.setMargins(0, dp(4), 0, 0);
-    card.addView(origRow, origLp);
+    LinearLayout origRow = Views.actions(card);
     final int[] origValues = {
       ColorOsState.ORIG_ONE, ColorOsState.ORIG_ZERO, ColorOsState.ORIG_UNSET
     };
@@ -4650,14 +4642,19 @@ public final class MainActivity extends Activity {
       Views.divider(card);
       Views.caption(card, Lang.t("notify_tracked_caption"));
       // v0.2.3: the batch PC-ADB / backup developer tools fold under one "Show details" accordion.
-      card = Views.disclosure(card, Lang.t("more_details"), "notify_tools_details", false);
+      // v1.0.2 (real-device report #17321): keep `card` pointing at the VISIBLE card — the old
+      // `card = Views.disclosure(...)` reassigned it to the GONE content, so everything added
+      // after this block (the [기본 앱 추가] button and the honesty callout) ended up hidden
+      // inside the collapsed section.
+      LinearLayout notifyTools =
+          Views.disclosure(card, Lang.t("more_details"), "notify_tools_details", false);
       // v0.0.5: batch PC-ADB battery-exemption commands for the tracked apps still optimized.
-      buildWhitelistSection(card);
+      buildWhitelistSection(notifyTools);
       // v0.1.19 self-found (Monik / DKMA Monster "Allow" procedure): app-op allow + standby
       // bucket active + Doze whitelist lines for every installed tracked app, copy only.
-      buildKeepAliveSection(card);
+      buildKeepAliveSection(notifyTools);
       // v0.0.4: JSON backup / restore of the tracked list (copy & paste).
-      buildBackupSection(card);
+      buildBackupSection(notifyTools);
     }
 
     List<String> defaults = TrackerApps.defaultsFor(AppCatalog.installedPackages(this));
@@ -5515,11 +5512,7 @@ public final class MainActivity extends Activity {
       final long trendNow = System.currentTimeMillis();
       final List<ScoreHistory.Entry> shown =
           ScoreHistory.withinDays(hist, trendNow, notifyTrendDays);
-      LinearLayout periodRow = new LinearLayout(this);
-      periodRow.setOrientation(LinearLayout.HORIZONTAL);
-      LinearLayout.LayoutParams periodLp = new LinearLayout.LayoutParams(-1, -2);
-      periodLp.setMargins(0, dp(4), 0, 0);
-      box.addView(periodRow, periodLp);
+      LinearLayout periodRow = Views.actions(box);
       final int[] periodDays = {
         ScoreHistory.TREND_ALL, ScoreHistory.TREND_7, ScoreHistory.TREND_30
       };
@@ -6251,11 +6244,9 @@ public final class MainActivity extends Activity {
   }
 
   /** One equal-weight chip row inside a dialog box (not the pinned footer). */
+  /** v1.0.2: a choice-chip row inside a dialog — the same equal-weight Views.actions row. */
   private LinearLayout dialogChoiceRow(LinearLayout box) {
-    LinearLayout row = new LinearLayout(this);
-    row.setOrientation(LinearLayout.HORIZONTAL);
-    box.addView(row, new LinearLayout.LayoutParams(-1, -2));
-    return row;
+    return Views.actions(box);
   }
 
   /** v0.2.1: persists the alert-arrival record ({@link AlertCompare} codec) in "ui" prefs. */
@@ -7975,8 +7966,9 @@ public final class MainActivity extends Activity {
         updatePrefs.edit().putString(UpdateHistory.PREF_FILTER, currentFilter).apply();
       }
       historyFilter = currentFilter;
-      LinearLayout histFilterRow = new LinearLayout(this);
-      histFilterRow.setOrientation(LinearLayout.HORIZONTAL);
+      // v1.0.2: same full-width, left-aligned, equal-weight button row as every other action row
+      // (was a raw horizontal row whose chips stretched across the whole tablet card).
+      LinearLayout histFilterRow = Views.actions(upCard);
       final String[] histFilters = {
         UpdateHistory.FILTER_ALL, UpdateHistory.FILTER_SUCCESS, UpdateHistory.FILTER_FAILURE
       };
@@ -7999,9 +7991,6 @@ public final class MainActivity extends Activity {
             active);
         chip.setTag("check-chip:" + hf);
       }
-      LinearLayout.LayoutParams hflp = new LinearLayout.LayoutParams(-1, -2);
-      hflp.setMargins(0, dp(4), 0, 0);
-      upCard.addView(histFilterRow, hflp);
       // v0.3.13 (PayCal v0.6.6 parity): check failure-class chips (HTTP 403 · HTTP 5xx · 시간 초과 ·
       // 오프라인 · 그 밖의 실패) wrap under the three base chips with their count badges — only
       // classes with records in the newest window are drawn, display only.
@@ -8531,13 +8520,14 @@ public final class MainActivity extends Activity {
     }
   }
 
+  /**
+   * v1.0.2: a two-up action row. Delegates to {@link Views#actions} so every pair (theme,
+   * language, update history, download tools, release tools, filters, doctor grid) is the SAME
+   * full-width left-aligned equal-weight row as a single-button row — on a wide tablet the pair
+   * used to be two wrap-content pills hugging the left with unequal widths.
+   */
   private LinearLayout pairRow(LinearLayout parent) {
-    LinearLayout row = new LinearLayout(this);
-    row.setOrientation(LinearLayout.HORIZONTAL);
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-    lp.setMargins(0, dp(4), 0, 0);
-    parent.addView(row, lp);
-    return row;
+    return Views.actions(parent);
   }
 
   /** v0.2.4: chip foreground colour resource for a protection-score level. */

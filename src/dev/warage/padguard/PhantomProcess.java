@@ -924,12 +924,47 @@ public final class PhantomProcess {
     return capable ? "tile_sub_unknown" : "tile_sub_need_perm";
   }
 
-  /** Tile state (mapped to {@code Tile.STATE_*} by the service) for the verdict and capability. */
+  /**
+   * Tile state (mapped to {@code Tile.STATE_*} by the service) for the verdict and capability.
+   *
+   * <p>v1.0.2 (real-device report #17282): Android / ColorOS ignores every tap on a Quick Settings
+   * tile that reports {@code Tile.STATE_UNAVAILABLE} — {@code onClick()} is never called. The tile
+   * is therefore <b>always tappable</b>: only a verified lift with a usable capability
+   * ({@code capable && verdict == VERDICT_LIFTED}) is {@link #TILE_ACTIVE}; restricted, unknown
+   * and not-capable all stay {@link #TILE_INACTIVE} (the subtitle still tells the honest state:
+   * 제한 켜짐 / 확인 필요 / 권한 필요). {@link #TILE_UNAVAILABLE} is kept as a legacy constant and
+   * is never returned.
+   */
   public static int tileState(int verdict, boolean capable) {
-    if (!capable) return TILE_UNAVAILABLE;
-    if (verdict == VERDICT_LIFTED) return TILE_ACTIVE;
-    if (verdict == VERDICT_RESTRICTED) return TILE_INACTIVE;
-    return TILE_UNAVAILABLE;
+    if (capable && verdict == VERDICT_LIFTED) return TILE_ACTIVE;
+    return TILE_INACTIVE;
+  }
+
+  /** v1.0.2: tap action constants for {@link #tileTapAction(boolean, boolean, boolean)}. */
+  public static final int TILE_TAP_TOGGLE = 1;
+  public static final int TILE_TAP_DIRECT = 2;
+  public static final int TILE_TAP_OPEN = 3;
+
+  /**
+   * v1.0.2: what a Quick Settings tile tap should do for the next direction ({@code lift}) and the
+   * capabilities PadGuard has right now. Pure Java so the whole matrix is pinned by the JVM tests:
+   *
+   * <ul>
+   *   <li>{@code shellUsable} (su or Shizuku; with or without the write permission) →
+   *       {@link #TILE_TAP_TOGGLE}: the background worker changes the switch, DeviceConfig and the
+   *       real ActivityManager value, then verifies them;
+   *   <li>{@code writePerm} only → turning the limit ON ({@code lift == false}) is
+   *       {@link #TILE_TAP_DIRECT} (a quick Settings.Global write that is verified); a lift request
+   *       ({@code lift == true}) cannot change or verify DeviceConfig / the real value without a
+   *       shell, so it is {@link #TILE_TAP_OPEN} (the app's Shizuku / PC ADB guide opens right
+   *       away instead of a write that would fail);
+   *   <li>no capability → {@link #TILE_TAP_OPEN} (open the permission guide; nothing was changed).
+   * </ul>
+   */
+  public static int tileTapAction(boolean lift, boolean writePerm, boolean shellUsable) {
+    if (shellUsable) return TILE_TAP_TOGGLE;
+    if (writePerm) return lift ? TILE_TAP_OPEN : TILE_TAP_DIRECT;
+    return TILE_TAP_OPEN;
   }
 
   /** Lang key of the big status label on the Guard tab. */

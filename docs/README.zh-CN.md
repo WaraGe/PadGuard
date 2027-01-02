@@ -6,7 +6,7 @@
 
 在 OPPO Pad Mini（OPD2515 · ColorOS 17）上，用快捷设置磁贴开关**子进程限制**，并检查通知来得慢的应用的电池、通知和自启动设置。
 
-**[⬇ 下载 PadGuard-1.0.1.apk](https://github.com/WaraGe/PadGuard/releases/download/v1.0.1/PadGuard-1.0.1.apk)** · [SHA-256](https://github.com/WaraGe/PadGuard/releases/download/v1.0.1/PadGuard-1.0.1.apk.sha256) · [发布页面](https://github.com/WaraGe/PadGuard/releases/latest)
+**[⬇ 下载 PadGuard-1.0.2.apk](https://github.com/WaraGe/PadGuard/releases/download/v1.0.2/PadGuard-1.0.2.apk)** · [SHA-256](https://github.com/WaraGe/PadGuard/releases/download/v1.0.2/PadGuard-1.0.2.apk.sha256) · [发布页面](https://github.com/WaraGe/PadGuard/releases/latest)
 
 </div>
 
@@ -25,7 +25,7 @@
 | 设备 | OPPO Pad Mini（OPD2515 · ColorOS 17） |
 | Android | 8.0（API 28）以上 · targetSdk 35 |
 | 授权 | ADB 授权一次或临时 root（`su`）二选一 |
-| 版本 | v1.0.1（versionCode 60） · `dev.warage.padguard` |
+| 版本 | v1.0.2（versionCode 61） · `dev.warage.padguard` |
 
 ## 安装与使用
 

@@ -55,20 +55,18 @@ import android.widget.TextView;
  * </ul>
  *
  * <h3>Glass — crisp translucent crystal, 0% gradient, no blur</h3>
- * <p>v0.2.3 real-device feedback (user wording: \"블러 빼고 선명한 반투명 유리 + 쨍한 선택 알약 …
- * 아이폰 유리 특유의 반짝이는 테두리/렌즈 느낌\"): the frosted {@code RenderEffect} blur was
+ * <p>v0.2.3 real-device feedback (user wording: "블러 빼고 선명한 반투명 유리 + 쨍한 선택 알약 …
+ * 아이폰 유리 특유의 반짝이는 테두리/렌즈 느낌"): the frosted {@code RenderEffect} blur was
  * removed from the bottom bar. The bar is now a <b>sharp translucent solid-fill crystal glass</b>
- * with an iPhone-style <b>specular rim highlight</b> (a thin bright top arc, a crisp hairline
- * outline and a small lens glint) drawn <b>only inside the capsule / pill glass shapes</b> — the
- * app canvas, cards and dialogs stay pure solid {@code #FFFFFF}/{@code #000000} with 0% gradient.
+ * with an iPhone-style <b>specular rim highlight</b> a crisp hairline outline and a small lens
+ * glint — the app canvas, cards and dialogs stay pure solid {@code #FFFFFF}/{@code #000000}.
  *
- * <ul>
- *   <li><b>Tier 1 — crystal translucent</b> (hardware accelerated): low-alpha translucent solid
- *       capsule fill + 1.35dp specular rim highlight + 1dp hairline + lens glint; the selected
- *       pill is a denser translucent glass of the same family. No shader, no gradient, no blur.</li>
- *   <li><b>Tier 0 — opaque fallback</b> (software rendering): opaque solid surface fill + 1dp
- *       hairline + a slightly darker solid pill (never a shader or gradient).</li>
- * </ul>
+ * <p>v1.0.2 (real-device report #17310 — "하단 유리글래스 다 깨져"): the bar now uses the same
+ * crystal glass recipe as PayCal v0.4.2 / PadCTS v1.2.6 / PadFont v1.2.7 — white glass capsule
+ * tint (light 0.22~0.35 / dark 0.08~0.14) + alpha-gradient specular rim & top lens sheen, and a
+ * translucent pill one step denser (light ink 0.09~0.14 / dark white 0.18~0.26). The previous
+ * black 5 % capsule tint + hard 80~90 % white rings/arcs read as broken white shards on the
+ * device. Gradient shaders exist only on the tab-bar rim/lens paints.
  */
 public final class LiquidGlassTabBar extends LinearLayout {
 
@@ -577,6 +575,20 @@ public final class LiquidGlassTabBar extends LinearLayout {
    * the capsule + solid inverted sliding pill (concentric 24dp, crisp rim + inner lens glint,
    * scale 1.06~1.08 while grabbed).
    */
+  /**
+   * Single-pass drawable behind the tab cells.
+   *
+   * <p>v1.0.2 (real-device report #17310 — "하단 유리글래스 다 깨져"; PayCal v0.4.2 / PadCTS
+   * v1.2.6 / PadFont v1.2.7 crystal glass parity): the old drawing used a black 5 % capsule and
+   * 10 % pill tint in the light theme with hard 80–90 % white rings/arcs, which read as a nearly
+   * invisible bar with broken white shards, and its 90 % rim overwrote the glass edge. Now the
+   * capsule is a <b>white glass tint</b> ({@link UiTokens#crystalCapsuleAlpha}: light 0.22–0.35,
+   * dark 0.08–0.14, following the dock transparency slider), the selection pill is a crystal
+   * glass one step denser ({@link UiTokens#crystalPillAlpha}: light ink 0.09–0.14, dark white
+   * 0.18–0.26), and the specular rim + top lens sheen are soft <b>alpha gradients</b> confined
+   * strictly to the tab-bar glass paint (the app canvas, cards and dialogs stay gradient-free).
+   * Software rendering keeps the solid opaque fallback capsule / pill (no shader used there).
+   */
   private final class PillDrawable extends Drawable {
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint hairlinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -585,42 +597,73 @@ public final class LiquidGlassTabBar extends LinearLayout {
     private final Paint pillEdgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint specularPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint lensPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pillLensPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private final RectF pillRect = new RectF();
     private final float[] pillBox = new float[4];
-    private final RectF lensRect = new RectF();
     private final Path capsulePath = new Path();
     private final Path pillPath = new Path();
-    private final int strokeWidth;
-    // v0.2.5: base colours and a Drawable-level alpha factor. setAlpha() used to call
-    // Paint.setAlpha(alpha) on every paint, replacing the translucent crystal alpha (0x14~0x34)
-    // with the factor and turning the glass opaque whenever a Drawable alpha was applied.
     private final int hairlineBase;
-    private final int pillRimBase;
     private final int pillEdgeBase;
+    private final int capsuleBorder;
+    private final int pillBorder;
+    private final int rimTop;
+    private final int rimMid;
+    private final int rimBottom;
+    private final int lensTop;
+    private final int pillRimTop;
+    private final int pillRimMid;
+    private final int pillRimBottom;
+    private final int pillLensTop;
+    // v0.2.5: base colours and a Drawable-level alpha factor. setAlpha() used to call
+    // Paint.setAlpha(alpha) on every paint, replacing the translucent crystal alpha with the
+    // factor and turning the glass opaque whenever a Drawable alpha was applied.
     private int drawableAlpha = 255;
 
     PillDrawable() {
       fillPaint.setStyle(Paint.Style.FILL);
       hairlinePaint.setStyle(Paint.Style.STROKE);
-      strokeWidth = Math.max(1, Math.round(density));
+      int strokeWidth = Math.max(1, Math.round(density));
       hairlinePaint.setStrokeWidth(strokeWidth);
       hairlineBase = colorHairline;
       hairlinePaint.setColor(hairlineBase);
       pillPaint.setStyle(Paint.Style.FILL);
-      pillRimPaint.setStyle(Paint.Style.STROKE);
-      // 1.25~1.5dp specular rim highlight (steering: thin bright rim on the glass).
-      float rimW = Math.max(density * 1.25f, density * 1.35f);
-      pillRimPaint.setStrokeWidth(rimW);
-      pillRimBase = dark ? 0xCCffffff : 0xE6ffffff;
-      pillRimPaint.setColor(pillRimBase);
       pillEdgePaint.setStyle(Paint.Style.STROKE);
-      pillEdgePaint.setStrokeWidth(Math.max(1f, density * 0.75f));
+      pillEdgePaint.setStrokeWidth(Math.max(1f, density));
       pillEdgeBase = dark ? 0x55ffffff : 0x33000000;
       pillEdgePaint.setColor(pillEdgeBase);
+      // v1.0.2: 1.5dp capsule specular rim and 1.25dp pill rim (PayCal/PadCTS crystal glass).
       specularPaint.setStyle(Paint.Style.STROKE);
-      specularPaint.setStrokeWidth(rimW);
+      specularPaint.setStrokeWidth(density * UiTokens.SPECULAR_RIM_DP);
+      pillRimPaint.setStyle(Paint.Style.STROKE);
+      pillRimPaint.setStrokeWidth(density * UiTokens.PILL_RIM_DP);
       lensPaint.setStyle(Paint.Style.FILL);
+      pillLensPaint.setStyle(Paint.Style.FILL);
+      if (dark) {
+        // White glass tint over the pure #000000 canvas; the white rim/lens carry the shape.
+        capsuleBorder = 0x59E7EBF0;
+        pillBorder = 0xCCFFFFFF;
+        rimTop = 0xB3FFFFFF;
+        rimMid = 0x1FFFFFFF;
+        rimBottom = 0x59FFFFFF;
+        lensTop = 0x40FFFFFF;
+        pillRimTop = 0xFFFFFFFF;
+        pillRimMid = 0x40FFFFFF;
+        pillRimBottom = 0xCCFFFFFF;
+        pillLensTop = 0x80FFFFFF;
+      } else {
+        // White glass tint over the pure #FFFFFF canvas; the crisp border + dark glass pill read.
+        capsuleBorder = 0x3D14202C;
+        pillBorder = 0xB3FFFFFF;
+        rimTop = 0xD9FFFFFF;
+        rimMid = 0x1AFFFFFF;
+        rimBottom = 0x80FFFFFF;
+        lensTop = 0x59FFFFFF;
+        pillRimTop = 0xCCFFFFFF;
+        pillRimMid = 0x22FFFFFF;
+        pillRimBottom = 0x99FFFFFF;
+        pillLensTop = 0x66FFFFFF;
+      }
     }
 
     /** v0.2.5: scales a base ARGB colour's own alpha by the current Drawable alpha. */
@@ -632,10 +675,63 @@ public final class LiquidGlassTabBar extends LinearLayout {
       return UiTokens.scaleAlpha(baseAlpha, drawableAlpha);
     }
 
-    /** Low-alpha glass fill alpha scaled by the dock transparency slider (100% = clear). */
-    private int scaled(int baseAlpha) {
-      int op = Math.max(0, Math.min(100, 100 - dockPercent));
-      return Math.round(baseAlpha * (op / 100f));
+    @Override
+    protected void onBoundsChange(Rect bounds) {
+      super.onBoundsChange(bounds);
+      buildHighlights(bounds);
+    }
+
+    /**
+     * v1.0.2: builds the four alpha-gradient highlights of the crystal glass (capsule rim, capsule
+     * top lens sheen, pill rim, pill top lens sheen). Called from onBoundsChange and setAlpha —
+     * the gradients live only on these tab-bar paints (no gradient anywhere else in the app).
+     */
+    private void buildHighlights(Rect b) {
+      if (b == null || b.width() <= 0 || b.height() <= 0) return;
+      float l = b.left;
+      float t = b.top;
+      float r = b.right;
+      float bt = b.bottom;
+      specularPaint.setShader(
+          new android.graphics.LinearGradient(
+              l,
+              t,
+              r,
+              bt,
+              new int[] {scaleColor(rimTop), scaleColor(rimMid), scaleColor(rimBottom)},
+              new float[] {0f, 0.45f, 1f},
+              android.graphics.Shader.TileMode.CLAMP));
+      float lensBottom = t + b.height() * 0.45f;
+      lensPaint.setShader(
+          new android.graphics.LinearGradient(
+              0f,
+              t,
+              0f,
+              lensBottom,
+              new int[] {scaleColor(lensTop), 0x00FFFFFF},
+              null,
+              android.graphics.Shader.TileMode.CLAMP));
+      float pt = t + padPx;
+      float pb = bt - padPx;
+      pillRimPaint.setShader(
+          new android.graphics.LinearGradient(
+              l,
+              pt,
+              r,
+              pb,
+              new int[] {scaleColor(pillRimTop), scaleColor(pillRimMid), scaleColor(pillRimBottom)},
+              new float[] {0f, 0.45f, 1f},
+              android.graphics.Shader.TileMode.CLAMP));
+      float pillLensBottom = pt + (pb - pt) * 0.48f;
+      pillLensPaint.setShader(
+          new android.graphics.LinearGradient(
+              0f,
+              pt,
+              0f,
+              pillLensBottom,
+              new int[] {scaleColor(pillLensTop), 0x00FFFFFF},
+              null,
+              android.graphics.Shader.TileMode.CLAMP));
     }
 
     @Override
@@ -647,11 +743,15 @@ public final class LiquidGlassTabBar extends LinearLayout {
       float r = Math.min(outerRadiusPx, h / 2f);
       boolean crystal = glassTier != UiTokens.GLASS_OPAQUE_FALLBACK;
 
-      // 1) Outer capsule: crisp translucent crystal glass (0% gradient, no blur). Light = low
-      //    alpha black tint, dark = low alpha white tint; software rendering falls back opaque.
-      int capsuleAlpha = crystal ? scaled(dark ? 0x22 : 0x14) : 255;
+      // 1) Outer capsule — clear crystal glass: white glass tint (light 0.22~0.35 / dark
+      //    0.08~0.14, alpha follows the dock transparency slider) over the pure canvas, or a
+      //    solid opaque surface without hardware acceleration.
+      int capsuleAlpha = crystal ? UiTokens.crystalCapsuleAlpha(dark, dockPercent) : 255;
       if (drawableAlpha < 255) capsuleAlpha = scaleAlpha(capsuleAlpha);
-      int capsuleRgb = crystal ? (dark ? 0xFFFFFF : 0x000000) : (dark ? UiTokens.DARK_SURFACE : UiTokens.LIGHT_SURFACE);
+      int capsuleRgb =
+          crystal
+              ? UiTokens.crystalCapsuleRgb(dark)
+              : (dark ? UiTokens.DARK_SURFACE : UiTokens.LIGHT_SURFACE);
       fillPaint.setColor((capsuleAlpha << 24) | (capsuleRgb & 0x00FFFFFF));
       rect.set(0f, 0f, w, h);
       capsulePath.reset();
@@ -659,41 +759,30 @@ public final class LiquidGlassTabBar extends LinearLayout {
       canvas.drawPath(capsulePath, fillPaint);
 
       // 2) 1dp crisp outline (single border — no double/triple nested boxes).
-      hairlinePaint.setColor(scaleColor(hairlineBase));
-      pillEdgePaint.setColor(scaleColor(pillEdgeBase));
-      pillRimPaint.setColor(scaleColor(pillRimBase));
+      hairlinePaint.setColor(scaleColor(crystal ? capsuleBorder : hairlineBase));
       float half = hairlinePaint.getStrokeWidth() / 2f;
       rect.set(half, half, w - half, h - half);
       float innerR = Math.max(0f, r - half);
       canvas.drawRoundRect(rect, innerR, innerR, hairlinePaint);
 
-      // 3) Specular rim highlight + lens glint — clipped strictly INSIDE the capsule glass so
-      //    the highlight stays on the glass piece itself (the page behind stays pure solid).
+      // 3) Specular rim gradient + top lens sheen — crystal only, clipped strictly INSIDE the
+      //    capsule glass so the highlight stays on the glass piece itself (the page behind stays
+      //    pure solid).
       if (crystal) {
+        float rh = specularPaint.getStrokeWidth() / 2f;
+        rect.set(rh, rh, w - rh, h - rh);
+        float rr = Math.max(0f, r - rh);
+        canvas.drawRoundRect(rect, rr, rr, specularPaint);
         canvas.save();
         canvas.clipPath(capsulePath);
-        // Bright top rim arc (1.35dp specular edge).
-        int specAlpha = scaleAlpha(dark ? 0x99 : 0xB8);
-        specularPaint.setColor((specAlpha << 24) | 0x00FFFFFF);
-        rect.set(half * 2f, half * 2f, w - half * 2f, h - half * 2f);
-        canvas.drawArc(rect, 196f, 148f, false, specularPaint);
-        // v0.2.4 glass polish: a fainter bottom rim arc so the glass edge reads all the way
-        // around (still one solid clipped stroke, no gradient).
-        int bottomSpecAlpha = scaleAlpha(dark ? 0x40 : 0x55);
-        specularPaint.setColor((bottomSpecAlpha << 24) | 0x00FFFFFF);
-        canvas.drawArc(rect, 20f, 140f, false, specularPaint);
-        // Small lens glint: a solid translucent white rounded sliver near the top-left.
-        lensPaint.setColor((scaleAlpha(dark ? 0x2E : 0x80) << 24) | 0x00FFFFFF);
-        float lw = Math.max(dp(18f), w * 0.10f);
-        float lh = Math.max(dp(3f), h * 0.055f);
-        lensRect.set(padPx + dp(6f), padPx + dp(2.5f), padPx + dp(6f) + lw, padPx + dp(2.5f) + lh);
-        canvas.drawRoundRect(lensRect, lh / 2f, lh / 2f, lensPaint);
+        rect.set(0f, 0f, w, h);
+        canvas.drawRoundRect(rect, r, r, lensPaint);
         canvas.restore();
       }
 
-      // 4) Sliding selection pill — concentric 24dp, ALSO translucent crystal glass: one step
-      //    denser than the capsule (light 0x1A~0x24 black · dark 0x30~0x42 white) with a white
-      //    rim + top lens highlight. No opaque inverted accent pill.
+      // 4) Sliding selection pill — concentric 24dp (28 − 4), translucent crystal glass one step
+      //    denser than the capsule (light ink 0.09~0.14 / dark white 0.18~0.26) with its own
+      //    gradient specular rim, 1dp edge and top lens sheen — never an opaque inverted pill.
       float left = TabBarMath.pillLeft(pillPos, (int) w, count, padPx);
       float right = TabBarMath.pillRight(pillPos, (int) w, count, padPx);
       float top = padPx;
@@ -721,68 +810,39 @@ public final class LiquidGlassTabBar extends LinearLayout {
         pillPath.addRoundRect(pillRect, pr, pr, Path.Direction.CW);
 
         if (crystal) {
-          // Denser translucent glass pill: light 0x24 black base → default 35% ≈ 0x1A;
-          // dark 0x50 white base → default 35% ≈ 0x34 (inside the 0x30~0x42 window).
-          int pillAlpha = scaled(dark ? 0x50 : 0x28);
-          pillAlpha = Math.max(0, Math.min(255, pillAlpha));
+          int pillAlpha = UiTokens.crystalPillAlpha(dark, dockPercent);
           if (drawableAlpha < 255) pillAlpha = scaleAlpha(pillAlpha);
-          pillPaint.setColor((pillAlpha << 24) | ((dark ? 0xFFFFFF : 0x000000) & 0x00FFFFFF));
+          pillPaint.setColor((pillAlpha << 24) | (UiTokens.crystalPillRgb(dark) & 0x00FFFFFF));
         } else {
           pillPaint.setColor(dark ? 0xFF242628 : 0xFFE4E6EA);
         }
         canvas.drawPath(pillPath, pillPaint);
 
-        // Pill crisp rim edge + inner lens highlight (clipped to the pill shape).
+        // Pill crisp rim edge + gradient specular rim + top lens sheen (clipped to the pill shape).
         canvas.save();
         canvas.clipPath(pillPath);
-        float rimHalf = pillEdgePaint.getStrokeWidth() / 2f;
+        float ph = pillEdgePaint.getStrokeWidth() / 2f;
         rect.set(
-            pillRect.left + rimHalf,
-            pillRect.top + rimHalf,
-            pillRect.right - rimHalf,
-            pillRect.bottom - rimHalf);
-        float rimR = Math.max(0f, pr - rimHalf);
-        canvas.drawRoundRect(rect, rimR, rimR, pillEdgePaint);
-        // v0.2.4 audit: the software fallback pill stays a plain solid surface — its white
-        // rim/arc/lens highlights are crystal-only (previously an unset specularPaint drew an
-        // opaque black arc over the fallback pill).
+            pillRect.left + ph,
+            pillRect.top + ph,
+            pillRect.right - ph,
+            pillRect.bottom - ph);
+        float edgeR = Math.max(0f, pr - ph);
+        pillEdgePaint.setColor(scaleColor(crystal ? pillBorder : pillEdgeBase));
+        canvas.drawRoundRect(rect, edgeR, edgeR, pillEdgePaint);
+        // v0.2.4 audit: the software fallback pill stays a plain solid surface — its rim/lens
+        // highlights are crystal-only.
         if (crystal) {
-          float rimH = pillRimPaint.getStrokeWidth() / 2f;
+          float prh = pillRimPaint.getStrokeWidth() / 2f;
           rect.set(
-              pillRect.left + rimH,
-              pillRect.top + rimH,
-              pillRect.right - rimH,
-              pillRect.bottom - rimH);
-          float rimR2 = Math.max(0f, pr - rimH);
-          canvas.drawRoundRect(rect, rimR2, rimR2, pillRimPaint);
-          // Top specular arc on the pill.
-          float arcIn = pillRimPaint.getStrokeWidth() * 1.5f;
-          rect.set(
-              pillRect.left + arcIn,
-              pillRect.top + arcIn,
-              pillRect.right - arcIn,
-              pillRect.bottom - arcIn);
-          canvas.drawArc(rect, 200f, 140f, false, specularPaint);
-          // Lens glint near the pill's top-left.
-          lensPaint.setColor(scaleColor(dark ? 0x66FFFFFF : 0x99FFFFFF));
-          float plw = Math.max(dp(14f), pillRect.width() * 0.30f);
-          float plh = Math.max(dp(2.5f), pillRect.height() * 0.09f);
-          lensRect.set(
-              pillRect.left + dp(8f),
-              pillRect.top + dp(3f),
-              pillRect.left + dp(8f) + plw,
-              pillRect.top + dp(3f) + plh);
-          canvas.drawRoundRect(lensRect, plh / 2f, plh / 2f, lensPaint);
-          // v0.2.4 glass polish: a faint solid reflection sliver along the bottom-right edge.
-          lensPaint.setColor(scaleColor(dark ? 0x2EFFFFFF : 0x66FFFFFF));
-          float blw = Math.max(dp(12f), pillRect.width() * 0.24f);
-          float blh = Math.max(dp(2f), pillRect.height() * 0.07f);
-          lensRect.set(
-              pillRect.right - dp(8f) - blw,
-              pillRect.bottom - dp(3f) - blh,
-              pillRect.right - dp(8f),
-              pillRect.bottom - dp(3f));
-          canvas.drawRoundRect(lensRect, blh / 2f, blh / 2f, lensPaint);
+              pillRect.left + prh,
+              pillRect.top + prh,
+              pillRect.right - prh,
+              pillRect.bottom - prh);
+          float rimR = Math.max(0f, pr - prh);
+          canvas.drawRoundRect(rect, rimR, rimR, pillRimPaint);
+          rect.set(pillRect);
+          canvas.drawRoundRect(rect, pr, pr, pillLensPaint);
         }
         canvas.restore();
       }
@@ -790,11 +850,13 @@ public final class LiquidGlassTabBar extends LinearLayout {
 
     @Override
     public void setAlpha(int alpha) {
-      // v0.2.5: store the factor and let draw() scale every translucent colour by it (no paint
-      // alpha overwrite). setAlpha(255) restores the original translucent glass exactly.
+      // v0.2.5: store the factor and let draw() / buildHighlights() scale every translucent colour
+      // by it (no paint alpha overwrite). setAlpha(255) restores the crystal glass exactly.
       int a = Math.max(0, Math.min(255, alpha));
       if (a == drawableAlpha) return;
       drawableAlpha = a;
+      Rect b = getBounds();
+      if (b != null && b.width() > 0 && b.height() > 0) buildHighlights(b);
       invalidateSelf();
     }
 
@@ -812,6 +874,7 @@ public final class LiquidGlassTabBar extends LinearLayout {
       pillEdgePaint.setColorFilter(cf);
       specularPaint.setColorFilter(cf);
       lensPaint.setColorFilter(cf);
+      pillLensPaint.setColorFilter(cf);
       invalidateSelf();
     }
 

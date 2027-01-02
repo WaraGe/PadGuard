@@ -22,6 +22,12 @@ import android.widget.ScrollView;
 final class GlassDock {
   static View wrap(ScrollView page, View bar, int insetDp) {
     FrameLayout dock = new FrameLayout(page.getContext());
+    // v1.0.2 (real-device report #17310): the floating bar's 4dp elevation shadow and its
+    // 1.07× grabbed pill draw OUTSIDE the capsule bounds. A FrameLayout clips its children by
+    // default, which cut the shadow and the magnified pill off; the dock and its parent frame
+    // now let the bar draw past its bounds (parity with PayCal GlassDock.wrap).
+    dock.setClipChildren(false);
+    dock.setClipToPadding(false);
     dock.addView(bar, -1, -1);
     final Context context = page.getContext();
     page.setOnScrollChangeListener(
