@@ -2,21 +2,27 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="dev.warage.padguard"
-    android:versionCode="59"
-    android:versionName="1.0.0">
+    android:versionCode="60"
+    android:versionName="1.0.1">
   <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
 
-  <!-- Exactly three permissions:
+  <!-- Exactly four permissions — three Android permissions + the Shizuku API permission:
        1) INTERNET — in-app update check/download from the official GitHub releases only.
        2) REQUEST_INSTALL_PACKAGES — opens the system installer for the downloaded update APK.
-       3) WRITE_SECURE_SETTINGS — optional, granted once via ADB (`adb shell pm grant
-          dev.warage.padguard android.permission.WRITE_SECURE_SETTINGS`); lets PadGuard toggle
-          settings_enable_monitor_phantom_procs without root. Without it the same toggle works via
-          su (temporary root). No foreground service, no POST_NOTIFICATIONS, no READ_LOGS, no
-          QUERY_ALL_PACKAGES, no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, no accessibility. -->
+       3) WRITE_SECURE_SETTINGS — optional, granted once via ADB (`adb shell pm grant` with
+          the user 0 flag for dev.warage.padguard / android.permission.WRITE_SECURE_SETTINGS);
+          lets PadGuard toggle settings_enable_monitor_phantom_procs without root. Without it the
+          same toggle works via su (temporary root) or Shizuku.
+       4) moe.shizuku.manager.permission.API_V23 — custom permission declared by the Shizuku app
+          (not an Android runtime permission, no dialog); only lets PadGuard receive the Shizuku
+          binder so the optional Shizuku path can run device_config as the shell user. Ignored
+          when Shizuku is not installed.
+       No foreground service, no POST_NOTIFICATIONS, no READ_LOGS, no QUERY_ALL_PACKAGES, no
+       REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, no accessibility. -->
   <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
   <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"/>
+  <uses-permission android:name="moe.shizuku.manager.permission.API_V23"/>
 
   <!-- Android 11+ package visibility without QUERY_ALL_PACKAGES:
        - launchable apps (MAIN/LAUNCHER) fill the notification guard's app picker;
@@ -39,6 +45,7 @@
     <package android:name="dev.warage.nextstop"/>
     <package android:name="dev.warage.padlink"/>
     <package android:name="dev.idroid.panel"/>
+    <package android:name="moe.shizuku.privileged.api"/>
     <package android:name="com.oplus.battery"/>
     <package android:name="com.oplus.safecenter"/>
     <package android:name="com.coloros.safecenter"/>
@@ -151,5 +158,20 @@
         android:authorities="dev.warage.padguard.updates"
         android:exported="false"
         android:grantUriPermissions="true"/>
+
+    <!-- Optional Shizuku client (libs/shizuku-provider-13.0.0.jar). The Shizuku app (running as
+         adb shell / root) delivers its binder through this provider's call("sendBinder");
+         INTERACT_ACROSS_USERS_FULL keeps it reachable only by the system/Shizuku and PadGuard
+         itself. When Shizuku is not installed nothing calls it and the app works as before. -->
+    <provider
+        android:name="rikka.shizuku.ShizukuProvider"
+        android:authorities="dev.warage.padguard.shizuku"
+        android:exported="true"
+        android:multiprocess="false"
+        android:enabled="true"
+        android:permission="android.permission.INTERACT_ACROSS_USERS_FULL"/>
+    <meta-data
+        android:name="moe.shizuku.client.V3_SUPPORT"
+        android:value="true"/>
   </application>
 </manifest>

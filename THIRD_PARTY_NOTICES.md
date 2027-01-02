@@ -16,6 +16,17 @@ projects below (same app frame as the WaraGe PadFont / PadCTS apps).
     captured stdout/stderr, as used by PadFont/PadCTS.
 - PadGuard contains **no** Xposed, Vector, Zygisk or launcher hook code from Ember.
 
+## Shizuku API 13.0.0 (MIT License)
+
+- Source: <https://github.com/RikkaApps/Shizuku-API> · artifacts from Maven Central
+  (`dev.rikka.shizuku:api|provider|aidl|shared:13.0.0`), unmodified `classes.jar` files in `libs/`
+  (`libs/README.md` lists each file and its SHA-256; license text in `libs/SHIZUKU-LICENSE.txt`).
+- License: MIT (Copyright (c) 2021 RikkaW)
+- What PadGuard uses: the optional Shizuku client (`rikka.shizuku.Shizuku`, `ShizukuProvider`) to
+  run `device_config` / `dumpsys activity settings` / `settings put` as the adb shell user (uid
+  2000) on an unrooted device. Shizuku is not bundled — it is a separate app the user may install;
+  when it is absent the app falls back to `WRITE_SECURE_SETTINGS` / `su`.
+
 ## Material Design icons (Apache License 2.0)
 
 - Source: <https://fonts.google.com/icons>

@@ -6,7 +6,7 @@
 
 **OPPO Pad Mini(OPD2515 · ColorOS 17)**에서 자식 프로세스 제한을 빠른 설정 타일로 켜고 끄고, 알림이 늦게 오는 앱의 배터리·알림·자동 시작 설정을 점검하는 앱입니다.
 
-**[⬇ PadGuard-1.0.0.apk 내려받기](https://github.com/WaraGe/PadGuard/releases/download/v1.0.0/PadGuard-1.0.0.apk)** · [SHA-256](https://github.com/WaraGe/PadGuard/releases/download/v1.0.0/PadGuard-1.0.0.apk.sha256) · [릴리스 페이지](https://github.com/WaraGe/PadGuard/releases/latest)
+**[⬇ PadGuard-1.0.1.apk 내려받기](https://github.com/WaraGe/PadGuard/releases/download/v1.0.1/PadGuard-1.0.1.apk)** · [SHA-256](https://github.com/WaraGe/PadGuard/releases/download/v1.0.1/PadGuard-1.0.1.apk.sha256) · [릴리스 페이지](https://github.com/WaraGe/PadGuard/releases/latest)
 
 </div>
 
@@ -25,13 +25,13 @@
 | 대상 기기 | OPPO Pad Mini (OPD2515 · ColorOS 17) |
 | Android | 8.0 (API 28) 이상 · targetSdk 35 |
 | 권한 부여 | ADB 한 번 또는 임시 루팅(`su`) 중 하나 |
-| 버전 | v1.0.0 (versionCode 59) · `dev.warage.padguard` |
+| 버전 | v1.0.1 (versionCode 60) · `dev.warage.padguard` |
 
 ## 설치 및 사용법
 
 1. 위 APK를 받아 설치합니다.
 2. 앱을 열고 **[보호 · 타일]** 탭에서 권한을 한 번 허용합니다.
-   - **ADB (루트 없음, 1회)**: PC에서 `adb shell pm grant dev.warage.padguard android.permission.WRITE_SECURE_SETTINGS`
+   - **ADB (루트 없음, 1회)**: PC에서 `adb shell pm grant --user 0 dev.warage.padguard android.permission.WRITE_SECURE_SETTINGS`
    - 또는 임시 루팅(Shark-en + KernelSU)이 켜져 있으면 KernelSU에서 PadGuard의 `su` 요청을 허용합니다.
 3. 빠른 설정 편집(연필)에서 **PadGuard 자식 프로세스 제한** 타일을 원하는 자리에 끌어다 놓고, 패널에서 바로 켜고 끕니다.
 4. **[알림 점검]** 탭에서 앱을 검색해 추가하고 **[배터리 설정] · [자동 시작] · [알림 설정]** 버튼으로 각 화면을 열어 허용합니다.
@@ -51,15 +51,18 @@
 | **제한 켜짐** (비활성) | Android 기본값(앱당 자식 프로세스 32개) 제한이 켜진 상태 |
 | **권한 필요** (비활성) | 아직 ADB 권한이나 루트가 없는 상태 |
 
-### 권한 (정확히 3개)
+### 권한 (정확히 4개)
 
 | 권한 | 쓰는 곳 |
 |---|---|
 | `INTERNET` | 앱 내 업데이트 확인·다운로드 (GitHub Releases만) |
 | `REQUEST_INSTALL_PACKAGES` | 받은 업데이트 APK의 시스템 설치 화면 열기 |
 | `WRITE_SECURE_SETTINGS` | (선택, ADB 1회) 루트 없이 자식 프로세스 제한 값을 바꿀 때 |
+| `moe.shizuku.manager.permission.API_V23` | (선택) Shizuku 앱을 설치한 경우에만: 루트 없이 `ActivityManager` `max_phantom_processes`를 실제로 바꾸고 검증할 때 |
 
 - 다른 권한은 없습니다(`POST_NOTIFICATIONS`, `FOREGROUND_SERVICE`, `READ_LOGS`, `QUERY_ALL_PACKAGES`, 접근성, 저장소 권한 없음).
+- **롬별 개발자 옵션 메뉴 (v1.0.1)** — 내수롬(`OPD2515`): **Disable permission monitoring**, 글로벌롬(`OPD2516` · ColorOS 17): **Disable system optimization**(영문 UI에만 보일 수 있음, `persist.sys.permission.enable=true` → `false`). 확실하지 않으면 두 메뉴명을 모두 보여 줍니다.
+- **무루팅 DeviceConfig 제어 (v1.0.1)** — `WRITE_SECURE_SETTINGS`만으로는 `ActivityManager`의 실제 `max_phantom_processes`가 32로 남을 수 있어, **Shizuku**(선택)나 루트 `su`가 있으면 `device_config put activity_manager max_phantom_processes 2147483647`과 `dumpsys activity settings` 검증까지 합니다. 실제로 읽은 값만 성공으로 표시하고 확인할 수 없으면 정직하게 안내하며, DeviceConfig 동기화 차단은 동의 없이 켜지 않습니다.
 - 임시 루팅은 재부팅하면 풀립니다. `su`가 없으면 ADB 권한 경로로 동작합니다.
 - 자동 시작과 최근 앱 잠금은 앱이 직접 바꿀 수 없어 해당 설정 화면으로 안내만 합니다.
 - 기기에 따라 설정 화면과 타일 표시가 다를 수 있습니다.
@@ -68,6 +71,9 @@
 
 <details>
 <summary><b>문제 해결 · FAQ</b></summary>
+
+- **권한 확인 (v1.0.1)**: `adb shell dumpsys package dev.warage.padguard | findstr /i "WRITE_SECURE_SETTINGS"` → `granted=true`
+- **실제 `ActivityManager` 값 확인 (v1.0.1)**: `adb shell "dumpsys activity settings | grep max_phantom_processes"` · DeviceConfig 되돌리기 `adb shell device_config delete activity_manager max_phantom_processes`
 
 - **ADB로 직접 켜고 끄기** (PadGuard 권한 없이도 됩니다)
 

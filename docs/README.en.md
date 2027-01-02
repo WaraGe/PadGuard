@@ -6,7 +6,7 @@
 
 Switch the child-process limit on your OPPO Pad Mini (OPD2515 · ColorOS 17) from a Quick Settings tile, and check the battery, notification and auto-start settings of apps whose notifications arrive late.
 
-**[⬇ Download PadGuard-1.0.0.apk](https://github.com/WaraGe/PadGuard/releases/download/v1.0.0/PadGuard-1.0.0.apk)** · [SHA-256](https://github.com/WaraGe/PadGuard/releases/download/v1.0.0/PadGuard-1.0.0.apk.sha256) · [Releases](https://github.com/WaraGe/PadGuard/releases/latest)
+**[⬇ Download PadGuard-1.0.1.apk](https://github.com/WaraGe/PadGuard/releases/download/v1.0.1/PadGuard-1.0.1.apk)** · [SHA-256](https://github.com/WaraGe/PadGuard/releases/download/v1.0.1/PadGuard-1.0.1.apk.sha256) · [Releases](https://github.com/WaraGe/PadGuard/releases/latest)
 
 </div>
 
@@ -25,13 +25,13 @@ Switch the child-process limit on your OPPO Pad Mini (OPD2515 · ColorOS 17) fro
 | Device | OPPO Pad Mini (OPD2515 · ColorOS 17) |
 | Android | 8.0 (API 28) or later · targetSdk 35 |
 | Access | one ADB grant or temporary root (`su`) |
-| Version | v1.0.0 (versionCode 59) · `dev.warage.padguard` |
+| Version | v1.0.1 (versionCode 60) · `dev.warage.padguard` |
 
 ## Install and use
 
 1. Download and install the APK above.
 2. Open the app and grant access once on the **[Guard · Tile]** tab.
-   - **ADB (no root, once)**: `adb shell pm grant dev.warage.padguard android.permission.WRITE_SECURE_SETTINGS`
+   - **ADB (no root, once)**: `adb shell pm grant --user 0 dev.warage.padguard android.permission.WRITE_SECURE_SETTINGS`
    - Or, with temporary root (Shark-en + KernelSU) active, allow PadGuard's `su` request in KernelSU.
 3. In Quick Settings edit (pencil), drag the **PadGuard Child-process limit** tile to where you want it and toggle it from the panel.
 4. On **[Alerts · Check]**, search and add apps, then use **[Battery] · [Auto-start] · [Notifications]** to open each screen and allow them.
@@ -51,15 +51,18 @@ Earlier versions are on [GitHub Releases](https://github.com/WaraGe/PadGuard/rel
 | **Limit on** (inactive) | Android's default limit (32 child processes per app) is on |
 | **Permission needed** (inactive) | no ADB permission or root yet |
 
-### Permissions (exactly three)
+### Permissions (exactly four)
 
 | Permission | Used for |
 |---|---|
 | `INTERNET` | in-app update check and download (GitHub Releases only) |
 | `REQUEST_INSTALL_PACKAGES` | open the system installer for the downloaded update APK |
 | `WRITE_SECURE_SETTINGS` | optional, granted once via ADB; changes the child-process limit without root |
+| `moe.shizuku.manager.permission.API_V23` | optional, only when the Shizuku app is installed: change and verify the real `ActivityManager` `max_phantom_processes` without root |
 
 - No other permissions (no `POST_NOTIFICATIONS`, `FOREGROUND_SERVICE`, `READ_LOGS`, `QUERY_ALL_PACKAGES`, accessibility or storage).
+- **Developer-options menu per ROM (v1.0.1)** — China ROM (`OPD2515`): **Disable permission monitoring**; Global ROM (`OPD2516` · ColorOS 17): **Disable system optimization** (may appear only in the English UI; flips `persist.sys.permission.enable` true → false). When unsure, the app shows both menu names.
+- **DeviceConfig control without root (v1.0.1)** — `WRITE_SECURE_SETTINGS` alone may leave the real `ActivityManager` `max_phantom_processes` at 32, so with **Shizuku** (optional) or root `su` PadGuard also runs `device_config put activity_manager max_phantom_processes 2147483647` and verifies it with `dumpsys activity settings`. Only values actually read from the device count as success; when it cannot be read the app says so honestly. DeviceConfig sync blocking is never turned on without your consent.
 - Temporary root is lost on reboot. Without `su`, PadGuard uses the ADB permission path.
 - Auto-start and recent-app lock cannot be changed by the app, so it only opens the relevant settings screen.
 - Settings screens and tile labels may differ by device.
@@ -68,6 +71,9 @@ Earlier versions are on [GitHub Releases](https://github.com/WaraGe/PadGuard/rel
 
 <details>
 <summary><b>Troubleshooting · FAQ</b></summary>
+
+- **Verify the grant (v1.0.1)**: `adb shell dumpsys package dev.warage.padguard | findstr /i "WRITE_SECURE_SETTINGS"` → `granted=true`
+- **Read the real `ActivityManager` value (v1.0.1)**: `adb shell "dumpsys activity settings | grep max_phantom_processes"` · restore DeviceConfig `adb shell device_config delete activity_manager max_phantom_processes`
 
 - **Toggle directly via ADB** (no PadGuard permission needed)
 

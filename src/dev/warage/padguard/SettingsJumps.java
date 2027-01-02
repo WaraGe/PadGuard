@@ -41,6 +41,12 @@ public final class SettingsJumps {
       "android.settings.APP_NOTIFICATION_SETTINGS";
   /** This app's (or another app's) system App info screen — the always-available fallback. */
   public static final String ACTION_APP_DETAILS = "android.settings.APPLICATION_DETAILS_SETTINGS";
+  /** v1.0.1: Developer options (the ROM-specific Disable permission monitoring / system
+   *  optimization switch for the ADB grant lives here). */
+  public static final String ACTION_DEVELOPMENT_SETTINGS =
+      "android.settings.APPLICATION_DEVELOPMENT_SETTINGS";
+  /** v1.0.1: main Settings screen — the fallback when Developer options is unavailable. */
+  public static final String ACTION_SETTINGS = "android.settings.SETTINGS";
 
   /**
    * The per-app battery dialog action; listed here only so the tests can prove no plan ever uses

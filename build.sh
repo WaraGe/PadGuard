@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Builds PadGuard with only the Android SDK command-line tools (aapt2, javac, d8, zipalign).
 # No Gradle. JDK 17 + Android SDK 35 build-tools 35.0.0.
+# libs/*.jar — optional Shizuku API 13.0.0 (MIT) client, merged into classes.dex.
 # Output: padguard-unsigned.apk
 set -euo pipefail
 
@@ -12,14 +13,16 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/classes" "$work/dex" "$work/gen"
 
+libs_cp=$(printf '%s:' libs/*.jar)
+
 "$tools/aapt2" compile --dir res -o "$work/res.zip"
 "$tools/aapt2" link -I "$jar" --java "$work/gen" --manifest AndroidManifest.xml -A assets -o "$work/base.apk" "$work/res.zip"
 
 find src -name '*.java' > "$work/sources.txt"
 find "$work/gen" -name '*.java' >> "$work/sources.txt"
-javac -encoding UTF-8 --release 8 -cp "$jar" -d "$work/classes" @"$work/sources.txt"
+javac -encoding UTF-8 --release 8 -cp "$jar:${libs_cp%:}" -d "$work/classes" @"$work/sources.txt"
 
-"$tools/d8" --min-api 28 --lib "$jar" --output "$work/dex" $(find "$work/classes" -name '*.class')
+"$tools/d8" --min-api 28 --lib "$jar" --output "$work/dex" $(find "$work/classes" -name '*.class') libs/*.jar
 
 python3 - "$work/base.apk" "$work/dex/classes.dex" <<'PY'
 import sys, zipfile

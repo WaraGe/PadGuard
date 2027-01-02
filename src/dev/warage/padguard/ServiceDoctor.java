@@ -327,9 +327,61 @@ public final class ServiceDoctor {
   }
 
   /**
+   * v1.0.1 (성욱님 피드백 #16976 · #16993 · #17011): the <b>pure executable commands only</b> for one
+   * checklist row — no Korean/English guidance sentences, no labels. The row's "조치 명령 복사"
+   * link and the hint dialog's "조치 방법 복사" button copy this text instead of
+   * {@link #actionHint}, so a pasted command never carries prose. Lines are the PC ADB commands in
+   * the hint, de-duplicated, in the same order; a row with nothing to run (already confirmed, or
+   * the OEM row whose switches are set by hand) returns the empty string "".
+   */
+  public static String actionCommands(Check c, Inputs in) {
+    if (c == null) return "";
+    return actionCommands(c.id, in);
+  }
+
+  /** v1.0.1: pure commands for one check id (unknown ids follow the background rule). */
+  public static String actionCommands(String checkId, Inputs in) {
+    Inputs x = in == null ? new Inputs() : in;
+    String id = checkId == null ? "" : checkId;
+    if (CHECK_PERMISSION.equals(id)) {
+      if (x.adbGranted) return "";
+      return PhantomProcess.adbGrantCommand();
+    }
+    if (CHECK_MONITOR.equals(id)) {
+      if (x.monitor == 0) return "";
+      if (x.monitor == 1) return PhantomProcess.adbToggleCommand(true);
+      return PhantomProcess.adbSettingsReadCommand();
+    }
+    if (CHECK_SYNC.equals(id)) {
+      if (syncConfirmed(x)) return "";
+      return syncReadAdb(x) + "\n" + AdbDoctor.syncPersist();
+    }
+    if (CHECK_ROOT.equals(id)) {
+      if (x.rootCached) return "";
+      return syncReadAdb(x);
+    }
+    if (CHECK_BATTERY.equals(id)) {
+      if (x.batteryIgnoring) return "";
+      return AdbDoctor.batteryWhitelistAdd();
+    }
+    if (CHECK_OEM.equals(id)) return "";
+    boolean bucketKnown = knownBucket(x.standbyBucket);
+    boolean opKnown = appOpKnown(x.bgAppOp);
+    boolean opBlocks = opKnown && !appOpGood(x.bgAppOp);
+    boolean bucketBlocks = bucketKnown && !bucketGood(x.standbyBucket);
+    if (opKnown && bucketKnown && !opBlocks && !bucketBlocks) return "";
+    if (opBlocks || bucketBlocks) {
+      return AdbDoctor.bgAppOpAllow() + "\n" + AdbDoctor.standbyBucketActive();
+    }
+    return AdbDoctor.bgAppOpRead() + "\n" + AdbDoctor.standbyBucketRead();
+  }
+
+  /**
    * v0.1.19: true when this row still has something to run or look up (the row shows its compact
    * "조치 명령 복사" link only then). A confirmed row with nothing to change — or the monitoring
    * switch already off / su already available — is not actionable even though its hint explains why.
+   * v1.0.1: the OEM row is no longer actionable — it has no command (its switches are set by hand
+   * in the maker's settings), so the copy link is hidden and only the hint dialog explains it.
    */
   public static boolean hintActionable(Check c, Inputs in) {
     if (c == null) return false;
@@ -345,7 +397,7 @@ public final class ServiceDoctor {
     if (CHECK_SYNC.equals(id)) return !syncConfirmed(x);
     if (CHECK_ROOT.equals(id)) return !x.rootCached;
     if (CHECK_BATTERY.equals(id)) return !x.batteryIgnoring;
-    if (CHECK_OEM.equals(id)) return true;
+    if (CHECK_OEM.equals(id)) return false;
     boolean opKnown = appOpKnown(x.bgAppOp);
     boolean bucketKnown = knownBucket(x.standbyBucket);
     boolean opBlocks = opKnown && !appOpGood(x.bgAppOp);

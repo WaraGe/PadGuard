@@ -6,7 +6,7 @@
 
 เปิด–ปิด**ขีดจำกัดโปรเซสลูก**บน OPPO Pad Mini (OPD2515 · ColorOS 17) จากไทล์การตั้งค่าด่วน และตรวจการตั้งค่าแบตเตอรี่ การแจ้งเตือน และการเริ่มอัตโนมัติของแอปที่การแจ้งเตือนมาช้า
 
-**[⬇ ดาวน์โหลด PadGuard-1.0.0.apk](https://github.com/WaraGe/PadGuard/releases/download/v1.0.0/PadGuard-1.0.0.apk)** · [SHA-256](https://github.com/WaraGe/PadGuard/releases/download/v1.0.0/PadGuard-1.0.0.apk.sha256) · [หน้า Releases](https://github.com/WaraGe/PadGuard/releases/latest)
+**[⬇ ดาวน์โหลด PadGuard-1.0.1.apk](https://github.com/WaraGe/PadGuard/releases/download/v1.0.1/PadGuard-1.0.1.apk)** · [SHA-256](https://github.com/WaraGe/PadGuard/releases/download/v1.0.1/PadGuard-1.0.1.apk.sha256) · [หน้า Releases](https://github.com/WaraGe/PadGuard/releases/latest)
 
 </div>
 
@@ -25,13 +25,13 @@
 | อุปกรณ์ | OPPO Pad Mini (OPD2515 · ColorOS 17) |
 | Android | 8.0 (API 28) ขึ้นไป · targetSdk 35 |
 | การอนุญาต | อนุญาต ADB ครั้งเดียว หรือ root ชั่วคราว (`su`) อย่างใดอย่างหนึ่ง |
-| เวอร์ชัน | v1.0.0 (versionCode 59) · `dev.warage.padguard` |
+| เวอร์ชัน | v1.0.1 (versionCode 60) · `dev.warage.padguard` |
 
 ## การติดตั้งและใช้งาน
 
 1. ดาวน์โหลด APK ด้านบนแล้วติดตั้ง
 2. เปิดแอป แล้วอนุญาตสิทธิ์หนึ่งครั้งในแท็บ **[การ์ด · ไทล์]**
-   - **ADB (ไม่ต้อง root ครั้งเดียว)**: รันบน PC `adb shell pm grant dev.warage.padguard android.permission.WRITE_SECURE_SETTINGS`
+   - **ADB (ไม่ต้อง root ครั้งเดียว)**: รันบน PC `adb shell pm grant --user 0 dev.warage.padguard android.permission.WRITE_SECURE_SETTINGS`
    - หรือถ้าเปิด root ชั่วคราว (Shark-en + KernelSU) อยู่ ให้อนุญาตคำขอ `su` ของ PadGuard ใน KernelSU
 3. ในหน้าจัดการการตั้งค่าด่วน (ดินสอ) ลากไทล์ **PadGuard ขีดจำกัดโปรเซสลูก** ไปยังตำแหน่งที่ต้องการ แล้วสลับได้จากแผงเลย
 4. ในแท็บ **[ตรวจการแจ้งเตือน]** ค้นหาและเพิ่มแอป แล้วกด **[ตั้งค่าแบตเตอรี่] · [เริ่มอัตโนมัติ] · [ตั้งค่าการแจ้งเตือน]** เพื่อเปิดแต่ละหน้าและอนุญาต
@@ -51,15 +51,18 @@
 | **เปิดขีดจำกัด** (ไม่ใช้งาน) | ขีดจำกัดเริ่มต้นของ Android (โปรเซสลูก 32 ตัวต่อแอป) เปิดอยู่ |
 | **ต้องมีสิทธิ์** (ไม่ใช้งาน) | ยังไม่มีสิทธิ์ ADB หรือ root |
 
-### สิทธิ์ (มี 3 รายการ)
+### สิทธิ์ (มี 4 รายการ)
 
 | สิทธิ์ | ใช้ทำอะไร |
 |---|---|
 | `INTERNET` | ตรวจและดาวน์โหลดอัปเดตในแอป (เฉพาะ GitHub Releases) |
 | `REQUEST_INSTALL_PACKAGES` | เปิดหน้าติดตั้งของระบบสำหรับ APK อัปเดตที่ดาวน์โหลดไว้ |
 | `WRITE_SECURE_SETTINGS` | (เลือกได้ อนุญาตผ่าน ADB ครั้งเดียว) เปลี่ยนค่าขีดจำกัดโปรเซสลูกโดยไม่ต้อง root |
+| `moe.shizuku.manager.permission.API_V23` | (เลือกได้) เฉพาะเมื่อติดตั้งแอป Shizuku: เปลี่ยนและตรวจสอบ `max_phantom_processes` ของ `ActivityManager` โดยไม่ต้อง root |
 
 - ไม่มีสิทธิ์อื่น (ไม่มี `POST_NOTIFICATIONS`, `FOREGROUND_SERVICE`, `READ_LOGS`, `QUERY_ALL_PACKAGES`, การช่วยการเข้าถึง หรือพื้นที่จัดเก็บ)
+- **เมนูตัวเลือกนักพัฒนาตาม ROM (v1.0.1)** — รุ่นจีน (`OPD2515`): **Disable permission monitoring**, รุ่นโกลบอล (`OPD2516` · ColorOS 17): **Disable system optimization** (อาจแสดงเฉพาะใน UI ภาษาอังกฤษ เปลี่ยน `persist.sys.permission.enable` จาก true เป็น false) หากตัดสินไม่ได้ แอปจะแสดงทั้งสองชื่อเมนู
+- **ควบคุม DeviceConfig โดยไม่ต้อง root (v1.0.1)** — `WRITE_SECURE_SETTINGS` อย่างเดียวอาจทำให้ค่า `max_phantom_processes` จริงของ `ActivityManager` ยังเป็น 32 หากมี **Shizuku** (เลือกได้) หรือ root `su` แอปจะสั่ง `device_config put activity_manager max_phantom_processes 2147483647` และตรวจสอบด้วย `dumpsys activity settings` แสดงว่าสำเร็จเฉพาะค่าที่อ่านได้จริงเท่านั้น หากอ่านไม่ได้จะแจ้งตามจริง และจะไม่ปิดการซิงก์ DeviceConfig โดยไม่ได้รับความยินยอม
 - root ชั่วคราวจะหายเมื่อรีบูต หากไม่มี `su` แอปจะใช้ทางสิทธิ์ ADB แทน
 - การเริ่มอัตโนมัติและการล็อกแอปล่าสุดที่แอปเปลี่ยนเองไม่ได้ จะเพียงเปิดหน้าตั้งค่าที่เกี่ยวข้องให้
 - หน้าตั้งค่าและข้อความบนไทล์อาจต่างกันตามอุปกรณ์
@@ -68,6 +71,9 @@
 
 <details>
 <summary><b>แก้ไขปัญหา · FAQ</b></summary>
+
+- **ตรวจสอบสิทธิ์ (v1.0.1)**: `adb shell dumpsys package dev.warage.padguard | findstr /i "WRITE_SECURE_SETTINGS"` → `granted=true`
+- **ตรวจสอบค่าจริงของ `ActivityManager` (v1.0.1)**: `adb shell "dumpsys activity settings | grep max_phantom_processes"` · คืนค่า DeviceConfig `adb shell device_config delete activity_manager max_phantom_processes`
 
 - **เปิด–ปิดผ่าน ADB โดยตรง** (ไม่ต้องมีสิทธิ์ PadGuard)
 

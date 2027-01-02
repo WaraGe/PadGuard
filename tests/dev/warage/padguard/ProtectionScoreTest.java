@@ -333,7 +333,7 @@ public final class ProtectionScoreTest {
             && perm.indexOf("Lang.t(\"coloros_restore_caption\")") < perm.indexOf("Lang.t(\"heartbeat_label\")"),
         "GMS, save/restore and heartbeat blocks sit in order under the ColorOS fix block");
     String manifest = readQuiet("AndroidManifest.xml");
-    eq(3, count(manifest, "<uses-permission "), "still exactly three permissions (no new one)");
+    eq(4, count(manifest, "<uses-permission "), "still exactly three permissions (no new one)");
     check(!manifest.contains("<receiver"), "no receiver added for v0.2.4");
     eq(1, count(manifest, "<service"), "still the single tile service");
   }

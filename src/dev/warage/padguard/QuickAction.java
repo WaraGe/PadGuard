@@ -25,6 +25,10 @@ public final class QuickAction {
   public static final int STATE_READY_ROOT = 3;
   /** PadGuard can act but the current verdict could not be read: show a re-check button. */
   public static final int STATE_UNKNOWN = 4;
+  /** v1.0.1: only Shizuku (adb shell identity, no root) is connected. */
+  public static final int STATE_READY_SHIZUKU = 5;
+  /** v1.0.1: the ADB permission and Shizuku are both available. */
+  public static final int STATE_READY_ADB_SHIZUKU = 6;
 
   public static final int BUTTON_NONE = 0;
   public static final int BUTTON_PERMISSION = 1;
@@ -36,13 +40,25 @@ public final class QuickAction {
    * {@link PhantomProcess#VERDICT_UNKNOWN}).
    */
   public static int state(boolean adbGranted, boolean rootAvailable, int verdict) {
-    if (!adbGranted && !rootAvailable) return STATE_NEED_PERMISSION;
+    return state(adbGranted, rootAvailable, false, verdict);
+  }
+
+  /**
+   * v1.0.1: same decision with the optional Shizuku flag. Shizuku alone (no ADB grant, no su)
+   * makes PadGuard ready (it can change and verify DeviceConfig through the shell identity);
+   * ADB + Shizuku shows its own badge; su still wins as the "both/root" label.
+   */
+  public static int state(
+      boolean adbGranted, boolean rootAvailable, boolean shizukuAvailable, int verdict) {
+    if (!adbGranted && !rootAvailable && !shizukuAvailable) return STATE_NEED_PERMISSION;
     if (verdict != PhantomProcess.VERDICT_LIFTED && verdict != PhantomProcess.VERDICT_RESTRICTED) {
       return STATE_UNKNOWN;
     }
     if (adbGranted && rootAvailable) return STATE_READY_BOTH;
+    if (rootAvailable) return STATE_READY_ROOT;
+    if (adbGranted && shizukuAvailable) return STATE_READY_ADB_SHIZUKU;
     if (adbGranted) return STATE_READY_ADB;
-    return STATE_READY_ROOT;
+    return STATE_READY_SHIZUKU;
   }
 
   /** Lang key of the one-line badge text for a {@link #state}. */
@@ -56,6 +72,10 @@ public final class QuickAction {
         return "quick_badge_ready_adb";
       case STATE_READY_ROOT:
         return "quick_badge_ready_root";
+      case STATE_READY_SHIZUKU:
+        return "quick_badge_ready_shizuku";
+      case STATE_READY_ADB_SHIZUKU:
+        return "quick_badge_ready_adb_shizuku";
       default:
         return "quick_badge_unknown";
     }

@@ -49,6 +49,7 @@ mkdir -p build/test-classes
   src/dev/warage/padguard/ServiceDoctor.java \
   src/dev/warage/padguard/AdbDoctor.java \
   src/dev/warage/padguard/OemGuide.java \
+  src/dev/warage/padguard/RomGuide.java \
   src/dev/warage/padguard/Glossary.java \
   src/dev/warage/padguard/AlertCompare.java \
   src/dev/warage/padguard/DozeTest.java \

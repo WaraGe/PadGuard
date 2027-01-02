@@ -1850,7 +1850,7 @@ public final class TrackerTest {
     // --- 7. MainActivity SAF export/import + check-stamp source contracts ---
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionName=\"1.0.0\"") && manifest.contains("android:versionCode=\"59\""),
+    check(manifest.contains("android:versionName=\"1.0.1\"") && manifest.contains("android:versionCode=\"60\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
     check(!manifest.contains("WRITE_EXTERNAL_STORAGE") && !manifest.contains("READ_EXTERNAL_STORAGE")
             && !manifest.contains("MANAGE_EXTERNAL_STORAGE"),
@@ -2119,18 +2119,19 @@ public final class TrackerTest {
     // --- 5. AppFacts matches the manifest and formats labels ---
     String facts = readQuiet("src/dev/warage/padguard/AppFacts.java");
     check(!facts.contains("import android."), "AppFacts is pure Java (desktop-testable)");
-    eq(3, AppFacts.permissionCount(), "AppFacts knows exactly three permissions");
+    eq(4, AppFacts.permissionCount(), "AppFacts knows exactly four permissions (3 Android + Shizuku API)");
     java.util.regex.Matcher pm = java.util.regex.Pattern.compile(
         "<uses-permission\\s+android:name=\"([^\"]+)\"").matcher(manifest);
     List<String> manifestPerms = new ArrayList<>();
     while (pm.find()) manifestPerms.add(pm.group(1));
     eq(Arrays.asList(AppFacts.PERMISSIONS), manifestPerms,
-        "AppFacts.PERMISSIONS equals the manifest's permissions in order (3)");
+        "AppFacts.PERMISSIONS equals the manifest's permissions in order (4)");
     eq("INTERNET", AppFacts.shortPermission("android.permission.INTERNET"), "shortPermission strips the prefix");
     eq("CUSTOM", AppFacts.shortPermission("CUSTOM"), "shortPermission keeps an unprefixed name");
+    eq("Shizuku API", AppFacts.shortPermission("moe.shizuku.manager.permission.API_V23"), "the Shizuku permission has a compact chip name");
     eq("", AppFacts.shortPermission(null), "shortPermission(null) is empty");
-    eq("INTERNET · REQUEST_INSTALL_PACKAGES · WRITE_SECURE_SETTINGS", AppFacts.permissionSummary(),
-        "permissionSummary joins all three short names");
+    eq("INTERNET · REQUEST_INSTALL_PACKAGES · WRITE_SECURE_SETTINGS · Shizuku API", AppFacts.permissionSummary(),
+        "permissionSummary joins all four short names (v1.0.1 adds Shizuku API)");
     eq("v0.1.0", AppFacts.versionLabel("0.1.0"), "versionLabel adds v");
     eq("v0.1.0", AppFacts.versionLabel("v0.1.0"), "versionLabel does not double the v");
     eq("v0.1.0", AppFacts.versionLabel(" 0.1.0 "), "versionLabel trims");
@@ -2714,8 +2715,8 @@ public final class TrackerTest {
             && status.contains("quickActionRow(card, st);"),
         "the quick-action badge is built from the restored guardState (survives rotation)");
     String quick = methodBody(main, "private void quickActionRow(LinearLayout card, PhantomProcess.State st)");
-    check(quick.contains("QuickAction.state(adbOk, rootOk, st.verdict)"),
-        "QuickAction derives from the restored verdict + live capability flags (no separate saved state to drift)");
+    check(quick.contains("QuickAction.state(adbOk, rootOk, shizukuOk, st.verdict)"),
+        "QuickAction derives from the restored verdict + live capability flags (ADB/su/Shizuku, no separate saved state to drift)");
     String trackedCard = methodBody(main, "private void buildTrackedListCard(LinearLayout page)");
     check(trackedCard.contains("TrackerApps.AttentionBreakdown breakdown = new TrackerApps.AttentionBreakdown();")
             && trackedCard.contains("breakdown.add(exempt, ns);")
@@ -2875,7 +2876,7 @@ public final class TrackerTest {
     check(okEsc.valid && okEsc.packages.equals(Collections.singletonList("com.a.b")), "an ASCII \\u0063 escape still decodes");
 
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"59\"") && manifest.contains("android:versionName=\"1.0.0\""),
+    check(manifest.contains("android:versionCode=\"60\"") && manifest.contains("android:versionName=\"1.0.1\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3044,7 +3045,7 @@ public final class TrackerTest {
           code + " last-backup caption still fits 360 dp and ends with the change hint (same wording)");
     }
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"59\"") && manifest.contains("android:versionName=\"1.0.0\""),
+    check(manifest.contains("android:versionCode=\"60\"") && manifest.contains("android:versionName=\"1.0.1\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3190,9 +3191,9 @@ public final class TrackerTest {
             code + " active chip description is the short description plus the selected suffix (" + active.length() + "): " + active);
       }
     }
-    eq(1303, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
+    eq(1361, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"59\"") && manifest.contains("android:versionName=\"1.0.0\""),
+    check(manifest.contains("android:versionCode=\"60\"") && manifest.contains("android:versionName=\"1.0.1\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3201,7 +3202,7 @@ public final class TrackerTest {
    * check label/caption/copy), the updated toggle/verify captions and their 360 dp budgets.
    */
   private static void v019Audit() throws Exception {
-    eq(1303, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
+    eq(1361, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
     String[] added = {"guard_note_max32", "guard_note_adb_ready", "guard_cmd_check_label",
         "guard_cmd_check_caption", "guard_cmd_copy_check"};
     for (String key : added) {
@@ -3243,7 +3244,7 @@ public final class TrackerTest {
     check(Lang.t("ko", "guard_note_adb_ready").startsWith("기본 사용 준비 완료"),
         "ko ADB-only note leads with '기본 사용 준비 완료'");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"59\"") && manifest.contains("android:versionName=\"1.0.0\""),
+    check(manifest.contains("android:versionCode=\"60\"") && manifest.contains("android:versionName=\"1.0.1\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3420,7 +3421,7 @@ public final class TrackerTest {
             && !TrackerBackup.isIsoTimestamp("2026-12-27T10:30:00+0900:00"),
         "isIsoTimestamp accepts real ISO-8601 dates/times and rejects junk dates");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"59\"") && manifest.contains("android:versionName=\"1.0.0\""),
+    check(manifest.contains("android:versionCode=\"60\"") && manifest.contains("android:versionName=\"1.0.1\""),
         "manifest is versionCode 23 / versionName 0.1.13");
   }
 
@@ -4430,7 +4431,7 @@ public final class TrackerTest {
             && resultHandler.contains("pendingSelectionJson = \"\";"),
         "SAF selection file export writes the captured selection JSON and clears the pending payload");
     check(count(main, "REQ_SELECTION_EXPORT") >= 4, "selection request code is declared and handled");
-    eq(3, count(readQuiet("AndroidManifest.xml"), "<uses-permission "),
+    eq(4, count(readQuiet("AndroidManifest.xml"), "<uses-permission "),
         "selection export/import adds no permission (SAF only)");
   }
 

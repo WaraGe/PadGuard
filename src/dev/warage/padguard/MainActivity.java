@@ -370,8 +370,20 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v100_1", "whatsnew_v100_2", "whatsnew_v100_3", "whatsnew_v100_4", "whatsnew_v100_5"
+    "whatsnew_v101_1", "whatsnew_v101_2", "whatsnew_v101_3", "whatsnew_v101_4", "whatsnew_v101_5",
+    "whatsnew_v101_6"
   };
+
+  /** v1.0.1: WRITE_SECURE_SETTINGS state last seen on resume (a flip re-renders the guide card). */
+  private boolean lastPermissionGranted;
+  /** v1.0.1: Shizuku binder / permission listeners are registered once per activity instance. */
+  private boolean shizukuWatched;
+  private final rikka.shizuku.Shizuku.OnRequestPermissionResultListener shizukuPermListener =
+      (requestCode, grantResult) -> postUi(this::onShizukuPermissionResult);
+  private final rikka.shizuku.Shizuku.OnBinderReceivedListener shizukuBinderListener =
+      () -> postUi(this::onShizukuBinderChanged);
+  private final rikka.shizuku.Shizuku.OnBinderDeadListener shizukuDeadListener =
+      () -> postUi(this::onShizukuBinderChanged);
 
   /** v0.0.2: defers an Auto-theme recreate while a toggle / sync change / download runs. */
   private final DeferredRecreate themeRecreate = new DeferredRecreate();
@@ -670,6 +682,8 @@ public final class MainActivity extends Activity {
     numDrafts.putAll(NumberField.decodeDrafts(prefStr(uiPrefs, P_NUM_DRAFTS, "")));
     numDraftsSavedRaw = NumberField.encodeDrafts(numDrafts);
     reloadGuardHistory();
+    lastPermissionGranted = PhantomGuard.hasWritePermission(this);
+    watchShizuku();
     adoptUpdateDownload();
     adoptUpdateCheck();
     tracked = TrackingStore.load(this);
@@ -776,6 +790,7 @@ public final class MainActivity extends Activity {
       out.putBoolean("guardStateSaved", true);
       out.putInt("guardMonitor", guardState.monitor);
       out.putLong("guardMax", guardState.maxPhantom);
+      out.putLong("guardEff", guardState.effectiveMax);
       out.putInt("guardVerdict", guardState.verdict);
       out.putInt("guardSource", guardState.source);
       out.putInt("guardSync", guardState.sync);
@@ -842,6 +857,7 @@ public final class MainActivity extends Activity {
           new PhantomProcess.State(
               state.getInt("guardMonitor", PhantomProcess.MONITOR_UNSET),
               state.getLong("guardMax", -1L),
+              state.getLong("guardEff", PhantomProcess.EFFECTIVE_UNKNOWN),
               state.getInt("guardVerdict", PhantomProcess.VERDICT_UNKNOWN),
               state.getInt("guardSource", PhantomProcess.SOURCE_NONE),
               state.getInt("guardSync", PhantomProcess.SYNC_UNKNOWN));
@@ -1258,6 +1274,14 @@ public final class MainActivity extends Activity {
     // Returning from an ADB grant, a ColorOS settings shortcut or another app: re-read the live
     // state so the permission pills and battery/notification checks reflect what changed.
     AppCatalog.invalidate();
+    // v1.0.1: automatic permission re-check on resume — a grant that just landed hides the guide
+    // card and shows the "restore system optimization" notice without any user action.
+    boolean adbNow = PhantomGuard.hasWritePermission(this);
+    boolean permChanged = adbNow != lastPermissionGranted;
+    lastPermissionGranted = adbNow;
+    if (permChanged && Tabs.GUARD.equals(tab) && !guardBusy && !guardLoading) {
+      render();
+    }
     if (Tabs.NOTIFY.equals(tab)) {
       // v0.0.3: battery/notification states are quick binder calls; re-read them here without
       // launching su (the guard probe only runs on the Guard tab or before the first state).
@@ -1285,6 +1309,45 @@ public final class MainActivity extends Activity {
 
   private boolean firstResume = true;
 
+  // ---------------------------------------------------------------- v1.0.1 Shizuku listeners
+
+  /** Registers the Shizuku binder / permission callbacks once; harmless when Shizuku is absent. */
+  private void watchShizuku() {
+    if (shizukuWatched) return;
+    try {
+      rikka.shizuku.Shizuku.addRequestPermissionResultListener(shizukuPermListener);
+      rikka.shizuku.Shizuku.addBinderReceivedListener(shizukuBinderListener);
+      rikka.shizuku.Shizuku.addBinderDeadListener(shizukuDeadListener);
+      shizukuWatched = true;
+    } catch (Throwable ignored) {
+    }
+  }
+
+  private void unwatchShizuku() {
+    if (!shizukuWatched) return;
+    shizukuWatched = false;
+    try {
+      rikka.shizuku.Shizuku.removeRequestPermissionResultListener(shizukuPermListener);
+      rikka.shizuku.Shizuku.removeBinderReceivedListener(shizukuBinderListener);
+      rikka.shizuku.Shizuku.removeBinderDeadListener(shizukuDeadListener);
+    } catch (Throwable ignored) {
+    }
+  }
+
+  /** Shizuku permission result: re-read the Guard state so the Shizuku pill and rows refresh. */
+  private void onShizukuPermissionResult() {
+    if (isDestroyed() || isFinishing()) return;
+    if (Tabs.GUARD.equals(tab) && !guardBusy && !guardLoading) refreshGuardQuiet();
+    else render();
+  }
+
+  /** Shizuku binder connected or died: refresh the Guard tab if it is showing. */
+  private void onShizukuBinderChanged() {
+    if (isDestroyed() || isFinishing()) return;
+    if (Tabs.GUARD.equals(tab) && !guardBusy && !guardLoading) refreshGuardQuiet();
+    else render();
+  }
+
   /**
    * v0.1.5: the Quick Settings panel closing returns window focus to PadGuard without a resume
    * when the activity stayed visible behind the shade. If the tile changed the restriction in a
@@ -1306,6 +1369,9 @@ public final class MainActivity extends Activity {
   @Override
   protected void onDestroy() {
     super.onDestroy();
+    // v1.0.1: drop the Shizuku listeners with the activity so a late callback never touches a
+    // destroyed screen.
+    unwatchShizuku();
     synchronized (BACKUP_FEEDBACK_LOCK) {
       if (backupHost == this) backupHost = null;
     }
@@ -1845,6 +1911,7 @@ public final class MainActivity extends Activity {
         page, Lang.t("page_guard_title"), heroTitle, Lang.t("page_guard_summary"), refresh, guardStats);
 
     buildWhatsNewBadge(page);
+    buildPermissionGuideCard(page);
     buildServiceDoctorCard(page);
     buildOemGuideCard(page);
     buildGuardStatusCard(page);
@@ -1853,6 +1920,122 @@ public final class MainActivity extends Activity {
     buildGuardPermissionCard(page);
     buildGuardTileCard(page);
     footer(page);
+  }
+
+  // ---------------------------------------------------------------- v1.0.1 permission guide
+
+  /** v1.0.1: detected ROM kind from the model / build display id ({@link RomGuide}, pure Java). */
+  private int romKind() {
+    return RomGuide.detect(Build.MODEL, Build.DISPLAY, "");
+  }
+
+  /**
+   * v1.0.1 permission guide card (ChatGPT link #1 / #2): shown on the Guard tab while
+   * WRITE_SECURE_SETTINGS is not granted and hidden automatically when the grant lands (onResume
+   * re-checks and re-renders). Explains the domestic (OPD2515 · Disable permission monitoring) /
+   * global (OPD2516 · Disable system optimization) Developer-options menu, the {@code --user 0}
+   * grant command, the verify command, the Developer-options shortcut and the "restore system
+   * optimization" reminder after a grant.
+   */
+  private void buildPermissionGuideCard(LinearLayout page) {
+    boolean adbOk = PhantomGuard.hasWritePermission(this);
+    if (adbOk) {
+      if (!PhantomGuard.permissionGuideShown(this)) return;
+      LinearLayout done = Views.card(page);
+      Views.callout(
+          done,
+          Views.Tone.SUCCESS,
+          Lang.t("perm_restore_notice_title"),
+          Lang.t("perm_restore_notice_body"));
+      LinearLayout row = Views.actions(done);
+      Views.button(
+          row,
+          Lang.t("perm_restore_notice_ok"),
+          () -> {
+            PhantomGuard.clearPermissionGuideShown(this);
+            render();
+          });
+      return;
+    }
+    PhantomGuard.markPermissionGuideShown(this);
+    final int rom = romKind();
+    LinearLayout card = Views.card(page);
+    Views.cardHeader(
+        card, Lang.t("perm_guide_overline"), Lang.t("perm_guide_title"), Lang.t("perm_guide_summary"));
+    pillRow(
+        card,
+        Lang.t("perm_rom_label"),
+        Lang.t(RomGuide.romLabelKey(rom)),
+        RomGuide.showsBothMenus(rom) ? Readiness.Level.WARN : Readiness.Level.OK);
+    Views.body(card, Lang.t(RomGuide.guideKey(rom)));
+    if (RomGuide.showsBothMenus(rom)) {
+      Views.output(card, RomGuide.MENU_CHINA + "\n" + RomGuide.MENU_GLOBAL);
+    }
+    Views.body(card, Lang.t("perm_guide_step_dev"));
+    LinearLayout devRow = Views.actions(card);
+    Views.button(devRow, Lang.t("perm_guide_dev_btn"), this::openDeveloperOptions);
+    Views.body(card, Lang.t("perm_guide_step_grant"));
+    Views.output(card, PhantomProcess.adbGrantCommand());
+    LinearLayout grantRow = Views.actions(card);
+    copyButton(
+        grantRow,
+        Lang.t("guard_cmd_copy"),
+        PhantomProcess.adbGrantCommand(),
+        Lang.t("guard_cmd_grant_copied"));
+    Views.body(card, Lang.t("perm_guide_step_verify"));
+    Views.output(card, PhantomProcess.adbGrantVerifyCommand());
+    LinearLayout verifyRow = Views.actions(card);
+    copyButton(
+        verifyRow,
+        Lang.t("guard_cmd_copy"),
+        PhantomProcess.adbGrantVerifyCommand(),
+        Lang.t("guard_cmd_copied"));
+    Views.caption(card, Lang.t("perm_guide_restore"));
+    if (PhantomGuard.shellUsable(this)) {
+      Views.caption(card, Lang.t("perm_guide_su_note"));
+    }
+  }
+
+  /** v1.0.1: opens Developer options (Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) → Settings. */
+  private void openDeveloperOptions() {
+    try {
+      startActivity(new Intent(SettingsJumps.ACTION_DEVELOPMENT_SETTINGS));
+      return;
+    } catch (Throwable ignored) {
+    }
+    try {
+      startActivity(new Intent(SettingsJumps.ACTION_SETTINGS));
+    } catch (Throwable t) {
+      Toast.makeText(this, Lang.t("notify_jump_failed"), Toast.LENGTH_LONG).show();
+    }
+  }
+
+  /** v1.0.1: optional Shizuku block in the permission card (pill + permission request). */
+  private void buildShizukuBlock(LinearLayout card) {
+    Views.subheading(card, Lang.t("perm_guide_shizuku_title"));
+    Views.body(card, Lang.t("perm_guide_shizuku_body"));
+    if (!ShizukuBridge.installed(this)) {
+      Views.caption(card, Lang.t("perm_guide_shizuku_not_installed"));
+      return;
+    }
+    boolean ping = ShizukuBridge.ping();
+    boolean granted = ShizukuBridge.granted();
+    pillRow(
+        card,
+        Lang.t("guard_perm_shizuku"),
+        Lang.t(granted ? "pill_shizuku_ok" : "pill_shizuku_no"),
+        granted ? Readiness.Level.OK : Readiness.Level.INFO);
+    if (!ping) {
+      Views.caption(card, Lang.t("perm_guide_shizuku_need_start"));
+      return;
+    }
+    if (!granted) {
+      LinearLayout row = Views.actions(card);
+      Views.button(
+          row,
+          Lang.t("perm_guide_shizuku_btn"),
+          () -> ShizukuBridge.requestPermission(ShizukuBridge.REQUEST_CODE));
+    }
   }
 
   // ---------------------------------------------------------------- v0.1.15 Service Doctor / OEM guide
@@ -1953,19 +2136,63 @@ public final class MainActivity extends Activity {
         doctorFull.onlyChecks()
             ? Lang.t("adb_full_empty")
             : Lang.f("adb_full_caption", doctorFull.manualAdbItems, doctorFull.trackedApps));
-    LinearLayout fullRow = Views.actions(card);
-    Views.button(fullRow, Lang.t("adb_full_btn"), () -> showFullAdbScriptDialog());
-    LinearLayout row = Views.actions(card);
-    View recheck =
-        Views.tonalTextButton(
-            this, Lang.t("refresh"), R.drawable.op_ic_refresh, Lang.t("refresh_desc"), this::onRefreshClick);
+    // v1.0.1 (성욱님 피드백 #17126): the bottom actions are one balanced 2 × 2 grid — equal-width
+    // buttons in two pairRows (ADB 스크립트 · 스크립트 복사 / 다시 확인 · 진단 요약 복사). Every
+    // label is short enough to stay on one line at 360 dp / 1.15× in all six languages (the
+    // labels were measured with UiMetrics.textWidthDp ≤ pairButtonTextBudgetDp(360)).
+    LinearLayout doctorGrid1 = pairRow(card);
+    Button scriptBtn = gridButton(doctorGrid1, Lang.t("doctor_grid_script"), () -> showFullAdbScriptDialog());
+    scriptBtn.setContentDescription(Lang.t("adb_full_title"));
+    gridCopyButton(
+        doctorGrid1,
+        Lang.t("doctor_grid_script_copy"),
+        doctorFull.text,
+        Lang.t("adb_full_copied"));
+    LinearLayout doctorGrid2 = pairRow(card);
+    Button recheck =
+        gridButton(doctorGrid2, Lang.t("doctor_grid_recheck"), this::onRefreshClick);
+    recheck.setContentDescription(Lang.t("refresh_desc"));
     boolean enabled = !guardBusy && !syncBusy && !guardLoading;
     recheck.setEnabled(enabled);
     recheck.setAlpha(enabled ? 1f : 0.45f);
-    row.addView(recheck);
     // v0.1.16: one-tap copy of the 7-row verdict + detected OEM name (no personal data).
-    // The copy text is the pure-Java ServiceDoctor.summaryReport(doctorInputs()) block.
-    copyButton(row, Lang.t("doctor_copy_btn"), ServiceDoctor.summaryReport(doctorInputs()), Lang.t("doctor_copied"));
+    gridCopyButton(
+        doctorGrid2,
+        Lang.t("doctor_grid_summary"),
+        ServiceDoctor.summaryReport(doctorInputs()),
+        Lang.t("doctor_copied"));
+  }
+
+  /**
+   * v1.0.1: one cell of the Service Doctor 2 × 2 action grid — same tonal style, same weight in
+   * every cell (equal width on tablets too, where Views.button would use wrap_content), single
+   * line, 48 dp touch height and an 8 dp gap between neighbours.
+   */
+  private Button gridButton(LinearLayout row, String label, Runnable action) {
+    Button b = Views.button(row, label, action);
+    b.setSingleLine(true);
+    b.setEllipsize(TextUtils.TruncateAt.END);
+    LinearLayout.LayoutParams p =
+        new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+    p.setMargins(dp(4), dp(4), dp(4), dp(4));
+    b.setLayoutParams(p);
+    return b;
+  }
+
+  /** v1.0.1: the copy-button twin of {@link #gridButton} (flips to "✓ 복사됨" on success). */
+  private Button gridCopyButton(LinearLayout row, String label, String text, String toastMessage) {
+    final Button[] holder = new Button[1];
+    Button b =
+        Views.button(
+            row, label, () -> copyFromButton(holder[0], text, toastMessage));
+    holder[0] = b;
+    b.setSingleLine(true);
+    b.setEllipsize(TextUtils.TruncateAt.END);
+    LinearLayout.LayoutParams p =
+        new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+    p.setMargins(dp(4), dp(4), dp(4), dp(4));
+    b.setLayoutParams(p);
+    return b;
   }
 
   /**
@@ -2019,9 +2246,11 @@ public final class MainActivity extends Activity {
     plp.setMargins(0, dp(4), 0, 0);
     words.addView(pill, plp);
 
-    // v0.1.19: one-tap copy of this row's exact fix command (only when the row has something to run).
-    if (ServiceDoctor.hintActionable(c, doctorInputs())) {
-      final String rowHint = ServiceDoctor.actionHint(c, doctorInputs());
+    // v1.0.19: one-tap copy of this row's exact fix — v1.0.1 copies the pure commands only
+    // (ServiceDoctor.actionCommands), never the guidance sentence, and hides the link on a row
+    // with no command (OEM row).
+    final String rowCommands = ServiceDoctor.actionCommands(c, doctorInputs());
+    if (ServiceDoctor.hintActionable(c, doctorInputs()) && !rowCommands.isEmpty()) {
       TextView quick = new TextView(this);
       quick.setText(Lang.t("doctor_row_copy_btn"));
       Views.textSize(quick, Views.CAPTION);
@@ -2032,7 +2261,7 @@ public final class MainActivity extends Activity {
       quick.setFocusable(true);
       quick.setContentDescription(Lang.f("doctor_row_copy_desc", Lang.t(c.titleKey)));
       quick.setOnClickListener(
-          v -> copyText(rowHint, Lang.f("doctor_row_copied", Lang.t(c.titleKey))));
+          v -> copyText(rowCommands, Lang.f("doctor_row_copied", Lang.t(c.titleKey))));
       words.addView(quick);
     }
 
@@ -2179,6 +2408,9 @@ public final class MainActivity extends Activity {
     if (isDestroyed() || isFinishing() || c == null) return;
     final ServiceDoctor.Inputs in = doctorInputs();
     final String hint = ServiceDoctor.actionHint(c, in);
+    // v1.0.1 (성욱님 피드백 #16976 · #16993 · #17011): the screen shows the full guidance text, but
+    // the copy button copies the pure commands only (ServiceDoctor.actionCommands) — no prose.
+    final String commands = ServiceDoctor.actionCommands(c, in);
     LinearLayout box = dialogBox();
     dialogText(Views.overline(box, Lang.t("doctor_overline")), R.color.op_primary);
     dialogText(Views.title(box, c.titleKey == null ? "" : Lang.t(c.titleKey)), R.color.op_text);
@@ -2201,13 +2433,16 @@ public final class MainActivity extends Activity {
     TextView cap = Views.caption(box, Lang.t("doctor_hint_caption"));
     cap.setLineSpacing(0, 1.2f);
     dialogText(cap, R.color.op_text_muted);
+    dialogText(Views.caption(box, Lang.t("doctor_hint_copy_only")), R.color.op_text_muted);
     final AlertDialog[] holder = new AlertDialog[1];
     LinearLayout buttons = dialogButtons();
-    dialogButton(
-        buttons,
-        Lang.t("doctor_hint_copy_btn"),
-        true,
-        () -> copyText(hint, Lang.t("doctor_hint_copied")));
+    if (!commands.isEmpty()) {
+      dialogButton(
+          buttons,
+          Lang.t("doctor_hint_copy_btn"),
+          true,
+          () -> copyText(commands, Lang.t("doctor_hint_copied")));
+    }
     dialogButton(
         buttons,
         Lang.t("update_close"),
@@ -2572,7 +2807,7 @@ public final class MainActivity extends Activity {
    */
   private void buildGuardDriftBlock(LinearLayout card, final GuardHistory.Drift d) {
     boolean adbOk = PhantomGuard.hasWritePermission(this);
-    boolean rootOk = PhantomGuard.rootCached(this);
+    boolean rootOk = PhantomGuard.rootCached(this) || PhantomGuard.shizukuUsable(this);
     LinearLayout block = new LinearLayout(this);
     block.setOrientation(LinearLayout.VERTICAL);
     block.setPadding(0, dp(10), 0, dp(2));
@@ -2855,11 +3090,16 @@ public final class MainActivity extends Activity {
       }
       guardDetailBlock(
           card, Lang.t("guard_detail_settings"), monVal, monColor, true, Glossary.MONITOR);
+      // v1.0.1: the Global switch (0) alone does not prove a lift — without su / Shizuku the real
+      // ActivityManager value cannot be read, so say so right under the switch.
+      if (PhantomProcess.settingOnlyUnverified(st.monitor, st.effectiveMax)) {
+        Views.caption(card, Lang.t("guard_note_setting_only"));
+      }
 
       String maxVal;
       int maxColor;
       if (st.maxPhantom < 0) {
-        maxVal = Lang.t("guard_val_max_unknown");
+        maxVal = Lang.t("guard_val_max_unknown_shizuku");
         maxColor = R.color.op_text_secondary;
       } else if (st.maxPhantom >= PhantomProcess.UNLIMITED_THRESHOLD) {
         maxVal = Lang.f("guard_val_unlimited", st.maxPhantom);
@@ -2876,23 +3116,59 @@ public final class MainActivity extends Activity {
       }
       guardDetailBlock(card, Lang.t("guard_detail_max"), maxVal, maxColor, true, Glossary.MAX32);
 
+      // v1.0.1: third, separate row — what ActivityManager is really enforcing
+      // (dumpsys activity settings → max_phantom_processes=…). Unknown stays unknown.
+      String effVal;
+      int effColor;
+      if (st.effectiveMax < 0) {
+        effVal = Lang.t("guard_val_effective_unknown");
+        effColor = R.color.op_text_secondary;
+      } else if (st.effectiveMax >= PhantomProcess.UNLIMITED_THRESHOLD) {
+        effVal = Lang.f("guard_val_effective_unlimited", String.valueOf(st.effectiveMax));
+        effColor = R.color.op_success;
+      } else {
+        effVal = Lang.f("guard_val_effective_limit", String.valueOf(st.effectiveMax));
+        effColor = R.color.op_warning;
+      }
+      guardDetailBlock(
+          card, Lang.t("guard_detail_effective"), effVal, effColor, true, Glossary.MAX32);
+      if (PhantomProcess.overrideNotApplied(st.maxPhantom, st.effectiveMax)) {
+        Views.caption(
+            card,
+            Lang.f(
+                "guard_note_override_not_applied",
+                String.valueOf(st.maxPhantom),
+                String.valueOf(st.effectiveMax)));
+      } else if (st.monitor == 0
+          && st.effectiveKnown()
+          && st.effectiveMax < PhantomProcess.UNLIMITED_THRESHOLD) {
+        Views.caption(
+            card, Lang.f("guard_note_setting_ineffective", String.valueOf(st.effectiveMax)));
+      }
+
       boolean adbOk = PhantomGuard.hasWritePermission(this);
       boolean rootOk = PhantomGuard.rootCached(this);
+      boolean shizukuOk = PhantomGuard.shizukuUsable(this);
+      boolean shellOk = rootOk || shizukuOk;
       // v0.1.9: in ADB mode PadGuard only toggles settings_enable_monitor_phantom_procs, so the
       // dumpsys max_phantom_processes value may stay 32 — say so right under the value.
-      if (PhantomProcess.settingOnlyExplanation(adbOk, rootOk, st)) {
+      if (PhantomProcess.settingOnlyExplanation(adbOk, shellOk, st)) {
         Views.caption(card, Lang.t("guard_note_max32"));
       }
       String methodVal;
       int methodColor;
-      if (adbOk && rootOk) {
-        methodVal = Lang.t("guard_method_adb") + " + su";
-        methodColor = R.color.op_success;
-      } else if (adbOk) {
-        methodVal = Lang.t("guard_method_adb");
-        methodColor = R.color.op_success;
-      } else if (rootOk) {
-        methodVal = Lang.t("guard_method_root");
+      if (adbOk || rootOk || shizukuOk) {
+        StringBuilder methods = new StringBuilder();
+        if (adbOk) methods.append(Lang.t("guard_method_adb"));
+        if (rootOk) {
+          if (methods.length() > 0) methods.append(" + ");
+          methods.append(Lang.t("guard_method_root"));
+        }
+        if (shizukuOk) {
+          if (methods.length() > 0) methods.append(" + ");
+          methods.append(Lang.t("guard_method_shizuku"));
+        }
+        methodVal = methods.toString();
         methodColor = R.color.op_success;
       } else {
         methodVal = Lang.t("guard_method_none");
@@ -2900,9 +3176,9 @@ public final class MainActivity extends Activity {
       }
       guardDetailBlock(card, Lang.t("guard_detail_method"), methodVal, methodColor, false, Glossary.WSS);
       Views.caption(card, Lang.t("guard_note_both"));
-      // v0.1.9: one line under "WRITE_SECURE_SETTINGS (ADB)" — setup is complete; the
-      // unconfirmed Athena/DeviceConfig rows are su-only reference values, nothing left to type.
-      final String readyNoteKey = PhantomProcess.methodReadyNoteKey(adbOk, rootOk);
+      // v1.1.9: one line under "WRITE_SECURE_SETTINGS (ADB)" — setup is complete; the
+      // unconfirmed Athena/DeviceConfig rows are shell-only reference values, nothing left to type.
+      final String readyNoteKey = PhantomProcess.methodReadyNoteKey(adbOk, shellOk);
       if (readyNoteKey != null) {
         Views.caption(card, Lang.t(readyNoteKey));
       }
@@ -2932,7 +3208,7 @@ public final class MainActivity extends Activity {
             Lang.t("guard_sync_reset_body"));
       }
       if (syncBusy) busyRow(card, Lang.t("guard_btn_working"));
-      boolean canSync = PhantomGuard.rootCached(this) && !guardBusy && !syncBusy && !guardLoading;
+      boolean canSync = PhantomGuard.shellUsable(this) && !guardBusy && !syncBusy && !guardLoading;
       LinearLayout syncRow = Views.actions(card);
       Button syncBtn =
           Views.button(
@@ -2944,8 +3220,8 @@ public final class MainActivity extends Activity {
               this::onSyncButtonClick);
       syncBtn.setEnabled(canSync);
       syncBtn.setAlpha(canSync ? 1f : 0.45f);
-      if (!PhantomGuard.rootCached(this) && !guardLoading) {
-        Views.caption(card, Lang.t("guard_sync_need_root"));
+      if (!PhantomGuard.shellUsable(this) && !guardLoading) {
+        Views.caption(card, Lang.t("guard_sync_need_shell"));
       }
 
       // v0.0.2: 1-tap diagnostic copy / share
@@ -2970,7 +3246,8 @@ public final class MainActivity extends Activity {
   private void quickActionRow(LinearLayout card, PhantomProcess.State st) {
     boolean adbOk = PhantomGuard.hasWritePermission(this);
     boolean rootOk = PhantomGuard.rootCached(this);
-    final int qa = QuickAction.state(adbOk, rootOk, st.verdict);
+    boolean shizukuOk = PhantomGuard.shizukuUsable(this);
+    final int qa = QuickAction.state(adbOk, rootOk, shizukuOk, st.verdict);
     LinearLayout block = new LinearLayout(this);
     block.setOrientation(LinearLayout.VERTICAL);
     block.setPadding(0, dp(12), 0, 0);
@@ -3051,6 +3328,13 @@ public final class MainActivity extends Activity {
         Lang.t("guard_perm_root"),
         Lang.t(guardLoading ? "pill_unknown" : rootOk ? "pill_root_ok" : "pill_root_no"),
         guardLoading ? Readiness.Level.INFO : rootOk ? Readiness.Level.OK : Readiness.Level.INFO);
+    // v1.0.1: optional Shizuku (adb shell identity, no root) — its own pill, status and button.
+    buildShizukuBlock(card);
+    // v1.0.1 (ChatGPT link #2): settings get only reads; settings put changes the switch; the
+    // getprop fflag override is a separate reference value.
+    Views.subheading(card, Lang.t("guard_monitor_guide_title"));
+    Views.caption(card, Lang.t("guard_monitor_guide_body"));
+    Views.caption(card, Lang.t("guard_monitor_prop_note"));
     // v0.2.3: developer-style ADB commands live under one collapsible "Show details" accordion so
     // the screen stays a clean status list; every command/button below is unchanged inside it.
     card = Views.disclosure(card, Lang.t("more_details"), "guard_perm_details", false);
@@ -3488,8 +3772,8 @@ public final class MainActivity extends Activity {
   /** Sync button in the status card: block (persistent) or restore (none), after a confirm. */
   private void onSyncButtonClick() {
     if (working() || guardLoading || guardState == null) return;
-    if (!PhantomGuard.rootCached(this)) {
-      Toast.makeText(this, Lang.t("guard_sync_need_root"), Toast.LENGTH_SHORT).show();
+    if (!PhantomGuard.shellUsable(this)) {
+      Toast.makeText(this, Lang.t("guard_sync_need_shell"), Toast.LENGTH_SHORT).show();
       return;
     }
     final boolean persist = !PhantomProcess.syncActive(guardState.sync);
@@ -6211,11 +6495,16 @@ public final class MainActivity extends Activity {
     Views.output(
         card, Lang.f("tip_athena_output", ATHENA_DISABLE_CMD, ATHENA_ENABLE_CMD));
     Views.caption(card, Lang.t("tip_athena_su_note"));
+    // v1.0.1: su/Shizuku-only items are marked reference-only (honest separation, no error).
+    if (!PhantomGuard.shellUsable(this) && !guardLoading) {
+      Views.caption(card, Lang.t("tip_athena_reference_only"));
+    }
     LinearLayout copyRow = Views.actions(card);
+    // v1.0.1 (copy bug #3): copy only the two pure commands, without the 끄기:/되돌리기: labels.
     copyButton(
         copyRow,
         Lang.t("tip_athena_copy"),
-        Lang.f("tip_athena_output", ATHENA_DISABLE_CMD, ATHENA_ENABLE_CMD),
+        ATHENA_DISABLE_CMD + "\n" + ATHENA_ENABLE_CMD,
         Lang.t("tip_athena_copied"));
     Views.callout(card, Views.Tone.WARNING, Lang.t("notify_honest_title"), Lang.t("tip_athena_warn"));
     // v0.2.5 trend finding (ByteJuno/fcmfix-coloros firmware notes): ColorOS 17 China ROM can
@@ -6303,7 +6592,7 @@ public final class MainActivity extends Activity {
    */
   private void refreshAthena(boolean force) {
     if (athenaLoading) return;
-    if (!PhantomGuard.rootCached(this)) {
+    if (!PhantomGuard.shellUsable(this)) {
       athenaStatus = PhantomProcess.ATHENA_UNKNOWN;
       return;
     }
@@ -8471,6 +8760,8 @@ public final class MainActivity extends Activity {
     Views.caption(guideCard, Lang.t("guide_perm_1"));
     Views.caption(guideCard, Lang.t("guide_perm_2"));
     Views.caption(guideCard, Lang.t("guide_perm_3"));
+    // v1.0.1: fourth (optional) permission — the Shizuku API permission.
+    Views.caption(guideCard, Lang.t("guide_perm_4"));
     Views.caption(guideCard, Lang.t("guide_perm_queries"));
     Views.callout(guideCard, Views.Tone.WARNING, Lang.t("guide_limit_title"), Lang.t("guide_limit_body"));
 

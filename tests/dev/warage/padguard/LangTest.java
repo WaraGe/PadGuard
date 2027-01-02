@@ -185,7 +185,8 @@ public final class LangTest {
             && Lang.t("ko", "guide_perm_2").contains("REQUEST_INSTALL_PACKAGES")
             && Lang.t("ko", "guide_perm_3").contains("WRITE_SECURE_SETTINGS"),
         "guide documents all three permissions by name");
-    check(Lang.t("ko", "guide_perm_title").contains("3"), "guide states exactly three permissions");
+    check(Lang.t("ko", "guide_perm_title").contains("4"), "guide states exactly four permissions");
+    check(Lang.t("ko", "guide_perm_4").contains("API_V23"), "guide documents the optional Shizuku permission");
     check(Lang.t("ko", "notify_honest_title").length() > 0, "honest note title");
     Lang.setActive("en");
     eq("Guard · Tile", Lang.t("tab_guard"), "en guard tab label");

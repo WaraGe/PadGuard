@@ -16,26 +16,37 @@ import java.util.concurrent.atomic.AtomicLong;
 /**
  * Android bridge between the UI / Quick Settings tile and {@link PhantomProcess} (pure Java).
  *
- * <p>Toggle strategy — honest and layered, never pretends:
+ * <p>Toggle strategy — honest and layered, never pretends (v1.0.1):
  *
  * <ol>
- *   <li>If PadGuard holds {@code WRITE_SECURE_SETTINGS} (granted once via ADB) the global setting
- *       is written directly with {@link Settings.Global#putInt} — no root needed — and the value
- *       is re-read to verify it actually changed.
- *   <li>Otherwise, if {@code su} (temporary root) answers, the same setting is written through
- *       {@code settings put global …} plus the DeviceConfig {@code max_phantom_processes} value,
- *       both with a timeout; the value is re-read to verify.
- *   <li>Otherwise nothing is changed and the caller shows "permission needed (ADB or root)".
+ *   <li><b>Global switch</b> {@code settings_enable_monitor_phantom_procs}: written directly with
+ *       {@link Settings.Global#putInt} when PadGuard holds {@code WRITE_SECURE_SETTINGS}, otherwise
+ *       through a privileged shell ({@code settings put global …}).
+ *   <li><b>DeviceConfig</b> {@code activity_manager max_phantom_processes} and the <b>real
+ *       ActivityManager value</b> ({@code dumpsys activity settings}) are only reachable through a
+ *       privileged shell: {@code su} (temporary root) or Shizuku (adb shell identity, no root).
+ *       Lift writes 2147483647 and remembers the value read before (number or {@code null}) so
+ *       "limit on" restores exactly that value ({@code put <previous>} or {@code delete} when the
+ *       original was {@code null}).
+ *   <li><b>Verification</b>: after every write the switch, the DeviceConfig value and the real
+ *       ActivityManager value are read back. A lift is reported as success only when the real
+ *       ActivityManager value reads unlimited — with only {@code WRITE_SECURE_SETTINGS} (no su, no
+ *       Shizuku) the switch changes but the real value cannot be changed or verified, and PadGuard
+ *       says so instead of claiming success. A value PadGuard itself wrote or cached is never
+ *       used as a reading.
  * </ol>
  *
- * <p>Every su call runs on a background thread at the call site; the tile uses its own thread too,
- * so the UI thread never blocks. Timeouts, denials and launch failures are classified by
- * {@link PhantomProcess#classify} and reported truthfully.
+ * <p>Shizuku is optional: when it is not installed or its permission was not granted,
+ * {@code ShizukuBridge.usable()} is false and the old {@code WRITE_SECURE_SETTINGS} / {@code su}
+ * paths work exactly as before.
  *
- * <p>v0.0.2: the su probe also reads {@code device_config get_sync_disabled_for_tests} (falling
- * back to the Android 12 boolean) and caches the DeviceConfig value with an elapsedRealtime stamp
- * so a full reboot invalidates both the cached su grant and the cached value. The sync block is
- * only changed by the explicit, user-confirmed {@link #setSyncDisabled} call.
+ * <p>Every privileged call runs on a background thread at the call site; the tile uses its own
+ * thread too, so the UI thread never blocks. Timeouts, denials and launch failures are classified
+ * by {@link PhantomProcess#classify} and reported truthfully.
+ *
+ * <p>{@code device_config set_sync_disabled_for_tests} is never changed as a side effect of a
+ * toggle: it is only read to show an honest status row and only changed by the explicit,
+ * user-confirmed {@link #setSyncDisabled} call (or undone when PadGuard itself set it).
  */
 final class PhantomGuard {
   private PhantomGuard() {}
@@ -45,27 +56,36 @@ final class PhantomGuard {
   static final String KEY_ROOT_PROBED = "guard_root_probed";
   /** elapsedRealtime() of the probe: a stamp larger than now proves a reboot (temporary root lost). */
   static final String KEY_ROOT_ELAPSED = "guard_root_elapsed";
-  /** Last DeviceConfig max_phantom_processes read through su, trusted for the tile in the same boot. */
+  /** Last DeviceConfig max_phantom_processes read through a privileged shell, trusted for the tile in the same boot. */
   static final String KEY_MAX_CACHE = "guard_max_cache";
   static final String KEY_MAX_ELAPSED = "guard_max_elapsed";
+  /** v1.0.1: last real ActivityManager value ({@code dumpsys activity settings}) — a live read only. */
+  static final String KEY_EFF_CACHE = "guard_eff_cache";
+  /** v1.0.1: last read DeviceConfig sync mode. */
+  static final String KEY_SYNC_CACHE = "guard_sync_cache";
   /** v0.0.3: Settings.Global boot_count stored next to each stamp — the authoritative boot check. */
   static final String KEY_ROOT_BOOT_COUNT = "guard_root_boot_count";
   static final String KEY_MAX_BOOT_COUNT = "guard_max_boot_count";
   /** True while PadGuard itself set DeviceConfig sync to persistent (restored on "limit on"). */
   static final String KEY_SYNC_SET_BY_APP = "guard_sync_set_by_app";
+  /** v1.0.1: the DeviceConfig value read before PadGuard lifted the cap (for an exact restore). */
+  static final String KEY_PREV_MAX_VALID = "guard_prev_max_valid";
+  static final String KEY_PREV_MAX_VALUE = "guard_prev_max_value";
+  /** v1.0.1: true once the permission guide card was shown while WRITE_SECURE_SETTINGS was missing. */
+  static final String KEY_PERM_GUIDE_SHOWN = "guard_perm_guide_shown";
   /** v0.0.4: last read-only ColorOS Athena (com.oplus.athena) status + its probe stamp. */
   static final String KEY_ATHENA_STATUS = "guard_athena_status";
   static final String KEY_ATHENA_ELAPSED = "guard_athena_elapsed";
   static final String KEY_ATHENA_BOOT_COUNT = "guard_athena_boot_count";
-  /** The Athena status is re-probed through su at most this often when the tab is revisited. */
+  /** The Athena status is re-probed through the shell at most this often when the tab is revisited. */
   static final long ATHENA_CACHE_MS = 10_000L;
-  /** A cached DeviceConfig value is trusted for the tile display for at most 24 h. */
+  /** A cached privileged reading is trusted for the tile display for at most 24 h (same boot only). */
   static final long MAX_CACHE_TTL_MS = 24L * 60L * 60L * 1000L;
   /**
-   * v0.0.5: bumped whenever the cached DeviceConfig value changes (a toggle write, a negative root
-   * probe). A read-only probe that started before the change compares its start epoch and skips
-   * writing its now-stale reading, so the tile's panel-open probe cannot undo a tap's fresh cache
-   * (tile concurrent probe vs. toggle).
+   * v0.0.5: bumped whenever the cached readings change (a toggle write, a negative root probe, a
+   * fresh read). A read-only probe that started before the change compares its start epoch and
+   * skips writing its now-stale reading, so the tile's panel-open probe cannot undo a tap's fresh
+   * cache (tile concurrent probe vs. toggle).
    */
   private static final AtomicLong CACHE_EPOCH = new AtomicLong();
 
@@ -79,6 +99,8 @@ final class PhantomGuard {
 
   static final String METHOD_PERMISSION = "permission";
   static final String METHOD_ROOT = "root";
+  /** v1.0.1: the privileged shell was a connected Shizuku service (adb shell identity, no root). */
+  static final String METHOD_SHIZUKU = "shizuku";
 
   /** Result of one toggle attempt. */
   static final class ToggleResult {
@@ -129,6 +151,50 @@ final class PhantomGuard {
     }
   }
 
+  // ------------------------------------- v1.0.1 optional Shizuku (adb shell identity, no root)
+
+  /** True while Shizuku is connected and PadGuard's Shizuku permission is granted. Never throws. */
+  static boolean shizukuUsable(Context c) {
+    try {
+      return ShizukuBridge.usable();
+    } catch (Throwable t) {
+      return false;
+    }
+  }
+
+  /** v1.0.1: true when a privileged shell (su or Shizuku) can run {@code device_config}/{@code dumpsys}. */
+  static boolean shellUsable(Context c) {
+    return rootCached(c) || shizukuUsable(c);
+  }
+
+  /**
+   * v1.0.1: one privileged shell path — the cached {@code su} grant when it is alive, otherwise
+   * Shizuku. Every command returns a {@link RootRunner.Result} (never throws).
+   */
+  private static final class Shell {
+    final boolean shizuku;
+
+    Shell(boolean shizuku) {
+      this.shizuku = shizuku;
+    }
+
+    String method() {
+      return shizuku ? METHOD_SHIZUKU : METHOD_ROOT;
+    }
+
+    RootRunner.Result run(String script) {
+      if (shizuku) return ShizukuBridge.run(script, PhantomProcess.TIMEOUT_SEC);
+      return new RootRunner().su(script, PhantomProcess.TIMEOUT_SEC);
+    }
+  }
+
+  /** The privileged shell to use right now, or null when neither su nor Shizuku is usable. */
+  private static Shell chooseShell(Context c) {
+    if (rootCached(c)) return new Shell(false);
+    if (shizukuUsable(c)) return new Shell(true);
+    return null;
+  }
+
   /**
    * True only while the cached su grant is still valid: temporary root is lost on a full reboot, so
    * a probe stamp from a previous boot (elapsedRealtime restarted) is not trusted.
@@ -175,28 +241,7 @@ final class PhantomGuard {
           // v0.0.6: the epoch bump, the cache removal and apply() all happen under the same
           // lock, so a toggle's fresh cache written right after this block can never be erased
           // by a delayed apply() from this one.
-          e.remove(KEY_MAX_CACHE).remove(KEY_MAX_ELAPSED).remove(KEY_MAX_BOOT_COUNT);
-        }
-        e.apply();
-      } catch (RuntimeException ignored) {
-      }
-    }
-  }
-
-  /** Remembers the DeviceConfig value the full probe just read (for the tile's quick state). */
-  private static void setCachedMax(Context c, long max) {
-    synchronized (CACHE_LOCK) {
-      try {
-        CACHE_EPOCH.incrementAndGet();
-        SharedPreferences.Editor e = prefs(c).edit();
-        // v0.0.4: always stamp the probe time (even when the value is unknown) so the tile's
-        // staleness check can tell a fresh probe from none; only the value is dropped when unknown.
-        e.putLong(KEY_MAX_ELAPSED, SystemClock.elapsedRealtime())
-            .putInt(KEY_MAX_BOOT_COUNT, bootCount(c));
-        if (max >= 0) {
-          e.putLong(KEY_MAX_CACHE, max);
-        } else {
-          e.remove(KEY_MAX_CACHE);
+          e.remove(KEY_MAX_CACHE).remove(KEY_EFF_CACHE).remove(KEY_SYNC_CACHE);
         }
         e.apply();
       } catch (RuntimeException ignored) {
@@ -205,20 +250,61 @@ final class PhantomGuard {
   }
 
   /**
-   * v0.0.8 audit: applies a read-only probe's successful reading (root flag + DeviceConfig max)
-   * only when no toggle or other root-state change happened since the probe started — the epoch
-   * was captured before su. The epoch check and both writes share one {@link #CACHE_LOCK} block
-   * (the helpers it calls re-enter the same lock), so a stale probe can neither overwrite a
-   * toggle's fresh cache nor leave the root flag and the cached max out of step. Returns true
-   * when the reading was applied.
+   * v1.0.1: stores a <b>real</b> privileged reading (DeviceConfig value, real ActivityManager
+   * value, sync mode) with a same-boot elapsed stamp. Only values read back from the device are
+   * ever passed here — the intended value of a write is never cached as if it were a reading.
    */
-  static boolean setProbeStateIfEpoch(Context c, long max, long expectedEpoch) {
+  private static void setCachedReadings(Context c, long dcMax, long effMax, int sync) {
+    synchronized (CACHE_LOCK) {
+      try {
+        CACHE_EPOCH.incrementAndGet();
+        SharedPreferences.Editor e = prefs(c).edit();
+        // v0.0.4: always stamp the probe time (even when a value is unknown) so the tile's
+        // staleness check can tell a fresh probe from none; only known values are stored.
+        e.putLong(KEY_MAX_ELAPSED, SystemClock.elapsedRealtime())
+            .putInt(KEY_MAX_BOOT_COUNT, bootCount(c))
+            .putInt(KEY_SYNC_CACHE, sync);
+        if (dcMax >= 0) {
+          e.putLong(KEY_MAX_CACHE, dcMax);
+        } else {
+          e.remove(KEY_MAX_CACHE);
+        }
+        if (effMax >= 0) {
+          e.putLong(KEY_EFF_CACHE, effMax);
+        } else {
+          e.remove(KEY_EFF_CACHE);
+        }
+        e.apply();
+      } catch (RuntimeException ignored) {
+      }
+    }
+  }
+
+  /**
+   * v0.0.8 audit: applies a read-only probe's successful reading (root flag + readings) only when
+   * no toggle or other root-state change happened since the probe started — the epoch was captured
+   * before su. The epoch check and the writes share one {@link #CACHE_LOCK} block, so a stale
+   * probe can neither overwrite a toggle's fresh cache nor leave the root flag and the cached max
+   * out of step. Returns true when the reading was applied.
+   */
+  static boolean setProbeStateIfEpoch(
+      Context c, long dcMax, long effMax, int sync, long expectedEpoch) {
     synchronized (CACHE_LOCK) {
       if (CACHE_EPOCH.get() != expectedEpoch) return false;
-      // Re-entrant lock: setRootState(true) and setCachedMax each bump the epoch and write while
-      // this outer CACHE_LOCK block is still held.
+      // Re-entrant lock: setRootState(true) and setCachedReadings each bump the epoch and write
+      // while this outer CACHE_LOCK block is still held.
       setRootState(c, true);
-      setCachedMax(c, max);
+      setCachedReadings(c, dcMax, effMax, sync);
+      return true;
+    }
+  }
+
+  /** v1.0.1: same stale-probe guard for a Shizuku reading (no su root flag involved). */
+  static boolean setCachedReadingsIfEpoch(
+      Context c, long dcMax, long effMax, int sync, long expectedEpoch) {
+    synchronized (CACHE_LOCK) {
+      if (CACHE_EPOCH.get() != expectedEpoch) return false;
+      setCachedReadings(c, dcMax, effMax, sync);
       return true;
     }
   }
@@ -226,9 +312,8 @@ final class PhantomGuard {
   /**
    * v0.0.7 audit: applies a read-only probe's negative root result only when no toggle changed the
    * cache since that probe started. A delayed "denied" reading from an old probe must not erase
-   * the fresh root flag and cached DeviceConfig value a toggle just wrote (the v0.0.6 fix closed
-   * the same stale-probe race for a successful read; this is the negative branch). The epoch
-   * check and the state/cache write share one {@link #CACHE_LOCK} block.
+   * the fresh root flag and cached readings a toggle just wrote. The epoch check and the
+   * state/cache write share one {@link #CACHE_LOCK} block.
    */
   static boolean setRootStateIfEpoch(Context c, boolean ok, long expectedEpoch) {
     synchronized (CACHE_LOCK) {
@@ -239,31 +324,64 @@ final class PhantomGuard {
     }
   }
 
-  /**
-   * Cached DeviceConfig max from the last full su probe, or -1 when absent, from a previous boot,
-   * older than {@link #MAX_CACHE_TTL_MS}, or when the su grant itself is no longer valid.
-   */
-  static long cachedMax(Context c) {
+  /** True when the cached privileged reading belongs to this boot and is younger than {@code maxAgeMs}. */
+  private static boolean readingsFresh(Context c, long maxAgeMs) {
     try {
-      if (!rootCached(c)) return -1;
       SharedPreferences p = prefs(c);
-      if (!PhantomProcess.cacheFresh(
+      return PhantomProcess.cacheFresh(
           SafePrefs.number(p, KEY_MAX_ELAPSED, -1L),
           SafePrefs.integer(p, KEY_MAX_BOOT_COUNT, -1),
           SystemClock.elapsedRealtime(),
           bootCount(c),
-          MAX_CACHE_TTL_MS)) return -1;
-      return SafePrefs.number(p, KEY_MAX_CACHE, -1L);
+          maxAgeMs);
+    } catch (RuntimeException e) {
+      return false;
+    }
+  }
+
+  /**
+   * Cached DeviceConfig max from the last real privileged probe, or -1 when absent, from a
+   * previous boot, older than {@link #MAX_CACHE_TTL_MS}, or when no privileged shell is usable.
+   * v1.0.1: the value is a cached <b>reading</b> (same boot, from su or Shizuku) — never the
+   * intended result of a write.
+   */
+  static long cachedMax(Context c) {
+    try {
+      if (!shellUsable(c)) return -1;
+      if (!readingsFresh(c, MAX_CACHE_TTL_MS)) return -1;
+      return SafePrefs.number(prefs(c), KEY_MAX_CACHE, -1L);
     } catch (RuntimeException e) {
       return -1;
     }
   }
 
+  /** v1.0.1: cached real ActivityManager value from the last probe, or -1 when none is valid. */
+  static long cachedEffective(Context c) {
+    try {
+      if (!shellUsable(c)) return -1;
+      if (!readingsFresh(c, MAX_CACHE_TTL_MS)) return -1;
+      return SafePrefs.number(prefs(c), KEY_EFF_CACHE, -1L);
+    } catch (RuntimeException e) {
+      return -1;
+    }
+  }
+
+  /** v1.0.1: cached DeviceConfig sync mode from the last probe, or {@link PhantomProcess#SYNC_UNKNOWN}. */
+  static int cachedSync(Context c) {
+    try {
+      if (!shellUsable(c)) return PhantomProcess.SYNC_UNKNOWN;
+      if (!readingsFresh(c, MAX_CACHE_TTL_MS)) return PhantomProcess.SYNC_UNKNOWN;
+      return SafePrefs.integer(prefs(c), KEY_SYNC_CACHE, PhantomProcess.SYNC_UNKNOWN);
+    } catch (RuntimeException e) {
+      return PhantomProcess.SYNC_UNKNOWN;
+    }
+  }
+
   /**
-   * v0.0.4: true when the last su DeviceConfig probe (which also stamped the cache) belongs to
-   * this boot and is younger than {@code maxAgeMs}. The Quick Settings tile uses this to know
-   * when to re-probe su after an external change (device_config put/delete done with ADB while
-   * the screen was off) instead of trusting the cached value for up to 24 h.
+   * v0.0.4: true when the last privileged probe (which also stamped the cache) belongs to this
+   * boot and is younger than {@code maxAgeMs}. The Quick Settings tile uses this to know when to
+   * re-probe after an external change (device_config put/delete done with ADB while the screen
+   * was off) instead of trusting the cached value for up to 24 h.
    */
   static boolean maxCacheFresh(Context c, long maxAgeMs) {
     try {
@@ -276,6 +394,69 @@ final class PhantomGuard {
           maxAgeMs);
     } catch (RuntimeException e) {
       return false;
+    }
+  }
+
+  // ------------------------------------- v1.0.1 DeviceConfig previous-value memory
+
+  /** True when a DeviceConfig value was captured before PadGuard lifted the cap. */
+  static boolean prevMaxValid(Context c) {
+    try {
+      return SafePrefs.bool(prefs(c), KEY_PREV_MAX_VALID, false);
+    } catch (RuntimeException e) {
+      return false;
+    }
+  }
+
+  /** The captured previous DeviceConfig value ({@code -1} = it was {@code null}/unset), or -1 when none. */
+  static long prevMaxValue(Context c) {
+    try {
+      return SafePrefs.number(prefs(c), KEY_PREV_MAX_VALUE, -1L);
+    } catch (RuntimeException e) {
+      return -1L;
+    }
+  }
+
+  private static void savePrevMax(Context c, long value) {
+    try {
+      prefs(c)
+          .edit()
+          .putBoolean(KEY_PREV_MAX_VALID, true)
+          .putLong(KEY_PREV_MAX_VALUE, value < 0 ? -1L : Math.min(value, (long) PhantomProcess.UNLIMITED_MAX))
+          .apply();
+    } catch (RuntimeException ignored) {
+    }
+  }
+
+  private static void clearPrevMax(Context c) {
+    try {
+      prefs(c).edit().remove(KEY_PREV_MAX_VALID).remove(KEY_PREV_MAX_VALUE).apply();
+    } catch (RuntimeException ignored) {
+    }
+  }
+
+  // ------------------------------------- v1.0.1 permission guide lifecycle
+
+  /** True when the permission guide card was shown while WRITE_SECURE_SETTINGS was missing. */
+  static boolean permissionGuideShown(Context c) {
+    try {
+      return SafePrefs.bool(prefs(c), KEY_PERM_GUIDE_SHOWN, false);
+    } catch (RuntimeException e) {
+      return false;
+    }
+  }
+
+  static void markPermissionGuideShown(Context c) {
+    try {
+      prefs(c).edit().putBoolean(KEY_PERM_GUIDE_SHOWN, true).apply();
+    } catch (RuntimeException ignored) {
+    }
+  }
+
+  static void clearPermissionGuideShown(Context c) {
+    try {
+      prefs(c).edit().remove(KEY_PERM_GUIDE_SHOWN).apply();
+    } catch (RuntimeException ignored) {
     }
   }
 
@@ -322,22 +503,27 @@ final class PhantomGuard {
   }
 
   /**
-   * v0.0.4: read-only probe of ColorOS Athena fast freeze ({@code com.oplus.athena}) through su:
-   * {@code pm list packages -d} and {@code -e} only. PadGuard NEVER enables or disables Athena —
-   * the disable/enable commands stay a manual clipboard copy. Unknown when su refuses, times out,
-   * or the package is not listed at all (for example on a non-ColorOS device). Run off the main
-   * thread (su has an 8-second timeout per command).
+   * v0.0.4: read-only probe of ColorOS Athena fast freeze ({@code com.oplus.athena}) through the
+   * privileged shell (su or Shizuku): {@code pm list packages -d} and {@code -e} only. PadGuard
+   * NEVER enables or disables Athena — the disable/enable commands stay a manual clipboard copy.
+   * Unknown when the shell refuses, times out, or the package is not listed at all (for example
+   * on a non-ColorOS device). Run off the main thread.
    */
   static int probeAthena(Context c) {
     // v0.0.7: a negative result from this read-only probe is only applied when no toggle wrote
     // the cache while it was running (same epoch rule as readState).
     final long epochAtStart = CACHE_EPOCH.get();
-    RootRunner root = new RootRunner();
-    RootRunner.Result d = root.su(PhantomProcess.athenaDisabledCommand(), PhantomProcess.TIMEOUT_SEC);
-    if (!d.ok()) {
+    Shell shell = chooseShell(c);
+    if (shell == null) {
+      setCachedAthena(c, PhantomProcess.ATHENA_UNKNOWN);
+      return PhantomProcess.ATHENA_UNKNOWN;
+    }
+    RootRunner.Result d = shell.run(PhantomProcess.athenaDisabledCommand());
+    if (d == null || !d.ok()) {
       PhantomProcess.Outcome oc = classify(d);
-      if (oc.status == PhantomProcess.OUT_DENIED
-          || oc.status == PhantomProcess.OUT_LAUNCH_FAILED) {
+      if (!shell.shizuku
+          && (oc.status == PhantomProcess.OUT_DENIED
+              || oc.status == PhantomProcess.OUT_LAUNCH_FAILED)) {
         setRootStateIfEpoch(c, false, epochAtStart);
       }
       setCachedAthena(c, PhantomProcess.ATHENA_UNKNOWN);
@@ -347,10 +533,12 @@ final class PhantomGuard {
       setCachedAthena(c, PhantomProcess.ATHENA_DISABLED);
       return PhantomProcess.ATHENA_DISABLED;
     }
-    RootRunner.Result e = root.su(PhantomProcess.athenaEnabledCommand(), PhantomProcess.TIMEOUT_SEC);
-    if (!e.ok()) {
+    RootRunner.Result e = shell.run(PhantomProcess.athenaEnabledCommand());
+    if (e == null || !e.ok()) {
       PhantomProcess.Outcome oe = classify(e);
-      if (oe.status == PhantomProcess.OUT_DENIED || oe.status == PhantomProcess.OUT_LAUNCH_FAILED) {
+      if (!shell.shizuku
+          && (oe.status == PhantomProcess.OUT_DENIED
+              || oe.status == PhantomProcess.OUT_LAUNCH_FAILED)) {
         setRootStateIfEpoch(c, false, epochAtStart);
       }
       setCachedAthena(c, PhantomProcess.ATHENA_UNKNOWN);
@@ -378,7 +566,7 @@ final class PhantomGuard {
 
   /** True when PadGuard can actually change the setting right now. */
   static boolean capable(Context c) {
-    return hasWritePermission(c) || rootCached(c);
+    return hasWritePermission(c) || rootCached(c) || shizukuUsable(c);
   }
 
   /** Reads the Settings.Global value directly (reading it needs no permission). */
@@ -392,53 +580,105 @@ final class PhantomGuard {
   }
 
   /**
-   * Fast state for the tile: Settings.Global + the cached su probe (never launches su). The cached
-   * DeviceConfig value is only used while the su grant is from this boot, so a DeviceConfig-only
-   * lift on a China ROM shows the same verdict as the app instead of drifting to "unknown".
+   * Fast state for the tile: the live Global switch plus the last <b>real</b> privileged reading
+   * of this boot (same-boot, at most {@link #MAX_CACHE_TTL_MS} old; never a value PadGuard only
+   * intended to write). Without su/Shizuku the real ActivityManager value is unknown, so a switch
+   * of 0 reads as {@link PhantomProcess#VERDICT_UNKNOWN} — never as a verified lift.
    */
   static PhantomProcess.State readQuickState(Context c) {
-    return PhantomProcess.evaluate(readMonitorValue(c), cachedMax(c));
+    return PhantomProcess.evaluateFull(
+        readMonitorValue(c), cachedMax(c), cachedEffective(c), cachedSync(c));
+  }
+
+  /** Outcome of one privileged reading probe. */
+  private static final class Probe {
+    long dc = -1;
+    long eff = -1;
+    int sync = PhantomProcess.SYNC_UNKNOWN;
+    boolean ok;
+    RootRunner.Result failure;
   }
 
   /**
-   * Full state for the app screen. With {@code probeDeviceConfig} true it also asks {@code su}
-   * for the DeviceConfig {@code max_phantom_processes} value (and the effective dumpsys value
-   * when unset) plus the sync mode, and refreshes the cached root flag. Run this off the main
-   * thread.
+   * Reads the DeviceConfig override, the real ActivityManager value and the sync mode through one
+   * privileged shell. Never guesses: a command that fails leaves its value at -1 / UNKNOWN.
+   */
+  private static Probe probe(Context c, Shell shell) {
+    Probe p = new Probe();
+    RootRunner.Result g = shell.run(PhantomProcess.deviceConfigReadCommand());
+    RootRunner.Result d = shell.run(PhantomProcess.suDumpsysMaxCommand());
+    if (g != null && g.ok()) {
+      p.ok = true;
+      p.dc = PhantomProcess.parseMaxPhantom(g.stdout);
+    }
+    if (d != null && d.ok()) {
+      p.ok = true;
+      long e = PhantomProcess.parseDumpsysMax(d.stdout);
+      if (e >= 0) p.eff = e;
+    }
+    if (!p.ok) {
+      p.failure = (g != null && !g.ok()) ? g : d;
+      return p;
+    }
+    p.sync = readSync(shell, Build.VERSION.SDK_INT);
+    return p;
+  }
+
+  /**
+   * Full state for the app screen. With {@code probeDeviceConfig} true it reads the DeviceConfig
+   * value, the real ActivityManager value ({@code dumpsys activity settings}) and the sync mode
+   * through su (when the cached su grant is alive) or Shizuku, and stores those live readings for
+   * the tile. Without a privileged shell the privileged values stay unknown and the verdict comes
+   * from the live Global switch only. Run this off the main thread.
    */
   static PhantomProcess.State readState(Context c, boolean probeDeviceConfig) {
     int monitor = readMonitorValue(c);
-    long max = -1;
+    long dc = -1;
+    long eff = -1;
     int sync = PhantomProcess.SYNC_UNKNOWN;
     if (probeDeviceConfig) {
-      // v0.0.5: an epoch captured before su lets this probe notice that a toggle wrote the cache
+      // v0.0.5: an epoch captured before the probe lets it notice that a toggle wrote the cache
       // while it was reading; its reading is stale then and must not overwrite the fresh value.
       final long epochAtStart = CACHE_EPOCH.get();
-      RootRunner root = new RootRunner();
-      RootRunner.Result r = root.su(PhantomProcess.deviceConfigReadCommand(), PhantomProcess.TIMEOUT_SEC);
-      if (r.ok()) {
-        max = PhantomProcess.parseMaxPhantom(r.stdout);
-        if (max < 0) {
-          RootRunner.Result d =
-              root.su(PhantomProcess.suDumpsysMaxCommand(), PhantomProcess.TIMEOUT_SEC);
-          if (d.ok()) max = PhantomProcess.parseDumpsysMax(d.stdout);
+      Shell shell = chooseShell(c);
+      if (shell != null) {
+        Probe p = probe(c, shell);
+        if (p.ok) {
+          dc = p.dc;
+          eff = p.eff;
+          sync = p.sync;
+          if (shell.shizuku) {
+            setCachedReadingsIfEpoch(c, dc, eff, sync, epochAtStart);
+          } else {
+            setProbeStateIfEpoch(c, dc, eff, sync, epochAtStart);
+          }
+        } else if (!shell.shizuku) {
+          PhantomProcess.Outcome oc = classify(p.failure);
+          if (oc.status == PhantomProcess.OUT_DENIED
+              || oc.status == PhantomProcess.OUT_LAUNCH_FAILED) {
+            // v0.0.7: stale-probe guard on the negative branch too — a toggle that wrote a fresh
+            // root flag/cache while this probe ran wins over this old reading.
+            setRootStateIfEpoch(c, false, epochAtStart);
+            // su is gone: fall back to Shizuku for this same read when it is usable.
+            if (shizukuUsable(c)) {
+              Probe q = probe(c, new Shell(true));
+              if (q.ok) {
+                dc = q.dc;
+                eff = q.eff;
+                sync = q.sync;
+                setCachedReadingsIfEpoch(c, dc, eff, sync, epochAtStart);
+              }
+            }
+          }
+          // A timeout leaves the cached root flag untouched and the values unknown — never a guess.
         }
-        // v0.0.8: root flag + DeviceConfig cache are applied together, and only when nothing
-        // changed the cache while this probe ran (epoch captured before su).
-        setProbeStateIfEpoch(c, max, epochAtStart);
-        sync = readSync(root, Build.VERSION.SDK_INT);
-      } else {
-        PhantomProcess.Outcome oc = classify(r);
-        if (oc.status == PhantomProcess.OUT_DENIED
-            || oc.status == PhantomProcess.OUT_LAUNCH_FAILED) {
-          // v0.0.7: stale-probe guard on the negative branch too — a toggle that wrote a fresh
-          // root flag/cache while this probe ran wins over this old reading.
-          setRootStateIfEpoch(c, false, epochAtStart);
-        }
-        // A timeout leaves the cached root flag untouched and max unknown — never a guess.
       }
+    } else {
+      dc = cachedMax(c);
+      eff = cachedEffective(c);
+      sync = cachedSync(c);
     }
-    return PhantomProcess.evaluate(monitor, max, sync);
+    return PhantomProcess.evaluateFull(monitor, dc, eff, sync);
   }
 
   /**
@@ -447,6 +687,22 @@ final class PhantomGuard {
    * falls back to the Android 12 boolean {@code is_sync_disabled_for_tests} (true / false) if it
    * does not answer; Android 12 asks only the boolean. Unknown when neither answers.
    */
+  static int readSync(Shell shell, int sdkInt) {
+    if (sdkInt >= 33) {
+      RootRunner.Result g = shell.run(PhantomProcess.syncReadCommand());
+      if (g != null && g.ok()) {
+        int s = PhantomProcess.parseSyncDisabled(g.stdout);
+        if (s != PhantomProcess.SYNC_UNKNOWN) return s;
+      }
+    }
+    RootRunner.Result b = shell.run(PhantomProcess.syncReadLegacyCommand());
+    if (b != null && b.ok()) {
+      return PhantomProcess.parseSyncDisabled(b.stdout);
+    }
+    return PhantomProcess.SYNC_UNKNOWN;
+  }
+
+  /** v0.0.x su-form kept for callers/tests that pass a {@link RootRunner} explicitly. */
   static int readSync(RootRunner root, int sdkInt) {
     if (sdkInt >= 33) {
       RootRunner.Result g = root.su(PhantomProcess.syncReadCommand(), PhantomProcess.TIMEOUT_SEC);
@@ -455,7 +711,8 @@ final class PhantomGuard {
         if (s != PhantomProcess.SYNC_UNKNOWN) return s;
       }
     }
-    RootRunner.Result b = root.su(PhantomProcess.syncReadLegacyCommand(), PhantomProcess.TIMEOUT_SEC);
+    RootRunner.Result b =
+        root.su(PhantomProcess.syncReadLegacyCommand(), PhantomProcess.TIMEOUT_SEC);
     if (b.ok()) {
       return PhantomProcess.parseSyncDisabled(b.stdout);
     }
@@ -469,83 +726,168 @@ final class PhantomGuard {
 
   /**
    * Changes the restriction: {@code lift} true = 0 / unlimited, false = 1 / default 32. Must be
-   * called on a background thread (su may take seconds; it has an 8-second timeout per command).
+   * called on a background thread (su/Shizuku may take seconds; an 8-second timeout per command).
+   *
+   * <p>v1.0.1: the Global switch is written first (directly with {@code WRITE_SECURE_SETTINGS},
+   * else through the shell), then DeviceConfig through su/Shizuku — lift writes 2147483647 and
+   * remembers the value read before; "limit on" puts that value back (or deletes the key when the
+   * original was {@code null}). Success is reported only after reading the DeviceConfig value and
+   * the real ActivityManager value back and confirming the requested direction with
+   * {@link PhantomProcess#evaluateFull}. With the Global permission only (no su, no Shizuku) a
+   * lift changes the switch but cannot change or verify the real value — it returns an honest
+   * failure detail saying so.
    */
   static ToggleResult toggle(Context c, boolean lift) {
-    // 1) WRITE_SECURE_SETTINGS: direct, no root. Verified by re-reading the value. v0.0.3: a
-    // DeviceConfig sync block PadGuard set itself is still undone on "limit on" in this path.
-    if (hasWritePermission(c)) {
-      ToggleResult direct = toggleDirect(c, lift);
-      if (direct.ok) {
-        boolean syncRestored = restoreOwnSyncIfNeeded(c, lift, null);
-        // v0.1.7: undoing PadGuard's own sync block is a second state change after the direct
-        // write's bump — bump again so a quiet re-read that saw the old sync mode is stale.
-        if (syncRestored) PhantomProcess.bumpStateEpoch();
-        return new ToggleResult(true, direct.method, direct.deviceConfigOk, null, syncRestored);
-      }
-    }
+    final boolean writePerm = hasWritePermission(c);
+    Shell shell = chooseShell(c);
+    final String method =
+        writePerm
+            ? METHOD_PERMISSION
+            : (shell == null ? METHOD_PERMISSION : shell.method());
+    final int want = PhantomProcess.settingsValueFor(lift);
 
-    // 2) su (temporary root): settings put + best-effort DeviceConfig.
-    int want = PhantomProcess.settingsValueFor(lift);
-    // v0.0.5: remember the last known DeviceConfig value so a failed device_config command keeps
-    // it in the quick state instead of clearing it (clearing made a still-raised cap read as
-    // "restricted").
-    final long prevMax = cachedMax(c);
-    RootRunner root = new RootRunner();
-    RootRunner.Result r = root.su(PhantomProcess.settingsPutCommand(lift), PhantomProcess.TIMEOUT_SEC);
-    PhantomProcess.Outcome oc = classify(r);
-    if (!oc.ok()) {
-      if (oc.status == PhantomProcess.OUT_DENIED
-          || oc.status == PhantomProcess.OUT_LAUNCH_FAILED) {
-        setRootState(c, false);
+    // 1) Global switch
+    if (writePerm) {
+      try {
+        boolean put =
+            Settings.Global.putInt(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want);
+        if (put) PhantomProcess.bumpStateEpoch();
+      } catch (Throwable t) {
+        String msg = t.getMessage() == null ? t.toString() : t.getMessage();
+        msg = PhantomProcess.oneLine(msg, PhantomProcess.MAX_DETAIL_CHARS);
+        return new ToggleResult(false, METHOD_PERMISSION, false, Lang.f("guard_err_failed", msg));
       }
-      return new ToggleResult(false, METHOD_ROOT, false, describe(oc, r));
+    } else if (shell != null) {
+      RootRunner.Result r = shell.run(PhantomProcess.settingsPutCommand(lift));
+      PhantomProcess.Outcome oc = classify(r);
+      if (!oc.ok()) {
+        if (oc.status == PhantomProcess.OUT_DENIED
+            || oc.status == PhantomProcess.OUT_LAUNCH_FAILED) {
+          if (!shell.shizuku) {
+            setRootState(c, false);
+            if (shizukuUsable(c)) {
+              // su is gone — retry this toggle through Shizuku once.
+              Shell alt = new Shell(true);
+              RootRunner.Result r2 = alt.run(PhantomProcess.settingsPutCommand(lift));
+              PhantomProcess.Outcome oc2 = classify(r2);
+              if (oc2.ok()) {
+                shell = alt;
+              } else {
+                return new ToggleResult(false, METHOD_SHIZUKU, false, describe(oc2, r2));
+              }
+            } else {
+              return new ToggleResult(false, METHOD_ROOT, false, describe(oc, r));
+            }
+          } else {
+            return new ToggleResult(false, METHOD_SHIZUKU, false, describe(oc, r));
+          }
+        } else {
+          return new ToggleResult(false, shell.method(), false, describe(oc, r));
+        }
+      } else if (!shell.shizuku) {
+        setRootState(c, true);
+      }
+      // v0.1.5: a write that exited 0 may have changed the verdict — bump the process-wide state
+      // epoch so the Guard screen re-reads when it regains focus.
+      PhantomProcess.bumpStateEpoch();
+    } else {
+      return new ToggleResult(false, METHOD_PERMISSION, false, Lang.t("guard_err_perm"));
     }
-    setRootState(c, true);
-    // v0.1.5: a write that exited 0 may have changed the verdict (even if the verify re-read below
-    // fails) — bump the process-wide state epoch so the Guard screen re-reads when it regains focus.
-    PhantomProcess.bumpStateEpoch();
+    boolean settingOk = readMonitorValue(c) == want;
 
+    // 2) DeviceConfig + real ActivityManager value through the privileged shell
     boolean deviceConfigOk = false;
-    RootRunner.Result r2 =
-        root.su(PhantomProcess.deviceConfigCommand(lift), PhantomProcess.TIMEOUT_SEC);
-    if (r2 != null && r2.ok()) deviceConfigOk = true;
-    // Keep the tile's cached DeviceConfig value in step with what was just written; when the
-    // command failed keep the previous known value rather than pretending the default is back.
-    setCachedMax(c, deviceConfigOk ? PhantomProcess.deviceConfigMaxFor(lift) : prevMax);
-    // v0.1.7: the settings write bumped the epoch above, but the DeviceConfig write lands later
-    // (a second su command). A Guard quiet re-read that starts between the two — panel closed
-    // right after the tap — can read the pre-write max_phantom_processes while its epoch still
-    // looks current and draw a stale verdict (e.g. LIFTED after a "limit on" tap); bump again now
-    // that the DeviceConfig step and the cache are done so that reading is recognised as stale.
-    PhantomProcess.bumpStateEpoch();
+    PhantomProcess.State after;
+    if (shell != null) {
+      if (lift) {
+        // Remember the value that was there before the lift (only while it is not already unlimited).
+        RootRunner.Result g = shell.run(PhantomProcess.deviceConfigReadCommand());
+        long cur = g != null && g.ok() ? PhantomProcess.parsePreviousMax(g.stdout) : -2;
+        if (cur != -2 && cur < PhantomProcess.UNLIMITED_THRESHOLD) {
+          savePrevMax(c, cur);
+        }
+      }
+      final String dcCmd =
+          lift
+              ? PhantomProcess.deviceConfigCommand(true)
+              : PhantomProcess.deviceConfigRestoreCommand(prevMaxValue(c));
+      RootRunner.Result r2 = shell.run(dcCmd);
+      deviceConfigOk = r2 != null && r2.ok();
+      if (deviceConfigOk && !shell.shizuku) setRootState(c, true);
+      // v1.0.7: the settings and DeviceConfig writes are two commands — bump after the second one
+      // so a Guard quiet re-read that started between them is recognised as stale.
+      PhantomProcess.bumpStateEpoch();
 
-    // Turning the limit back on also undoes a DeviceConfig sync block PadGuard itself applied.
-    // A sync block the user set by hand (not through PadGuard) is left alone.
-    boolean syncRestored = restoreOwnSyncIfNeeded(c, lift, root);
-    // v0.1.7: the sync restore is one more state change after the bumps above.
-    if (syncRestored) PhantomProcess.bumpStateEpoch();
+      // Turning the limit back on also undoes a DeviceConfig sync block PadGuard itself applied.
+      // A sync block the user set by hand (not through PadGuard) is left alone.
+      boolean syncRestored = restoreOwnSyncIfNeeded(c, lift, shell);
+      if (syncRestored) PhantomProcess.bumpStateEpoch();
 
-    int after = readMonitorValue(c);
-    // v0.0.5: verify the full verdict (settings + DeviceConfig), not only the settings value.
-    PhantomProcess.State afterState = PhantomProcess.evaluate(after, cachedMax(c));
-    if (after == want && PhantomProcess.reached(afterState, lift)) {
-      return new ToggleResult(true, METHOD_ROOT, deviceConfigOk, null, syncRestored);
+      // 3) Read everything back from the device and judge only from those live readings.
+      final long readEpoch = CACHE_EPOCH.get();
+      Probe p = probe(c, shell);
+      if (p.ok) {
+        if (shell.shizuku) {
+          setCachedReadingsIfEpoch(c, p.dc, p.eff, p.sync, readEpoch);
+        } else {
+          setProbeStateIfEpoch(c, p.dc, p.eff, p.sync, readEpoch);
+        }
+        after = PhantomProcess.evaluateFull(readMonitorValue(c), p.dc, p.eff, p.sync);
+      } else {
+        after = PhantomProcess.evaluateFull(readMonitorValue(c), -1, -1, PhantomProcess.SYNC_UNKNOWN);
+      }
+      if (settingOk && directionConfirmed(after, lift)) {
+        if (!lift) clearPrevMax(c);
+        return new ToggleResult(true, method, deviceConfigOk, null, syncRestored);
+      }
+      // Honest reason: switch changed but the real ActivityManager value did not follow.
+      String why =
+          after != null && after.effectiveKnown() && !PhantomProcess.reached(after, lift)
+              ? Lang.f("guard_err_effective", after.effectiveMax)
+              : Lang.t("guard_err_verify");
+      return new ToggleResult(false, method, deviceConfigOk, why, syncRestored);
     }
-    return new ToggleResult(
-        false, METHOD_ROOT, deviceConfigOk, Lang.t("guard_err_verify"), syncRestored);
+
+    // ADB permission only: the Global switch is written, the real ActivityManager value is out of
+    // reach. Restricting is verified by the switch itself (1 = monitoring on); a lift is never
+    // claimed — the caller shows the honest "Shizuku or temporary root needed" explanation.
+    after =
+        PhantomProcess.evaluateFull(
+            readMonitorValue(c), cachedMax(c), cachedEffective(c), cachedSync(c));
+    if (!lift && settingOk && PhantomProcess.reached(after, false)) {
+      return new ToggleResult(true, METHOD_PERMISSION, false, null);
+    }
+    if (lift) {
+      return new ToggleResult(
+          false,
+          METHOD_PERMISSION,
+          false,
+          settingOk ? Lang.t("guard_err_lift_need_shell") : Lang.t("guard_err_verify"));
+    }
+    return new ToggleResult(false, METHOD_PERMISSION, false, Lang.t("guard_err_verify"));
+  }
+
+  /** True only when the state is a verified lift (real ActivityManager value unlimited). */
+  private static boolean liftVerified(PhantomProcess.State st) {
+    return st != null && st.verdict == PhantomProcess.VERDICT_LIFTED && st.effectiveKnown();
+  }
+
+  /** The requested direction confirmed by live readings: verified lift, or restricted. */
+  private static boolean directionConfirmed(PhantomProcess.State st, boolean lift) {
+    if (lift) return liftVerified(st);
+    return PhantomProcess.reached(st, false);
   }
 
   /**
    * Restores the DeviceConfig sync block to {@code none} when turning the limit back on and
-   * PadGuard itself applied that block ({@code guard_sync_set_by_app}). Best effort: if su is not
-   * available the flag stays set and the notice does not claim it was restored. Always runs on a
-   * background thread (su).
+   * PadGuard itself applied that block ({@code guard_sync_set_by_app}). Best effort: if the shell
+   * is not available the flag stays set and the notice does not claim it was restored. Always runs
+   * on a background thread.
    */
-  private static boolean restoreOwnSyncIfNeeded(Context c, boolean lift, RootRunner root) {
+  private static boolean restoreOwnSyncIfNeeded(Context c, boolean lift, Shell shell) {
     if (lift || !syncSetByApp(c)) return false;
-    RootRunner r = root == null ? new RootRunner() : root;
-    RootRunner.Result res = r.su(PhantomProcess.syncRestoreCommand(), PhantomProcess.TIMEOUT_SEC);
+    if (shell == null) return false;
+    RootRunner.Result res = shell.run(PhantomProcess.syncRestoreCommand());
     if (res != null && res.ok()) {
       setSyncSetByApp(c, false);
       return true;
@@ -556,42 +898,50 @@ final class PhantomGuard {
   /**
    * Applies the explicit DeviceConfig sync change the user confirmed: persistent (block GMS from
    * resetting local DeviceConfig overrides) or none (restore the device default). Verified by
-   * re-reading the mode. Runs on a background thread (su with an 8-second timeout).
+   * re-reading the mode. Runs on a background thread (su or Shizuku with an 8-second timeout).
    */
   static ToggleResult setSyncDisabled(Context c, boolean persist) {
-    RootRunner root = new RootRunner();
-    RootRunner.Result r = root.su(PhantomProcess.syncCommand(persist), PhantomProcess.TIMEOUT_SEC);
+    Shell shell = chooseShell(c);
+    if (shell == null) {
+      return new ToggleResult(false, METHOD_ROOT, false, Lang.t("guard_err_perm"));
+    }
+    RootRunner.Result r = shell.run(PhantomProcess.syncCommand(persist));
     PhantomProcess.Outcome oc = classify(r);
     if (!oc.ok()) {
-      if (oc.status == PhantomProcess.OUT_DENIED
-          || oc.status == PhantomProcess.OUT_LAUNCH_FAILED) {
+      if (!shell.shizuku
+          && (oc.status == PhantomProcess.OUT_DENIED
+              || oc.status == PhantomProcess.OUT_LAUNCH_FAILED)) {
         setRootState(c, false);
       }
-      return new ToggleResult(false, METHOD_ROOT, false, describe(oc, r));
+      return new ToggleResult(false, shell.method(), false, describe(oc, r));
     }
-    setRootState(c, true);
+    if (!shell.shizuku) setRootState(c, true);
     // v0.1.5: the sync command exited 0 — the mode may have changed; stamp the state epoch.
     PhantomProcess.bumpStateEpoch();
     // v0.0.3: remember a persist command that exited 0 even if the re-read could not prove it, so
     // a later "limit on" can still undo the block; a restore only clears the flag once verified.
     if (persist) setSyncSetByApp(c, true);
-    int after = readSync(root, Build.VERSION.SDK_INT);
+    int after = readSync(shell, Build.VERSION.SDK_INT);
     if (!PhantomProcess.syncReached(after, persist)) {
-      return new ToggleResult(false, METHOD_ROOT, false, Lang.t("guard_err_verify"));
+      return new ToggleResult(false, shell.method(), false, Lang.t("guard_err_verify"));
     }
     if (!persist) setSyncSetByApp(c, false);
-    return new ToggleResult(true, METHOD_ROOT, false, null);
+    return new ToggleResult(true, shell.method(), false, null);
   }
 
   /**
-   * The WRITE_SECURE_SETTINGS path only (never falls back to su). The Quick Settings tile calls
-   * this on its main thread because a Settings.Global write is a quick binder call — a failed
-   * write returns honestly and the tile opens the app guide instead of blocking on su.
+   * The WRITE_SECURE_SETTINGS path only (never falls back to su/Shizuku). The Quick Settings tile
+   * calls this on its main thread because a Settings.Global write is a quick binder call — a
+   * failed write returns honestly and the tile opens the app guide instead of blocking on a shell.
+   *
+   * <p>v1.0.1: the verdict is judged from the live Global switch plus the last <b>real</b>
+   * privileged reading of this boot (never from a value PadGuard intended to write). A lift with
+   * only the Global permission stays unverified and returns an honest failure.
    */
   static ToggleResult toggleDirect(Context c, boolean lift) {
     int want = PhantomProcess.settingsValueFor(lift);
     if (!hasWritePermission(c)) {
-      return new ToggleResult(false, METHOD_PERMISSION, false, Lang.t("guard_err_verify"));
+      return new ToggleResult(false, METHOD_PERMISSION, false, Lang.t("guard_err_perm"));
     }
     try {
       boolean put = Settings.Global.putInt(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want);
@@ -600,15 +950,13 @@ final class PhantomGuard {
       // shared state epoch so the Guard screen re-reads its verdict when it regains focus.
       if (put) PhantomProcess.bumpStateEpoch();
       if (put && after == want) {
-        // v0.0.5: the global switch alone does not decide the verdict — a DeviceConfig
-        // max_phantom_processes override can still carry the lifted state (China ROMs). Report
-        // success only when the re-read state actually reached the requested direction; then the
-        // in-app toggle falls through to the su path which can write device_config too, and the
-        // tile opens the app guide instead of claiming a change that did not land.
-        PhantomProcess.State quick = PhantomProcess.evaluate(after, cachedMax(c));
-        if (PhantomProcess.reached(quick, lift)) {
+        PhantomProcess.State quick =
+            PhantomProcess.evaluateFull(
+                after, cachedMax(c), cachedEffective(c), cachedSync(c));
+        if (PhantomProcess.reached(quick, lift) && (!lift || quick.effectiveKnown())) {
           return new ToggleResult(true, METHOD_PERMISSION, false, null);
         }
+        if (lift) return new ToggleResult(false, METHOD_PERMISSION, false, Lang.t("guard_err_lift_need_shell"));
       }
       return new ToggleResult(false, METHOD_PERMISSION, false, Lang.t("guard_err_verify"));
     } catch (Throwable t) {

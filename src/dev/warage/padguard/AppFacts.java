@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // PadGuard — pure-Java facts shown on the "PadGuard info" card (v0.1.0): the version label, the
-// exactly-three declared permissions and the read-only Athena summary pill. No Android imports so
+// exactly-four declared permissions and the read-only Athena summary pill. No Android imports so
 // the labels and the manifest contract are covered by the desktop JVM tests.
 package dev.warage.padguard;
 
@@ -8,11 +8,13 @@ package dev.warage.padguard;
  * Small, testable facts behind the SETTINGS tab's "PadGuard info" card (v0.1.0).
  *
  * <ul>
- *   <li>{@link #PERMISSIONS} — the three permissions the manifest declares, in manifest order.
- *       The card lists them as chips and the tests pin them against {@code AndroidManifest.xml},
- *       so a fourth permission added by mistake shows up as a failing test;
+ *   <li>{@link #PERMISSIONS} — the four permissions the manifest declares, in manifest order (three
+ *       Android permissions plus the optional Shizuku API permission, v1.0.1). The card lists them
+ *       as chips and the tests pin them against {@code AndroidManifest.xml}, so an extra
+ *       permission added by mistake shows up as a failing test;
  *   <li>{@link #shortPermission(String)} — the name without the {@code android.permission.}
- *       prefix, which is what the card chips and the README call them;
+ *       prefix ({@code Shizuku API} for the Shizuku permission), which is what the card chips and
+ *       the README call them;
  *   <li>{@link #versionLabel(String)} — the {@code v0.1.0} label the card and footer show;
  *   <li>{@link #athenaPillKey(int)} — Lang key of the pill suffix describing the read-only
  *       {@code com.oplus.athena} state (enabled / disabled / unknown).
@@ -22,12 +24,15 @@ public final class AppFacts {
   private AppFacts() {}
 
   public static final String PERMISSION_PREFIX = "android.permission.";
+  /** v1.0.1: the optional Shizuku API permission (custom permission of the Shizuku app). */
+  public static final String SHIZUKU_PERMISSION = "moe.shizuku.manager.permission.API_V23";
 
-  /** The exact three permissions declared in AndroidManifest.xml (manifest order). */
+  /** The exact four permissions declared in AndroidManifest.xml (manifest order). */
   public static final String[] PERMISSIONS = {
     "android.permission.INTERNET",
     "android.permission.REQUEST_INSTALL_PACKAGES",
-    "android.permission.WRITE_SECURE_SETTINGS"
+    "android.permission.WRITE_SECURE_SETTINGS",
+    "moe.shizuku.manager.permission.API_V23"
   };
 
   public static int permissionCount() {
@@ -39,6 +44,7 @@ public final class AppFacts {
     if (permission == null) return "";
     String p = permission.trim();
     if (p.startsWith(PERMISSION_PREFIX)) return p.substring(PERMISSION_PREFIX.length());
+    if (p.equals(SHIZUKU_PERMISSION)) return "Shizuku API";
     return p;
   }
 

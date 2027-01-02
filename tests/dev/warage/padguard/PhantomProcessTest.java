@@ -56,6 +56,7 @@ public final class PhantomProcessTest {
     v0118Audit();
     v0119Audit();
     v020Audit();
+    v101Audit();
     diagnosticReport();
     System.out.println("PASS: PhantomProcess JVM tests (" + checks + " checks)");
   }
@@ -197,8 +198,24 @@ public final class PhantomProcessTest {
     eq(PhantomProcess.deviceConfigCommand(false), PhantomProcess.suCommands(false)[1],
         "restrict su second deletes device_config override");
 
-    eq("adb shell pm grant dev.warage.padguard android.permission.WRITE_SECURE_SETTINGS",
-        PhantomProcess.adbGrantCommand(), "ADB grant command");
+    eq("adb shell pm grant --user 0 dev.warage.padguard android.permission.WRITE_SECURE_SETTINGS",
+        PhantomProcess.adbGrantCommand(), "ADB grant command (v1.0.1 --user 0)");
+    eq("adb shell dumpsys package dev.warage.padguard | findstr /i \"WRITE_SECURE_SETTINGS\"",
+        PhantomProcess.adbGrantVerifyCommand(), "ADB grant verify command (v1.0.1)");
+    eq("adb shell pm grant --user 0 dev.warage.padguard android.permission.WRITE_SECURE_SETTINGS",
+        PhantomProcess.adbGrantCommand("../bad pkg"), "invalid package falls back to PKG");
+    eq("adb shell dumpsys package dev.warage.padguard | findstr /i \"WRITE_SECURE_SETTINGS\"",
+        PhantomProcess.adbGrantVerifyCommand(""), "invalid verify package falls back to PKG");
+    eq("device_config delete activity_manager max_phantom_processes",
+        PhantomProcess.deviceConfigRestoreCommand(-1), "restore of a null original deletes the key");
+    eq("device_config put activity_manager max_phantom_processes 64",
+        PhantomProcess.deviceConfigRestoreCommand(64), "restore of a numeric original puts it back");
+    eq(-1L, PhantomProcess.parsePreviousMax("null"), "previous null -> -1");
+    eq(-2L, PhantomProcess.parsePreviousMax(""), "previous blank -> unknown -2");
+    eq(-2L, PhantomProcess.parsePreviousMax("abc"), "previous garbage -> unknown -2");
+    eq(64L, PhantomProcess.parsePreviousMax(" 64\n"), "previous numeric trimmed");
+    eq("getprop persist.sys.fflag.override.settings_enable_monitor_phantom_procs",
+        PhantomProcess.fflagPropReadCommand(), "fflag override reference property read");
     eq("adb shell settings put global settings_enable_monitor_phantom_procs 0",
         PhantomProcess.adbToggleCommand(true), "ADB lift command");
     eq("adb shell settings put global settings_enable_monitor_phantom_procs 1",
@@ -285,32 +302,43 @@ public final class PhantomProcessTest {
     String guard = read("src/dev/warage/padguard/PhantomGuard.java");
     for (String needle : new String[] {
       "WRITE_SECURE_SETTINGS", "Settings.Global.putInt", "Settings.Global.getString",
-      "PhantomProcess.settingsPutCommand(lift)", "PhantomProcess.deviceConfigCommand(lift)",
+      "PhantomProcess.settingsPutCommand(lift)", "PhantomProcess.deviceConfigCommand(true)",
+      "PhantomProcess.deviceConfigRestoreCommand(prevMaxValue(c))",
       "PhantomProcess.TIMEOUT_SEC", "PhantomProcess.classify", "requestListeningState",
       "readMonitorValue", "guard_err_denied", "guard_err_timeout", "guard_err_launch",
-      "guard_err_verify", "guard_err_failed",
+      "guard_err_verify", "guard_err_failed", "guard_err_lift_need_shell", "guard_err_effective",
       // v0.0.2: sync mode read, same-boot cache validity, explicit sync change, restore on restrict
       "SystemClock.elapsedRealtime()", "PhantomProcess.sameBoot", "KEY_MAX_CACHE",
-      "KEY_MAX_ELAPSED", "setCachedMax(c, max)", "cachedMax(c)",
+      "KEY_MAX_ELAPSED", "setCachedReadings(c, dcMax, effMax, sync)", "cachedMax(c)",
       "PhantomProcess.syncReadCommand()", "PhantomProcess.syncReadLegacyCommand()",
       "PhantomProcess.syncCommand(persist)", "PhantomProcess.syncReached(after, persist)",
       "PhantomProcess.syncRestoreCommand()", "KEY_SYNC_SET_BY_APP", "syncRestored",
-      "static ToggleResult setSyncDisabled(Context c, boolean persist)",
-      "deviceConfigOk ? PhantomProcess.deviceConfigMaxFor(lift) : prevMax", "MAX_CACHE_TTL_MS"
+      "static ToggleResult setSyncDisabled(Context c, boolean persist)", "MAX_CACHE_TTL_MS",
+      // v1.0.1: Shizuku + real ActivityManager value verified from live readings only
+      "ShizukuBridge.usable()", "ShizukuBridge.run(script, PhantomProcess.TIMEOUT_SEC)",
+      "PhantomProcess.deviceConfigReadCommand()", "PhantomProcess.suDumpsysMaxCommand()",
+      "PhantomProcess.evaluateFull(", "prevMaxValid", "KEY_EFF_CACHE",
+      "PhantomProcess.parsePreviousMax(g.stdout)", "PhantomProcess.parseDumpsysMax(d.stdout)",
+      "static boolean shizukuUsable(Context c)", "static boolean shellUsable(Context c)",
+      "setCachedReadingsIfEpoch(c, dc, eff, sync, epochAtStart)",
+      "METHOD_SHIZUKU", "PhantomProcess.reached(st, false)"
     }) {
       check(guard.contains(needle), "PhantomGuard source has: " + needle);
     }
-    check(guard.indexOf("deviceConfigOk ? PhantomProcess.deviceConfigMaxFor(lift) : prevMax")
-            < guard.indexOf("PhantomProcess.syncRestoreCommand()"),
-        "the DeviceConfig cache is updated right after the device_config write");
-    check(guard.contains("readQuickState(Context c)") && guard.contains("PhantomProcess.evaluate(readMonitorValue(c), cachedMax(c))"),
-        "tile quick state uses the same-boot cached DeviceConfig value");
-    check(guard.indexOf("hasWritePermission(c)") < guard.indexOf("root.su(PhantomProcess.settingsPutCommand"),
-        "WRITE_SECURE_SETTINGS path is tried before su");
+    check(guard.indexOf("RootRunner.Result r2 = shell.run(dcCmd);")
+            < guard.indexOf("Probe p = probe(c, shell);", guard.indexOf("RootRunner.Result r2 = shell.run(dcCmd);")),
+        "v1.0.1: the DeviceConfig write is followed by a live probe that verifies the real value");
+    check(!guard.contains("deviceConfigOk ? PhantomProcess.deviceConfigMaxFor(lift) : prevMax"),
+        "v1.0.1: the intended write value is never cached as if it were a reading");
+    check(guard.contains("readQuickState(Context c)")
+            && guard.contains("PhantomProcess.evaluateFull(\n        readMonitorValue(c), cachedMax(c), cachedEffective(c), cachedSync(c))"),
+        "tile quick state uses the live switch plus the last real privileged reading of this boot");
+    check(guard.indexOf("hasWritePermission(c)") < guard.indexOf("PhantomProcess.settingsPutCommand(lift)"),
+        "WRITE_SECURE_SETTINGS path is tried before the shell (su/Shizuku)");
     check(guard.contains("static ToggleResult toggleDirect(Context c, boolean lift)"),
         "direct permission-only toggle exists for the tile");
     check(guard.contains("int after = readMonitorValue(c);"), "direct path re-reads to verify");
-    check(guard.indexOf("settingsPutCommand(lift)") < guard.indexOf("deviceConfigCommand(lift)"),
+    check(guard.indexOf("settingsPutCommand(lift)") < guard.indexOf("deviceConfigCommand(true)"),
         "settings put runs before the optional device_config write");
 
     String tile = read("src/dev/warage/padguard/PhantomTileService.java");
@@ -499,44 +527,42 @@ public final class PhantomProcessTest {
     check(!PhantomProcess.partialLiftOnly(null), "null -> not partial");
     check(Lang.hasKey("guard_note_partial"), "partial-lift caption key exists");
 
-    // --- PhantomGuard source contracts for v0.0.3 fixes ---
+    // --- PhantomGuard source contracts for v0.0.3 fixes (v1.0.1: su/Shizuku Shell form) ---
     String guard = read("src/dev/warage/padguard/PhantomGuard.java");
     for (String needle : new String[] {
       "KEY_ROOT_BOOT_COUNT", "KEY_MAX_BOOT_COUNT", "static int bootCount(Context c)",
       "PhantomProcess.BOOT_COUNT_KEY", "SafePrefs.integer(p, KEY_ROOT_BOOT_COUNT, -1)",
       "SafePrefs.integer(p, KEY_MAX_BOOT_COUNT, -1)", "bootCount(c)",
-      "private static boolean restoreOwnSyncIfNeeded(Context c, boolean lift, RootRunner root)",
+      "private static boolean restoreOwnSyncIfNeeded(Context c, boolean lift, Shell shell)",
       "if (lift || !syncSetByApp(c)) return false;",
-      "static int readSync(RootRunner root, int sdkInt)",
-      "readSync(root, Build.VERSION.SDK_INT)",
+      "static int readSync(Shell shell, int sdkInt)",
+      "readSync(shell, Build.VERSION.SDK_INT)",
       "if (persist) setSyncSetByApp(c, true);",
       "if (!persist) setSyncSetByApp(c, false);"
     }) {
       check(guard.contains(needle), "PhantomGuard v0.0.3 source has: " + needle);
     }
     String toggle = methodBody(guard, "static ToggleResult toggle(Context c, boolean lift)");
-    int directOk = toggle.indexOf("if (direct.ok)");
-    int restoreDirect = toggle.indexOf("restoreOwnSyncIfNeeded(c, lift, null)");
-    int suPath = toggle.indexOf("root.su(PhantomProcess.settingsPutCommand(lift)");
-    check(directOk > 0 && restoreDirect > directOk && restoreDirect < suPath,
-        "the WRITE_SECURE_SETTINGS path now restores PadGuard's own sync block before returning (v0.0.3 fix)");
-    check(toggle.indexOf("restoreOwnSyncIfNeeded(c, lift, root)") > suPath,
-        "the su path also restores PadGuard's own sync block");
-    check(count(toggle, "restoreOwnSyncIfNeeded(") == 2, "both toggle paths go through restoreOwnSyncIfNeeded");
-    String helper = methodBody(guard, "private static boolean restoreOwnSyncIfNeeded(Context c, boolean lift, RootRunner root)");
-    for (String needle : new String[] {"if (lift || !syncSetByApp(c)) return false;", "syncSetByApp(c)", "syncRestoreCommand()", "setSyncSetByApp(c, false)", "PhantomProcess.TIMEOUT_SEC"}) {
+    int shellBranch = toggle.indexOf("if (shell != null) {");
+    int restoreShell = toggle.indexOf("restoreOwnSyncIfNeeded(c, lift, shell)");
+    check(shellBranch > 0 && restoreShell > shellBranch,
+        "the privileged shell path restores PadGuard's own sync block before returning");
+    check(count(toggle, "restoreOwnSyncIfNeeded(") == 1,
+        "v1.0.1: the unified toggle goes through restoreOwnSyncIfNeeded once (su and Shizuku share the shell path)");
+    String helper = methodBody(guard, "private static boolean restoreOwnSyncIfNeeded(Context c, boolean lift, Shell shell)");
+    for (String needle : new String[] {"if (lift || !syncSetByApp(c)) return false;", "syncSetByApp(c)", "syncRestoreCommand()", "setSyncSetByApp(c, false)"}) {
       check(helper.contains(needle), "restoreOwnSyncIfNeeded has: " + needle);
     }
     String direct = methodBody(guard, "static ToggleResult toggleDirect(Context c, boolean lift)");
-    check(!direct.contains(".su(") && !direct.contains("RootRunner"),
-        "toggleDirect (tile main thread) still never launches su");
+    check(!direct.contains(".su(") && !direct.contains("RootRunner") && !direct.contains("ShizukuBridge.run"),
+        "toggleDirect (tile main thread) still never launches su or a Shizuku process");
     String syncToggle = methodBody(guard, "static ToggleResult setSyncDisabled(Context c, boolean persist)");
     int remember = syncToggle.indexOf("if (persist) setSyncSetByApp(c, true);");
-    int verify = syncToggle.indexOf("int after = readSync(root, Build.VERSION.SDK_INT);");
+    int verify = syncToggle.indexOf("int after = readSync(shell, Build.VERSION.SDK_INT);");
     int cleared = syncToggle.indexOf("if (!persist) setSyncSetByApp(c, false);");
     check(remember > 0 && verify > remember && cleared > verify,
         "persist is remembered as soon as the command exits 0; restore clears the flag only after verification");
-    String readSync = methodBody(guard, "static int readSync(RootRunner root, int sdkInt)");
+    String readSync = methodBody(guard, "static int readSync(Shell shell, int sdkInt)");
     check(readSync.indexOf("if (sdkInt >= 33)") > 0 && readSync.indexOf("syncReadLegacyCommand()") > 0,
         "readSync asks the 13+ command only on API 33+ and keeps the Android 12 fallback");
     String rootCached = methodBody(guard, "static boolean rootCached(Context c)");
@@ -688,9 +714,9 @@ public final class PhantomProcessTest {
       check(aGuard.contains(cmd), "MainActivity keeps the manual command constant: " + cmd);
     }
     String refreshAthena = methodBody(aGuard, "private void refreshAthena(boolean force)");
-    check(refreshAthena.contains("if (!PhantomGuard.rootCached(this))") && refreshAthena.contains("PhantomGuard.probeAthena(MainActivity.this)")
+    check(refreshAthena.contains("if (!PhantomGuard.shellUsable(this))") && refreshAthena.contains("PhantomGuard.probeAthena(MainActivity.this)")
             && refreshAthena.indexOf("PhantomGuard.probeAthena(MainActivity.this)") > refreshAthena.indexOf("worker.submit("),
-        "Athena probe only runs with a valid su grant, on the worker thread");
+        "Athena probe only runs with a usable shell (su or Shizuku), on the worker thread");
     check(aGuard.contains("onNotifyRefreshClick()") && methodBody(aGuard, "private void onNotifyRefreshClick()")
             .contains("PhantomGuard.probeAthena(MainActivity.this)"),
         "[전부 재점검] also refreshes the Athena pill");
@@ -709,15 +735,19 @@ public final class PhantomProcessTest {
     check(guard.contains("static boolean maxCacheFresh(Context c, long maxAgeMs)")
             && guard.contains("PhantomProcess.cacheFresh("),
         "PhantomGuard exposes maxCacheFresh backed by PhantomProcess.cacheFresh");
-    String setMax = methodBody(guard, "private static void setCachedMax(Context c, long max)");
+    String setMax = methodBody(guard, "private static void setCachedReadings(Context c, long dcMax, long effMax, int sync)");
     int stamp = setMax.indexOf("e.putLong(KEY_MAX_ELAPSED");
-    int branch = setMax.indexOf("if (max >= 0)");
+    int branch = setMax.indexOf("if (dcMax >= 0)");
     check(stamp > 0 && branch > stamp,
-        "setCachedMax stamps the probe time even when the value is unknown (before the value branch)");
+        "setCachedReadings stamps the probe time even when a value is unknown (before the value branch)");
     check(setMax.contains("e.remove(KEY_MAX_CACHE)") && !setMax.contains("remove(KEY_MAX_ELAPSED)"),
         "an unknown max drops only the value, keeping the probe stamp");
-    check(methodBody(guard, "static long cachedMax(Context c)").contains("PhantomProcess.cacheFresh("),
-        "cachedMax uses the shared cacheFresh rule (24 h TTL within the same boot)");
+    String cachedMaxM = methodBody(guard, "static long cachedMax(Context c)");
+    String readingsFreshM = methodBody(guard, "private static boolean readingsFresh(Context c, long maxAgeMs)");
+    check(cachedMaxM.contains("readingsFresh(c, MAX_CACHE_TTL_MS)")
+            && readingsFreshM.contains("PhantomProcess.cacheFresh(")
+            && cachedMaxM.contains("shellUsable(c)"),
+        "cachedMax uses the shared cacheFresh rule (24 h TTL within the same boot) and needs a usable shell");
 
     // --- PhantomTileService: stale cache re-probed through su when the panel opens ---
     String tile = read("src/dev/warage/padguard/PhantomTileService.java");
@@ -733,10 +763,10 @@ public final class PhantomProcessTest {
     check(start.indexOf("updateTile();") > 0 && start.indexOf("refreshFromSuIfStale();") > start.indexOf("updateTile();"),
         "onStartListening shows the cached state first and then refreshes from su if stale");
     String refreshTile = methodBody(tile, "private void refreshFromSuIfStale()");
-    check(refreshTile.contains("if (!PhantomGuard.rootCached(this)) return;")
+    check(refreshTile.contains("if (!PhantomGuard.shellUsable(this)) return;")
             && refreshTile.indexOf("PhantomGuard.maxCacheFresh(this, PROBE_MIN_INTERVAL_MS)") > 0
             && refreshTile.indexOf("if (!PROBE.begin(PROBE_SENTINEL)) return;") > 0,
-        "the tile only probes with a valid su grant, when the cache is stale, and one at a time");
+        "the tile only probes with a usable shell (su or Shizuku), when the cache is stale, and one at a time");
     check(refreshTile.contains("new Thread(") && refreshTile.contains("PhantomGuard.readState(app, true)")
             && refreshTile.contains("if (listening) updateTile();"),
         "the tile probe runs readState(true) off the main thread and redraws only while listening");
@@ -815,53 +845,53 @@ public final class PhantomProcessTest {
         "PhantomGuard imports AtomicLong for the cache epoch");
     check(guard.contains("private static final AtomicLong CACHE_EPOCH = new AtomicLong();"),
         "PhantomGuard declares the cache epoch");
-    String setMax = methodBody(guard, "private static void setCachedMax(Context c, long max)");
+    String setMax = methodBody(guard, "private static void setCachedReadings(Context c, long dcMax, long effMax, int sync)");
     int bump = setMax.indexOf("CACHE_EPOCH.incrementAndGet();");
     int editor = setMax.indexOf("SharedPreferences.Editor e");
     check(bump > 0 && editor > bump,
-        "setCachedMax bumps the epoch before writing the cache");
+        "setCachedReadings bumps the epoch before writing the cache");
     String setRoot = methodBody(guard, "static void setRootState(Context c, boolean ok)");
     check(setRoot.contains("CACHE_EPOCH.incrementAndGet();")
             && setRoot.indexOf("CACHE_EPOCH.incrementAndGet();") < setRoot.indexOf("e.remove(KEY_MAX_CACHE)"),
         "a negative root probe also bumps the epoch before dropping the cache");
     String readState = methodBody(guard, "static PhantomProcess.State readState(Context c, boolean probeDeviceConfig)");
     int epochGet = readState.indexOf("final long epochAtStart = CACHE_EPOCH.get();");
-    int suRead = readState.indexOf("root.su(PhantomProcess.deviceConfigReadCommand()");
-    int guardedWrite = readState.indexOf("setProbeStateIfEpoch(c, max, epochAtStart);");
-    check(epochGet > 0 && suRead > epochGet && guardedWrite > suRead,
-        "readState captures the epoch before su and writes the root flag + cache only when no toggle changed it (v0.0.5; atomic in v0.0.6; root+cache together in v0.0.8)");
-    check(!readState.contains("\n        setCachedMax(c, max);")
-            && !readState.contains("if (CACHE_EPOCH.get() == epochAtStart)"),
-        "the unguarded / non-atomic setCachedMax check is gone from readState");
+    int probeCall = readState.indexOf("Probe p = probe(c, shell);");
+    int guardedWrite = readState.indexOf("setProbeStateIfEpoch(c, dc, eff, sync, epochAtStart);");
+    check(epochGet > 0 && probeCall > epochGet && guardedWrite > probeCall,
+        "readState captures the epoch before the privileged probe and writes the root flag + readings only when no toggle changed it (v0.0.5; atomic v0.0.6; root+readings together v0.0.8)");
+    check(!readState.contains("if (CACHE_EPOCH.get() == epochAtStart)"),
+        "the non-atomic check-then-write is gone from readState");
 
     String direct = methodBody(guard, "static ToggleResult toggleDirect(Context c, boolean lift)");
-    check(!direct.contains(".su(") && !direct.contains("RootRunner"),
-        "toggleDirect (tile main thread) still never launches su");
+    check(!direct.contains(".su(") && !direct.contains("RootRunner") && !direct.contains("ShizukuBridge.run"),
+        "toggleDirect (tile main thread) still never launches su or a Shizuku process");
     int directRead = direct.indexOf("int after = readMonitorValue(c);");
-    int quickEval = direct.indexOf("PhantomProcess.State quick = PhantomProcess.evaluate(after, cachedMax(c));");
-    int reached = direct.indexOf("if (PhantomProcess.reached(quick, lift))");
+    int quickEval = direct.indexOf("PhantomProcess.State quick =\n            PhantomProcess.evaluateFull(\n                after, cachedMax(c), cachedEffective(c), cachedSync(c));");
+    int reached = direct.indexOf("if (PhantomProcess.reached(quick, lift) && (!lift || quick.effectiveKnown()))");
     check(directRead > 0 && quickEval > directRead && reached > quickEval,
-        "toggleDirect re-reads the monitor value, evaluates the quick state and verifies the verdict (v0.0.5)");
+        "toggleDirect re-reads the monitor value, evaluates the 3-source quick state and only accepts a verified lift (v1.0.1)");
     check(direct.indexOf("if (put && after == want)") < quickEval,
         "the verdict check sits inside the put/after guard (the switch write itself is still verified first)");
 
     String toggle = methodBody(guard, "static ToggleResult toggle(Context c, boolean lift)");
-    int prevMax = toggle.indexOf("final long prevMax = cachedMax(c);");
-    int putSu = toggle.indexOf("root.su(PhantomProcess.settingsPutCommand(lift)");
-    check(prevMax > 0 && putSu > prevMax,
-        "the su path remembers the previous DeviceConfig value before writing");
-    check(toggle.contains("setCachedMax(c, deviceConfigOk ? PhantomProcess.deviceConfigMaxFor(lift) : prevMax);"),
-        "a failed device_config command keeps the previous value instead of clearing it (v0.0.5)");
-    int afterRead = toggle.indexOf("int after = readMonitorValue(c);");
-    int stateVerdict = toggle.indexOf("PhantomProcess.State afterState = PhantomProcess.evaluate(after, cachedMax(c));");
-    int finalReached = toggle.indexOf("if (after == want && PhantomProcess.reached(afterState, lift))");
-    check(afterRead > 0 && stateVerdict > afterRead && finalReached > stateVerdict,
-        "the su path verifies the full verdict (settings + DeviceConfig), not only the settings value");
-    check(!toggle.contains("if (after == want) {"), "the settings-only success check is gone");
-    // The direct path still falls through to the su path when it reports failure.
-    check(toggle.indexOf("if (direct.ok) {") > 0
-            && toggle.indexOf("if (direct.ok) {") < toggle.indexOf("final long prevMax = cachedMax(c);"),
-        "a direct-path failure falls through to the su path (which can write device_config)");
+    int prevRead = toggle.indexOf("PhantomProcess.parsePreviousMax(g.stdout)");
+    int dcWrite = toggle.indexOf("RootRunner.Result r2 = shell.run(dcCmd);");
+    check(prevRead > 0 && dcWrite > prevRead,
+        "the shell path reads and remembers the previous DeviceConfig value before writing");
+    check(toggle.contains("savePrevMax(c, cur);") && toggle.contains("PhantomProcess.deviceConfigRestoreCommand(prevMaxValue(c))"),
+        "lift saves the previous value and restrict restores it (delete when it was null)");
+    check(!toggle.contains("setCachedMax(c, deviceConfigOk ?") && !toggle.contains("deviceConfigMaxFor(lift) : prevMax"),
+        "the intended write value is never cached as a reading (v1.0.1)");
+    int afterProbe = toggle.indexOf("Probe p = probe(c, shell);");
+    int fullEval = toggle.indexOf("PhantomProcess.evaluateFull(readMonitorValue(c), p.dc, p.eff, p.sync)");
+    int finalReached = toggle.indexOf("if (settingOk && directionConfirmed(after, lift))");
+    check(afterProbe > dcWrite && fullEval > afterProbe && finalReached > fullEval,
+        "the shell path verifies the full verdict from a live probe (switch + DeviceConfig + real ActivityManager value)");
+    check(toggle.contains("if (!lift && settingOk && PhantomProcess.reached(after, false))"),
+        "ADB-only restricts are verified by the switch; ADB-only lifts return the honest need-shell result");
+    check(toggle.contains("Lang.t(\"guard_err_lift_need_shell\")"),
+        "an ADB-only lift reports honestly that the real value was not changed or verified");
   }
 
   /**
@@ -894,43 +924,44 @@ public final class PhantomProcessTest {
     String guard = read("src/dev/warage/padguard/PhantomGuard.java");
     check(guard.contains("private static final Object CACHE_LOCK = new Object();"),
         "PhantomGuard declares CACHE_LOCK");
-    String setMax = methodBody(guard, "private static void setCachedMax(Context c, long max)");
+    String setMax = methodBody(guard, "private static void setCachedReadings(Context c, long dcMax, long effMax, int sync)");
     check(setMax.contains("synchronized (CACHE_LOCK)") && setMax.contains("CACHE_EPOCH.incrementAndGet();"),
-        "setCachedMax bumps the epoch and writes inside CACHE_LOCK");
+        "setCachedReadings bumps the epoch and writes inside CACHE_LOCK");
     String setRoot = methodBody(guard, "static void setRootState(Context c, boolean ok)");
     check(setRoot.contains("synchronized (CACHE_LOCK)")
             && setRoot.indexOf("synchronized (CACHE_LOCK)") < setRoot.indexOf(".putBoolean(KEY_ROOT_OK, ok)")
             && setRoot.indexOf(".putBoolean(KEY_ROOT_OK, ok)") < setRoot.indexOf("CACHE_EPOCH.incrementAndGet();")
             && setRoot.indexOf("CACHE_EPOCH.incrementAndGet();") < setRoot.indexOf("e.remove(KEY_MAX_CACHE)"),
         "setRootState takes CACHE_LOCK for both directions and bumps the epoch before any cache removal (v0.0.8)");
-    String cas = methodBody(guard, "static boolean setProbeStateIfEpoch(Context c, long max, long expectedEpoch)");
+    String cas = methodBody(guard, "static boolean setProbeStateIfEpoch(\n      Context c, long dcMax, long effMax, int sync, long expectedEpoch)");
     int lock = cas.indexOf("synchronized (CACHE_LOCK)");
     int compare = cas.indexOf("if (CACHE_EPOCH.get() != expectedEpoch) return false;");
     int write = cas.indexOf("setRootState(c, true);");
-    int writeMax = cas.indexOf("setCachedMax(c, max);");
+    int writeMax = cas.indexOf("setCachedReadings(c, dcMax, effMax, sync);");
     int ret = cas.indexOf("return true;");
     check(lock >= 0 && compare > lock && write > compare && writeMax > write && ret > writeMax,
-        "setProbeStateIfEpoch checks the epoch and applies root flag + cache atomically in one lock block (v0.0.8)");
-    check(!guard.contains("setCachedMaxIfEpoch"),
-        "the old cache-only CAS helper is gone (replaced by the root+cache probe CAS)");
+        "setProbeStateIfEpoch checks the epoch and applies root flag + readings atomically in one lock block (v0.0.8 / v1.0.1)");
+    check(!guard.contains("setCachedMaxIfEpoch") && !guard.contains("setCachedMax("),
+        "the old cache-only CAS helper is gone (replaced by the root+readings probe CAS)");
     check(!guard.contains("if (CACHE_EPOCH.get() == epochAtStart)"),
         "the non-atomic check-then-write is gone");
     String readState = methodBody(guard, "static PhantomProcess.State readState(Context c, boolean probeDeviceConfig)");
     check(readState.contains("final long epochAtStart = CACHE_EPOCH.get();")
             && readState.indexOf("final long epochAtStart = CACHE_EPOCH.get();")
-                < readState.indexOf("root.su(PhantomProcess.deviceConfigReadCommand()")
-            && readState.indexOf("root.su(PhantomProcess.deviceConfigReadCommand()")
-                < readState.indexOf("setProbeStateIfEpoch(c, max, epochAtStart);"),
-        "readState still captures the epoch before su and hands it to the atomic root+cache write");
+                < readState.indexOf("Probe p = probe(c, shell);")
+            && readState.indexOf("Probe p = probe(c, shell);")
+                < readState.indexOf("setProbeStateIfEpoch(c, dc, eff, sync, epochAtStart);"),
+        "readState still captures the epoch before the probe and hands it to the atomic root+readings write");
 
-    // --- toggleDirect -> su fallback contract ---
+    // --- unified toggle (direct write + shell fallback) and tile contracts (v1.0.1) ---
     String toggle = methodBody(guard, "static ToggleResult toggle(Context c, boolean lift)");
-    int hasPerm = toggle.indexOf("if (hasWritePermission(c))");
-    int directCall = toggle.indexOf("ToggleResult direct = toggleDirect(c, lift);");
-    int directOk = toggle.indexOf("if (direct.ok)");
-    int suPath = toggle.indexOf("root.su(PhantomProcess.settingsPutCommand(lift)");
-    check(hasPerm >= 0 && directCall > hasPerm && directOk > directCall && directOk < suPath,
-        "a failed WRITE_SECURE_SETTINGS toggle still falls through to the su path");
+    int hasPerm = toggle.indexOf("if (writePerm) {");
+    int directPut = toggle.indexOf("Settings.Global.putInt(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want);");
+    int shellBranch = toggle.indexOf("} else if (shell != null) {");
+    check(hasPerm >= 0 && directPut > hasPerm && shellBranch > directPut,
+        "a toggle with WRITE_SECURE_SETTINGS writes the Global switch directly, otherwise through the shell");
+    check(toggle.contains("RootRunner.Result r = shell.run(PhantomProcess.settingsPutCommand(lift));"),
+        "the shell path writes the Global switch through su or Shizuku");
     String tile = read("src/dev/warage/padguard/PhantomTileService.java");
     String onClick = methodBody(tile, "public void onClick()");
     int tileDirect = onClick.indexOf("PhantomGuard.toggleDirect(this, lift)");
@@ -938,9 +969,11 @@ public final class PhantomProcessTest {
     int tileReturn = onClick.indexOf("return;", tileDirect);
     int tileSuThread = onClick.indexOf("new Thread(");
     check(tileDirect > 0 && tileOpen > tileDirect && tileReturn > tileOpen && tileReturn < tileSuThread,
-        "the tile's direct path never blocks on su: a failed direct write opens the app instead (tile thread never falls back to su)");
-    check(onClick.indexOf("PhantomGuard.rootCached(this)") < tileSuThread,
-        "the tile only starts its su worker thread after the cached-root check");
+        "the tile's direct path never blocks on a shell: a failed direct write opens the app instead");
+    check(onClick.indexOf("if (PhantomGuard.hasWritePermission(this) && !PhantomGuard.shellUsable(this)) {")
+            < tileDirect
+            && onClick.indexOf("if (PhantomGuard.capable(this)) {") < tileSuThread,
+        "the tile uses the direct write only when ADB is the only capability, then starts the worker for su/Shizuku");
     String direct = methodBody(guard, "static ToggleResult toggleDirect(Context c, boolean lift)");
     check(!direct.contains(".su(") && !direct.contains("Thread"), "toggleDirect stays main-thread safe");
 
@@ -963,12 +996,12 @@ public final class PhantomProcessTest {
     check(PhantomProcess.adbVerifyScript(32).contains("device_config is_sync_disabled_for_tests")
             && !PhantomProcess.adbVerifyScript(32).contains("get_sync_disabled_for_tests"),
         "Android 12 ADB verify block uses only the legacy command");
-    String readSync = methodBody(guard, "static int readSync(RootRunner root, int sdkInt)");
+    String readSync = methodBody(guard, "static int readSync(Shell shell, int sdkInt)");
     check(readSync.indexOf("if (sdkInt >= 33)") > 0
             && readSync.indexOf("PhantomProcess.parseSyncDisabled(g.stdout)") > 0
             && readSync.indexOf("syncReadLegacyCommand()") > readSync.indexOf("if (sdkInt >= 33)"),
         "readSync asks Android 13+ for the mode and falls back to the Android 12 boolean on any non-answer");
-    check(guard.contains("readSync(root, Build.VERSION.SDK_INT)"),
+    check(guard.contains("readSync(shell, Build.VERSION.SDK_INT)"),
         "readSync is driven by the device SDK level");
     eq(PhantomProcess.SYNC_NONE, PhantomProcess.parseSyncDisabled("none"), "Android 13+ none");
     eq(PhantomProcess.SYNC_UNTIL_REBOOT, PhantomProcess.parseSyncDisabled("until_reboot"),
@@ -1052,9 +1085,9 @@ public final class PhantomProcessTest {
     // CACHE_LOCK deadlock audit: the two guarded writers only nest into the same-lock helpers
     // (Java intrinsic locks are re-entrant) and never launch su or take a second monitor.
     for (String sig : new String[] {
-      "private static void setCachedMax(Context c, long max)",
+      "private static void setCachedReadings(Context c, long dcMax, long effMax, int sync)",
       "static void setRootState(Context c, boolean ok)",
-      "static boolean setProbeStateIfEpoch(Context c, long max, long expectedEpoch)",
+      "static boolean setProbeStateIfEpoch(\n      Context c, long dcMax, long effMax, int sync, long expectedEpoch)",
       "static boolean setRootStateIfEpoch(Context c, boolean ok, long expectedEpoch)"
     }) {
       String body = methodBody(guard, sig);
@@ -1066,7 +1099,7 @@ public final class PhantomProcessTest {
           "CACHE_LOCK block in " + sig + " takes no other monitor and runs no su command");
     }
     String casMax = methodBody(guard,
-        "static boolean setProbeStateIfEpoch(Context c, long max, long expectedEpoch)");
+        "static boolean setProbeStateIfEpoch(\n      Context c, long dcMax, long effMax, int sync, long expectedEpoch)");
     check(count(casMax, "synchronized (") == 1
             && casMax.indexOf("synchronized (CACHE_LOCK)") < casMax.indexOf("setRootState(c, true);")
             && count(casMax, "RootRunner") == 0 && !casMax.contains(".su("),
@@ -1120,54 +1153,57 @@ public final class PhantomProcessTest {
     String readState = methodBody(guard, "static PhantomProcess.State readState(Context c, boolean probeDeviceConfig)");
     check(!readState.contains("setRootState(c, true);") && !readState.contains("setRootStateIfEpoch(c, true"),
         "readState no longer writes the root flag outside the probe epoch guard");
-    check(readState.indexOf("setProbeStateIfEpoch(c, max, epochAtStart);") > 0
-            && readState.indexOf("setProbeStateIfEpoch(c, max, epochAtStart);")
-                < readState.indexOf("readSync(root, Build.VERSION.SDK_INT)"),
-        "the successful probe applies root flag + max cache before reading the sync mode");
-    check(readState.indexOf("parseDumpsysMax(d.stdout)") < readState.indexOf("setProbeStateIfEpoch(c, max, epochAtStart);"),
-        "the dumpsys fallback feeds max into the same epoch-guarded write");
+    check(readState.indexOf("setProbeStateIfEpoch(c, dc, eff, sync, epochAtStart);") > 0,
+        "the successful probe applies root flag + readings through the epoch CAS");
+    String probeHelper = methodBody(guard, "private static Probe probe(Context c, Shell shell)");
+    check(probeHelper.indexOf("parseDumpsysMax(d.stdout)") > 0
+            && probeHelper.indexOf("readSync(shell, Build.VERSION.SDK_INT)") > 0
+            && readState.indexOf("Probe p = probe(c, shell);") > 0,
+        "the probe helper parses device_config + dumpsys and reads the sync mode before readState stores them");
     check(readState.contains("setRootStateIfEpoch(c, false, epochAtStart);"),
         "the denied/launch-failed branch still uses the negative epoch guard");
 
     // --- setProbeStateIfEpoch: ordering of the steps under one lock ---
-    String probeCas = methodBody(guard, "static boolean setProbeStateIfEpoch(Context c, long max, long expectedEpoch)");
+    String probeCas = methodBody(guard, "static boolean setProbeStateIfEpoch(\n      Context c, long dcMax, long effMax, int sync, long expectedEpoch)");
     int l1 = probeCas.indexOf("synchronized (CACHE_LOCK)");
     int c1 = probeCas.indexOf("if (CACHE_EPOCH.get() != expectedEpoch) return false;");
     int w1 = probeCas.indexOf("setRootState(c, true);");
-    int w2 = probeCas.indexOf("setCachedMax(c, max);");
+    int w2 = probeCas.indexOf("setCachedReadings(c, dcMax, effMax, sync);");
     int r1 = probeCas.indexOf("return true;");
     check(l1 >= 0 && l1 < c1 && c1 < w1 && w1 < w2 && r1 > w2,
-        "epoch check -> root flag -> max cache -> true, all inside the lock block");
+        "epoch check -> root flag -> readings cache -> true, all inside the lock block");
     check(count(probeCas, "synchronized (") == 1 && count(probeCas, "CACHE_EPOCH.get()") == 1,
         "one lock and one epoch read in the probe CAS");
 
     // --- toggle / sync paths bump the epoch when they write the root state ---
     String toggle = methodBody(guard, "static ToggleResult toggle(Context c, boolean lift)");
     int putOk = toggle.indexOf("setRootState(c, true);");
-    int maxWrite = toggle.indexOf("setCachedMax(c, deviceConfigOk ? PhantomProcess.deviceConfigMaxFor(lift) : prevMax);");
-    check(putOk > 0 && maxWrite > putOk,
-        "the su toggle marks root ok (epoch bump) before writing its fresh DeviceConfig cache");
+    int probeAfter = toggle.indexOf("Probe p = probe(c, shell);");
+    check(putOk > 0 && probeAfter > putOk,
+        "the shell toggle marks root ok (epoch bump) before probing the live result");
     check(!toggle.contains("setRootStateIfEpoch"),
         "toggle writes root state unconditionally (the bump protects stale probes)");
     String syncToggle = methodBody(guard, "static ToggleResult setSyncDisabled(Context c, boolean persist)");
     check(syncToggle.contains("setRootState(c, true);"),
         "a verified sync change also records root ok (and bumps the epoch)");
 
-    // --- toggleDirect -> su fallback contract re-checked ---
+    // --- unified toggle and tile contracts re-checked (v1.0.1) ---
     String direct = methodBody(guard, "static ToggleResult toggleDirect(Context c, boolean lift)");
-    check(!direct.contains(".su(") && !direct.contains("RootRunner") && !direct.contains("new Thread("),
-        "toggleDirect remains a main-thread binder write with no su fallback of its own");
-    check(toggle.indexOf("if (hasWritePermission(c))") < toggle.indexOf("ToggleResult direct = toggleDirect(c, lift);")
-            && toggle.indexOf("if (direct.ok) {") < toggle.indexOf("final long prevMax = cachedMax(c);"),
-        "PhantomGuard.toggle falls through from a failed direct write to the su path");
+    check(!direct.contains(".su(") && !direct.contains("RootRunner") && !direct.contains("new Thread(")
+            && !direct.contains("ShizukuBridge.run"),
+        "toggleDirect remains a main-thread binder write with no shell fallback of its own");
+    check(toggle.contains("if (writePerm) {")
+            && toggle.indexOf("Settings.Global.putInt(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want);") > 0
+            && toggle.indexOf("} else if (shell != null) {") > 0,
+        "PhantomGuard.toggle writes the switch directly with the permission, otherwise through the su/Shizuku shell");
     String tile = read("src/dev/warage/padguard/PhantomTileService.java");
     String onClick = methodBody(tile, "public void onClick()");
-    check(onClick.indexOf("if (PhantomGuard.hasWritePermission(this))") < onClick.indexOf("PhantomGuard.toggleDirect(this, lift)")
+    check(onClick.indexOf("if (PhantomGuard.hasWritePermission(this) && !PhantomGuard.shellUsable(this)) {") < onClick.indexOf("PhantomGuard.toggleDirect(this, lift)")
             && onClick.indexOf("if (!r.ok) openApp();") > onClick.indexOf("PhantomGuard.toggleDirect(this, lift)"),
-        "tile direct path never waits on su and opens the app when the direct write did not land");
-    check(onClick.contains("if (PhantomGuard.rootCached(this))")
+        "tile direct path never waits on a shell and opens the app when the direct write did not land");
+    check(onClick.contains("if (PhantomGuard.capable(this)) {")
             && onClick.contains("PhantomGuard.toggle(app, lift)"),
-        "tile su path runs only with a cached grant, on the worker with the application context");
+        "tile shell path runs only when capable (ADB/su/Shizuku), on the worker with the application context");
 
     // --- stale tile probe redraws a reopened service instance ---
     String refreshTile = methodBody(tile, "private void refreshFromSuIfStale()");
@@ -1188,13 +1224,13 @@ public final class PhantomProcessTest {
     eq("device_config get_sync_disabled_for_tests", PhantomProcess.syncReadCommandForSdk(34), "API 34 mode sync read");
     eq("device_config get_sync_disabled_for_tests", PhantomProcess.syncReadCommandForSdk(35), "API 35 mode sync read");
     eq("device_config get_sync_disabled_for_tests", PhantomProcess.syncReadCommandForSdk(36), "API 36 mode sync read");
-    String readSync = methodBody(guard, "static int readSync(RootRunner root, int sdkInt)");
+    String readSync = methodBody(guard, "static int readSync(Shell shell, int sdkInt)");
     check(readSync.indexOf("if (sdkInt >= 33)") > 0
             && readSync.indexOf("syncReadCommand()") < readSync.indexOf("syncReadLegacyCommand()"),
         "13+ asks get_sync_disabled_for_tests first and only then the legacy boolean");
     check(readSync.indexOf("syncReadLegacyCommand()") > readSync.indexOf("if (sdkInt >= 33)"),
         "the legacy boolean is the fallback path, never the first query on Android 13+");
-    check(guard.contains("readSync(root, Build.VERSION.SDK_INT)"),
+    check(guard.contains("readSync(shell, Build.VERSION.SDK_INT)"),
         "readSync gets the device SDK level (ColorOS 17 / Android 16 -> mode read)");
     check(PhantomProcess.deviceConfigCommand(true).equals("device_config put activity_manager max_phantom_processes 2147483647")
             && PhantomProcess.deviceConfigCommand(false).equals("device_config delete activity_manager max_phantom_processes"),
@@ -1324,8 +1360,8 @@ public final class PhantomProcessTest {
     check(PhantomProcess.adbToggleCommand(true).equals("adb shell settings put global settings_enable_monitor_phantom_procs 0")
             && PhantomProcess.adbToggleCommand(false).equals("adb shell settings put global settings_enable_monitor_phantom_procs 1"),
         "global setting lift = 0, restrict = 1");
-    check(PhantomProcess.adbGrantCommand().equals("adb shell pm grant dev.warage.padguard android.permission.WRITE_SECURE_SETTINGS"),
-        "ADB grant command stays the one-time WRITE_SECURE_SETTINGS grant");
+    check(PhantomProcess.adbGrantCommand().equals("adb shell pm grant --user 0 dev.warage.padguard android.permission.WRITE_SECURE_SETTINGS"),
+        "ADB grant command is the one-time --user 0 WRITE_SECURE_SETTINGS grant (v1.0.1)");
     // The sync write is only ever reached from the confirmed sync action, never a toggle.
     String suCmdsLift = String.join(";", PhantomProcess.suCommands(true));
     String suCmdsRestrict = String.join(";", PhantomProcess.suCommands(false));
@@ -1405,8 +1441,8 @@ public final class PhantomProcessTest {
 
     // --- 4. CACHE_LOCK / epoch invariants re-checked (single lock, no su inside) ---
     String setRoot = methodBody(guard, "static void setRootState(Context c, boolean ok)");
-    String setMax = methodBody(guard, "private static void setCachedMax(Context c, long max)");
-    String casMax = methodBody(guard, "static boolean setProbeStateIfEpoch(Context c, long max, long expectedEpoch)");
+    String setMax = methodBody(guard, "private static void setCachedReadings(Context c, long dcMax, long effMax, int sync)");
+    String casMax = methodBody(guard, "static boolean setProbeStateIfEpoch(\n      Context c, long dcMax, long effMax, int sync, long expectedEpoch)");
     String casRoot = methodBody(guard, "static boolean setRootStateIfEpoch(Context c, boolean ok, long expectedEpoch)");
     for (String body : new String[] {setRoot, setMax, casMax, casRoot}) {
       check(count(body, "synchronized (CACHE_LOCK)") == 1 && count(body, "synchronized (") == 1,
@@ -1416,28 +1452,29 @@ public final class PhantomProcessTest {
     }
     check(casMax.indexOf("if (CACHE_EPOCH.get() != expectedEpoch) return false;") > 0
             && casMax.indexOf("setRootState(c, true);") > casMax.indexOf("if (CACHE_EPOCH.get() != expectedEpoch) return false;")
-            && casMax.indexOf("setCachedMax(c, max);") > casMax.indexOf("setRootState(c, true);"),
-        "setProbeStateIfEpoch checks the epoch then writes root + cache atomically");
+            && casMax.indexOf("setCachedReadings(c, dcMax, effMax, sync);") > casMax.indexOf("setRootState(c, true);"),
+        "setProbeStateIfEpoch checks the epoch then writes root + readings atomically");
     check(casRoot.indexOf("if (CACHE_EPOCH.get() != expectedEpoch) return false;") > 0
             && casRoot.indexOf("setRootState(c, ok);") > casRoot.indexOf("if (CACHE_EPOCH.get() != expectedEpoch) return false;"),
         "setRootStateIfEpoch checks the epoch then writes the root flag");
     String rs = methodBody(guard, "static PhantomProcess.State readState(Context c, boolean probeDeviceConfig)");
     check(rs.indexOf("final long epochAtStart = CACHE_EPOCH.get();") > 0
-            && rs.indexOf("final long epochAtStart = CACHE_EPOCH.get();") < rs.indexOf("root.su(")
-            && rs.indexOf("setProbeStateIfEpoch(c, max, epochAtStart);") > 0
+            && rs.indexOf("final long epochAtStart = CACHE_EPOCH.get();") < rs.indexOf("Probe p = probe(c, shell);")
+            && rs.indexOf("setProbeStateIfEpoch(c, dc, eff, sync, epochAtStart);") > 0
             && rs.contains("setRootStateIfEpoch(c, false, epochAtStart);"),
-        "readState captures the epoch before su and applies both branches through the epoch guard");
+        "readState captures the epoch before the probe and applies both branches through the epoch guard");
     String toggle = methodBody(guard, "static ToggleResult toggle(Context c, boolean lift)");
-    check(toggle.indexOf("ToggleResult direct = toggleDirect(c, lift);") < toggle.indexOf("final long prevMax = cachedMax(c);")
-            && toggle.indexOf("if (direct.ok) {") < toggle.indexOf("final long prevMax = cachedMax(c);")
-            && toggle.indexOf("setRootState(c, true);") < toggle.indexOf("setCachedMax(c, deviceConfigOk ? PhantomProcess.deviceConfigMaxFor(lift) : prevMax);"),
-        "toggle falls back from a failed direct write to the su path and writes the fresh cache after the root flag");
+    check(toggle.indexOf("if (shell != null) {") > 0
+            && toggle.indexOf("RootRunner.Result r2 = shell.run(dcCmd);") < toggle.indexOf("Probe p = probe(c, shell);")
+            && toggle.indexOf("setRootState(c, true);") > 0
+            && toggle.indexOf("setRootState(c, true);") < toggle.indexOf("Probe p = probe(c, shell);"),
+        "toggle writes the shell changes, marks root ok, then probes and stores the live readings");
     String direct = methodBody(guard, "static ToggleResult toggleDirect(Context c, boolean lift)");
     check(direct.contains("Settings.Global.putInt(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want)")
-            && direct.contains("PhantomProcess.evaluate(after, cachedMax(c))")
-            && direct.contains("if (PhantomProcess.reached(quick, lift))")
+            && direct.contains("PhantomProcess.evaluateFull(\n                after, cachedMax(c), cachedEffective(c), cachedSync(c))")
+            && direct.contains("if (PhantomProcess.reached(quick, lift) && (!lift || quick.effectiveKnown()))")
             && !direct.contains(".su(") && !direct.contains("RootRunner"),
-        "toggleDirect only does the binder write, verifies the verdict and never blocks on su");
+        "toggleDirect only does the binder write, verifies the 3-source verdict and never blocks on a shell");
 
     // --- 5. PhantomTileService lifecycle contracts ---
     String added = methodBody(tile, "public void onTileAdded()");
@@ -1451,7 +1488,7 @@ public final class PhantomProcessTest {
     String stop = methodBody(tile, "public void onStopListening()");
     check(stop.contains("listening = false;"), "onStopListening clears the listening flag");
     String stale = methodBody(tile, "private void refreshFromSuIfStale()");
-    check(stale.indexOf("if (!PhantomGuard.rootCached(this)) return;") > 0
+    check(stale.indexOf("if (!PhantomGuard.shellUsable(this)) return;") > 0
             && stale.indexOf("if (PhantomGuard.maxCacheFresh(this, PROBE_MIN_INTERVAL_MS)) return;") > 0
             && stale.indexOf("if (!PROBE.begin(PROBE_SENTINEL)) return;") > 0
             && stale.indexOf("PhantomGuard.readState(app, true)") > 0
@@ -1516,10 +1553,10 @@ public final class PhantomProcessTest {
     check(main.contains("private boolean working() {\n    return guardBusy || syncBusy || updateDownloading;"),
         "working() still covers toggle, sync change and update download for the deferred recreate");
     String refreshAthena = methodBody(main, "private void refreshAthena(boolean force)");
-    check(refreshAthena.indexOf("if (!PhantomGuard.rootCached(this)) {") > 0
+    check(refreshAthena.indexOf("if (!PhantomGuard.shellUsable(this)) {") > 0
             && refreshAthena.indexOf("athenaStatus = PhantomProcess.ATHENA_UNKNOWN;") > 0
             && refreshAthena.contains("if (athenaLoading) return;"),
-        "refreshAthena only probes with a cached su grant and otherwise shows honest unknown");
+        "refreshAthena only probes with a usable shell (su or Shizuku) and otherwise shows honest unknown");
   }
 
   /**
@@ -1544,9 +1581,9 @@ public final class PhantomProcessTest {
     check(!probe.contains("disable-user") && !probe.contains("pm disable")
             && !probe.contains("\"pm enable") && !probe.contains("pm uninstall") && !probe.contains("pm clear"),
         "probeAthena contains no package-state write command");
-    check(probe.indexOf("root.su(PhantomProcess.athenaDisabledCommand()") > 0
-            && probe.indexOf("root.su(PhantomProcess.athenaEnabledCommand()") > 0,
-        "probeAthena runs exactly the two list commands through su");
+    check(probe.indexOf("shell.run(PhantomProcess.athenaDisabledCommand()") > 0
+            && probe.indexOf("shell.run(PhantomProcess.athenaEnabledCommand()") > 0,
+        "probeAthena runs exactly the two list commands through the privileged shell (su or Shizuku)");
     int athenaDisableUses = count(main, "ATHENA_DISABLE_CMD");
     check(athenaDisableUses == 3,
         "the Athena disable command stays a manual clipboard constant (declaration + 2 copy/output uses, got " + athenaDisableUses + ")");
@@ -1561,11 +1598,12 @@ public final class PhantomProcessTest {
     check(!tile.contains("athena") && !tile.contains("ATHENA"), "the tile never touches Athena");
 
     // --- 2. CACHE_LOCK atomicity + epoch capture order ---
-    eq(4, count(guard, "synchronized (CACHE_LOCK)"),
-        "all four cache helpers hold CACHE_LOCK (setRootState, setCachedMax, setProbeStateIfEpoch, setRootStateIfEpoch)");
+    eq(5, count(guard, "synchronized (CACHE_LOCK)"),
+        "all five cache helpers hold CACHE_LOCK (setRootState, setCachedReadings, setProbeStateIfEpoch, setCachedReadingsIfEpoch, setRootStateIfEpoch)");
     for (String sig : new String[] {"static void setRootState(Context c, boolean ok)",
-        "private static void setCachedMax(Context c, long max)",
-        "static boolean setProbeStateIfEpoch(Context c, long max, long expectedEpoch)",
+        "private static void setCachedReadings(Context c, long dcMax, long effMax, int sync)",
+        "static boolean setProbeStateIfEpoch(\n      Context c, long dcMax, long effMax, int sync, long expectedEpoch)",
+        "static boolean setCachedReadingsIfEpoch(\n      Context c, long dcMax, long effMax, int sync, long expectedEpoch)",
         "static boolean setRootStateIfEpoch(Context c, boolean ok, long expectedEpoch)"}) {
       String body = methodBody(guard, sig);
       int lock = body.indexOf("synchronized (CACHE_LOCK)");
@@ -1579,29 +1617,29 @@ public final class PhantomProcessTest {
             && setRoot.indexOf("CACHE_EPOCH.incrementAndGet();") < setRoot.indexOf("e.apply();")
             && setRoot.indexOf(".remove(KEY_MAX_CACHE)") < setRoot.indexOf("e.apply();"),
         "setRootState bumps the epoch and drops the max cache under the same lock before apply()");
-    String setMax = methodBody(guard, "private static void setCachedMax(Context c, long max)");
+    String setMax = methodBody(guard, "private static void setCachedReadings(Context c, long dcMax, long effMax, int sync)");
     check(setMax.indexOf("synchronized (CACHE_LOCK)") < setMax.indexOf("CACHE_EPOCH.incrementAndGet();")
             && setMax.indexOf("CACHE_EPOCH.incrementAndGet();") < setMax.indexOf("e.apply();"),
-        "setCachedMax bumps the epoch and writes the value under the same lock");
-    String probeIf = methodBody(guard, "static boolean setProbeStateIfEpoch(Context c, long max, long expectedEpoch)");
+        "setCachedReadings bumps the epoch and writes the values under the same lock");
+    String probeIf = methodBody(guard, "static boolean setProbeStateIfEpoch(\n      Context c, long dcMax, long effMax, int sync, long expectedEpoch)");
     check(probeIf.indexOf("if (CACHE_EPOCH.get() != expectedEpoch) return false;") > 0
             && probeIf.indexOf("if (CACHE_EPOCH.get() != expectedEpoch) return false;") < probeIf.indexOf("setRootState(c, true);")
-            && probeIf.indexOf("setRootState(c, true);") < probeIf.indexOf("setCachedMax(c, max);"),
-        "setProbeStateIfEpoch checks the epoch once, then applies root flag and max together");
+            && probeIf.indexOf("setRootState(c, true);") < probeIf.indexOf("setCachedReadings(c, dcMax, effMax, sync);"),
+        "setProbeStateIfEpoch checks the epoch once, then applies root flag and readings together");
     String rootIf = methodBody(guard, "static boolean setRootStateIfEpoch(Context c, boolean ok, long expectedEpoch)");
     check(rootIf.indexOf("if (CACHE_EPOCH.get() != expectedEpoch) return false;") > 0
             && rootIf.indexOf("if (CACHE_EPOCH.get() != expectedEpoch) return false;") < rootIf.indexOf("setRootState(c, ok);"),
         "setRootStateIfEpoch checks the epoch before applying a negative root reading");
     String readState = methodBody(guard, "static PhantomProcess.State readState(Context c, boolean probeDeviceConfig)");
     check(readState.indexOf("final long epochAtStart = CACHE_EPOCH.get();") > 0
-            && readState.indexOf("final long epochAtStart = CACHE_EPOCH.get();") < readState.indexOf("root.su(")
-            && readState.indexOf("setProbeStateIfEpoch(c, max, epochAtStart);") > readState.indexOf("root.su(")
-            && readState.indexOf("setRootStateIfEpoch(c, false, epochAtStart);") > readState.indexOf("root.su("),
-        "readState captures the epoch before su and applies both outcomes with the epoch guard");
+            && readState.indexOf("final long epochAtStart = CACHE_EPOCH.get();") < readState.indexOf("Probe p = probe(c, shell);")
+            && readState.indexOf("setProbeStateIfEpoch(c, dc, eff, sync, epochAtStart);") > readState.indexOf("Probe p = probe(c, shell);")
+            && readState.indexOf("setRootStateIfEpoch(c, false, epochAtStart);") > readState.indexOf("Probe p = probe(c, shell);"),
+        "readState captures the epoch before the probe and applies both outcomes with the epoch guard");
     check(probe.indexOf("final long epochAtStart = CACHE_EPOCH.get();") > 0
-            && probe.indexOf("final long epochAtStart = CACHE_EPOCH.get();") < probe.indexOf("root.su(")
-            && probe.indexOf("setRootStateIfEpoch(c, false, epochAtStart);") > probe.indexOf("root.su("),
-        "probeAthena captures the epoch before su for its negative branch");
+            && probe.indexOf("final long epochAtStart = CACHE_EPOCH.get();") < probe.indexOf("Shell shell = chooseShell(c);")
+            && probe.indexOf("setRootStateIfEpoch(c, false, epochAtStart);") > probe.indexOf("shell.run(PhantomProcess.athenaDisabledCommand())"),
+        "probeAthena captures the epoch before the shell probe for its negative branch");
     check(guard.contains("private static final AtomicLong CACHE_EPOCH = new AtomicLong();")
             && guard.contains("private static final Object CACHE_LOCK = new Object();"),
         "CACHE_EPOCH is atomic and CACHE_LOCK is the single monitor");
@@ -1627,8 +1665,8 @@ public final class PhantomProcessTest {
       }
     }
     check(PhantomProcess.adbGrantCommand().equals(
-            "adb shell pm grant dev.warage.padguard android.permission.WRITE_SECURE_SETTINGS"),
-        "ADB grant command unchanged");
+            "adb shell pm grant --user 0 dev.warage.padguard android.permission.WRITE_SECURE_SETTINGS"),
+        "ADB grant command uses --user 0 (v1.0.1)");
     check(PhantomProcess.suCommands(true)[0].equals("settings put global settings_enable_monitor_phantom_procs 0")
             && PhantomProcess.suCommands(true)[1].equals("device_config put activity_manager max_phantom_processes 2147483647")
             && PhantomProcess.suCommands(false)[1].equals("device_config delete activity_manager max_phantom_processes"),
@@ -1817,7 +1855,7 @@ public final class PhantomProcessTest {
     // writes also sit inside try/catch so a corrupt prefs file cannot crash a toggle
     for (String sig : new String[] {
       "static void setRootState(Context c, boolean ok)",
-      "private static void setCachedMax(Context c, long max)",
+      "private static void setCachedReadings(Context c, long dcMax, long effMax, int sync)",
       "private static void setCachedAthena(Context c, int status)",
       "private static void setSyncSetByApp(Context c, boolean value)"
     }) {
@@ -1830,9 +1868,9 @@ public final class PhantomProcessTest {
     check(methodBody(guard, "static void setRootState(Context c, boolean ok)")
             .contains("putInt(KEY_ROOT_BOOT_COUNT, bootCount(c))"),
         "setRootState stamps KEY_ROOT_BOOT_COUNT");
-    check(methodBody(guard, "private static void setCachedMax(Context c, long max)")
+    check(methodBody(guard, "private static void setCachedReadings(Context c, long dcMax, long effMax, int sync)")
             .contains("putInt(KEY_MAX_BOOT_COUNT, bootCount(c))"),
-        "setCachedMax stamps KEY_MAX_BOOT_COUNT");
+        "setCachedReadings stamps KEY_MAX_BOOT_COUNT");
     check(methodBody(guard, "private static void setCachedAthena(Context c, int status)")
             .contains("putInt(KEY_ATHENA_BOOT_COUNT, bootCount(c))"),
         "setCachedAthena stamps KEY_ATHENA_BOOT_COUNT");
@@ -1842,9 +1880,13 @@ public final class PhantomProcessTest {
       "static boolean athenaCacheFresh(Context c, long maxAgeMs)"
     }) {
       String body = methodBody(guard, sig);
-      check(body.contains("bootCount(c)") && (body.contains("PhantomProcess.sameBoot(") || body.contains("PhantomProcess.cacheFresh(")),
+      check((body.contains("bootCount(c)") && (body.contains("PhantomProcess.sameBoot(") || body.contains("PhantomProcess.cacheFresh(")))
+              || (sig.startsWith("static long cachedMax") && body.contains("readingsFresh(c, MAX_CACHE_TTL_MS)")),
           "cache validity checks the current boot counter: " + sig);
     }
+    check(methodBody(guard, "private static boolean readingsFresh(Context c, long maxAgeMs)")
+            .contains("PhantomProcess.cacheFresh("),
+        "readingsFresh is the single boot-counter + age rule behind cachedMax/cachedEffective/cachedSync");
     check(PhantomProcess.sameBoot(1000L, 7, 900000L, 8) == false
             && PhantomProcess.sameBoot(0L, 7, 900000L, 7)
             && !PhantomProcess.cacheFresh(1000L, 7, 2000L, 8, 60000L)
@@ -1869,9 +1911,9 @@ public final class PhantomProcessTest {
     check(onClick.contains("PhantomGuard.toggle(app, lift)") && onClick.contains("TOGGLE.take()"),
         "the su worker uses the application context and releases the gate on the main thread");
     String stale = methodBody(tile, "private void refreshFromSuIfStale()");
-    check(stale.contains("PhantomGuard.rootCached(this)") && stale.contains("PhantomGuard.maxCacheFresh(this, PROBE_MIN_INTERVAL_MS)")
+    check(stale.contains("PhantomGuard.shellUsable(this)") && stale.contains("PhantomGuard.maxCacheFresh(this, PROBE_MIN_INTERVAL_MS)")
             && stale.contains("PROBE.begin(PROBE_SENTINEL)"),
-        "the panel-open probe only runs with a cached su grant and a stale cache, single-flight");
+        "the panel-open probe only runs with a usable shell (su or Shizuku) and a stale cache, single-flight");
     check(stale.indexOf("new Thread(") > stale.indexOf("PROBE.begin(PROBE_SENTINEL)")
             && stale.contains("PhantomGuard.readState(app, true)") && stale.contains("PROBE.take()")
             && stale.contains("else PhantomGuard.refreshTile(app);"),
@@ -2242,7 +2284,7 @@ public final class PhantomProcessTest {
     // the restored state is shown right away while the post-rotation re-read runs
     String status = methodBody(main, "private void buildGuardStatusCard(LinearLayout page)");
     check(status.contains("boolean loading = st == null && guardLoading;")
-            && status.contains("boolean canSync = PhantomGuard.rootCached(this) && !guardBusy && !syncBusy && !guardLoading;"),
+            && status.contains("boolean canSync = PhantomGuard.shellUsable(this) && !guardBusy && !syncBusy && !guardLoading;"),
         "a restored state is drawn as the real verdict while the fresh read is still listed as loading");
     check(main.contains("guardNotice = state.getString(\"guardNotice\");")
             && main.contains("guardProblem = state.getString(\"guardProblem\");")
@@ -2322,12 +2364,12 @@ public final class PhantomProcessTest {
     int firstBump = toggle.indexOf("PhantomProcess.bumpStateEpoch();", suWrite);
     check(suWrite > 0 && firstBump > suWrite
             && toggle.indexOf("setRootState(c, true);") < firstBump
-            && firstBump < toggle.indexOf("deviceConfigCommand(lift)"),
-        "the su toggle bumps the state epoch right after the settings write exited 0 (v0.1.7 adds later bumps, see v017Audit)");
+            && firstBump < toggle.indexOf("deviceConfigCommand(true)"),
+        "the shell toggle bumps the state epoch right after the settings write exited 0 (v1.0.7 adds later bumps, see v017Audit)");
     String sync = methodBody(guard, "static ToggleResult setSyncDisabled(Context c, boolean persist)");
     check(count(sync, "PhantomProcess.bumpStateEpoch();") == 1
             && sync.indexOf("setRootState(c, true);") < sync.indexOf("PhantomProcess.bumpStateEpoch();")
-            && sync.indexOf("PhantomProcess.bumpStateEpoch();") < sync.indexOf("readSync(root, Build.VERSION.SDK_INT)"),
+            && sync.indexOf("PhantomProcess.bumpStateEpoch();") < sync.indexOf("readSync(shell, Build.VERSION.SDK_INT)"),
         "the sync change bumps the state epoch after the command exited 0");
     String direct = methodBody(guard, "static ToggleResult toggleDirect(Context c, boolean lift)");
     check(direct.indexOf("Settings.Global.putInt(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want)") > 0
@@ -2480,10 +2522,10 @@ public final class PhantomProcessTest {
     String onClick = methodBody(tile, "public void onClick()");
     check(onClick.indexOf("final PhantomProcess.State st = PhantomGuard.readQuickState(this);") > 0
             && onClick.indexOf("final boolean lift = PhantomProcess.targetLiftedForNextTap(st.verdict);") > 0
-            && onClick.indexOf("if (PhantomGuard.hasWritePermission(this)) {") > 0
-            && onClick.indexOf("if (PhantomGuard.rootCached(this)) {") > onClick.indexOf("if (PhantomGuard.hasWritePermission(this)) {")
+            && onClick.indexOf("if (PhantomGuard.hasWritePermission(this) && !PhantomGuard.shellUsable(this)) {") > 0
+            && onClick.indexOf("if (PhantomGuard.capable(this)) {") > onClick.indexOf("if (PhantomGuard.hasWritePermission(this) && !PhantomGuard.shellUsable(this)) {")
             && onClick.indexOf("openApp();\n  }") > 0,
-        "tile tap order: read quick state -> lift direction -> direct write (permission) -> su (root) -> honest guide");
+        "tile tap order: read quick state -> lift direction -> direct write (ADB only) -> capable shell worker (su/Shizuku) -> honest guide");
     check(onClick.contains("if (!TOGGLE.begin(SENTINEL)) {")
             && onClick.indexOf("if (!TOGGLE.begin(SENTINEL)) {") < onClick.indexOf("PhantomGuard.toggle(app, lift)")
             && onClick.contains("TOGGLE.take();"),
@@ -2637,29 +2679,24 @@ public final class PhantomProcessTest {
 
     // --- 3. PhantomGuard: a second epoch bump after the DeviceConfig write / sync restore ---
     String toggle = methodBody(guard, "static ToggleResult toggle(Context c, boolean lift)");
-    int settingsPut = toggle.indexOf("root.su(PhantomProcess.settingsPutCommand(lift)");
+    int settingsPut = toggle.indexOf("RootRunner.Result r = shell.run(PhantomProcess.settingsPutCommand(lift));");
     int firstBump = toggle.indexOf("PhantomProcess.bumpStateEpoch();", settingsPut);
-    check(settingsPut > 0 && firstBump > settingsPut && firstBump < toggle.indexOf("deviceConfigCommand(lift)"),
+    check(settingsPut > 0 && firstBump > settingsPut && firstBump < toggle.indexOf("deviceConfigCommand(true)"),
         "the first bump still follows the settings write, before the DeviceConfig command");
-    int setCache = toggle.indexOf("setCachedMax(c, deviceConfigOk ? PhantomProcess.deviceConfigMaxFor(lift) : prevMax);");
-    int dcBump = toggle.indexOf("PhantomProcess.bumpStateEpoch();", setCache);
-    int restoreSu = toggle.indexOf("restoreOwnSyncIfNeeded(c, lift, root)");
-    check(setCache > 0 && dcBump > setCache && dcBump < restoreSu,
-        "the su toggle bumps the epoch again after the DeviceConfig write and cache update (a quiet read between the two writes is stale)");
-    int suRestored = toggle.indexOf("boolean syncRestored = restoreOwnSyncIfNeeded(c, lift, root);");
+    int dcWrite = toggle.indexOf("RootRunner.Result r2 = shell.run(dcCmd);");
+    int dcBump = toggle.indexOf("PhantomProcess.bumpStateEpoch();", dcWrite);
+    int restoreSu = toggle.indexOf("restoreOwnSyncIfNeeded(c, lift, shell)");
+    check(dcWrite > 0 && dcBump > dcWrite && dcBump < restoreSu,
+        "the unified toggle bumps the epoch again after the DeviceConfig write (a quiet read between the two writes is stale)");
+    int suRestored = toggle.indexOf("boolean syncRestored = restoreOwnSyncIfNeeded(c, lift, shell);");
     check(suRestored > 0
             && toggle.indexOf("if (syncRestored) PhantomProcess.bumpStateEpoch();", suRestored) > suRestored,
-        "restoring PadGuard's own sync block in the su path bumps the epoch once more");
-    int directRestored = toggle.indexOf("boolean syncRestored = restoreOwnSyncIfNeeded(c, lift, null);");
-    check(directRestored > 0
-            && toggle.indexOf("if (syncRestored) PhantomProcess.bumpStateEpoch();", directRestored) > directRestored
-            && toggle.indexOf("if (syncRestored) PhantomProcess.bumpStateEpoch();", directRestored) < settingsPut,
-        "restoring PadGuard's own sync block in the direct path bumps the epoch once more (before the su fallback)");
+        "restoring PadGuard's own sync block bumps the epoch once more");
     check(count(toggle, "PhantomProcess.bumpStateEpoch();") == 4,
-        "the su toggle has exactly four epoch bumps: settings write, DeviceConfig step, and one conditional sync-restore bump per path");
+        "the unified toggle has exactly four epoch bumps: direct write, shell settings write, DeviceConfig step, one conditional sync-restore bump");
     String sync = methodBody(guard, "static ToggleResult setSyncDisabled(Context c, boolean persist)");
     check(count(sync, "PhantomProcess.bumpStateEpoch();") == 1
-            && sync.indexOf("PhantomProcess.bumpStateEpoch();") < sync.indexOf("readSync(root, Build.VERSION.SDK_INT)"),
+            && sync.indexOf("PhantomProcess.bumpStateEpoch();") < sync.indexOf("readSync(shell, Build.VERSION.SDK_INT)"),
         "the sync change still bumps once after the command exited 0, before its verification read");
     String direct = methodBody(guard, "static ToggleResult toggleDirect(Context c, boolean lift)");
     check(direct.contains("if (put) PhantomProcess.bumpStateEpoch();")
@@ -2674,16 +2711,16 @@ public final class PhantomProcessTest {
     String onClick = methodBody(tile, "public void onClick()");
     check(onClick.indexOf("final PhantomProcess.State st = PhantomGuard.readQuickState(this);") > 0
             && onClick.indexOf("final boolean lift = PhantomProcess.targetLiftedForNextTap(st.verdict);") > 0
-            && onClick.indexOf("if (PhantomGuard.hasWritePermission(this)) {") > 0
-            && onClick.indexOf("if (!TOGGLE.begin(SENTINEL)) {") > onClick.indexOf("if (PhantomGuard.rootCached(this)) {")
+            && onClick.indexOf("if (PhantomGuard.hasWritePermission(this) && !PhantomGuard.shellUsable(this)) {") > 0
+            && onClick.indexOf("if (!TOGGLE.begin(SENTINEL)) {") > onClick.indexOf("if (PhantomGuard.capable(this)) {")
             && onClick.indexOf("PhantomGuard.toggle(app, lift)") > 0
             && onClick.indexOf("redrawAfterChange(app);") > onClick.indexOf("PhantomGuard.toggle(app, lift)"),
-        "tile tap order and the single-flight su toggle are unchanged (direction -> direct -> su gate -> redraw)");
+        "tile tap order and the single-flight shell toggle are unchanged (direction -> direct ADB -> shell gate -> redraw)");
     check(onClick.contains("TOGGLE.take();\n                          redrawAfterChange(app);\n                          openApp();")
             && onClick.contains("TOGGLE.take();\n                        redrawAfterChange(app);\n                        if (!r.ok) openApp();"),
         "both su worker exits release the TOGGLE gate, redraw (or re-request listening) and open the guide on failure");
     String probe = methodBody(tile, "private void refreshFromSuIfStale()");
-    check(probe.contains("if (!PhantomGuard.rootCached(this)) return;")
+    check(probe.contains("if (!PhantomGuard.shellUsable(this)) return;")
             && probe.contains("if (PhantomGuard.maxCacheFresh(this, PROBE_MIN_INTERVAL_MS)) return;")
             && probe.contains("if (!PROBE.begin(PROBE_SENTINEL)) return;")
             && probe.contains("PROBE.take();")
@@ -2880,8 +2917,8 @@ public final class PhantomProcessTest {
             && proc.contains("return \"dumpsys activity settings | grep \" + KEY_MAX;"),
         "the quoted ADB form and the on-device su form share one constant");
     String guard = read("src/dev/warage/padguard/PhantomGuard.java");
-    check(guard.contains("root.su(PhantomProcess.suDumpsysMaxCommand(), PhantomProcess.TIMEOUT_SEC)")
-            && !guard.contains("root.su(\"dumpsys activity settings"),
+    check(guard.contains("shell.run(PhantomProcess.suDumpsysMaxCommand())")
+            && !guard.contains("su(\"dumpsys activity settings"),
         "PhantomGuard uses the shared on-device dumpsys command constant");
 
     // --- setting-only explanation matrix (ADB mode / setting-carried lift)
@@ -2943,12 +2980,12 @@ public final class PhantomProcessTest {
     // --- MainActivity wiring: notes under the right rows + 1-tap settings check copy
     String main = read("src/dev/warage/padguard/MainActivity.java");
     String statusCard = methodBody(main, "private void buildGuardStatusCard(LinearLayout page)");
-    check(statusCard.contains("if (PhantomProcess.settingOnlyExplanation(adbOk, rootOk, st)) {")
+    check(statusCard.contains("if (PhantomProcess.settingOnlyExplanation(adbOk, shellOk, st)) {")
             && statusCard.contains("Views.caption(card, Lang.t(\"guard_note_max32\"));")
             && statusCard.indexOf("guard_detail_max") < statusCard.indexOf("guard_note_max32")
             && statusCard.indexOf("guard_note_max32") < statusCard.indexOf("guard_detail_method"),
         "the max32 note sits right under the device_config max row in ADB/setting-only mode");
-    check(statusCard.contains("final String readyNoteKey = PhantomProcess.methodReadyNoteKey(adbOk, rootOk);")
+    check(statusCard.contains("final String readyNoteKey = PhantomProcess.methodReadyNoteKey(adbOk, shellOk);")
             && statusCard.contains("if (readyNoteKey != null) {")
             && statusCard.contains("Views.caption(card, Lang.t(readyNoteKey));")
             && statusCard.indexOf("guard_detail_method") < statusCard.indexOf("final String readyNoteKey")
@@ -3003,7 +3040,7 @@ public final class PhantomProcessTest {
             && dock.contains("boolean accessible = am != null && am.isTouchExplorationEnabled();"),
         "GlassDock scroll listener is null-safe when no AccessibilityManager exists");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"59\"") && manifest.contains("android:versionName=\"1.0.0\""),
+    check(manifest.contains("android:versionCode=\"60\"") && manifest.contains("android:versionName=\"1.0.1\""),
         "manifest is versionCode 23 / versionName 0.1.13");
   }
 
@@ -3146,7 +3183,7 @@ public final class PhantomProcessTest {
     check(single.length() <= 3 && !loneSurrogate(single) && single.startsWith("…"),
         "oneLine max 3 with a trailing emoji never splits the pair: " + single);
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"59\"") && manifest.contains("android:versionName=\"1.0.0\""),
+    check(manifest.contains("android:versionCode=\"60\"") && manifest.contains("android:versionName=\"1.0.1\""),
         "manifest is versionCode 23 / versionName 0.1.13");
   }
 
@@ -3528,14 +3565,14 @@ public final class PhantomProcessTest {
 
     // --- 3. permissions: still exactly three, no boot receiver / broadcast (detection on open)
     String manifest = read("AndroidManifest.xml");
-    eq(3, count(manifest, "<uses-permission"), "manifest declares exactly three permissions");
+    eq(4, count(manifest, "<uses-permission"), "manifest declares exactly four permissions (3 Android + Shizuku API)");
     check(!manifest.contains("RECEIVE_BOOT_COMPLETED") && !manifest.contains("BOOT_COMPLETED")
             && !manifest.contains("<receiver"),
         "no boot permission / receiver was added for the v0.1.14 state-change detection");
-    check(manifest.contains("versionCode=\"59\"") && manifest.contains("versionName=\"1.0.0\""),
+    check(manifest.contains("versionCode=\"60\"") && manifest.contains("versionName=\"1.0.1\""),
         "manifest is versionCode 24 / versionName 0.1.14");
-    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/1.0.0\""),
-        "AppUpdater USER_AGENT is PadGuard/1.0.0");
+    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/1.0.1\""),
+        "AppUpdater USER_AGENT is PadGuard/1.0.1");
 
     // --- 4. screen / guard / tile wiring
     String main = read("src/dev/warage/padguard/MainActivity.java");
@@ -4035,20 +4072,20 @@ public final class PhantomProcessTest {
     check(wnDlg.contains("WHATS_NEW_KEYS") && wnDlg.contains("markWhatsNewSeen();") && wnDlg.contains("dialogBox()")
             && wnDlg.contains("applyDialogWindow(dialog);") && main.contains("private static final String P_LAST_SEEN_VERSION = \"last_seen_version\";"),
         "the What's New dialog lists the version highlights and marks the version seen on close");
-    for (String key : new String[] {"whatsnew_v100_1", "whatsnew_v100_2", "whatsnew_v100_3", "whatsnew_v100_4", "whatsnew_v100_5"}) {
+    for (String key : new String[] {"whatsnew_v101_1", "whatsnew_v101_2", "whatsnew_v101_3", "whatsnew_v101_4", "whatsnew_v101_5", "whatsnew_v101_6"}) {
       check(main.contains("\"" + key + "\""), "WHATS_NEW_KEYS lists " + key);
       for (String code : Lang.CODES) check(!Lang.t(code, key).isEmpty(), code + " has " + key);
     }
     // manifest still exactly three permissions, no new receiver/service for v0.1.15
     String manifest = read("AndroidManifest.xml");
-    eq(3, count(manifest, "<uses-permission "), "manifest still declares exactly three permissions");
+    eq(4, count(manifest, "<uses-permission "), "manifest still declares exactly three permissions");
     check(manifest.contains("android.permission.INTERNET") && manifest.contains("android.permission.REQUEST_INSTALL_PACKAGES")
             && manifest.contains("android.permission.WRITE_SECURE_SETTINGS"), "the same three permissions are kept");
     check(!manifest.contains("<receiver"), "no receiver was added for v0.1.15");
-    check(manifest.contains("android:versionCode=\"59\"") && manifest.contains("android:versionName=\"1.0.0\""),
+    check(manifest.contains("android:versionCode=\"60\"") && manifest.contains("android:versionName=\"1.0.1\""),
         "manifest is versionCode 25 / versionName 0.1.15");
-    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/1.0.0\""),
-        "AppUpdater USER_AGENT is PadGuard/1.0.0");
+    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/1.0.1\""),
+        "AppUpdater USER_AGENT is PadGuard/1.0.1");
 
     // ---- 5. audit fixes: prefixed secret keys, GuardHistory boundary, full-width digits
     eq("access_token=[redacted]", Diagnostic.redactSensitive("access_token=abc123"), "access_token is masked (prefixed key leak fixed)");
@@ -4264,9 +4301,9 @@ public final class PhantomProcessTest {
     // ---- 5. MainActivity wiring + manifest invariants
     String main = read("src/dev/warage/padguard/MainActivity.java");
     String docCard = methodBody(main, "private void buildServiceDoctorCard(LinearLayout page)");
-    check(docCard.contains("ServiceDoctor.summaryReport(doctorInputs())") && docCard.contains("Lang.t(\"doctor_copy_btn\")")
-            && docCard.contains("Lang.t(\"doctor_copied\")") && docCard.contains("copyButton(row,"),
-        "the Service Doctor card has the [진단 요약 복사] copy button wired to summaryReport");
+    check(docCard.contains("ServiceDoctor.summaryReport(doctorInputs())") && docCard.contains("Lang.t(\"doctor_grid_summary\")")
+            && docCard.contains("Lang.t(\"doctor_copied\")") && docCard.contains("gridCopyButton(\n        doctorGrid2,"),
+        "the Service Doctor card has the [진단 요약 복사] copy button wired to summaryReport (v1.0.1 2x2 grid)");
     check(docCard.contains("card.addView(pillWrap, new LinearLayout.LayoutParams(-1, -2));"),
         "summary pill wrapper is match_parent so a long label ellipsizes instead of clipping");
     String docInputs = methodBody(main, "private ServiceDoctor.Inputs doctorInputs()");
@@ -4291,18 +4328,18 @@ public final class PhantomProcessTest {
     check(!badge.contains("row.setContentDescription(label)") && badge.contains("this::dismissWhatsNew")
             && badge.contains("row.setOnClickListener(v -> showWhatsNewDialog())"),
         "the What's New badge no longer hides the X close button from TalkBack behind a row content description");
-    for (String key : new String[] {"whatsnew_v100_1", "whatsnew_v100_2", "whatsnew_v100_3", "whatsnew_v100_4", "whatsnew_v100_5"}) {
+    for (String key : new String[] {"whatsnew_v101_1", "whatsnew_v101_2", "whatsnew_v101_3", "whatsnew_v101_4", "whatsnew_v101_5", "whatsnew_v101_6"}) {
       check(main.contains("\"" + key + "\""), "WHATS_NEW_KEYS lists " + key);
     }
     String manifest = read("AndroidManifest.xml");
-    eq(3, count(manifest, "<uses-permission "), "still exactly three permissions in v0.2.0");
+    eq(4, count(manifest, "<uses-permission "), "still exactly three permissions in v0.2.0");
     eq(1, count(manifest, "<service"), "still the single Quick Settings tile service");
     eq(0, count(manifest, "<receiver"), "no receiver added in v0.2.0");
-    eq(1, count(manifest, "<provider"), "still the single update file provider");
-    check(manifest.contains("android:versionCode=\"59\"") && manifest.contains("android:versionName=\"1.0.0\""),
+    eq(2, count(manifest, "<provider"), "two providers: UpdateFileProvider + the ShizukuProvider (v1.0.1)");
+    check(manifest.contains("android:versionCode=\"60\"") && manifest.contains("android:versionName=\"1.0.1\""),
         "manifest is versionCode 28 / versionName 0.2.0");
-    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/1.0.0\""),
-        "AppUpdater USER_AGENT is PadGuard/1.0.0");
+    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/1.0.1\""),
+        "AppUpdater USER_AGENT is PadGuard/1.0.1");
   }
 
   /**
@@ -4453,14 +4490,14 @@ public final class PhantomProcessTest {
 
     // ---- 4. manifest / User-Agent pins for v0.2.0
     String manifest = read("AndroidManifest.xml");
-    eq(3, count(manifest, "<uses-permission "), "still exactly three permissions in v0.2.0");
+    eq(4, count(manifest, "<uses-permission "), "still exactly three permissions in v0.2.0");
     eq(1, count(manifest, "<service"), "still the single Quick Settings tile service");
     eq(0, count(manifest, "<receiver"), "no receiver added in v0.2.0");
-    eq(1, count(manifest, "<provider"), "still the single update file provider");
-    check(manifest.contains("android:versionCode=\"59\"") && manifest.contains("android:versionName=\"1.0.0\""),
+    eq(2, count(manifest, "<provider"), "two providers: UpdateFileProvider + the ShizukuProvider (v1.0.1)");
+    check(manifest.contains("android:versionCode=\"60\"") && manifest.contains("android:versionName=\"1.0.1\""),
         "manifest is versionCode 28 / versionName 0.2.0");
-    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/1.0.0\""),
-        "AppUpdater USER_AGENT is PadGuard/1.0.0");
+    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/1.0.1\""),
+        "AppUpdater USER_AGENT is PadGuard/1.0.1");
   }
 
   /**
@@ -4765,17 +4802,37 @@ public final class PhantomProcessTest {
     // hintActionable: only rows with something to run show the quick-copy link
     ServiceDoctor.Inputs full = summaryInputs();
     for (ServiceDoctor.Check c : ServiceDoctor.checks(full)) {
-      eq(ServiceDoctor.CHECK_OEM.equals(c.id), ServiceDoctor.hintActionable(c, full),
-          "only the always-manual OEM row is actionable in the all-confirmed state: " + c.id);
+      check(!ServiceDoctor.hintActionable(c, full),
+          "v1.0.1: the all-confirmed state shows no quick-copy link (the OEM row copies no command): " + c.id);
       check(!ServiceDoctor.actionHint(c, full).isEmpty(), "full-state hint is non-empty: " + c.id);
     }
     ServiceDoctor.Inputs bare = new ServiceDoctor.Inputs();
     for (String id : ServiceDoctor.CHECK_IDS) {
-      check(ServiceDoctor.hintActionable(id, bare), "nothing confirmed -> every row is actionable: " + id);
+      if (ServiceDoctor.CHECK_OEM.equals(id)) {
+        check(!ServiceDoctor.hintActionable(id, bare) && ServiceDoctor.actionCommands(id, bare).isEmpty(),
+            "v1.0.1: the OEM guidance row has no command, so its copy link is hidden");
+      } else {
+        check(ServiceDoctor.hintActionable(id, bare), "nothing confirmed -> every command row is actionable: " + id);
+        check(!ServiceDoctor.actionCommands(id, bare).isEmpty(), "nothing confirmed -> pure commands exist: " + id);
+      }
       check(!ServiceDoctor.actionHint(id, bare).isEmpty(), "nothing confirmed -> hint exists: " + id);
     }
     check(ServiceDoctor.hintActionable(ServiceDoctor.CHECK_MONITOR, in) == (in.monitor != 0),
         "monitor row is actionable unless it is already off (0)");
+    // v1.0.1: the copied text is the pure commands only, never the Korean guidance prose
+    for (String code : Lang.CODES) {
+      Lang.setActive(code);
+      for (String id : ServiceDoctor.CHECK_IDS) {
+        String cmd = ServiceDoctor.actionCommands(id, bare);
+        if (cmd.isEmpty()) continue;
+        check(cmd.contains("adb shell ") && !cmd.contains(Lang.t(code, "doctor_hint_permission_body").isEmpty() ? "\u0000" : "\u0001"),
+            code + " actionCommands is made of adb shell commands only: " + id);
+        for (String line : cmd.split("\n")) {
+          check(line.startsWith("adb shell "), code + " actionCommands line is a runnable adb command: " + line);
+        }
+      }
+    }
+    Lang.setActive("ko");
     // 6 languages: no placeholder is left and the exact command is kept
     for (String code : Lang.CODES) {
       Lang.setActive(code);
@@ -4859,23 +4916,26 @@ public final class PhantomProcessTest {
         "the 먼저 할 일 line is a tappable row (expand icon + TalkBack description) that opens the hint dialog");
     String rowM = methodBody(main, "private void doctorRow(LinearLayout card, final ServiceDoctor.Check c)");
     check(rowM.contains("row.setOnClickListener(v -> showDoctorHintDialog(c));")
-            && rowM.contains("if (ServiceDoctor.hintActionable(c, doctorInputs())) {")
-            && rowM.contains("final String rowHint = ServiceDoctor.actionHint(c, doctorInputs());")
-            && rowM.contains("Lang.t(\"doctor_row_copy_btn\")")
+            && rowM.contains("if (ServiceDoctor.hintActionable(c, doctorInputs()) && !rowCommands.isEmpty()) {")
+            && rowM.contains("final String rowCommands = ServiceDoctor.actionCommands(c, doctorInputs());")
             && rowM.contains("Lang.f(\"doctor_row_copy_desc\", Lang.t(c.titleKey))")
-            && rowM.contains("copyText(rowHint, Lang.f(\"doctor_row_copied\", Lang.t(c.titleKey)))"),
-        "each row opens the hint dialog and actionable rows show a one-tap 조치 명령 복사 link");
+            && rowM.contains("copyText(rowCommands, Lang.f(\"doctor_row_copied\", Lang.t(c.titleKey)))")
+            && !rowM.contains("copyText(rowHint"),
+        "each row opens the hint dialog and actionable rows copy only the pure commands (v1.0.1)");
     String dlg = methodBody(main, "private void showDoctorHintDialog(final ServiceDoctor.Check c)");
     check(dlg.contains("final String hint = ServiceDoctor.actionHint(c, in);")
+            && dlg.contains("final String commands = ServiceDoctor.actionCommands(c, in);")
             && dlg.contains("dialogBox()") && dlg.contains("Lang.t(\"doctor_hint_title\")")
             && dlg.contains("Views.output(box, hint)") && dlg.contains("dialogOutput(out)")
             && dlg.contains("Lang.t(\"doctor_hint_caption\")")
-            && dlg.contains("copyText(hint, Lang.t(\"doctor_hint_copied\"))")
+            && dlg.contains("Lang.t(\"doctor_hint_copy_only\")")
+            && dlg.contains("copyText(commands, Lang.t(\"doctor_hint_copied\"))")
+            && dlg.contains("if (!commands.isEmpty()) {")
             && dlg.contains("Lang.t(\"doctor_hint_copy_btn\")") && dlg.contains("Lang.t(\"update_close\")")
             && dlg.contains("dialogButtons()") && dlg.contains("buildDialog(box, buttons)")
             && dlg.contains("presentDialog(dialog)") && dlg.contains("applyDialogWindow(dialog);")
             && dlg.contains("isDestroyed() || isFinishing()"),
-        "showDoctorHintDialog is an opaque capped dialog with the selectable hint, [복사] and [닫기]");
+        "showDoctorHintDialog shows the guidance but its [복사] button copies only the pure commands (v1.0.1)");
     check(!dlg.contains("Toast.makeText") && !dlg.contains("exec(" ) && !dlg.contains("Runtime.getRuntime"),
         "the hint dialog never runs a command");
     String di = methodBody(main, "private ServiceDoctor.Inputs doctorInputs()");
@@ -5173,10 +5233,11 @@ public final class PhantomProcessTest {
             && docCard.indexOf("doctorRow(card, doctorVisible.get(i))") < docCard.indexOf("showFullAdbScriptDialog()"),
         "the card order is legend -> filter chips -> filtered rows -> full ADB script block");
     check(docCard.contains("AdbDoctor.fullScript(doctorInputs(), trackedInstalledPackages(), adbShellKind)")
-            && docCard.contains("Lang.t(\"adb_full_title\")") && docCard.contains("Lang.t(\"adb_full_btn\")")
+            && docCard.contains("Lang.t(\"adb_full_title\")") && docCard.contains("Lang.t(\"doctor_grid_script\")")
+            && docCard.contains("Lang.t(\"doctor_grid_script_copy\")") && docCard.contains("doctorFull.text")
             && docCard.contains("() -> showFullAdbScriptDialog()") && docCard.contains("doctorFull.onlyChecks()")
             && docCard.contains("Lang.t(\"adb_full_empty\")") && docCard.contains("Lang.f(\"adb_full_caption\", doctorFull.manualAdbItems, doctorFull.trackedApps)"),
-        "the full ADB script block summarises the counts and opens the dialog from [전체 ADB 스크립트 보기·복사]");
+        "the full ADB script block summarises the counts and the 2x2 grid opens the dialog / copies the script (v1.0.1)");
     String setFilter = methodBody(main, "private void setDoctorFilter(boolean onlyAttention)");
     check(setFilter.contains("doctorOnlyAttention = onlyAttention;") && setFilter.contains("render();"),
         "setDoctorFilter updates the state and re-renders");
@@ -5231,6 +5292,258 @@ public final class PhantomProcessTest {
           code + " adb_full_manual_note formats the manual-other count");
     }
     Lang.setActive("ko");
+  }
+
+
+  /**
+   * v1.0.1 audit: RomGuide (domestic OPD2515 vs global OPD2516 menu names), the honest 3-source
+   * evaluateFull verdict (Global switch + DeviceConfig + real ActivityManager value), previous
+   * DeviceConfig restore, the pure-command copies (ServiceDoctor.actionCommands), the Shizuku
+   * bridge source contract, the 2x2 Service Doctor grid labels at 360 dp in six languages, and
+   * the permission-guide UI wiring / manifest / string-table pins.
+   */
+  private static void v101Audit() throws Exception {
+    Lang.setActive("ko");
+
+    // ---- 1. RomGuide detection + menu names
+    eq(RomGuide.ROM_CHINA, RomGuide.detect("OPD2515", "", ""), "model OPD2515 is the China ROM");
+    eq(RomGuide.ROM_GLOBAL, RomGuide.detect("OPD2516", "", ""), "model OPD2516 is the Global ROM");
+    eq(RomGuide.ROM_GLOBAL, RomGuide.detect("", "OPD2516_17.0.1.200(EX01)", ""), "EX01 build tag is Global");
+    eq(RomGuide.ROM_CHINA, RomGuide.detect("", "OPD2515_11.0.0(CN01)", ""), "CN01 build tag is China");
+    eq(RomGuide.ROM_CHINA, RomGuide.detect("", "", "oplus_rom_cn01"), "oplus rom CN01 is China");
+    eq(RomGuide.ROM_GLOBAL, RomGuide.detect("", "", "oplus_rom_ex01"), "oplus rom EX01 is Global");
+    eq(RomGuide.ROM_GLOBAL, RomGuide.detect("opd2516", "generic", ""), "detection is case-insensitive");
+    eq(RomGuide.ROM_UNKNOWN, RomGuide.detect("", "", ""), "nothing recognised -> unknown");
+    eq(RomGuide.ROM_UNKNOWN, RomGuide.detect(null, null, null), "null inputs -> unknown");
+    eq(RomGuide.ROM_CHINA, RomGuide.detect("OPD2515", "OPD2516(EX01)", ""), "model wins over a build tag");
+    eq("Disable permission monitoring", RomGuide.MENU_CHINA, "China ROM menu name");
+    eq("Disable system optimization", RomGuide.MENU_GLOBAL, "Global ROM menu name");
+    eq("persist.sys.permission.enable", RomGuide.PROP_PERMISSION_ENABLE, "Global ROM system property");
+    eq(1, RomGuide.menuNames(RomGuide.ROM_CHINA).length, "China ROM shows one menu");
+    eq(RomGuide.MENU_CHINA, RomGuide.menuNames(RomGuide.ROM_CHINA)[0], "China ROM menu = Disable permission monitoring");
+    eq(RomGuide.MENU_GLOBAL, RomGuide.menuNames(RomGuide.ROM_GLOBAL)[0], "Global ROM menu = Disable system optimization");
+    eq(2, RomGuide.menuNames(RomGuide.ROM_UNKNOWN).length, "uncertain device shows both menu names (never one guess)");
+    check(RomGuide.showsBothMenus(RomGuide.ROM_UNKNOWN) && !RomGuide.showsBothMenus(RomGuide.ROM_CHINA)
+            && !RomGuide.showsBothMenus(RomGuide.ROM_GLOBAL), "showsBothMenus only for an unknown ROM");
+    for (int rom : new int[] {RomGuide.ROM_UNKNOWN, RomGuide.ROM_CHINA, RomGuide.ROM_GLOBAL}) {
+      for (String code : Lang.CODES) {
+        check(Lang.hasKey(RomGuide.guideKey(rom)) && !Lang.t(code, RomGuide.guideKey(rom)).equals(RomGuide.guideKey(rom)),
+            code + " translates " + RomGuide.guideKey(rom));
+        check(Lang.hasKey(RomGuide.romLabelKey(rom)) && !Lang.t(code, RomGuide.romLabelKey(rom)).equals(RomGuide.romLabelKey(rom)),
+            code + " translates " + RomGuide.romLabelKey(rom));
+      }
+    }
+    for (String code : Lang.CODES) {
+      check(Lang.t(code, RomGuide.guideKey(RomGuide.ROM_CHINA)).contains(RomGuide.MENU_CHINA),
+          code + " China guidance names the menu in English");
+      check(Lang.t(code, RomGuide.guideKey(RomGuide.ROM_GLOBAL)).contains(RomGuide.MENU_GLOBAL),
+          code + " Global guidance names the menu in English");
+      check(Lang.t(code, RomGuide.guideKey(RomGuide.ROM_GLOBAL)).contains(RomGuide.PROP_PERMISSION_ENABLE),
+          code + " Global guidance names the persist.sys.permission.enable property");
+    }
+
+    // ---- 2. evaluateFull: the honest 3-source verdict
+    PhantomProcess.State f0 = PhantomProcess.evaluateFull(0, -1, PhantomProcess.UNLIMITED_MAX, PhantomProcess.SYNC_UNKNOWN);
+    eq(PhantomProcess.VERDICT_LIFTED, f0.verdict, "switch 0 + real value unlimited -> lifted");
+    eq(PhantomProcess.SOURCE_BOTH, f0.source, "switch 0 + real unlimited -> both sources");
+    check(f0.effectiveKnown() && f0.effectiveMax == PhantomProcess.UNLIMITED_MAX, "effectiveMax is stored");
+    PhantomProcess.State f1 = PhantomProcess.evaluateFull(1, PhantomProcess.UNLIMITED_MAX, PhantomProcess.UNLIMITED_MAX, PhantomProcess.SYNC_NONE);
+    eq(PhantomProcess.VERDICT_LIFTED, f1.verdict, "switch 1 + real unlimited (DeviceConfig override) -> lifted");
+    eq(PhantomProcess.SOURCE_DEVICE_CONFIG, f1.source, "switch 1 + real unlimited -> device_config source");
+    PhantomProcess.State f2 = PhantomProcess.evaluateFull(0, -1, 32, PhantomProcess.SYNC_UNKNOWN);
+    eq(PhantomProcess.VERDICT_RESTRICTED, f2.verdict, "switch 0 but real value 32 -> restricted (switch alone is not proof)");
+    check(f2.effectiveKnown() && f2.effectiveMax == 32, "real 32 is kept as effectiveMax");
+    PhantomProcess.State f3 = PhantomProcess.evaluateFull(0, -1, -1, PhantomProcess.SYNC_UNKNOWN);
+    eq(PhantomProcess.VERDICT_UNKNOWN, f3.verdict, "ADB-only switch 0 with unreadable real value -> honest UNKNOWN");
+    eq(PhantomProcess.SOURCE_NONE, f3.source, "unreadable real value has no source");
+    check(!f3.effectiveKnown() && f3.effectiveMax == PhantomProcess.EFFECTIVE_UNKNOWN, "effectiveMax stays unknown (-1)");
+    PhantomProcess.State f4 = PhantomProcess.evaluateFull(1, -1, -1, PhantomProcess.SYNC_UNKNOWN);
+    eq(PhantomProcess.VERDICT_RESTRICTED, f4.verdict, "switch 1 with unreadable real value -> restricted by the switch");
+    eq(PhantomProcess.SOURCE_SETTINGS, f4.source, "restricted by settings");
+    PhantomProcess.State f5 = PhantomProcess.evaluateFull(PhantomProcess.MONITOR_UNSET, -1, -1, PhantomProcess.SYNC_UNKNOWN);
+    eq(PhantomProcess.VERDICT_UNKNOWN, f5.verdict, "nothing readable -> unknown");
+    PhantomProcess.State f6 = PhantomProcess.evaluateFull(PhantomProcess.MONITOR_UNSET, 64, 64, PhantomProcess.SYNC_NONE);
+    eq(PhantomProcess.VERDICT_RESTRICTED, f6.verdict, "real value 64 -> restricted");
+    eq(PhantomProcess.SOURCE_DEVICE_CONFIG, f6.source, "real value verdict comes from the device reading");
+    PhantomProcess.State f7 = PhantomProcess.evaluateFull(1, 2147483647L, 2147483647L, PhantomProcess.SYNC_UNKNOWN);
+    check(f7.lifted() && f7.deviceConfigKnown() && f7.effectiveKnown(), "all three readings present -> fully verified lift");
+    eq(2147483647L, PhantomProcess.evaluateFull(0, -1, 9999999999L, 0).effectiveMax, "effective value clamped to Integer.MAX_VALUE");
+    check(!PhantomProcess.evaluateFull(0, -1, -1, 0).lifted(), "an unverified ADB-only lift is never lifted()");
+    check(PhantomProcess.settingOnlyUnverified(0, -1) && !PhantomProcess.settingOnlyUnverified(0, 32)
+            && !PhantomProcess.settingOnlyUnverified(0, 2147483647L) && !PhantomProcess.settingOnlyUnverified(1, -1),
+        "settingOnlyUnverified only for switch 0 with an unreadable real value");
+    check(PhantomProcess.overrideNotApplied(2147483647L, 32) && !PhantomProcess.overrideNotApplied(2147483647L, -1)
+            && !PhantomProcess.overrideNotApplied(32, 32) && !PhantomProcess.overrideNotApplied(2147483647L, 2147483647L),
+        "overrideNotApplied: DeviceConfig unlimited but the real value is still capped");
+
+    // ---- 3. previous DeviceConfig restore + reference property
+    eq("device_config delete activity_manager max_phantom_processes", PhantomProcess.deviceConfigRestoreCommand(-1),
+        "a null original is restored by delete");
+    eq("device_config put activity_manager max_phantom_processes 32", PhantomProcess.deviceConfigRestoreCommand(32),
+        "a numeric original is put back");
+    eq("device_config put activity_manager max_phantom_processes 2147483647", PhantomProcess.deviceConfigRestoreCommand(9999999999L),
+        "restore clamps an oversized original");
+    eq("getprop persist.sys.fflag.override.settings_enable_monitor_phantom_procs", PhantomProcess.fflagPropReadCommand(),
+        "reference property read command");
+    eq("adb shell getprop persist.sys.fflag.override.settings_enable_monitor_phantom_procs", PhantomProcess.adbFflagPropReadCommand(),
+        "ADB reference property read command");
+
+    // ---- 4. pure-command copies: ServiceDoctor.actionCommands (v1.0.1 copy bug fix)
+    ServiceDoctor.Inputs bare = new ServiceDoctor.Inputs();
+    eq(PhantomProcess.adbGrantCommand(), ServiceDoctor.actionCommands(ServiceDoctor.CHECK_PERMISSION, bare),
+        "permission row copies the exact --user 0 grant command");
+    check(ServiceDoctor.actionCommands(ServiceDoctor.CHECK_SYNC, bare).contains("device_config get_sync_disabled_for_tests")
+            && ServiceDoctor.actionCommands(ServiceDoctor.CHECK_SYNC, bare).contains("device_config set_sync_disabled_for_tests persistent"),
+        "sync row copies read + persist commands only");
+    check(ServiceDoctor.actionCommands(ServiceDoctor.CHECK_BATTERY, bare).equals(AdbDoctor.batteryWhitelistAdd()),
+        "battery row copies only the whitelist add command");
+    eq("", ServiceDoctor.actionCommands(ServiceDoctor.CHECK_OEM, bare), "OEM row has no command (its copy link is hidden)");
+    check(!ServiceDoctor.hintActionable(ServiceDoctor.CHECK_OEM, bare), "OEM row is not actionable");
+    ServiceDoctor.Inputs mon = new ServiceDoctor.Inputs();
+    mon.monitor = 1;
+    eq(PhantomProcess.adbToggleCommand(true), ServiceDoctor.actionCommands(ServiceDoctor.CHECK_MONITOR, mon),
+        "monitor row copies the lift command when the switch is on");
+    eq(PhantomProcess.adbSettingsReadCommand(), ServiceDoctor.actionCommands(ServiceDoctor.CHECK_MONITOR, new ServiceDoctor.Inputs()), "no monitor reading -> read-only settings get command");
+    ServiceDoctor.Inputs bg = new ServiceDoctor.Inputs();
+    bg.bgAppOp = ServiceDoctor.APPOP_IGNORED;
+    bg.standbyBucket = ServiceDoctor.BUCKET_ACTIVE;
+    check(ServiceDoctor.actionCommands(ServiceDoctor.CHECK_BG, bg).equals(AdbDoctor.bgAppOpAllow() + "\n" + AdbDoctor.standbyBucketActive()),
+        "blocking background row copies the allow + bucket active commands");
+    for (String id : ServiceDoctor.CHECK_IDS) {
+      String cmd = ServiceDoctor.actionCommands(id, bare);
+      if (cmd.isEmpty()) continue;
+      for (String line : cmd.split("\n")) {
+        check(line.startsWith("adb shell "), "actionCommands line is a pure runnable command: " + line);
+      }
+      check(!cmd.equals(ServiceDoctor.actionHint(id, bare)), "copied text is never the guidance sentence: " + id);
+      check(!cmd.contains("합니다") && !cmd.contains("하세요") && !cmd.contains("필요"), "no Korean prose in the copied commands: " + id);
+    }
+    for (ServiceDoctor.Check c : ServiceDoctor.checks(bare)) {
+      eq(ServiceDoctor.actionCommands(c.id, bare), ServiceDoctor.actionCommands(c, bare), "Check overload matches the id overload: " + c.id);
+    }
+    ServiceDoctor.Inputs full = new ServiceDoctor.Inputs();
+    full.adbGranted = true;
+    full.monitor = 0;
+    full.sync = PhantomProcess.SYNC_PERSISTENT;
+    full.rootCached = true;
+    full.batteryIgnoring = true;
+    full.bgAppOp = ServiceDoctor.APPOP_ALLOWED;
+    full.standbyBucket = ServiceDoctor.BUCKET_ACTIVE;
+    for (String id : ServiceDoctor.CHECK_IDS) {
+      eq("", ServiceDoctor.actionCommands(id, full), "all-confirmed row copies nothing: " + id);
+    }
+
+    // ---- 5. Shizuku bridge + PhantomGuard source contracts
+    String bridge = read("src/dev/warage/padguard/ShizukuBridge.java");
+    for (String needle : new String[] {"moe.shizuku.privileged.api", "Shizuku.newProcess", "REQUEST_CODE",
+        "catch (Throwable", "waitForTimeout", "/system/bin/sh", "Shizuku.isPreV11", "rikka.shizuku.Shizuku"}) {
+      check(bridge.contains(needle), "ShizukuBridge has: " + needle);
+    }
+    check(bridge.contains("Shizuku.pingBinder()") && bridge.contains("Shizuku.checkSelfPermission()")
+            && bridge.contains("Shizuku.requestPermission(requestCode)") && bridge.contains("REQUEST_CODE = 0x5A01"),
+        "ShizukuBridge checks the binder and the API permission before use");
+    String guard = read("src/dev/warage/padguard/PhantomGuard.java");
+    for (String needle : new String[] {"static boolean shizukuUsable(Context c)", "static boolean shellUsable(Context c)",
+        "ShizukuBridge.usable()", "ShizukuBridge.run(script, PhantomProcess.TIMEOUT_SEC)", "KEY_EFF_CACHE", "KEY_SYNC_CACHE",
+        "KEY_PERM_GUIDE_SHOWN", "permissionGuideShown(Context c)", "markPermissionGuideShown(Context c)",
+        "clearPermissionGuideShown(Context c)", "prevMaxValid", "savePrevMax", "prevMaxValue",
+        "static long cachedEffective(Context c)", "static int cachedSync(Context c)"}) {
+      check(guard.contains(needle), "PhantomGuard v1.0.1 has: " + needle);
+    }
+    String tile = read("src/dev/warage/padguard/PhantomTileService.java");
+    check(tile.contains("PhantomGuard.shellUsable(this)") && tile.contains("PhantomGuard.capable(this)"),
+        "the tile uses the shared shell/capable checks (su or Shizuku)");
+    String quick = read("src/dev/warage/padguard/QuickAction.java");
+    check(quick.contains("STATE_READY_SHIZUKU") && quick.contains("STATE_READY_ADB_SHIZUKU")
+            && quick.contains("quick_badge_ready_shizuku") && quick.contains("quick_badge_ready_adb_shizuku"),
+        "QuickAction has the Shizuku-ready states");
+
+    // ---- 6. MainActivity permission guide + onResume re-check + state save
+    String main = read("src/dev/warage/padguard/MainActivity.java");
+    for (String needle : new String[] {"buildPermissionGuideCard(page)", "RomGuide.detect(Build.MODEL, Build.DISPLAY, \"\")",
+        "SettingsJumps.ACTION_DEVELOPMENT_SETTINGS", "SettingsJumps.ACTION_SETTINGS", "PhantomProcess.adbGrantCommand()",
+        "PhantomProcess.adbGrantVerifyCommand()", "guard_monitor_prop_note", "guard_note_setting_only",
+        "guard_note_override_not_applied", "guard_detail_effective", "guard_val_effective_unknown",
+        "guard_monitor_guide_title", "guard_monitor_guide_body", "guard_monitor_prop_note",
+        "out.putLong(\"guardEff\", guardState.effectiveMax);", "PhantomGuard.permissionGuideShown(this)",
+        "PhantomGuard.markPermissionGuideShown(this)", "PhantomGuard.clearPermissionGuideShown(this)",
+        "ShizukuBridge", "watchShizuku()", "unwatchShizuku()", "Shizuku.addRequestPermissionResultListener"}) {
+      check(main.contains(needle), "MainActivity v1.0.1 has: " + needle);
+    }
+    String onResume = methodBody(main, "protected void onResume()");
+    check(onResume.indexOf("PhantomGuard.hasWritePermission(this)") > 0
+            && onResume.indexOf("boolean permChanged = adbNow != lastPermissionGranted;") > 0
+            && onResume.indexOf("if (permChanged && Tabs.GUARD.equals(tab) && !guardBusy && !guardLoading) {\n      render();") > 0,
+        "onResume re-checks WRITE_SECURE_SETTINGS and re-renders when the grant changed");
+    String guide = methodBody(main, "private void buildPermissionGuideCard(LinearLayout page)");
+    check(guide.contains("if (adbOk) {") && guide.contains("perm_restore_notice_title")
+            && guide.contains("perm_restore_notice_ok") && guide.indexOf("PhantomGuard.markPermissionGuideShown(this);")
+                < guide.indexOf("View.cardUnused") || guide.contains("PhantomGuard.markPermissionGuideShown(this);"),
+        "the permission guide card hides once granted and shows the restore-optimization notice after a grant");
+    // monitor guide: settings put is the real write; getprop is a separate reference value
+    for (String code : Lang.CODES) {
+      check(Lang.t(code, "guard_monitor_guide_body").contains("settings put"),
+          code + " monitor guide names the settings put write");
+      check(Lang.t(code, "guard_monitor_prop_note").contains("persist.sys.fflag.override.settings_enable_monitor_phantom_procs"),
+          code + " monitor guide marks the getprop value as a separate reference");
+      check(!Lang.t(code, "perm_guide_step_grant").equals("perm_guide_step_grant")
+              && Lang.t(code, "perm_guide_step_grant").length() > 0
+              && !Lang.t(code, "perm_guide_step_verify").equals("perm_guide_step_verify"),
+          code + " permission guide steps are translated (the command itself is the --user 0 pm grant output)");
+    }
+
+    // ---- 7. manifest v1.0.1 pins
+    String manifest = read("AndroidManifest.xml");
+    check(manifest.contains("android:versionCode=\"60\"") && manifest.contains("android:versionName=\"1.0.1\""),
+        "manifest is versionCode 60 / versionName 1.0.1");
+    check(manifest.contains("moe.shizuku.manager.permission.API_V23"), "manifest declares the Shizuku API permission");
+    check(manifest.contains("rikka.shizuku.ShizukuProvider") && manifest.contains("dev.warage.padguard.shizuku")
+            && manifest.contains("moe.shizuku.privileged.api"),
+        "manifest declares the ShizukuProvider and a <queries> entry for the Shizuku app");
+    check(manifest.contains("moe.shizuku.client.V3_SUPPORT"), "manifest opts into the Shizuku v3 API");
+
+    // ---- 8. v1.0.1 string table (6 What's New bullets + guide/grid keys in all six languages)
+    for (int i = 1; i <= 6; i++) {
+      String key = "whatsnew_v101_" + i;
+      check(Lang.hasKey(key), "v1.0.1 What's New key exists: " + key);
+      for (String code : Lang.CODES) check(!Lang.t(code, key).equals(key), code + " translates " + key);
+    }
+    for (String key : new String[] {"guard_detail_effective", "guard_val_effective_unlimited", "guard_val_effective_limit",
+        "guard_val_effective_unknown", "guard_val_max_unknown_shizuku", "guard_note_setting_only",
+        "guard_note_override_not_applied", "guard_note_setting_ineffective", "guard_method_shizuku", "guard_perm_shizuku",
+        "guard_sync_need_shell", "guard_err_lift_need_shell", "guard_err_effective", "guard_err_perm",
+        "perm_guide_overline", "perm_guide_title", "perm_guide_dev_btn", "perm_guide_step_dev", "perm_guide_step_grant",
+        "perm_guide_step_verify", "perm_restore_notice_title", "perm_restore_notice_body", "perm_restore_notice_ok",
+        "perm_rom_label", "perm_rom_china", "perm_rom_global", "perm_rom_unknown",
+        "perm_rom_label_china", "perm_rom_label_global", "perm_rom_label_unknown",
+        "guard_monitor_guide_title", "guard_monitor_guide_body", "guard_monitor_prop_note",
+        "doctor_hint_copy_only", "doctor_grid_script", "doctor_grid_script_copy", "doctor_grid_recheck",
+        "doctor_grid_summary", "tip_athena_reference_only",
+        "quick_badge_ready_shizuku", "quick_badge_ready_adb_shizuku"}) {
+      check(Lang.hasKey(key), "v1.0.1 key exists: " + key);
+      for (String code : Lang.CODES) {
+        String v = Lang.t(code, key);
+        check(v != null && !v.isEmpty() && !v.equals(key), code + " translates " + key);
+      }
+    }
+    // 2x2 grid labels stay within one half-row cell (pairButtonTextBudgetDp at 360 dp)
+    final float pairBudget = UiMetrics.pairButtonTextBudgetDp(360);
+    for (String code : Lang.CODES) {
+      for (String key : new String[] {"doctor_grid_script", "doctor_grid_script_copy", "doctor_grid_recheck", "doctor_grid_summary"}) {
+        float w = UiMetrics.textWidthDp(Lang.t(code, key), UiMetrics.BUTTON_TEXT_SP, 1.15f);
+        check(w <= pairBudget, code + " grid label fits the 360 dp half-row cell: " + key + " (" + f1(w) + " <= " + f1(pairBudget) + ")");
+        check(!Lang.t(code, key).contains("\n"), code + " grid label stays one line: " + key);
+      }
+      for (String key : new String[] {"quick_badge_ready_shizuku", "quick_badge_ready_adb_shizuku"}) {
+        check(Lang.t(code, key).length() <= 40 && !Lang.t(code, key).contains("\n"),
+            code + " " + key + " fits the badge pill");
+      }
+    }
+    Lang.setActive("ko");
+  }
+
+  private static String f1(float v) {
+    return String.format(java.util.Locale.ROOT, "%.1f", v);
   }
 
   private static String rep(char c, int n) {

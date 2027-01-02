@@ -66,6 +66,14 @@ public final class PhantomProcess {
   public static final int VERDICT_LIFTED = 1;
   public static final int VERDICT_RESTRICTED = 2;
 
+  /** v1.0.1: the real ActivityManager {@code max_phantom_processes} could not be read. */
+  public static final long EFFECTIVE_UNKNOWN = -1L;
+
+  /** v1.0.1: {@code persist.sys.fflag.override.settings_enable_monitor_phantom_procs} — a separate
+   *  reference property (read-only here), not the switch PadGuard writes. */
+  public static final String FFLAG_OVERRIDE_PROP =
+      "persist.sys.fflag.override.settings_enable_monitor_phantom_procs";
+
   /** Which mechanism is carrying the current verdict. */
   public static final int SOURCE_NONE = 0;
   public static final int SOURCE_SETTINGS = 1;
@@ -113,14 +121,26 @@ public final class PhantomProcess {
     public final int monitor;
     /** DeviceConfig max_phantom_processes value, or -1 when unset/unreadable. */
     public final long maxPhantom;
+    /**
+     * v1.0.1: the value ActivityManager is really enforcing ({@code dumpsys activity settings} →
+     * {@code max_phantom_processes=…}), or {@link #EFFECTIVE_UNKNOWN} when it could not be read
+     * (no su / Shizuku). A lift is only ever called verified when this value is known and
+     * unlimited — an app-internal stored value or cache never counts as a reading.
+     */
+    public final long effectiveMax;
     public final int verdict;
     public final int source;
     /** DeviceConfig sync mode ({@link #SYNC_UNKNOWN} when it could not be read). */
     public final int sync;
 
     State(int monitor, long maxPhantom, int verdict, int source, int sync) {
+      this(monitor, maxPhantom, EFFECTIVE_UNKNOWN, verdict, source, sync);
+    }
+
+    State(int monitor, long maxPhantom, long effectiveMax, int verdict, int source, int sync) {
       this.monitor = monitor;
       this.maxPhantom = maxPhantom;
+      this.effectiveMax = effectiveMax;
       this.verdict = verdict;
       this.source = source;
       this.sync = sync;
@@ -132,6 +152,11 @@ public final class PhantomProcess {
 
     public boolean deviceConfigKnown() {
       return maxPhantom >= 0;
+    }
+
+    /** v1.0.1: true when the real ActivityManager value was actually read. */
+    public boolean effectiveKnown() {
+      return effectiveMax >= 0;
     }
   }
 
@@ -277,6 +302,57 @@ public final class PhantomProcess {
       return new State(MONITOR_UNSET, max, VERDICT_RESTRICTED, SOURCE_DEVICE_CONFIG, s);
     }
     return new State(MONITOR_UNSET, -1, VERDICT_UNKNOWN, SOURCE_NONE, s);
+  }
+
+  /**
+   * v1.0.1 3-source evaluation — the honest verdict PadGuard v1.0.1 uses:
+   *
+   * <ul>
+   *   <li><b>Global switch</b> {@code settings_enable_monitor_phantom_procs} (always readable);
+   *   <li><b>DeviceConfig</b> {@code activity_manager max_phantom_processes} (null / number, read
+   *       through su or Shizuku only);
+   *   <li><b>ActivityManager effective value</b> {@code dumpsys activity settings} →
+   *       {@code max_phantom_processes=…} (read through su or Shizuku only).
+   * </ul>
+   *
+   * <p>Honesty rules: {@link #VERDICT_LIFTED} is returned only when the real ActivityManager value
+   * was read and is unlimited (≥ {@link #UNLIMITED_THRESHOLD}). A Global switch of 0 alone — an
+   * ADB-only lift where the real value cannot be read — is {@link #VERDICT_UNKNOWN}, never success;
+   * a switch of 1 with an unknown effective value is {@link #VERDICT_RESTRICTED} (the monitoring
+   * switch itself is a real reading saying the limit is on). A value stored or cached in the app is
+   * never an input here: every argument must come from a live read of the device.
+   */
+  public static State evaluateFull(int monitor, long deviceConfigMax, long effectiveMax, int sync) {
+    int m = monitor == 0 ? 0 : monitor == 1 ? 1 : MONITOR_UNSET;
+    long dc = deviceConfigMax >= 0 ? Math.min(deviceConfigMax, (long) UNLIMITED_MAX) : -1;
+    long eff = effectiveMax >= 0 ? Math.min(effectiveMax, (long) UNLIMITED_MAX) : EFFECTIVE_UNKNOWN;
+    int s = normalizeSync(sync);
+    if (eff >= 0) {
+      if (eff >= UNLIMITED_THRESHOLD) {
+        int src = m == 0 ? SOURCE_BOTH : SOURCE_DEVICE_CONFIG;
+        return new State(m, dc, eff, VERDICT_LIFTED, src, s);
+      }
+      return new State(m, dc, eff, VERDICT_RESTRICTED, SOURCE_DEVICE_CONFIG, s);
+    }
+    if (m == 1) return new State(1, dc, EFFECTIVE_UNKNOWN, VERDICT_RESTRICTED, SOURCE_SETTINGS, s);
+    return new State(m, dc, EFFECTIVE_UNKNOWN, VERDICT_UNKNOWN, SOURCE_NONE, s);
+  }
+
+  /**
+   * v1.0.1: true when the Global switch says lifted (0) but the real ActivityManager value could
+   * not be read — the ADB-only case where PadGuard must say "switch changed, actual value
+   * unconfirmed" instead of "lifted".
+   */
+  public static boolean settingOnlyUnverified(int monitor, long effectiveMax) {
+    return monitor == 0 && effectiveMax < 0;
+  }
+
+  /**
+   * v1.0.1: true when the DeviceConfig override asks for unlimited but the real ActivityManager
+   * value still reads at or below the default cap — the override did not take effect.
+   */
+  public static boolean overrideNotApplied(long deviceConfigMax, long effectiveMax) {
+    return deviceConfigMax >= UNLIMITED_THRESHOLD && effectiveMax >= 0 && effectiveMax < UNLIMITED_THRESHOLD;
   }
 
   private static int normalizeSync(int sync) {
@@ -442,6 +518,45 @@ public final class PhantomProcess {
     return "device_config delete " + NAMESPACE + " " + KEY_MAX;
   }
 
+  /**
+   * v1.0.1: the DeviceConfig command that restores the value read before PadGuard lifted the cap:
+   * a number is put back ({@code device_config put … <previous>}), and a {@code null} original
+   * ({@code previousMax < 0}) is deleted ({@code device_config delete …}).
+   */
+  public static String deviceConfigRestoreCommand(long previousMax) {
+    if (previousMax >= 0) {
+      long v = Math.min(previousMax, (long) UNLIMITED_MAX);
+      return "device_config put " + NAMESPACE + " " + KEY_MAX + " " + v;
+    }
+    return deviceConfigCommand(false);
+  }
+
+  /** v1.0.1: decodes the raw {@code device_config get} output saved before a lift: a number, or -1
+   *  for {@code null}/blank (the key was not set), or -2 when the output is not a readable value. */
+  public static long parsePreviousMax(String raw) {
+    if (raw == null) return -2;
+    String s = raw.trim();
+    if (s.isEmpty()) return -2;
+    if ("null".equalsIgnoreCase(s)) return -1;
+    try {
+      long v = Long.parseLong(s);
+      if (v < 0) return -2;
+      return Math.min(v, (long) UNLIMITED_MAX);
+    } catch (NumberFormatException e) {
+      return -2;
+    }
+  }
+
+  /** v1.0.1: device-side read of the separate reference property (through su / Shizuku). */
+  public static String fflagPropReadCommand() {
+    return "getprop " + FFLAG_OVERRIDE_PROP;
+  }
+
+  /** v1.0.1: PC ADB read of the same reference property. */
+  public static String adbFflagPropReadCommand() {
+    return "adb shell " + fflagPropReadCommand();
+  }
+
   /** Read commands used to read both values through su (the app cannot call device_config). */
   public static String settingsReadCommand() {
     return "settings get global " + KEY_MONITOR;
@@ -458,7 +573,28 @@ public final class PhantomProcess {
 
   /** ADB command that grants {@code WRITE_SECURE_SETTINGS} to PadGuard (run once on a PC). */
   public static String adbGrantCommand() {
-    return "adb shell pm grant " + PKG + " " + PERMISSION;
+    return adbGrantCommand(PKG);
+  }
+
+  /**
+   * v1.0.1: grant command for an explicit package, always with {@code --user 0} so the grant lands
+   * on the device's main user (global ROM / ColorOS 17 needs `Disable system optimization` on for
+   * this to pass without root). An invalid package falls back to {@link #PKG}.
+   */
+  public static String adbGrantCommand(String pkg) {
+    String p = pkg == null || !TrackerApps.isValidPackage(pkg) ? PKG : pkg;
+    return "adb shell pm grant --user 0 " + p + " " + PERMISSION;
+  }
+
+  /** v1.0.1: PC command that shows whether the ADB grant really landed ({@code granted=true}). */
+  public static String adbGrantVerifyCommand() {
+    return adbGrantVerifyCommand(PKG);
+  }
+
+  /** v1.0.1: verify command for an explicit package (Windows findstr filter, {@code granted=true}). */
+  public static String adbGrantVerifyCommand(String pkg) {
+    String p = pkg == null || !TrackerApps.isValidPackage(pkg) ? PKG : pkg;
+    return "adb shell dumpsys package " + p + " | findstr /i \"WRITE_SECURE_SETTINGS\"";
   }
 
   /** ADB command that toggles the global setting directly (no app permission needed). */

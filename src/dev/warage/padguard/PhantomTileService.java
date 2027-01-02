@@ -39,11 +39,17 @@ import android.service.quicksettings.TileService;
  *       opens the guide instead of launching a doomed {@code su}.
  * </ul>
  *
- * <p>v0.0.4: when the panel opens and the cached DeviceConfig value is stale (older than
- * {@link #PROBE_MIN_INTERVAL_MS} or from a previous boot), a single read-only su probe refreshes
- * it in the background and the tile redraws. A {@code device_config put/delete} done with ADB
- * while the screen was off no longer leaves the tile on a stale cached verdict; the probe never
- * writes anything and is single-flight and rate-limited.
+ * <p>v0.0.4: when the panel opens and the cached reading is stale (older than
+ * {@link #PROBE_MIN_INTERVAL_MS} or from a previous boot), a single read-only shell probe (su or
+ * Shizuku, v1.0.1) refreshes it in the background and the tile redraws. A
+ * {@code device_config put/delete} done with ADB while the screen was off no longer leaves the
+ * tile on a stale cached verdict; the probe never writes anything and is single-flight and
+ * rate-limited.
+ *
+ * <p>v1.0.1: the tile shows a verified lift ({@code 제한 해제됨}) only from a real ActivityManager
+ * reading — with only {@code WRITE_SECURE_SETTINGS} (no su, no Shizuku) a lift changes the Global
+ * switch but stays "확인 필요", and a tap opens the app guide honestly. Shizuku (adb shell
+ * identity, no root) is accepted next to su for the toggle worker.
  *
  * <p>v0.1.2 audit: after a slow su toggle finishes, the label/subtitle are refreshed even when the
  * panel was closed and reopened while su ran ({@link #redrawAfterChange}: the old instance is no
@@ -91,7 +97,7 @@ public final class PhantomTileService extends TileService {
    * runs on the main thread, never writes anything, single-flight and rate-limited.
    */
   private void refreshFromSuIfStale() {
-    if (!PhantomGuard.rootCached(this)) return;
+    if (!PhantomGuard.shellUsable(this)) return;
     if (PhantomGuard.maxCacheFresh(this, PROBE_MIN_INTERVAL_MS)) return;
     if (!PROBE.begin(PROBE_SENTINEL)) return;
     final Context app = getApplicationContext();
@@ -126,9 +132,10 @@ public final class PhantomTileService extends TileService {
     final PhantomProcess.State st = PhantomGuard.readQuickState(this);
     final boolean lift = PhantomProcess.targetLiftedForNextTap(st.verdict);
 
-    if (PhantomGuard.hasWritePermission(this)) {
-      // Direct Settings.Global write (a quick binder call); never falls back to su on the main
-      // thread. A failed write opens the app guide instead.
+    // Direct Settings.Global write only when that is the only capability (a quick binder call);
+    // when a privileged shell (su or Shizuku) exists the worker toggle also changes and verifies
+    // DeviceConfig. Without any capability the app guide opens (honest — nothing was changed).
+    if (PhantomGuard.hasWritePermission(this) && !PhantomGuard.shellUsable(this)) {
       PhantomGuard.ToggleResult r = PhantomGuard.toggleDirect(this, lift);
       if (r.ok) {
         // v0.1.14: a tile tap is a user action — record it in the local history and move the
@@ -141,9 +148,9 @@ public final class PhantomTileService extends TileService {
       if (!r.ok) openApp();
       return;
     }
-    if (PhantomGuard.rootCached(this)) {
-      // su may take seconds: run on a worker thread and post the tile refresh. A rapid double
-      // tap must not start a second su toggle with the same stale direction: the gate admits one.
+    if (PhantomGuard.capable(this)) {
+      // su / Shizuku may take seconds: run on a worker thread and post the tile refresh. A rapid
+      // double tap must not start a second toggle with the same stale direction: the gate admits one.
       if (!TOGGLE.begin(SENTINEL)) {
         updateTile();
         return;
@@ -186,7 +193,7 @@ public final class PhantomTileService extends TileService {
       }
       return;
     }
-    // Neither permission nor a known root: open the app's guide (honest — nothing was changed).
+    // Neither permission nor a usable shell: open the app's guide (honest — nothing was changed).
     openApp();
   }
 
