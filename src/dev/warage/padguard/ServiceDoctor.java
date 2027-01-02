@@ -102,6 +102,13 @@ public final class ServiceDoctor {
     public long nowMs = 0L;
     /** v0.1.19: PC terminal kind for the ADB hint commands ({@code PhantomProcess.SHELL_*}). */
     public int adbShellKind = PhantomProcess.SHELL_CMD;
+    /**
+     * v1.0.4: the read-only persist.sys.fflag.override.settings_enable_monitor_phantom_procs
+     * property value ("" when empty/unread/never probed). When non-empty the monitor row adds an
+     * honest note because FeatureFlagUtils falls back to this property when Settings.Global is
+     * empty.
+     */
+    public String fflagOverride = "";
   }
 
   /** One checklist row: state, localized title key, localized detail line and glossary term. */
@@ -541,6 +548,26 @@ public final class ServiceDoctor {
   }
 
   /**
+   * v1.0.4: true when the fflag override property value is non-empty — the Service Doctor
+   * monitor row then adds the honest note that AOSP FeatureFlagUtils falls back to this property
+   * when Settings.Global is empty.
+   */
+  public static boolean fflagOverridePresent(String value) {
+    return value != null && !value.trim().isEmpty();
+  }
+
+  /**
+   * v1.0.4: the honest note for a non-empty fflag override property value (folded to one bounded
+   * line), or "" when the property is empty/unread.
+   */
+  public static String fflagOverrideNote(String value) {
+    if (!fflagOverridePresent(value)) return "";
+    return Lang.f(
+        "doctor_monitor_fflag_override",
+        Diagnostic.oneLine(value.trim(), Diagnostic.MAX_DOCTOR_LINE_CHARS));
+  }
+
+  /**
    * Builds the seven checklist rows from the live readings.
    *
    * <p>Honesty rules: a value that could not be read is {@link #STATE_UNKNOWN} (never OK); the
@@ -570,6 +597,10 @@ public final class ServiceDoctor {
             : x.monitor == 1
                 ? Lang.f("doctor_monitor_detail", Lang.t("guard_val_on"))
                 : Lang.t("doctor_monitor_unknown");
+    // v1.0.4: if the fflag override property is set, say honestly that FeatureFlagUtils falls
+    // back to it when Settings.Global is empty (the value is a live getprop reading).
+    String fflagNote = fflagOverrideNote(x.fflagOverride);
+    if (!fflagNote.isEmpty()) monitorDetail = monitorDetail + "\n" + fflagNote;
     out.add(
         new Check(
             CHECK_MONITOR, monitorState, titleKey(CHECK_MONITOR), monitorDetail, helpTerm(CHECK_MONITOR, oem)));

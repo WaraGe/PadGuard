@@ -370,7 +370,7 @@ public final class MainActivity extends Activity {
   private boolean whatsNewVisible;
   /** v0.1.15: What's New dialog highlight keys, one bullet per line. */
   private static final String[] WHATS_NEW_KEYS = {
-    "whatsnew_v103_1", "whatsnew_v103_2", "whatsnew_v103_3", "whatsnew_v103_4", "whatsnew_v103_5"
+    "whatsnew_v104_1", "whatsnew_v104_2", "whatsnew_v104_3", "whatsnew_v104_4", "whatsnew_v104_5"
   };
 
   /** v1.0.1: WRITE_SECURE_SETTINGS state last seen on resume (a flip re-renders the guide card). */
@@ -2292,6 +2292,8 @@ public final class MainActivity extends Activity {
     // v0.1.19: the persisted [다시 확인] time and the chosen PC terminal for the hint commands.
     in.lastCheckMs = doctorLastCheckMs;
     in.adbShellKind = adbShellKind;
+    // v1.0.4: the read-only fflag override property (getprop via shell) for the honest note.
+    in.fflagOverride = PhantomGuard.cachedFflagOverride(this);
     return in;
   }
 

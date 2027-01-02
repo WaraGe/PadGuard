@@ -43,6 +43,17 @@ public final class PhantomProcess {
   /** Settings.Global key written by Developer options → "Disable child process restrictions". */
   public static final String KEY_MONITOR = "settings_enable_monitor_phantom_procs";
 
+  /**
+   * v1.0.4: the two strings AOSP {@code FeatureFlagUtils.isEnabled()} parses with
+   * {@code Boolean.parseBoolean()} — {@code "false"} = monitoring off = Developer options
+   * "Disable child process restrictions" ON (lift); {@code "true"} = monitoring on = the switch
+   * OFF (restrict). Up to v1.0.3 PadGuard wrote the integers {@code "0"}/{@code "1"};
+   * {@code Boolean.parseBoolean("0")} and {@code Boolean.parseBoolean("1")} are BOTH false, so
+   * the Developer options switch never moved.
+   */
+  public static final String MONITOR_STRING_FALSE = "false";
+  public static final String MONITOR_STRING_TRUE = "true";
+
   /** DeviceConfig namespace + key holding the maximum phantom processes per device. */
   public static final String NAMESPACE = "activity_manager";
 
@@ -490,9 +501,24 @@ public final class PhantomProcess {
 
   // ---------------------------------------------------------------- toggling
 
-  /** The value written to {@link #KEY_MONITOR}: 0 lifts the restriction, 1 turns it on. */
+  /**
+   * The internal int meaning of {@link #KEY_MONITOR}: 0 lifts the restriction (monitoring off),
+   * 1 turns it on. v1.0.4: this int is for PadGuard's own state model only — what gets written to
+   * Settings.Global / the shell is {@link #settingsStringFor(boolean)} ({@code "false"}/
+   * {@code "true"}) because {@code FeatureFlagUtils} parses the string with
+   * {@code Boolean.parseBoolean()}.
+   */
   public static int settingsValueFor(boolean lift) {
     return lift ? 0 : 1;
+  }
+
+  /**
+   * v1.0.4: the string written to {@link #KEY_MONITOR} — {@code "false"} lifts the restriction
+   * (Developer options "Disable child process restrictions" ON), {@code "true"} turns monitoring
+   * on (switch OFF). Matches what the Developer options switch and AOSP FeatureFlagUtils expect.
+   */
+  public static String settingsStringFor(boolean lift) {
+    return lift ? MONITOR_STRING_FALSE : MONITOR_STRING_TRUE;
   }
 
   /** What the next tap should do: a lifted (or unknown) state is switched to restricted, etc. */
@@ -521,9 +547,13 @@ public final class PhantomProcess {
     return lift ? UNLIMITED_MAX : DEFAULT_MAX;
   }
 
-  /** Shell command that writes the global setting (works with WRITE_SECURE_SETTINGS or su). */
+  /**
+   * v1.0.4: shell command that writes the global setting as the {@code "false"}/
+   * {@code "true"} string FeatureFlagUtils reads (same as WRITE_SECURE_SETTINGS or su), on the
+   * main user ({@code --user 0}) like the grant command.
+   */
   public static String settingsPutCommand(boolean lift) {
-    return "settings put global " + KEY_MONITOR + " " + settingsValueFor(lift);
+    return "settings put --user 0 global " + KEY_MONITOR + " " + settingsStringFor(lift);
   }
 
   /** DeviceConfig command: put 2147483647 when lifting, delete the override when restricting. */

@@ -20,8 +20,10 @@ import java.util.concurrent.atomic.AtomicLong;
  *
  * <ol>
  *   <li><b>Global switch</b> {@code settings_enable_monitor_phantom_procs}: written directly with
- *       {@link Settings.Global#putInt} when PadGuard holds {@code WRITE_SECURE_SETTINGS}, otherwise
- *       through a privileged shell ({@code settings put global …}).
+ *       {@link Settings.Global#putString} ({@code "false"} = lift, {@code "true"} = limit on —
+ *       v1.0.4, the string AOSP FeatureFlagUtils parses with Boolean.parseBoolean) when PadGuard
+ *       holds {@code WRITE_SECURE_SETTINGS}, otherwise through a privileged shell
+ *       ({@code settings put --user 0 global … false/true}).
  *   <li><b>DeviceConfig</b> {@code activity_manager max_phantom_processes} and the <b>real
  *       ActivityManager value</b> ({@code dumpsys activity settings}) are only reachable through a
  *       privileged shell: {@code su} (temporary root) or Shizuku (adb shell identity, no root).
@@ -73,6 +75,15 @@ final class PhantomGuard {
   static final String KEY_PREV_MAX_VALUE = "guard_prev_max_value";
   /** v1.0.1: true once the permission guide card was shown while WRITE_SECURE_SETTINGS was missing. */
   static final String KEY_PERM_GUIDE_SHOWN = "guard_perm_guide_shown";
+  /**
+   * v1.0.4: cached persist.sys.fflag.override.settings_enable_monitor_phantom_procs property
+   * value (read-only) + its same-boot stamp, shown honestly in the Service Doctor when set.
+   */
+  static final String KEY_FFLAG_OVERRIDE = "guard_fflag_override";
+  static final String KEY_FFLAG_ELAPSED = "guard_fflag_elapsed";
+  static final String KEY_FFLAG_BOOT_COUNT = "guard_fflag_boot_count";
+  /** Longest fflag override property value kept for the Service Doctor note. */
+  static final int FFLAG_VALUE_CHARS = 40;
   /** v0.0.4: last read-only ColorOS Athena (com.oplus.athena) status + its probe stamp. */
   static final String KEY_ATHENA_STATUS = "guard_athena_status";
   static final String KEY_ATHENA_ELAPSED = "guard_athena_elapsed";
@@ -377,6 +388,46 @@ final class PhantomGuard {
     }
   }
 
+  // ------------------------------------- v1.0.4 fflag override property (read-only)
+
+  /**
+   * v1.0.4: stores the fflag override property value read through the privileged shell, stamped
+   * for the same boot. Never throws.
+   */
+  private static void setCachedFflag(Context c, String value) {
+    try {
+      prefs(c)
+          .edit()
+          .putString(KEY_FFLAG_OVERRIDE, value == null ? "" : value)
+          .putLong(KEY_FFLAG_ELAPSED, SystemClock.elapsedRealtime())
+          .putInt(KEY_FFLAG_BOOT_COUNT, bootCount(c))
+          .apply();
+    } catch (RuntimeException ignored) {
+    }
+  }
+
+  /**
+   * v1.0.4: the fflag override property value read in this boot and younger than
+   * {@link #MAX_CACHE_TTL_MS}, or "" when it was never read, was empty, or the reading is stale.
+   * Read-only: PadGuard never changes the property.
+   */
+  static String cachedFflagOverride(Context c) {
+    try {
+      SharedPreferences p = prefs(c);
+      if (!PhantomProcess.cacheFresh(
+          SafePrefs.number(p, KEY_FFLAG_ELAPSED, -1L),
+          SafePrefs.integer(p, KEY_FFLAG_BOOT_COUNT, -1),
+          SystemClock.elapsedRealtime(),
+          bootCount(c),
+          MAX_CACHE_TTL_MS)) {
+        return "";
+      }
+      return SafePrefs.text(p, KEY_FFLAG_OVERRIDE, "");
+    } catch (RuntimeException e) {
+      return "";
+    }
+  }
+
   /**
    * v0.0.4: true when the last privileged probe (which also stamped the cache) belongs to this
    * boot and is younger than {@code maxAgeMs}. The Quick Settings tile uses this to know when to
@@ -569,14 +620,22 @@ final class PhantomGuard {
     return hasWritePermission(c) || rootCached(c) || shizukuUsable(c);
   }
 
-  /** Reads the Settings.Global value directly (reading it needs no permission). */
-  static int readMonitorValue(Context c) {
+  /** Reads the raw Settings.Global monitor string ({@code "false"}/{@code "true"}/legacy {@code "0"}/{@code "1"}), or null. */
+  static String readMonitorString(Context c) {
     try {
-      String raw = Settings.Global.getString(c.getContentResolver(), PhantomProcess.KEY_MONITOR);
-      return PhantomProcess.parseSettingValue(raw);
+      return Settings.Global.getString(c.getContentResolver(), PhantomProcess.KEY_MONITOR);
     } catch (Throwable t) {
-      return PhantomProcess.MONITOR_UNSET;
+      return null;
     }
+  }
+
+  /**
+   * Reads the Settings.Global value directly (reading it needs no permission). v1.0.4: string
+   * first — {@code "false"} → 0, {@code "true"} → 1 and the legacy {@code "0"}/{@code "1"}
+   * all parse correctly through {@link PhantomProcess#parseSettingValue(String)}.
+   */
+  static int readMonitorValue(Context c) {
+    return PhantomProcess.parseSettingValue(readMonitorString(c));
   }
 
   /**
@@ -595,6 +654,8 @@ final class PhantomGuard {
     long dc = -1;
     long eff = -1;
     int sync = PhantomProcess.SYNC_UNKNOWN;
+    /** v1.0.4: persist.sys.fflag.override… property value ("" when empty or not read). */
+    String fflag = "";
     boolean ok;
     RootRunner.Result failure;
   }
@@ -602,6 +663,8 @@ final class PhantomGuard {
   /**
    * Reads the DeviceConfig override, the real ActivityManager value and the sync mode through one
    * privileged shell. Never guesses: a command that fails leaves its value at -1 / UNKNOWN.
+   * v1.0.4: also reads the read-only fflag override property ({@code getprop}) and caches it for
+   * the Service Doctor note.
    */
   private static Probe probe(Context c, Shell shell) {
     Probe p = new Probe();
@@ -615,6 +678,13 @@ final class PhantomGuard {
       p.ok = true;
       long e = PhantomProcess.parseDumpsysMax(d.stdout);
       if (e >= 0) p.eff = e;
+    }
+    // v1.0.4: read-only reference property — FeatureFlagUtils falls back to it when
+    // Settings.Global is empty. Cached honestly for the Service Doctor note.
+    RootRunner.Result f = shell.run(PhantomProcess.fflagPropReadCommand());
+    if (f != null && f.ok()) {
+      p.fflag = PhantomProcess.oneLine(f.stdout, FFLAG_VALUE_CHARS);
+      setCachedFflag(c, p.fflag);
     }
     if (!p.ok) {
       p.failure = (g != null && !g.ok()) ? g : d;
@@ -744,13 +814,12 @@ final class PhantomGuard {
         writePerm
             ? METHOD_PERMISSION
             : (shell == null ? METHOD_PERMISSION : shell.method());
-    final int want = PhantomProcess.settingsValueFor(lift);
+    final String wantStr = PhantomProcess.settingsStringFor(lift);
 
-    // 1) Global switch
+    // 1) Global switch — v1.0.4: write the "false"/"true" string FeatureFlagUtils parses.
     if (writePerm) {
       try {
-        boolean put =
-            Settings.Global.putInt(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want);
+        boolean put = Settings.Global.putString(c.getContentResolver(), PhantomProcess.KEY_MONITOR, wantStr);
         if (put) PhantomProcess.bumpStateEpoch();
       } catch (Throwable t) {
         String msg = t.getMessage() == null ? t.toString() : t.getMessage();
@@ -793,7 +862,7 @@ final class PhantomGuard {
     } else {
       return new ToggleResult(false, METHOD_PERMISSION, false, Lang.t("guard_err_perm"));
     }
-    boolean settingOk = readMonitorValue(c) == want;
+    boolean settingOk = wantStr.equalsIgnoreCase(readMonitorString(c));
 
     // 2) DeviceConfig + real ActivityManager value through the privileged shell
     boolean deviceConfigOk = false;
@@ -940,25 +1009,30 @@ final class PhantomGuard {
    *
    * <p>v1.0.3 (real-device feedback #17366 — the tile opened the app instead of moving the switch):
    * the write is verified by reading the value back in <b>both</b> directions — 0 (lift) and 1
-   * (limit on). {@code Settings.Global.putInt} writes the same switch the Developer options
-   * screen shows and {@link #readMonitorInt(Context)} reads it back with
-   * {@code Settings.Global.getInt} (string fallback for {@code false}/{@code true}); an actual
-   * match ({@code after == want}) is success. The ActivityManager value stays out of reach without
-   * a shell, which the app's own 3-source status card keeps showing honestly — the tile itself
-   * just moves the switch ON ↔ OFF.
+   * (limit on) — so an actual match is success. The ActivityManager value stays out of reach
+   * without a shell, which the app's own 3-source status card keeps showing honestly — the tile
+   * itself just moves the switch ON ↔ OFF.
+   *
+   * <p>v1.0.4 (real-device feedback #17503 · #17508 — the Developer options switch never moved):
+   * AOSP {@code FeatureFlagUtils.isEnabled()} reads this Global value as a string and parses it
+   * with {@code Boolean.parseBoolean()}, where BOTH {@code "0"} and {@code "1"} are false. PadGuard
+   * now writes the string {@code "false"} (lift — Developer options switch ON) or {@code "true"}
+   * (limit on — switch OFF) and verifies the stored string itself by reading it back with
+   * {@code Settings.Global.getString} (v1.0.4: `put && want.equalsIgnoreCase(after)`) instead of
+   * trusting an int read-back that accepted a legacy "0"/"1".
    */
   static ToggleResult toggleDirect(Context c, boolean lift) {
-    int want = PhantomProcess.settingsValueFor(lift);
+    String want = PhantomProcess.settingsStringFor(lift);
     if (!hasWritePermission(c)) {
       return new ToggleResult(false, METHOD_PERMISSION, false, Lang.t("guard_err_perm"));
     }
     try {
-      boolean put = Settings.Global.putInt(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want);
-      int after = readMonitorInt(c);
+      boolean put = Settings.Global.putString(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want);
+      String after = readMonitorString(c);
       // v0.1.5: the ADB-direct write landed (the path the Quick Settings tile uses) — bump the
       // shared state epoch so the Guard screen re-reads its verdict when it regains focus.
       if (put) PhantomProcess.bumpStateEpoch();
-      if (put && after == want) {
+      if (put && want.equalsIgnoreCase(after)) {
         return new ToggleResult(true, METHOD_PERMISSION, false, null);
       }
       return new ToggleResult(false, METHOD_PERMISSION, false, Lang.t("guard_err_verify"));
@@ -972,21 +1046,23 @@ final class PhantomGuard {
   }
 
   /**
-   * v1.0.3: reads the Global switch back as an int for {@link #toggleDirect} —
-   * {@code Settings.Global.getInt} first (0/1), then the string read + {@link
-   * PhantomProcess#parseSettingValue(String)} so a ColorOS build that stores {@code false}/{@code
-   * true} reads back correctly too. Returns {@link PhantomProcess#MONITOR_UNSET} when unset or
-   * unreadable.
+   * v1.0.3: reads the Global switch back as an int — v1.0.4: {@code Settings.Global.getString}
+   * first through {@link #readMonitorValue(Context)} so {@code "false"} → 0, {@code "true"} → 1
+   * and the legacy {@code "0"}/{@code "1"} all read correctly, with {@code Settings.Global.getInt}
+   * only as a fallback when the string is missing or unreadable. Returns {@link
+   * PhantomProcess#MONITOR_UNSET} when unset.
    */
   static int readMonitorInt(Context c) {
+    int v = readMonitorValue(c);
+    if (v == 0 || v == 1) return v;
     try {
-      int v =
+      int iv =
           Settings.Global.getInt(
               c.getContentResolver(), PhantomProcess.KEY_MONITOR, PhantomProcess.MONITOR_UNSET);
-      if (v == 0 || v == 1) return v;
+      if (iv == 0 || iv == 1) return iv;
     } catch (Throwable ignored) {
     }
-    return readMonitorValue(c);
+    return PhantomProcess.MONITOR_UNSET;
   }
 
   private static String describe(PhantomProcess.Outcome oc, RootRunner.Result r) {

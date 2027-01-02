@@ -59,6 +59,7 @@ public final class PhantomProcessTest {
     v101Audit();
     v102TileClickable();
     v103TileDirectToggle();
+    v104GlobalStringFlag();
     diagnosticReport();
     System.out.println("PASS: PhantomProcess JVM tests (" + checks + " checks)");
   }
@@ -180,10 +181,10 @@ public final class PhantomProcessTest {
     eq(2147483647, PhantomProcess.deviceConfigMaxFor(true), "lift max unlimited");
     eq(32, PhantomProcess.deviceConfigMaxFor(false), "restrict max default");
 
-    eq("settings put global settings_enable_monitor_phantom_procs 0",
-        PhantomProcess.settingsPutCommand(true), "settings put lift command");
-    eq("settings put global settings_enable_monitor_phantom_procs 1",
-        PhantomProcess.settingsPutCommand(false), "settings put restrict command");
+    eq("settings put --user 0 global settings_enable_monitor_phantom_procs false",
+        PhantomProcess.settingsPutCommand(true), "v1.0.4 settings put lift command writes false");
+    eq("settings put --user 0 global settings_enable_monitor_phantom_procs true",
+        PhantomProcess.settingsPutCommand(false), "v1.0.4 settings put restrict command writes true");
     eq("device_config put activity_manager max_phantom_processes 2147483647",
         PhantomProcess.deviceConfigCommand(true), "device_config lift command");
     eq("device_config delete activity_manager max_phantom_processes",
@@ -218,10 +219,10 @@ public final class PhantomProcessTest {
     eq(64L, PhantomProcess.parsePreviousMax(" 64\n"), "previous numeric trimmed");
     eq("getprop persist.sys.fflag.override.settings_enable_monitor_phantom_procs",
         PhantomProcess.fflagPropReadCommand(), "fflag override reference property read");
-    eq("adb shell settings put global settings_enable_monitor_phantom_procs 0",
-        PhantomProcess.adbToggleCommand(true), "ADB lift command");
-    eq("adb shell settings put global settings_enable_monitor_phantom_procs 1",
-        PhantomProcess.adbToggleCommand(false), "ADB restrict command");
+    eq("adb shell settings put --user 0 global settings_enable_monitor_phantom_procs false",
+        PhantomProcess.adbToggleCommand(true), "v1.0.4 ADB lift command writes false");
+    eq("adb shell settings put --user 0 global settings_enable_monitor_phantom_procs true",
+        PhantomProcess.adbToggleCommand(false), "v1.0.4 ADB restrict command writes true");
     check(PhantomProcess.adbDeviceConfigCommand(true).startsWith("adb shell device_config put "),
         "ADB device_config command");
     check(PhantomProcess.adbGrantCommand().contains(PhantomProcess.PKG), "grant names the package");
@@ -305,7 +306,7 @@ public final class PhantomProcessTest {
   private static void sourceContracts() throws IOException {
     String guard = read("src/dev/warage/padguard/PhantomGuard.java");
     for (String needle : new String[] {
-      "WRITE_SECURE_SETTINGS", "Settings.Global.putInt", "Settings.Global.getString",
+      "WRITE_SECURE_SETTINGS", "Settings.Global.putString", "Settings.Global.getString",
       "PhantomProcess.settingsPutCommand(lift)", "PhantomProcess.deviceConfigCommand(true)",
       "PhantomProcess.deviceConfigRestoreCommand(prevMaxValue(c))",
       "PhantomProcess.TIMEOUT_SEC", "PhantomProcess.classify", "requestListeningState",
@@ -341,9 +342,9 @@ public final class PhantomProcessTest {
         "WRITE_SECURE_SETTINGS path is tried before the shell (su/Shizuku)");
     check(guard.contains("static ToggleResult toggleDirect(Context c, boolean lift)"),
         "direct permission-only toggle exists for the tile");
-    check(guard.contains("int after = readMonitorInt(c);")
-            && guard.contains("Settings.Global.getInt("),
-        "v1.0.3: direct path re-reads the written switch (Settings.Global.getInt) to verify");
+    check(guard.contains("String after = readMonitorString(c);")
+            && guard.contains("Settings.Global.putString(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want)"),
+        "v1.0.4: direct path writes the false/true string and re-reads it with Settings.Global.getString");
     check(guard.indexOf("settingsPutCommand(lift)") < guard.indexOf("deviceConfigCommand(true)"),
         "settings put runs before the optional device_config write");
 
@@ -874,11 +875,11 @@ public final class PhantomProcessTest {
     String direct = methodBody(guard, "static ToggleResult toggleDirect(Context c, boolean lift)");
     check(!direct.contains(".su(") && !direct.contains("RootRunner") && !direct.contains("ShizukuBridge.run"),
         "toggleDirect (tile main thread) still never launches su or a Shizuku process");
-    int directRead = direct.indexOf("int after = readMonitorInt(c);");
-    int okGuard = direct.indexOf("if (put && after == want)");
+    int directRead = direct.indexOf("String after = readMonitorString(c);");
+    int okGuard = direct.indexOf("if (put && want.equalsIgnoreCase(after))");
     int okReturn = direct.indexOf("return new ToggleResult(true, METHOD_PERMISSION, false, null);", okGuard);
     check(directRead > 0 && okGuard > directRead && okReturn > okGuard,
-        "v1.0.3: toggleDirect reads the switch back (Settings.Global.getInt) and accepts the write in both directions when after == want");
+        "v1.0.4: toggleDirect reads the stored string back (Settings.Global.getString) and accepts the write only when it equals false/true");
     check(!direct.contains("effectiveKnown()") && !direct.contains("reached(quick"),
         "v1.0.3: the ActivityManager verdict no longer blocks a WRITE_SECURE_SETTINGS-only tile toggle");
 
@@ -964,7 +965,7 @@ public final class PhantomProcessTest {
     // --- unified toggle (direct write + shell fallback) and tile contracts (v1.0.1) ---
     String toggle = methodBody(guard, "static ToggleResult toggle(Context c, boolean lift)");
     int hasPerm = toggle.indexOf("if (writePerm) {");
-    int directPut = toggle.indexOf("Settings.Global.putInt(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want);");
+    int directPut = toggle.indexOf("Settings.Global.putString(c.getContentResolver(), PhantomProcess.KEY_MONITOR, wantStr);");
     int shellBranch = toggle.indexOf("} else if (shell != null) {");
     check(hasPerm >= 0 && directPut > hasPerm && shellBranch > directPut,
         "a toggle with WRITE_SECURE_SETTINGS writes the Global switch directly, otherwise through the shell");
@@ -1203,7 +1204,7 @@ public final class PhantomProcessTest {
             && !direct.contains("ShizukuBridge.run"),
         "toggleDirect remains a main-thread binder write with no shell fallback of its own");
     check(toggle.contains("if (writePerm) {")
-            && toggle.indexOf("Settings.Global.putInt(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want);") > 0
+            && toggle.indexOf("Settings.Global.putString(c.getContentResolver(), PhantomProcess.KEY_MONITOR, wantStr);") > 0
             && toggle.indexOf("} else if (shell != null) {") > 0,
         "PhantomGuard.toggle writes the switch directly with the permission, otherwise through the su/Shizuku shell");
     String tile = read("src/dev/warage/padguard/PhantomTileService.java");
@@ -1367,9 +1368,9 @@ public final class PhantomProcessTest {
     check(PhantomProcess.adbDeviceConfigCommand(true).equals("adb shell device_config put activity_manager max_phantom_processes 2147483647")
             && PhantomProcess.adbDeviceConfigCommand(false).equals("adb shell device_config delete activity_manager max_phantom_processes"),
         "device_config lift = put Integer.MAX_VALUE, restrict = delete");
-    check(PhantomProcess.adbToggleCommand(true).equals("adb shell settings put global settings_enable_monitor_phantom_procs 0")
-            && PhantomProcess.adbToggleCommand(false).equals("adb shell settings put global settings_enable_monitor_phantom_procs 1"),
-        "global setting lift = 0, restrict = 1");
+    check(PhantomProcess.adbToggleCommand(true).equals("adb shell settings put --user 0 global settings_enable_monitor_phantom_procs false")
+            && PhantomProcess.adbToggleCommand(false).equals("adb shell settings put --user 0 global settings_enable_monitor_phantom_procs true"),
+        "v1.0.4 global setting lift = false, restrict = true (Boolean.parseBoolean strings)");
     check(PhantomProcess.adbGrantCommand().equals("adb shell pm grant --user 0 dev.warage.padguard android.permission.WRITE_SECURE_SETTINGS"),
         "ADB grant command is the one-time --user 0 WRITE_SECURE_SETTINGS grant (v1.0.1)");
     // The sync write is only ever reached from the confirmed sync action, never a toggle.
@@ -1480,12 +1481,12 @@ public final class PhantomProcessTest {
             && toggle.indexOf("setRootState(c, true);") < toggle.indexOf("Probe p = probe(c, shell);"),
         "toggle writes the shell changes, marks root ok, then probes and stores the live readings");
     String direct = methodBody(guard, "static ToggleResult toggleDirect(Context c, boolean lift)");
-    check(direct.contains("Settings.Global.putInt(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want)")
-            && direct.indexOf("int after = readMonitorInt(c);")
-                > direct.indexOf("Settings.Global.putInt(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want)")
-            && direct.contains("if (put && after == want)")
+    check(direct.contains("Settings.Global.putString(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want)")
+            && direct.indexOf("String after = readMonitorString(c);")
+                > direct.indexOf("Settings.Global.putString(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want)")
+            && direct.contains("if (put && want.equalsIgnoreCase(after))")
             && !direct.contains(".su(") && !direct.contains("RootRunner"),
-        "v1.0.3: toggleDirect only does the binder write, reads the switch back and never blocks on a shell");
+        "v1.0.4: toggleDirect only does the binder write with the false/true string, reads the stored string back and never blocks on a shell");
 
     // --- 5. PhantomTileService lifecycle contracts ---
     String added = methodBody(tile, "public void onTileAdded()");
@@ -1680,10 +1681,11 @@ public final class PhantomProcessTest {
     check(PhantomProcess.adbGrantCommand().equals(
             "adb shell pm grant --user 0 dev.warage.padguard android.permission.WRITE_SECURE_SETTINGS"),
         "ADB grant command uses --user 0 (v1.0.1)");
-    check(PhantomProcess.suCommands(true)[0].equals("settings put global settings_enable_monitor_phantom_procs 0")
+    check(PhantomProcess.suCommands(true)[0].equals("settings put --user 0 global settings_enable_monitor_phantom_procs false")
+            && PhantomProcess.suCommands(false)[0].equals("settings put --user 0 global settings_enable_monitor_phantom_procs true")
             && PhantomProcess.suCommands(true)[1].equals("device_config put activity_manager max_phantom_processes 2147483647")
             && PhantomProcess.suCommands(false)[1].equals("device_config delete activity_manager max_phantom_processes"),
-        "toggle su commands: settings put + device_config put/delete (never sync)");
+        "v1.0.4 toggle su commands: settings put false/true + device_config put/delete (never sync)");
     check(PhantomProcess.deviceConfigReadCommand().equals("device_config get activity_manager max_phantom_processes")
             && PhantomProcess.settingsReadCommand().equals("settings get global settings_enable_monitor_phantom_procs"),
         "read commands unchanged");
@@ -2385,10 +2387,10 @@ public final class PhantomProcessTest {
             && sync.indexOf("PhantomProcess.bumpStateEpoch();") < sync.indexOf("readSync(shell, Build.VERSION.SDK_INT)"),
         "the sync change bumps the state epoch after the command exited 0");
     String direct = methodBody(guard, "static ToggleResult toggleDirect(Context c, boolean lift)");
-    check(direct.indexOf("Settings.Global.putInt(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want)") > 0
-            && direct.indexOf("if (put) PhantomProcess.bumpStateEpoch();") > direct.indexOf("Settings.Global.putInt(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want)")
-            && direct.indexOf("if (put) PhantomProcess.bumpStateEpoch();") < direct.indexOf("if (put && after == want)"),
-        "the ADB-direct write (tile path) bumps the state epoch as soon as putInt succeeds");
+    check(direct.indexOf("Settings.Global.putString(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want)") > 0
+            && direct.indexOf("if (put) PhantomProcess.bumpStateEpoch();") > direct.indexOf("Settings.Global.putString(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want)")
+            && direct.indexOf("if (put) PhantomProcess.bumpStateEpoch();") < direct.indexOf("if (put && want.equalsIgnoreCase(after))"),
+        "the ADB-direct write (tile path) bumps the state epoch as soon as putString succeeds");
     String guardSrc = read("src/dev/warage/padguard/PhantomGuard.java");
     check(!guardSrc.contains("STATE_EPOCH"), "PhantomGuard uses PhantomProcess's shared epoch (no second counter)");
 
@@ -3059,7 +3061,7 @@ public final class PhantomProcessTest {
             && dock.contains("boolean accessible = am != null && am.isTouchExplorationEnabled();"),
         "GlassDock scroll listener is null-safe when no AccessibilityManager exists");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"62\"") && manifest.contains("android:versionName=\"1.0.3\""),
+    check(manifest.contains("android:versionCode=\"63\"") && manifest.contains("android:versionName=\"1.0.4\""),
         "manifest is versionCode 23 / versionName 0.1.13");
   }
 
@@ -3202,7 +3204,7 @@ public final class PhantomProcessTest {
     check(single.length() <= 3 && !loneSurrogate(single) && single.startsWith("…"),
         "oneLine max 3 with a trailing emoji never splits the pair: " + single);
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"62\"") && manifest.contains("android:versionName=\"1.0.3\""),
+    check(manifest.contains("android:versionCode=\"63\"") && manifest.contains("android:versionName=\"1.0.4\""),
         "manifest is versionCode 23 / versionName 0.1.13");
   }
 
@@ -3217,6 +3219,169 @@ public final class PhantomProcessTest {
       }
     }
     return false;
+  }
+
+  /**
+   * v1.0.4 real-device feedback (#17503 · #17508 — the Developer options switch never moved):
+   * AOSP FeatureFlagUtils.isEnabled() reads settings_enable_monitor_phantom_procs as a string and
+   * parses it with Boolean.parseBoolean(), where BOTH "0" and "1" are false. PadGuard now writes
+   * "false" (lift · Developer options switch ON) / "true" (limit · switch OFF), reads the stored
+   * string back to verify it, keeps reading legacy 0/1 values, and shows an honest Service Doctor
+   * note when the read-only persist.sys.fflag.override property is set.
+   */
+  private static void v104GlobalStringFlag() throws Exception {
+    // ---- 1. the mapping matches the Developer options switch and Boolean.parseBoolean
+    eq("false", PhantomProcess.MONITOR_STRING_FALSE, "v1.0.4 lift string constant is false");
+    eq("true", PhantomProcess.MONITOR_STRING_TRUE, "v1.0.4 restrict string constant is true");
+    eq("false", PhantomProcess.settingsStringFor(true), "v1.0.4 lift writes false");
+    eq("true", PhantomProcess.settingsStringFor(false), "v1.0.4 restrict writes true");
+    check(!Boolean.parseBoolean(PhantomProcess.settingsStringFor(true)),
+        "v1.0.4 lift: Boolean.parseBoolean(false) = false -> monitoring off -> Developer options switch ON");
+    check(Boolean.parseBoolean(PhantomProcess.settingsStringFor(false)),
+        "v1.0.4 restrict: Boolean.parseBoolean(true) = true -> monitoring on -> Developer options switch OFF");
+    check(!Boolean.parseBoolean("0") && !Boolean.parseBoolean("1"),
+        "v1.0.4 root cause: the old integer strings 0 and 1 both parse as false in Boolean.parseBoolean");
+    eq(0, PhantomProcess.settingsValueFor(true), "v1.0.4 internal int meaning unchanged: lift = 0");
+    eq(1, PhantomProcess.settingsValueFor(false), "v1.0.4 internal int meaning unchanged: restrict = 1");
+
+    // ---- 2. true/false <-> 1/0 round trip + legacy reads
+    for (boolean lift : new boolean[] {true, false}) {
+      String s = PhantomProcess.settingsStringFor(lift);
+      eq(PhantomProcess.settingsValueFor(lift), PhantomProcess.parseSettingValue(s),
+          "v1.0.4 round trip string -> int for lift=" + lift);
+      eq(s, PhantomProcess.settingsStringFor(PhantomProcess.parseSettingValue(s) == 0),
+          "v1.0.4 round trip int -> string for lift=" + lift);
+      // simulated toggleDirect write + string read-back
+      String stored = s;
+      check(s.equalsIgnoreCase(stored) && PhantomProcess.parseSettingValue(stored) == PhantomProcess.settingsValueFor(lift),
+          "v1.0.4 simulated toggleDirect read-back matches the wanted false/true string for lift=" + lift);
+    }
+    eq(0, PhantomProcess.parseSettingValue("false"), "v1.0.4 read false -> 0");
+    eq(1, PhantomProcess.parseSettingValue("true"), "v1.0.4 read true -> 1");
+    eq(0, PhantomProcess.parseSettingValue("0"), "v1.0.4 legacy read 0 -> 0");
+    eq(1, PhantomProcess.parseSettingValue("1"), "v1.0.4 legacy read 1 -> 1");
+    eq(0, PhantomProcess.parseSettingValue("FALSE"), "v1.0.4 read FALSE -> 0");
+    eq(1, PhantomProcess.parseSettingValue("TRUE"), "v1.0.4 read TRUE -> 1");
+    eq(-1, PhantomProcess.parseSettingValue(null), "v1.0.4 null reading stays unset");
+
+    // ---- 3. shell / ADB commands use --user 0 + false/true strings, never 0/1
+    eq("settings put --user 0 global settings_enable_monitor_phantom_procs false",
+        PhantomProcess.settingsPutCommand(true), "v1.0.4 su/Shizuku lift command");
+    eq("settings put --user 0 global settings_enable_monitor_phantom_procs true",
+        PhantomProcess.settingsPutCommand(false), "v1.0.4 su/Shizuku restrict command");
+    eq("adb shell settings put --user 0 global settings_enable_monitor_phantom_procs false",
+        PhantomProcess.adbToggleCommand(true), "v1.0.4 ADB lift command");
+    eq("adb shell settings put --user 0 global settings_enable_monitor_phantom_procs true",
+        PhantomProcess.adbToggleCommand(false), "v1.0.4 ADB restrict command");
+    String[] liftSu = PhantomProcess.suCommands(true);
+    String[] restrictSu = PhantomProcess.suCommands(false);
+    check(liftSu[0].endsWith(" false") && restrictSu[0].endsWith(" true")
+            && !liftSu[0].endsWith(" 0") && !restrictSu[0].endsWith(" 1"),
+        "v1.0.4 suCommands write false/true strings (never 0/1)");
+    check(liftSu[0].contains("--user 0") && restrictSu[0].contains("--user 0"),
+        "v1.0.4 settings put targets --user 0 like the grant command");
+    check(PhantomProcess.settingsReadCommand().equals("settings get global settings_enable_monitor_phantom_procs")
+            && PhantomProcess.adbSettingsReadCommand().equals("adb shell settings get global settings_enable_monitor_phantom_procs"),
+        "v1.0.4 read commands unchanged (settings get)");
+    check(PhantomProcess.adbToggleCommand(true).equals("adb shell " + PhantomProcess.settingsPutCommand(true)),
+        "v1.0.4 the ADB copy command is the same settings put --user 0 false/true command");
+
+    // ---- 4. PhantomGuard source: putString only for the monitor switch, string read-back, no putInt
+    String guard = read("src/dev/warage/padguard/PhantomGuard.java");
+    check(!guard.contains("Settings.Global.putInt("),
+        "v1.0.4 contract: PhantomGuard never writes a Settings.Global value with putInt (0/1 is forbidden)");
+    String toggle = methodBody(guard, "static ToggleResult toggle(Context c, boolean lift)");
+    check(toggle.contains("final String wantStr = PhantomProcess.settingsStringFor(lift);")
+            && toggle.contains("Settings.Global.putString(c.getContentResolver(), PhantomProcess.KEY_MONITOR, wantStr);")
+            && toggle.contains("boolean settingOk = wantStr.equalsIgnoreCase(readMonitorString(c));"),
+        "v1.0.4 toggle writes the false/true string directly (WRITE_SECURE_SETTINGS) and checks the stored string");
+    String direct = methodBody(guard, "static ToggleResult toggleDirect(Context c, boolean lift)");
+    check(direct.contains("String want = PhantomProcess.settingsStringFor(lift);")
+            && direct.contains("boolean put = Settings.Global.putString(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want);")
+            && direct.indexOf("String after = readMonitorString(c);") > direct.indexOf("Settings.Global.putString(")
+            && direct.contains("if (put && want.equalsIgnoreCase(after)) {"),
+        "v1.0.4 toggleDirect: putString -> getString read-back -> ok when the stored string equals false/true");
+    String monStr = methodBody(guard, "static String readMonitorString(Context c)");
+    check(monStr.contains("Settings.Global.getString(c.getContentResolver(), PhantomProcess.KEY_MONITOR)"),
+        "v1.0.4 readMonitorString reads the raw string with Settings.Global.getString");
+    String monVal = methodBody(guard, "static int readMonitorValue(Context c)");
+    check(monVal.contains("PhantomProcess.parseSettingValue(readMonitorString(c))"),
+        "v1.0.4 readMonitorValue parses the getString reading (false/true/0/1)");
+    String monInt = methodBody(guard, "static int readMonitorInt(Context c)");
+    check(monInt.indexOf("readMonitorValue(c)") > 0
+            && monInt.indexOf("Settings.Global.getInt(") > monInt.indexOf("readMonitorValue(c)")
+            && monInt.contains("PhantomProcess.MONITOR_UNSET"),
+        "v1.0.4 readMonitorInt reads getString first and falls back to Settings.Global.getInt");
+    String tile = read("src/dev/warage/padguard/PhantomTileService.java");
+    check(!tile.contains("Settings.Global.putInt") && tile.contains("PhantomGuard.toggleDirect(this, lift)"),
+        "v1.0.4 tile never calls putInt; it goes through toggleDirect");
+
+    // ---- 5. honest fflag override note (read-only getprop through the shell)
+    check(guard.contains("static final String KEY_FFLAG_OVERRIDE = \"guard_fflag_override\";")
+            && guard.contains("PhantomProcess.fflagPropReadCommand()")
+            && guard.contains("setCachedFflag(c, p.fflag);")
+            && guard.contains("static String cachedFflagOverride(Context c)"),
+        "v1.0.4 PhantomGuard probes getprop via the privileged shell and caches the value read-only");
+    check(!guard.contains("setprop") && !guard.contains("SystemProperties.set"),
+        "v1.0.4 PadGuard never changes the persist.sys.fflag.override property (read-only getprop)");
+    String probeBody = methodBody(guard, "private static Probe probe(Context c, Shell shell)");
+    check(probeBody.contains("p.fflag = PhantomProcess.oneLine(f.stdout, FFLAG_VALUE_CHARS);")
+            && probeBody.indexOf("fflagPropReadCommand()") > probeBody.indexOf("suDumpsysMaxCommand()"),
+        "v1.0.4 the privileged probe also reads the fflag override property (getprop) after dumpsys");
+
+    ServiceDoctor.Inputs base = new ServiceDoctor.Inputs();
+    base.monitor = 1;
+    base.fflagOverride = "";
+    ServiceDoctor.Check plainMon = null;
+    for (ServiceDoctor.Check c : ServiceDoctor.checks(base)) {
+      if (ServiceDoctor.CHECK_MONITOR.equals(c.id)) plainMon = c;
+    }
+    check(plainMon != null && !plainMon.detail.contains("persist.sys.fflag.override"),
+        "v1.0.4 monitor row adds no fflag note when the property is empty");
+    base.fflagOverride = "false";
+    ServiceDoctor.Check noteMon = null;
+    for (ServiceDoctor.Check c : ServiceDoctor.checks(base)) {
+      if (ServiceDoctor.CHECK_MONITOR.equals(c.id)) noteMon = c;
+    }
+    Lang.setActive("ko");
+    check(noteMon != null && noteMon.detail.contains("persist.sys.fflag.override.settings_enable_monitor_phantom_procs=false")
+            && noteMon.detail.contains(Lang.f("doctor_monitor_fflag_override", "false")),
+        "v1.0.4 monitor row appends the honest fflag override note with the property value when non-empty");
+    check(ServiceDoctor.fflagOverridePresent("false") && !ServiceDoctor.fflagOverridePresent("  ")
+            && !ServiceDoctor.fflagOverridePresent(null),
+        "v1.0.4 fflagOverridePresent only for a non-empty value");
+    check(ServiceDoctor.fflagOverrideNote(" ").isEmpty() && !ServiceDoctor.fflagOverrideNote("true").isEmpty(),
+        "v1.0.4 fflagOverrideNote empty for empty value, formatted otherwise");
+    for (String code : Lang.CODES) {
+      String t = Lang.t(code, "doctor_monitor_fflag_override");
+      check(t.contains("persist.sys.fflag.override.settings_enable_monitor_phantom_procs")
+              && Lang.format(code, "doctor_monitor_fflag_override", "false").contains("false"),
+          code + " translates doctor_monitor_fflag_override with the property name and value");
+      String g = Lang.t(code, "guard_monitor_guide_body");
+      check(g.contains("settings put --user 0 global settings_enable_monitor_phantom_procs false")
+              && g.contains("true"),
+          code + " monitor guide shows the false/true settings put command");
+      String n = Lang.t(code, "guard_monitor_prop_note");
+      check(n.contains("persist.sys.fflag.override.settings_enable_monitor_phantom_procs")
+              && n.contains("Settings.Global"),
+          code + " monitor prop note names the property and Settings.Global honestly");
+    }
+    Lang.setActive("ko");
+
+    String main = read("src/dev/warage/padguard/MainActivity.java");
+    String di = methodBody(main, "private ServiceDoctor.Inputs doctorInputs()");
+    check(di.contains("in.fflagOverride = PhantomGuard.cachedFflagOverride(this);"),
+        "v1.0.4 doctorInputs feeds the cached fflag override property reading");
+    for (int i = 1; i <= 5; i++) {
+      String key = "whatsnew_v104_" + i;
+      check(Lang.hasKey(key), "v1.0.4 What's New key exists: " + key);
+      for (String code : Lang.CODES) check(!Lang.t(code, key).equals(key), code + " translates " + key);
+    }
+    String manifest = read("AndroidManifest.xml");
+    check(manifest.contains("android:versionCode=\"63\"") && manifest.contains("android:versionName=\"1.0.4\""),
+        "v1.0.4 manifest is versionCode 63 / versionName 1.0.4");
+    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/1.0.4\""),
+        "v1.0.4 User-Agent is PadGuard/1.0.4");
   }
 
   private static void diagnosticReport() {
@@ -3588,10 +3753,10 @@ public final class PhantomProcessTest {
     check(!manifest.contains("RECEIVE_BOOT_COMPLETED") && !manifest.contains("BOOT_COMPLETED")
             && !manifest.contains("<receiver"),
         "no boot permission / receiver was added for the v0.1.14 state-change detection");
-    check(manifest.contains("versionCode=\"62\"") && manifest.contains("versionName=\"1.0.3\""),
+    check(manifest.contains("versionCode=\"63\"") && manifest.contains("versionName=\"1.0.4\""),
         "manifest is versionCode 24 / versionName 0.1.14");
-    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/1.0.3\""),
-        "AppUpdater USER_AGENT is PadGuard/1.0.3");
+    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/1.0.4\""),
+        "AppUpdater USER_AGENT is PadGuard/1.0.4");
 
     // --- 4. screen / guard / tile wiring
     String main = read("src/dev/warage/padguard/MainActivity.java");
@@ -4091,7 +4256,7 @@ public final class PhantomProcessTest {
     check(wnDlg.contains("WHATS_NEW_KEYS") && wnDlg.contains("markWhatsNewSeen();") && wnDlg.contains("dialogBox()")
             && wnDlg.contains("applyDialogWindow(dialog);") && main.contains("private static final String P_LAST_SEEN_VERSION = \"last_seen_version\";"),
         "the What's New dialog lists the version highlights and marks the version seen on close");
-    for (String key : new String[] {"whatsnew_v103_1", "whatsnew_v103_2", "whatsnew_v103_3", "whatsnew_v103_4", "whatsnew_v103_5"}) {
+    for (String key : new String[] {"whatsnew_v104_1", "whatsnew_v104_2", "whatsnew_v104_3", "whatsnew_v104_4", "whatsnew_v104_5"}) {
       check(main.contains("\"" + key + "\""), "WHATS_NEW_KEYS lists " + key);
       for (String code : Lang.CODES) check(!Lang.t(code, key).isEmpty(), code + " has " + key);
     }
@@ -4101,10 +4266,10 @@ public final class PhantomProcessTest {
     check(manifest.contains("android.permission.INTERNET") && manifest.contains("android.permission.REQUEST_INSTALL_PACKAGES")
             && manifest.contains("android.permission.WRITE_SECURE_SETTINGS"), "the same three permissions are kept");
     check(!manifest.contains("<receiver"), "no receiver was added for v0.1.15");
-    check(manifest.contains("android:versionCode=\"62\"") && manifest.contains("android:versionName=\"1.0.3\""),
+    check(manifest.contains("android:versionCode=\"63\"") && manifest.contains("android:versionName=\"1.0.4\""),
         "manifest is versionCode 25 / versionName 0.1.15");
-    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/1.0.3\""),
-        "AppUpdater USER_AGENT is PadGuard/1.0.3");
+    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/1.0.4\""),
+        "AppUpdater USER_AGENT is PadGuard/1.0.4");
 
     // ---- 5. audit fixes: prefixed secret keys, GuardHistory boundary, full-width digits
     eq("access_token=[redacted]", Diagnostic.redactSensitive("access_token=abc123"), "access_token is masked (prefixed key leak fixed)");
@@ -4347,7 +4512,7 @@ public final class PhantomProcessTest {
     check(!badge.contains("row.setContentDescription(label)") && badge.contains("this::dismissWhatsNew")
             && badge.contains("row.setOnClickListener(v -> showWhatsNewDialog())"),
         "the What's New badge no longer hides the X close button from TalkBack behind a row content description");
-    for (String key : new String[] {"whatsnew_v103_1", "whatsnew_v103_2", "whatsnew_v103_3", "whatsnew_v103_4", "whatsnew_v103_5"}) {
+    for (String key : new String[] {"whatsnew_v104_1", "whatsnew_v104_2", "whatsnew_v104_3", "whatsnew_v104_4", "whatsnew_v104_5"}) {
       check(main.contains("\"" + key + "\""), "WHATS_NEW_KEYS lists " + key);
     }
     String manifest = read("AndroidManifest.xml");
@@ -4355,10 +4520,10 @@ public final class PhantomProcessTest {
     eq(1, count(manifest, "<service"), "still the single Quick Settings tile service");
     eq(0, count(manifest, "<receiver"), "no receiver added in v0.2.0");
     eq(2, count(manifest, "<provider"), "two providers: UpdateFileProvider + the ShizukuProvider (v1.0.1)");
-    check(manifest.contains("android:versionCode=\"62\"") && manifest.contains("android:versionName=\"1.0.3\""),
+    check(manifest.contains("android:versionCode=\"63\"") && manifest.contains("android:versionName=\"1.0.4\""),
         "manifest is versionCode 28 / versionName 0.2.0");
-    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/1.0.3\""),
-        "AppUpdater USER_AGENT is PadGuard/1.0.3");
+    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/1.0.4\""),
+        "AppUpdater USER_AGENT is PadGuard/1.0.4");
   }
 
   /**
@@ -4513,10 +4678,10 @@ public final class PhantomProcessTest {
     eq(1, count(manifest, "<service"), "still the single Quick Settings tile service");
     eq(0, count(manifest, "<receiver"), "no receiver added in v0.2.0");
     eq(2, count(manifest, "<provider"), "two providers: UpdateFileProvider + the ShizukuProvider (v1.0.1)");
-    check(manifest.contains("android:versionCode=\"62\"") && manifest.contains("android:versionName=\"1.0.3\""),
+    check(manifest.contains("android:versionCode=\"63\"") && manifest.contains("android:versionName=\"1.0.4\""),
         "manifest is versionCode 28 / versionName 0.2.0");
-    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/1.0.3\""),
-        "AppUpdater USER_AGENT is PadGuard/1.0.3");
+    check(read("src/dev/warage/padguard/AppUpdater.java").contains("USER_AGENT = \"PadGuard/1.0.4\""),
+        "AppUpdater USER_AGENT is PadGuard/1.0.4");
   }
 
   /**
@@ -5513,7 +5678,7 @@ public final class PhantomProcessTest {
 
     // ---- 7. manifest v1.0.1 pins
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"62\"") && manifest.contains("android:versionName=\"1.0.3\""),
+    check(manifest.contains("android:versionCode=\"63\"") && manifest.contains("android:versionName=\"1.0.4\""),
         "manifest is versionCode 60 / versionName 1.0.1");
     check(manifest.contains("moe.shizuku.manager.permission.API_V23"), "manifest declares the Shizuku API permission");
     check(manifest.contains("rikka.shizuku.ShizukuProvider") && manifest.contains("dev.warage.padguard.shizuku")
@@ -5712,19 +5877,20 @@ public final class PhantomProcessTest {
     // ---- 4. toggleDirect source: putInt -> getInt read-back -> ok(true) for both directions
     String guard = read("src/dev/warage/padguard/PhantomGuard.java");
     String direct = methodBody(guard, "static ToggleResult toggleDirect(Context c, boolean lift)");
-    int putAt = direct.indexOf("boolean put = Settings.Global.putInt(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want);");
-    int readAt = direct.indexOf("int after = readMonitorInt(c);");
-    int okAt = direct.indexOf("if (put && after == want) {");
+    int putAt = direct.indexOf("boolean put = Settings.Global.putString(c.getContentResolver(), PhantomProcess.KEY_MONITOR, want);");
+    int readAt = direct.indexOf("String after = readMonitorString(c);");
+    int okAt = direct.indexOf("if (put && want.equalsIgnoreCase(after)) {");
     int retAt = direct.indexOf("return new ToggleResult(true, METHOD_PERMISSION, false, null);", okAt);
     check(putAt >= 0 && readAt > putAt && okAt > readAt && retAt > okAt,
-        "v1.0.3 toggleDirect: putInt -> getInt read-back -> success when the switch reads back as written");
+        "v1.0.4 toggleDirect: putString(false/true) -> getString read-back -> success when the stored string equals the wanted one");
     check(!direct.contains("effectiveKnown()") && !direct.contains("guard_err_lift_need_shell"),
         "v1.0.3 toggleDirect success no longer requires the ActivityManager verdict or a shell");
     String readInt = methodBody(guard, "static int readMonitorInt(Context c)");
-    check(readInt.contains("Settings.Global.getInt(")
-            && readInt.contains("PhantomProcess.MONITOR_UNSET")
-            && readInt.indexOf("return readMonitorValue(c);") > 0,
-        "v1.0.3 readMonitorInt uses Settings.Global.getInt first and falls back to the string parser (false/true)");
+    check(readInt.indexOf("readMonitorValue(c)") > 0
+            && readInt.contains("Settings.Global.getInt(")
+            && readInt.indexOf("Settings.Global.getInt(") > readInt.indexOf("readMonitorValue(c)")
+            && readInt.contains("PhantomProcess.MONITOR_UNSET"),
+        "v1.0.4 readMonitorInt reads the string first (getString: false/true/0/1) and falls back to Settings.Global.getInt");
     eq(0, PhantomProcess.parseSettingValue("false"), "v1.0.3 parseSettingValue false -> 0");
     eq(1, PhantomProcess.parseSettingValue("true"), "v1.0.3 parseSettingValue true -> 1");
 

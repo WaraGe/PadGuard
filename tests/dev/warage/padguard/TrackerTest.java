@@ -1855,7 +1855,7 @@ public final class TrackerTest {
     // --- 7. MainActivity SAF export/import + check-stamp source contracts ---
     String main = readQuiet("src/dev/warage/padguard/MainActivity.java");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionName=\"1.0.3\"") && manifest.contains("android:versionCode=\"62\""),
+    check(manifest.contains("android:versionName=\"1.0.4\"") && manifest.contains("android:versionCode=\"63\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
     check(!manifest.contains("WRITE_EXTERNAL_STORAGE") && !manifest.contains("READ_EXTERNAL_STORAGE")
             && !manifest.contains("MANAGE_EXTERNAL_STORAGE"),
@@ -2881,7 +2881,7 @@ public final class TrackerTest {
     check(okEsc.valid && okEsc.packages.equals(Collections.singletonList("com.a.b")), "an ASCII \\u0063 escape still decodes");
 
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"62\"") && manifest.contains("android:versionName=\"1.0.3\""),
+    check(manifest.contains("android:versionCode=\"63\"") && manifest.contains("android:versionName=\"1.0.4\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3050,7 +3050,7 @@ public final class TrackerTest {
           code + " last-backup caption still fits 360 dp and ends with the change hint (same wording)");
     }
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"62\"") && manifest.contains("android:versionName=\"1.0.3\""),
+    check(manifest.contains("android:versionCode=\"63\"") && manifest.contains("android:versionName=\"1.0.4\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3196,9 +3196,9 @@ public final class TrackerTest {
             code + " active chip description is the short description plus the selected suffix (" + active.length() + "): " + active);
       }
     }
-    eq(1372, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
+    eq(1378, Lang.keyCount(), "string table grew from 399 to 404 with the v0.1.9 ADB-mode keys");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"62\"") && manifest.contains("android:versionName=\"1.0.3\""),
+    check(manifest.contains("android:versionCode=\"63\"") && manifest.contains("android:versionName=\"1.0.4\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3207,7 +3207,7 @@ public final class TrackerTest {
    * check label/caption/copy), the updated toggle/verify captions and their 360 dp budgets.
    */
   private static void v019Audit() throws Exception {
-    eq(1372, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
+    eq(1378, Lang.keyCount(), "string table holds 404 keys after v0.1.9 (399 + 5 ADB-mode keys)");
     String[] added = {"guard_note_max32", "guard_note_adb_ready", "guard_cmd_check_label",
         "guard_cmd_check_caption", "guard_cmd_copy_check"};
     for (String key : added) {
@@ -3249,7 +3249,7 @@ public final class TrackerTest {
     check(Lang.t("ko", "guard_note_adb_ready").startsWith("기본 사용 준비 완료"),
         "ko ADB-only note leads with '기본 사용 준비 완료'");
     String manifest = read("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"62\"") && manifest.contains("android:versionName=\"1.0.3\""),
+    check(manifest.contains("android:versionCode=\"63\"") && manifest.contains("android:versionName=\"1.0.4\""),
         "manifest bumped to versionCode 23 / versionName 0.1.13");
   }
 
@@ -3426,7 +3426,7 @@ public final class TrackerTest {
             && !TrackerBackup.isIsoTimestamp("2026-12-27T10:30:00+0900:00"),
         "isIsoTimestamp accepts real ISO-8601 dates/times and rejects junk dates");
     String manifest = readQuiet("AndroidManifest.xml");
-    check(manifest.contains("android:versionCode=\"62\"") && manifest.contains("android:versionName=\"1.0.3\""),
+    check(manifest.contains("android:versionCode=\"63\"") && manifest.contains("android:versionName=\"1.0.4\""),
         "manifest is versionCode 23 / versionName 0.1.13");
   }
 
@@ -3585,15 +3585,15 @@ public final class TrackerTest {
     eq("drift_note_both", GuardHistory.noteKey(adbDrift.drift, true, true), "both-available note");
     eq("drift_note_none", GuardHistory.noteKey(adbDrift.drift, false, false), "ADB-made state without any permission -> none note");
     eq(1, GuardHistory.reapplyLift(adbDrift.drift), "lifted before-state re-applies lift");
-    eq("adb shell settings put global settings_enable_monitor_phantom_procs 0",
-        GuardHistory.reapplyCommand(adbDrift.drift, false), "ADB-only lift re-apply is the one settings line");
+    eq("adb shell settings put --user 0 global settings_enable_monitor_phantom_procs false",
+        GuardHistory.reapplyCommand(adbDrift.drift, false), "v1.0.4 ADB-only lift re-apply is the one settings line (false)");
     eq(1, GuardHistory.reapplyCommand(adbDrift.drift, false).split("\n").length, "one-line ADB command");
     eq(2, GuardHistory.reapplyCommand(adbDrift.drift, true).split("\n").length, "root re-apply adds the device_config line");
     GuardHistory.Obs rootDrift = GuardHistory.observe(
         GuardHistory.knownOf(lifted, 5, 1000L, GuardHistory.KIND_ROOT), restricted, 6, 2000L);
     eq("drift_note_root_lost", GuardHistory.noteKey(rootDrift.drift, false, false), "root-made state with lost su -> root_lost note");
     String rootCmd = GuardHistory.reapplyCommand(rootDrift.drift, false);
-    check(rootCmd.contains("adb shell settings put global settings_enable_monitor_phantom_procs 0")
+    check(rootCmd.contains("adb shell settings put --user 0 global settings_enable_monitor_phantom_procs false")
             && rootCmd.contains("adb shell device_config put activity_manager max_phantom_processes 2147483647")
             && rootCmd.split("\n").length == 2,
         "a root-made lift restores both the monitor switch and max_phantom_processes: " + rootCmd);
@@ -3609,8 +3609,8 @@ public final class TrackerTest {
     GuardHistory.Obs adbRestrictDrift = GuardHistory.observe(
         GuardHistory.knownOf(restricted, 5, 1000L, GuardHistory.KIND_ADB), liftedAdb, 5, 2000L);
     eq("drift_note_adb", GuardHistory.noteKey(adbRestrictDrift.drift, true, false), "ADB-only restricting an ADB-made state -> ADB note");
-    eq("adb shell settings put global settings_enable_monitor_phantom_procs 1",
-        GuardHistory.reapplyCommand(adbRestrictDrift.drift, false), "ADB-only restrict re-apply is the one settings line");
+    eq("adb shell settings put --user 0 global settings_enable_monitor_phantom_procs true",
+        GuardHistory.reapplyCommand(adbRestrictDrift.drift, false), "v1.0.4 ADB-only restrict re-apply is the one settings line (true)");
 
     // ---- 7. drift codec
     GuardHistory.Drift d0 = rootDrift.drift;
