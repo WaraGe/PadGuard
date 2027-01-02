@@ -2,6 +2,7 @@
 /build/
 /padguard-unsigned.apk
 /PadGuard-*.apk
+/PadGuard-*.apk.sha256
 *.idsig
 # IDE
 /.gradle/

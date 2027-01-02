@@ -737,207 +737,38 @@ public final class UiModelTest {
       "heartbeatLinkState", "NumberField", "numberControl", "v025Features", "v025Audit", "843"};
 
   private static void readmeLinks() {
-    String[] files = {
-      "README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md",
-      "README.ru.md", "README.th.md"
+    // Docs tidy: Korean README.md at the root + translations in docs/README.<lang>.md.
+    // Each README is compact: visible intro, download links, short features, requirements and steps,
+    // with permissions, notes, FAQ and build info folded into <details>, and a single Releases link.
+    String ko = "README.md";
+    String[] docs = {
+      "docs/README.en.md", "docs/README.zh-CN.md", "docs/README.zh-TW.md", "docs/README.ja.md",
+      "docs/README.ru.md", "docs/README.th.md"
     };
-    for (String f : files) {
+    String[] all = {"README.md", "docs/README.en.md", "docs/README.zh-CN.md", "docs/README.zh-TW.md",
+      "docs/README.ja.md", "docs/README.ru.md", "docs/README.th.md"};
+    for (String f : all) {
       File file = new File(f);
-      check(file.isFile() && file.length() > 4000, "README exists: " + f);
+      check(file.isFile() && file.length() > 1500, "README exists: " + f);
       String text = readQuiet(f);
-      for (String other : files) {
-        if (other.equals(f)) continue;
-        check(text.contains("(" + other + ")"), f + " links to " + other);
+      if (f.equals(ko)) {
+        for (String d : docs) check(text.contains("(" + d + ")"), f + " links to " + d);
+      } else {
+        check(text.contains("(../README.md)"), f + " links to README.md");
+        for (String d : docs) {
+          if (d.equals(f)) continue;
+          check(text.contains("(" + d.substring("docs/".length()) + ")"), f + " links to " + d);
+        }
       }
-      check(text.contains("PadGuard-0.3.0.apk"), f + " names the v0.3.0 APK");
-      check(text.contains("docs/releases/v0.3.0.md"), f + " links the v0.3.0 release notes");
-      check(text.contains("versionName 0.3.0"), f + " states versionName 0.3.0");
-      check(text.contains("versionCode 41"), f + " states versionCode 41");
-      check(text.contains(TEST_COUNT_030), f + " states the v0.3.0 test count");
-      check(text.contains(APK_SIZE_030), f + " states the v0.3.0 APK size (bytes)");
-      check(text.contains(APK_SHA256_030.substring(0, 8)), f + " names the v0.3.0 APK hash prefix");
-      for (String token : V030_TOKENS) {
-        check(text.contains(token), f + " documents v0.3.0: " + token);
-      }
-      check(text.contains("PadGuard-0.3.1.apk"), f + " names the v0.3.1 APK");
-      check(text.contains("docs/releases/v0.3.1.md"), f + " links the v0.3.1 release notes");
-      check(text.contains("versionName 0.3.1"), f + " states versionName 0.3.1");
-      check(text.contains("versionCode 42"), f + " states versionCode 42");
-      check(text.contains(TEST_COUNT_031), f + " states the v0.3.1 test count");
-      check(text.contains(APK_SIZE_031), f + " states the v0.3.1 APK size (bytes)");
-      check(text.contains(APK_SHA256_031.substring(0, 8)), f + " names the v0.3.1 APK hash prefix");
-      for (String token : V031_TOKENS) {
-        check(text.contains(token), f + " documents v0.3.1: " + token);
-      }
-      check(text.contains("v0.3.1"), f + " states the v0.3.1 version");
-      check(text.contains("PadGuard-0.3.2.apk"), f + " names the v0.3.2 APK");
-      check(text.contains("docs/releases/v0.3.2.md"), f + " links the v0.3.2 release notes");
-      check(text.contains("versionName 0.3.2"), f + " states versionName 0.3.2");
-      check(text.contains("versionCode 43"), f + " states versionCode 43");
-      check(text.contains(TEST_COUNT_032), f + " states the v0.3.2 test count");
-      check(text.contains(APK_SIZE_032), f + " states the v0.3.2 APK size (bytes)");
-      check(text.contains(APK_SHA256_032.substring(0, 8)), f + " names the v0.3.2 APK hash prefix");
-      for (String token : V032_TOKENS) {
-        check(text.contains(token), f + " documents v0.3.2: " + token);
-      }
-      check(text.contains("v0.3.2"), f + " states the v0.3.2 version");
-      check(text.contains("PadGuard-0.3.3.apk"), f + " names the v0.3.3 APK");
-      check(text.contains("docs/releases/v0.3.3.md"), f + " links the v0.3.3 release notes");
-      check(text.contains("versionName 0.3.3"), f + " states versionName 0.3.3");
-      check(text.contains("versionCode 44"), f + " states versionCode 44");
-      check(text.contains(TEST_COUNT_033), f + " states the v0.3.3 test count");
-      check(text.contains(APK_SIZE_033), f + " states the v0.3.3 APK size (bytes)");
-      check(text.contains(APK_SHA256_033.substring(0, 8)), f + " names the v0.3.3 APK hash prefix");
-      for (String token : V033_TOKENS) {
-        check(text.contains(token), f + " documents v0.3.3: " + token);
-      }
-      check(text.contains("v0.3.3"), f + " states the v0.3.3 version");
-      check(text.contains("PadGuard-0.3.4.apk"), f + " names the v0.3.4 APK");
-      check(text.contains("docs/releases/v0.3.4.md"), f + " links the v0.3.4 release notes");
-      check(text.contains("versionName 0.3.4"), f + " states versionName 0.3.4");
-      check(text.contains("versionCode 45"), f + " states versionCode 45");
-      check(text.contains(TEST_COUNT_034), f + " states the v0.3.4 test count");
-      check(text.contains(APK_SIZE_034), f + " states the v0.3.4 APK size (bytes)");
-      check(text.contains(APK_SHA256_034.substring(0, 8)), f + " names the v0.3.4 APK hash prefix");
-      for (String token : V034_TOKENS) {
-        check(text.contains(token), f + " documents v0.3.4: " + token);
-      }
-      check(text.contains("v0.3.4"), f + " states the v0.3.4 version");
-      check(text.contains("PadGuard-0.3.5.apk"), f + " names the v0.3.5 APK");
-      check(text.contains("docs/releases/v0.3.5.md"), f + " links the v0.3.5 release notes");
-      check(text.contains("versionName 0.3.5"), f + " states versionName 0.3.5");
-      check(text.contains("versionCode 46"), f + " states versionCode 46");
-      check(text.contains(TEST_COUNT_035), f + " states the v0.3.5 test count");
-      check(text.contains(APK_SIZE_035), f + " states the v0.3.5 APK size (bytes)");
-      check(text.contains(APK_SHA256_035.substring(0, 8)), f + " names the v0.3.5 APK hash prefix");
-      for (String token : V035_TOKENS) {
-        check(text.contains(token), f + " documents v0.3.5: " + token);
-      }
-      check(text.contains("v0.3.5"), f + " states the v0.3.5 version");
-      check(text.contains("PadGuard-0.3.6.apk"), f + " names the v0.3.6 APK");
-      check(text.contains("docs/releases/v0.3.6.md"), f + " links the v0.3.6 release notes");
-      check(text.contains("versionName 0.3.6"), f + " states versionName 0.3.6");
-      check(text.contains("versionCode 47"), f + " states versionCode 47");
-      check(text.contains(TEST_COUNT_036), f + " states the v0.3.6 test count");
-      check(text.contains(APK_SIZE_036), f + " states the v0.3.6 APK size (bytes)");
-      check(text.contains(APK_SHA256_036.substring(0, 8)), f + " names the v0.3.6 APK hash prefix");
-      for (String token : V036_TOKENS) {
-        check(text.contains(token), f + " documents v0.3.6: " + token);
-      }
-      check(text.contains("v0.3.6"), f + " states the v0.3.6 version");
-      for (String token : V029_TOKENS) {
-        check(text.contains(token), f + " documents v0.2.9: " + token);
-      }
-      for (String token : V022_TOKENS) {
-        check(text.contains(token), f + " documents the v0.2.2 fixes/features: " + token);
-      }
-      for (String token : V023_TOKENS) {
-        check(text.contains(token), f + " documents v0.2.3: " + token);
-      }
-      for (String token : V024_TOKENS) {
-        check(text.contains(token), f + " documents v0.2.4: " + token);
-      }
-      for (String token : V025_TOKENS) {
-        check(text.contains(token), f + " documents v0.2.5: " + token);
-      }
-      for (String token : V026_TOKENS) {
-        check(text.contains(token), f + " documents v0.2.6: " + token);
-      }
-      for (String token : V027_TOKENS) {
-        check(text.contains(token), f + " documents v0.2.7: " + token);
-      }
-      for (String token : V028_TOKENS) {
-        check(text.contains(token), f + " documents v0.2.8: " + token);
-      }
-      check(text.contains("v0.3.0"), f + " states the v0.3.0 version");
-      check(!text.contains("70,108") && !text.contains("675,812") && !text.contains("e3446642")
-              && !text.contains("PadGuard-0.2.10.apk") && !text.contains("docs/releases/v0.2.10.md")
-              && !text.contains("versionName 0.2.10") && !text.contains("versionCode 40")
-              && !text.contains("966키"),
-          f + " has no stale v0.2.10 test count, APK size, hash, APK name, release notes link, key count or version");
-      check(!text.contains("68,955") && !text.contains("671,716") && !text.contains("4249242e")
-              && !text.contains("PadGuard-0.2.9.apk") && !text.contains("docs/releases/v0.2.9.md")
-              && !text.contains("versionName 0.2.9") && !text.contains("versionCode 39")
-              && !text.contains("952키"),
-          f + " has no stale v0.2.9 test count, APK size, hash, APK name, release notes link, key count or version");
-      check(!text.contains("67,444") && !text.contains("659,428") && !text.contains("b81c2e78")
-              && !text.contains("PadGuard-0.2.8.apk") && !text.contains("docs/releases/v0.2.8.md")
-              && !text.contains("versionName 0.2.8") && !text.contains("versionCode 38")
-              && !text.contains("931키"),
-          f + " has no stale v0.2.8 test count, APK size, hash, APK name, release notes link, key count or version");
-      check(!text.contains("64,166") && !text.contains("634,852") && !text.contains("35bcd874")
-              && !text.contains("PadGuard-0.2.6.apk") && !text.contains("docs/releases/v0.2.6.md")
-              && !text.contains("versionName 0.2.6") && !text.contains("versionCode 36"),
-          f + " has no stale v0.2.6 test count, APK size, hash, APK name, release notes link or version");
-      check(!text.contains("61,175") && !text.contains("614,372") && !text.contains("46ecaaba")
-              && !text.contains("PadGuard-0.2.5.apk") && !text.contains("docs/releases/v0.2.5.md")
-              && !text.contains("versionName 0.2.5") && !text.contains("versionCode 35"),
-          f + " has no stale v0.2.5 test count, APK size, hash, APK name, release notes link or version");
-      check(!text.contains("59,384") && !text.contains("602,084") && !text.contains("fa7edc6d") && !text.contains("816"),
-          f + " has no stale v0.2.4 test count, APK size, hash or key count");
-      check(!text.contains("56,226") && !text.contains("589,796") && !text.contains("c1b01306eb2edb81") && !text.contains("763키")
-              && !text.contains("763 keys") && !text.contains("763 个键") && !text.contains("763 個鍵")
-              && !text.contains("763 キー") && !text.contains("763 ключей") && !text.contains("763 คีย์"),
-          f + " has no stale v0.2.3 test count, APK size, hash or key count");
-      check(!text.contains("54,395") && !text.contains("745")
-              && !text.contains("55,324")
-              && !text.contains("577,508") && !text.contains("326494bbe391b218")
-              && !text.contains("51,010") && !text.contains("683")
-              && !text.contains("49,516") && !text.contains("660")
-              && !text.contains("47,669") && !text.contains("628")
-             
-              && !text.contains("45,071") && !text.contains("583키") && !text.contains("44,042") && !text.contains("566키") && !text.contains("566 keys") && !text.contains("566 个键") && !text.contains("566 個鍵") && !text.contains("566 キー") && !text.contains("566 ключей") && !text.contains("566 คีย์")
-              && !text.contains("39,316") && !text.contains("472체크") && !text.contains("472 checks") && !text.contains("472 项检查") && !text.contains("472 項檢查") && !text.contains("472 チェック") && !text.contains("472 проверок") && !text.contains("472 รายการตรวจสอบ") && !text.contains("37,019") && !text.contains("430키") && !text.contains("430 keys")
-              && !text.contains("24,273") && !text.contains("23,829") && !text.contains("22,254") && !text.contains("21,668")
-              && !text.contains("21,413") && !text.contains("21 413") && !text.contains("21,179")
-              && !text.contains("21 179") && !text.contains("20,840") && !text.contains("17,941")
-              && !text.contains("17,620") && !text.contains("404") && !text.contains("399체크") && !text.contains("399 checks")
-              && !text.contains("396") && !text.contains("394키") && !text.contains("394 keys")
-              && !text.contains("394 个键") && !text.contains("394 個鍵") && !text.contains("394 キー")
-              && !text.contains("394 ключей") && !text.contains("394 คีย์")
-              && !text.contains("392체크") && !text.contains("392 checks") && !text.contains("392 项检查") && !text.contains("392 項檢查") && !text.contains("392 チェック") && !text.contains("392 проверок") && !text.contains("392 รายการ"),
-          f + " has no stale test count, APK size or key count");
-      check(!text.contains("PadGuard-0.2.4.apk") && !text.contains("PadGuard-0.2.3.apk") && !text.contains("PadGuard-0.2.1.apk")
-              && !text.contains("PadGuard-0.2.0.apk") && !text.contains("PadGuard-0.1.19.apk")
-              && !text.contains("PadGuard-0.1.18.apk") && !text.contains("PadGuard-0.1.17.apk")
-              && !text.contains("PadGuard-0.1.16.apk") && !text.contains("PadGuard-0.1.15.apk")
-              && !text.contains("PadGuard-0.1.14.apk") && !text.contains("PadGuard-0.1.13.apk")
-              && !text.contains("PadGuard-0.1.12.apk") && !text.contains("PadGuard-0.1.11.apk")
-              && !text.contains("PadGuard-0.1.10.apk")
-              && !text.contains("PadGuard-0.1.9.apk") && !text.contains("PadGuard-0.1.8.apk")
-              && !text.contains("PadGuard-0.1.7.apk") && !text.contains("PadGuard-0.1.6.apk")
-              && !text.contains("PadGuard-0.1.5.apk") && !text.contains("PadGuard-0.1.4.apk")
-              && !text.contains("PadGuard-0.1.3.apk") && !text.contains("PadGuard-0.1.2.apk")
-              && !text.contains("PadGuard-0.1.0.apk"),
-          f + " has no stale APK download name");
-      check(!text.contains("docs/releases/v0.2.4.md") && !text.contains("docs/releases/v0.2.3.md") && !text.contains("docs/releases/v0.2.1.md") && !text.contains("docs/releases/v0.2.0.md") && !text.contains("docs/releases/v0.1.19.md") && !text.contains("docs/releases/v0.1.18.md") && !text.contains("docs/releases/v0.1.17.md") && !text.contains("docs/releases/v0.1.16.md") && !text.contains("docs/releases/v0.1.15.md") && !text.contains("docs/releases/v0.1.14.md") && !text.contains("docs/releases/v0.1.13.md") && !text.contains("docs/releases/v0.1.12.md") && !text.contains("docs/releases/v0.1.11.md")
-              && !text.contains("docs/releases/v0.1.10.md")
-              && !text.contains("docs/releases/v0.1.9.md") && !text.contains("docs/releases/v0.1.8.md")
-              && !text.contains("docs/releases/v0.1.7.md") && !text.contains("docs/releases/v0.1.6.md")
-              && !text.contains("docs/releases/v0.1.5.md") && !text.contains("docs/releases/v0.1.4.md")
-              && !text.contains("docs/releases/v0.1.3.md") && !text.contains("docs/releases/v0.1.2.md")
-              && !text.contains("docs/releases/v0.1.0.md"),
-          f + " has no stale release-notes link");
-      check(!text.contains("versionName 0.2.4") && !text.contains("versionName 0.2.3") && !text.contains("versionName 0.2.0") && !text.contains("versionName 0.1.19") && !text.contains("versionName 0.1.18") && !text.contains("versionName 0.1.17") && !text.contains("versionName 0.1.16") && !text.contains("versionName 0.1.15") && !text.contains("versionName 0.1.14") && !text.contains("versionName 0.1.13") && !text.contains("versionName 0.1.12") && !text.contains("versionName 0.1.11")
-              && !text.contains("versionName 0.1.10")
-              && !text.contains("versionName 0.1.9") && !text.contains("versionName 0.1.8")
-              && !text.contains("versionName 0.1.7") && !text.contains("versionName 0.1.6")
-              && !text.contains("versionName 0.1.5") && !text.contains("versionName 0.1.4")
-              && !text.contains("versionName 0.1.3") && !text.contains("versionName 0.1.2")
-              && !text.contains("versionName 0.1.0"),
-          f + " has no stale versionName");
-      check(!text.contains("versionCode 34") && !text.contains("versionCode 33") && !text.contains("versionCode 31") && !text.contains("versionCode 30") && !text.contains("versionCode 29") && !text.contains("versionCode 28") && !text.contains("versionCode 27") && !text.contains("versionCode 26") && !text.contains("versionCode 25") && !text.contains("versionCode 24") && !text.contains("versionCode 23") && !text.contains("versionCode 22") && !text.contains("versionCode 21")
-              && !text.contains("versionCode 20")
-              && !text.contains("versionCode 19") && !text.contains("versionCode 18")
-              && !text.contains("versionCode 17") && !text.contains("versionCode 16")
-              && !text.contains("versionCode 15") && !text.contains("versionCode 14")
-              && !text.contains("versionCode 13") && !text.contains("versionCode 12")
-              && !text.contains("versionCode 11") && !text.contains("versionCode 10"),
-          f + " has no stale versionCode");
-      check(!text.contains("10개 다이얼로그") && !text.contains("ten opaque dialogs")
-              && !text.contains("10 个不透明对话框") && !text.contains("10 個不透明對話框")
-              && !text.contains("10 ダイアログ不透明") && !text.contains("10 непрозрачных диалогов"),
-          f + " states the current eleven opaque dialogs (no stale ten-dialog phrasing)");
+      check(text.contains("PadGuard-1.0.0.apk"), f + " names the v1.0.0 APK");
+      check(text.contains("v1.0.0") && text.contains("versionCode 59"), f + " states the current version");
+      check(text.contains("targetSdk 35"), f + " states targetSdk 35");
+      check(text.contains("<details>") && text.contains("<summary>"), f + " folds detail blocks behind <details>");
+      check(text.contains("https://github.com/WaraGe/PadGuard/releases"), f + " links GitHub Releases");
+      check(text.contains("GPL-3.0-only"), f + " states the license");
+      check(text.length() < 12000, f + " stays concise without a per-version log: " + text.length());
+      check(!text.contains("docs/releases/v0.3.0.md") && !text.contains("PadGuard-0.3.0.apk"),
+          f + " carries no old per-version log or APK names");
     }
     File notes = new File("docs/releases/v0.2.3.md");
     check(notes.isFile() && notes.length() > 1500, "v0.2.3 release notes exist");
@@ -9186,22 +9017,7 @@ public final class UiModelTest {
     }
     check(!log.contains("MiB") && !log.contains("GiB") && !log.contains("TiB"),
         "CHANGELOG v0.3.7 uses KB/MB/GB only");
-    String[] readmes = {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md",
-        "README.ja.md", "README.ru.md", "README.th.md"};
-    for (String f : readmes) {
-      String r = readQuiet(f);
-      check(r.contains("docs/releases/v0.3.7.md") && r.contains("PadGuard-0.3.7.apk")
-              && r.contains("**v0.3.7**") && r.contains("versionName 0.3.7") && r.contains("versionCode 48")
-              && r.contains("1112") && r.contains(TEST_COUNT_037)
-              && r.contains("PadGuard-0.3.7.apk") && r.contains("DownloadHistory"),
-          f + " carries the v0.3.7 block (notes link, APK, version, key count, tests, DownloadHistory)");
-      check(!r.contains("MiB") && !r.contains("KiB") && !r.contains("GiB") && !r.contains("TiB"),
-          f + " has no binary units");
-      for (String other : readmes) {
-        if (!other.equals(f)) check(r.contains("(" + other + ")"), f + " links " + other);
-      }
-      check(r.contains("v0.3.6") && r.contains("docs/releases/v0.3.6.md"), f + " keeps the v0.3.6 history");
-    }
+    // README layout/links are verified once by readmeLinks(); version logs live in CHANGELOG/releases.
   }
 
 
@@ -9685,22 +9501,7 @@ public final class UiModelTest {
     }
     check(!log.contains("MiB") && !log.contains("GiB") && !log.contains("TiB"),
         "CHANGELOG v0.3.8 uses KB/MB/GB only");
-    String[] readmes = {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md",
-        "README.ja.md", "README.ru.md", "README.th.md"};
-    for (String f : readmes) {
-      String r = readQuiet(f);
-      check(r.contains("docs/releases/v0.3.8.md") && r.contains("PadGuard-0.3.8.apk")
-              && r.contains("**v0.3.8**") && r.contains("versionName 0.3.8") && r.contains("versionCode 49")
-              && r.contains("1127") && r.contains(TEST_COUNT_038)
-              && r.contains("DownloadHistory"),
-          f + " carries the v0.3.8 block (notes link, APK, version, key count, tests, DownloadHistory)");
-      check(!r.contains("MiB") && !r.contains("KiB") && !r.contains("GiB") && !r.contains("TiB"),
-          f + " has no binary units");
-      for (String other : readmes) {
-        if (!other.equals(f)) check(r.contains("(" + other + ")"), f + " links " + other);
-      }
-      check(r.contains("v0.3.7") && r.contains("docs/releases/v0.3.7.md"), f + " keeps the v0.3.7 history");
-    }
+    // README layout/links are verified once by readmeLinks(); version logs live in CHANGELOG/releases.
   }
 
 
@@ -10184,22 +9985,7 @@ public final class UiModelTest {
     }
     check(!log.contains("MiB") && !log.contains("GiB") && !log.contains("TiB"),
         "CHANGELOG v0.3.9 uses KB/MB/GB only");
-    String[] readmes = {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md",
-        "README.ja.md", "README.ru.md", "README.th.md"};
-    for (String f : readmes) {
-      String r = readQuiet(f);
-      check(r.contains("docs/releases/v0.3.9.md") && r.contains("PadGuard-0.3.9.apk")
-              && r.contains("**v0.3.9**") && r.contains("versionName 0.3.9") && r.contains("versionCode 50")
-              && r.contains("1145") && r.contains(TEST_COUNT_039)
-              && r.contains("DownloadHistory"),
-          f + " carries the v0.3.9 block (notes link, APK, version, key count, tests, DownloadHistory)");
-      check(!r.contains("MiB") && !r.contains("KiB") && !r.contains("GiB") && !r.contains("TiB"),
-          f + " has no binary units");
-      for (String other : readmes) {
-        if (!other.equals(f)) check(r.contains("(" + other + ")"), f + " links " + other);
-      }
-      check(r.contains("v0.3.8") && r.contains("docs/releases/v0.3.8.md"), f + " keeps the v0.3.8 history");
-    }
+    // README layout/links are verified once by readmeLinks(); version logs live in CHANGELOG/releases.
     check(notesText.contains(TEST_COUNT_039) && log.contains(TEST_COUNT_039),
         "total suite check count matches the documented " + TEST_COUNT_039 + " (running " + checks + ")");
   }
@@ -10647,21 +10433,7 @@ public final class UiModelTest {
     }
     check(!log.contains("MiB") && !log.contains("GiB") && !log.contains("TiB"),
         "CHANGELOG v0.3.10 uses KB/MB/GB only");
-    String[] readmes = {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md",
-        "README.ja.md", "README.ru.md", "README.th.md"};
-    for (String f : readmes) {
-      String r = readQuiet(f);
-      check(r.contains("docs/releases/v0.3.10.md") && r.contains("PadGuard-0.3.10.apk")
-              && r.contains("**v0.3.10**") && r.contains("versionName 0.3.10") && r.contains("versionCode 51")
-              && r.contains("1184") && r.contains(TEST_COUNT_0310),
-          f + " carries the v0.3.10 block (notes link, APK, version, key count, tests)");
-      check(!r.contains("MiB") && !r.contains("KiB") && !r.contains("GiB") && !r.contains("TiB"),
-          f + " has no binary units");
-      for (String other : readmes) {
-        if (!other.equals(f)) check(r.contains("(" + other + ")"), f + " links " + other);
-      }
-      check(r.contains("v0.3.9") && r.contains("docs/releases/v0.3.9.md"), f + " keeps the v0.3.9 history");
-    }
+    // README layout/links are verified once by readmeLinks(); version logs live in CHANGELOG/releases.
     check(notesText.contains(TEST_COUNT_0310) && log.contains(TEST_COUNT_0310),
         "total suite check count matches the documented " + TEST_COUNT_0310 + " (running " + checks + ")");
   }
@@ -11194,21 +10966,7 @@ public final class UiModelTest {
     }
     check(!log.contains("MiB") && !log.contains("GiB") && !log.contains("TiB"),
         "CHANGELOG v0.3.11 uses KB/MB/GB only");
-    String[] readmes = {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md",
-        "README.ja.md", "README.ru.md", "README.th.md"};
-    for (String f : readmes) {
-      String r = readQuiet(f);
-      check(r.contains("docs/releases/v0.3.11.md") && r.contains("PadGuard-0.3.11.apk")
-              && r.contains("**v0.3.11**") && r.contains("versionName 0.3.11") && r.contains("versionCode 52")
-              && r.contains("1213") && r.contains(TEST_COUNT_0311),
-          f + " carries the v0.3.11 block (notes link, APK, version, key count, tests)");
-      check(!r.contains("MiB") && !r.contains("KiB") && !r.contains("GiB") && !r.contains("TiB"),
-          f + " has no binary units");
-      for (String other : readmes) {
-        if (!other.equals(f)) check(r.contains("(" + other + ")"), f + " links " + other);
-      }
-      check(r.contains("v0.3.10") && r.contains("docs/releases/v0.3.10.md"), f + " keeps the v0.3.10 history");
-    }
+    // README layout/links are verified once by readmeLinks(); version logs live in CHANGELOG/releases.
     check(notesText.contains(TEST_COUNT_0311) && log.contains(TEST_COUNT_0311),
         "total suite check count matches the documented " + TEST_COUNT_0311 + " (running " + checks + ")");
   }
@@ -12541,21 +12299,7 @@ public final class UiModelTest {
     }
     check(!log.contains("MiB") && !log.contains("GiB") && !log.contains("TiB"),
         "CHANGELOG v0.3.13 uses KB/MB/GB only");
-    String[] readmes = {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md",
-        "README.ja.md", "README.ru.md", "README.th.md"};
-    for (String f : readmes) {
-      String r = readQuiet(f);
-      check(r.contains("docs/releases/v0.3.13.md") && r.contains("PadGuard-0.3.13.apk")
-              && r.contains("**v0.3.13**") && r.contains("versionName 0.3.13") && r.contains("versionCode 54")
-              && r.contains("1250") && r.contains(TEST_COUNT_0313) && r.contains("LIVE_LOCATION_0313"),
-          f + " carries the v0.3.13 block (notes link, APK, version, key count, tests, live pin)");
-      check(!r.contains("MiB") && !r.contains("KiB") && !r.contains("GiB") && !r.contains("TiB"),
-          f + " has no binary units");
-      for (String other : readmes) {
-        if (!other.equals(f)) check(r.contains("(" + other + ")"), f + " links " + other);
-      }
-      check(r.contains("v0.3.12") && r.contains("docs/releases/v0.3.12.md"), f + " keeps the v0.3.12 history");
-    }
+    // README layout/links are verified once by readmeLinks(); version logs live in CHANGELOG/releases.
     check(notesText.contains(TEST_COUNT_0313) && log.contains(TEST_COUNT_0313),
         "total suite check count matches the documented " + TEST_COUNT_0313 + " (running " + checks + ")");
   }
@@ -13660,24 +13404,7 @@ public final class UiModelTest {
     }
     check(!log.contains("MiB") && !log.contains("GiB") && !log.contains("TiB"),
         "CHANGELOG v0.3.15 uses KB/MB/GB only");
-    String[] readmes = {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md",
-        "README.ja.md", "README.ru.md", "README.th.md"};
-    for (String f : readmes) {
-      String r = readQuiet(f);
-      check(r.contains("docs/releases/v0.3.15.md") && r.contains("PadGuard-0.3.15.apk")
-              && r.contains("**v0.3.15**") && r.contains("versionName 0.3.15") && r.contains("versionCode 56")
-              && r.contains("1271") && r.contains(TEST_COUNT_0315) && r.contains("LIVE_LOCATION_0315"),
-          f + " carries the v0.3.15 block with notes link, APK name, version, 1271 keys, test count and live pin");
-      check(r.contains("docs/releases/v0.3.14.md") && r.contains("PadGuard-0.3.14.apk")
-              && r.contains("**v0.3.14**") && r.contains("versionName 0.3.14") && r.contains("versionCode 55"),
-          f + " keeps the v0.3.14 history block and notes link");
-      check(r.indexOf("**v0.3.15**") < r.indexOf("**v0.3.14**"), f + " lists v0.3.15 above v0.3.14");
-      check(r.contains("(README.md)") || f.equals("README.md"), f + " links to README.md");
-      for (String other : new String[] {"README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.ru.md", "README.th.md"}) {
-        check(other.equals(f) || r.contains("(" + other + ")"), f + " links to " + other);
-      }
-      check(!r.contains("MiB") && !r.contains("GiB") && !r.contains("TiB"), f + " uses decimal units only");
-    }
+    // README layout/links are verified once by readmeLinks(); version logs live in CHANGELOG/releases.
     check(notesText.contains(TEST_COUNT_0315) && log.contains(TEST_COUNT_0315),
         "total suite check count matches the documented " + TEST_COUNT_0315 + " (running " + checks + ")");
   }
@@ -14236,24 +13963,7 @@ public final class UiModelTest {
     }
     check(!log.contains("MiB") && !log.contains("GiB") && !log.contains("TiB"),
         "CHANGELOG v0.3.16 uses KB/MB/GB only");
-    String[] readmes = {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md",
-        "README.ja.md", "README.ru.md", "README.th.md"};
-    for (String f : readmes) {
-      String r = readQuiet(f);
-      check(r.contains("docs/releases/v0.3.16.md") && r.contains("PadGuard-0.3.16.apk")
-              && r.contains("**v0.3.16**") && r.contains("versionName 0.3.16") && r.contains("versionCode 57")
-              && r.contains("1291") && r.contains(TEST_COUNT_0316) && r.contains("LIVE_LOCATION_0316"),
-          f + " carries the v0.3.16 block with notes link, APK name, version, 1291 keys, test count and live pin");
-      check(r.contains("docs/releases/v0.3.15.md") && r.contains("PadGuard-0.3.15.apk")
-              && r.contains("**v0.3.15**") && r.contains("versionName 0.3.15") && r.contains("versionCode 56"),
-          f + " keeps the v0.3.15 history block and notes link");
-      check(r.indexOf("**v0.3.16**") < r.indexOf("**v0.3.15**"), f + " lists v0.3.16 above v0.3.15");
-      check(r.contains("(README.md)") || f.equals("README.md"), f + " links to README.md");
-      for (String other : new String[] {"README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.ru.md", "README.th.md"}) {
-        check(other.equals(f) || r.contains("(" + other + ")"), f + " links to " + other);
-      }
-      check(!r.contains("MiB") && !r.contains("GiB") && !r.contains("TiB"), f + " uses decimal units only");
-    }
+    // README layout/links are verified once by readmeLinks(); version logs live in CHANGELOG/releases.
     check(notesText.contains(TEST_COUNT_0316) && log.contains(TEST_COUNT_0316),
         "total suite check count matches the documented " + TEST_COUNT_0316 + " (running " + checks + ")");
   }
@@ -14304,24 +14014,7 @@ public final class UiModelTest {
     }
     check(!log.contains("MiB") && !log.contains("GiB") && !log.contains("TiB"),
         "CHANGELOG v0.3.17 uses KB/MB/GB only");
-    String[] readmes = {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md",
-        "README.ja.md", "README.ru.md", "README.th.md"};
-    for (String f : readmes) {
-      String r = readQuiet(f);
-      check(r.contains("docs/releases/v0.3.17.md") && r.contains("PadGuard-0.3.17.apk")
-              && r.contains("**v0.3.17**") && r.contains("versionName 0.3.17") && r.contains("versionCode 58")
-              && r.contains("1298") && r.contains(TEST_COUNT_0317) && r.contains("LIVE_LOCATION_0317"),
-          f + " carries the v0.3.17 block with notes link, APK name, version, 1298 keys, test count and live pin");
-      check(r.contains("docs/releases/v0.3.16.md") && r.contains("PadGuard-0.3.16.apk")
-              && r.contains("**v0.3.16**") && r.contains("versionName 0.3.16") && r.contains("versionCode 57"),
-          f + " keeps the v0.3.16 history block and notes link");
-      check(r.indexOf("**v0.3.17**") < r.indexOf("**v0.3.16**"), f + " lists v0.3.17 above v0.3.16");
-      check(r.contains("(README.md)") || f.equals("README.md"), f + " links to README.md");
-      for (String other : new String[] {"README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.ru.md", "README.th.md"}) {
-        check(other.equals(f) || r.contains("(" + other + ")"), f + " links to " + other);
-      }
-      check(!r.contains("MiB") && !r.contains("GiB") && !r.contains("TiB"), f + " uses decimal units only");
-    }
+    // README layout/links are verified once by readmeLinks(); version logs live in CHANGELOG/releases.
     check(notesText.contains(TEST_COUNT_0317) && log.contains(TEST_COUNT_0317),
         "total suite check count matches the documented " + TEST_COUNT_0317 + " (running " + checks + ")");
   }
@@ -14397,21 +14090,7 @@ public final class UiModelTest {
     }
     check(!log.contains("MiB") && !log.contains("GiB") && !log.contains("TiB"),
         "CHANGELOG v0.3.14 uses KB/MB/GB only");
-    String[] readmes = {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md",
-        "README.ja.md", "README.ru.md", "README.th.md"};
-    for (String f : readmes) {
-      String r = readQuiet(f);
-      check(r.contains("docs/releases/v0.3.14.md") && r.contains("PadGuard-0.3.14.apk")
-              && r.contains("**v0.3.14**") && r.contains("versionName 0.3.14") && r.contains("versionCode 55")
-              && r.contains("1258") && r.contains(TEST_COUNT_0314) && r.contains("LIVE_LOCATION_0314"),
-          f + " carries the v0.3.14 block (notes link, APK, version, key count, tests, live pin)");
-      check(!r.contains("MiB") && !r.contains("KiB") && !r.contains("GiB") && !r.contains("TiB"),
-          f + " has no binary units");
-      for (String other : readmes) {
-        if (!other.equals(f)) check(r.contains("(" + other + ")"), f + " links " + other);
-      }
-      check(r.contains("v0.3.13") && r.contains("docs/releases/v0.3.13.md"), f + " keeps the v0.3.13 history");
-    }
+    // README layout/links are verified once by readmeLinks(); version logs live in CHANGELOG/releases.
     check(notesText.contains(TEST_COUNT_0314) && log.contains(TEST_COUNT_0314),
         "total suite check count matches the documented " + TEST_COUNT_0314 + " (running " + checks + ")");
   }
@@ -14449,21 +14128,7 @@ public final class UiModelTest {
     }
     check(!log.contains("MiB") && !log.contains("GiB") && !log.contains("TiB"),
         "CHANGELOG v0.3.12 uses KB/MB/GB only");
-    String[] readmes = {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md",
-        "README.ja.md", "README.ru.md", "README.th.md"};
-    for (String f : readmes) {
-      String r = readQuiet(f);
-      check(r.contains("docs/releases/v0.3.12.md") && r.contains("PadGuard-0.3.12.apk")
-              && r.contains("**v0.3.12**") && r.contains("versionName 0.3.12") && r.contains("versionCode 53")
-              && r.contains("1229") && r.contains(TEST_COUNT_0312),
-          f + " carries the v0.3.12 block (notes link, APK, version, key count, tests)");
-      check(!r.contains("MiB") && !r.contains("KiB") && !r.contains("GiB") && !r.contains("TiB"),
-          f + " has no binary units");
-      for (String other : readmes) {
-        if (!other.equals(f)) check(r.contains("(" + other + ")"), f + " links " + other);
-      }
-      check(r.contains("v0.3.11") && r.contains("docs/releases/v0.3.11.md"), f + " keeps the v0.3.11 history");
-    }
+    // README layout/links are verified once by readmeLinks(); version logs live in CHANGELOG/releases.
     check(notesText.contains(TEST_COUNT_0312) && log.contains(TEST_COUNT_0312),
         "total suite check count matches the documented " + TEST_COUNT_0312 + " (running " + checks + ")");
   }
@@ -15111,24 +14776,7 @@ public final class UiModelTest {
     }
     check(!log.contains("MiB") && !log.contains("GiB") && !log.contains("TiB"),
         "CHANGELOG v1.0.0 uses KB/MB/GB only");
-    String[] readmes = {"README.md", "README.en.md", "README.zh-CN.md", "README.zh-TW.md",
-        "README.ja.md", "README.ru.md", "README.th.md"};
-    for (String f : readmes) {
-      String r = readQuiet(f);
-      check(r.contains("docs/releases/v1.0.0.md") && r.contains("PadGuard-1.0.0.apk")
-              && r.contains("**v1.0.0**") && r.contains("versionName 1.0.0") && r.contains("versionCode 59")
-              && r.contains("1303") && r.contains(TEST_COUNT_100) && r.contains("LIVE_LOCATION_100"),
-          f + " carries the v1.0.0 block with notes link, APK name, version, 1303 keys, test count and live pin");
-      check(r.contains("docs/releases/v0.3.17.md") && r.contains("PadGuard-0.3.17.apk")
-              && r.contains("**v0.3.17**") && r.contains("versionName 0.3.17") && r.contains("versionCode 58"),
-          f + " keeps the v0.3.17 history block and notes link");
-      check(r.indexOf("**v1.0.0**") < r.indexOf("**v0.3.17**"), f + " lists v1.0.0 above v0.3.17");
-      check(r.contains("(README.md)") || f.equals("README.md"), f + " links to README.md");
-      for (String other : new String[] {"README.en.md", "README.zh-CN.md", "README.zh-TW.md", "README.ja.md", "README.ru.md", "README.th.md"}) {
-        check(other.equals(f) || r.contains("(" + other + ")"), f + " links to " + other);
-      }
-      check(!r.contains("MiB") && !r.contains("GiB") && !r.contains("TiB"), f + " uses decimal units only");
-    }
+    // README layout/links are verified once by readmeLinks(); version logs live in CHANGELOG/releases.
     check(notesText.contains(TEST_COUNT_100) && log.contains(TEST_COUNT_100),
         "total suite check count matches the documented " + TEST_COUNT_100 + " (running " + checks + ")");
   }
